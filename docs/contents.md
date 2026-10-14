@@ -246,6 +246,9 @@
 - [Phase 11 Netsuke reference model](execplans/phase-11-netsuke-reference-model.md):
   review the evidence, scope, and validation plan for the localization RFC,
   design, and roadmap documentation change.
+- [Ship the en-US clap error matrix](execplans/11-2-1-ship-en-us-translations-for-clap-stable-error-matrix.md):
+  approval-gated plan for roadmap task 11.2.1, exhaustive translation coverage,
+  and the mechanical clap variant-count gate.
 
 - [Import Kani and Verus tooling](execplans/import-prover-tools.md): review
   the proposed pinned prover integration and its feature-adoption boundary.
