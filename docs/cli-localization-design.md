@@ -419,7 +419,7 @@ entry for every declared variant. Preserve the original exit and display
 semantics, including help-on-missing-input; classification must not turn an
 error into a successful help request.
 
-#### 6.1.1 Proposed coverage gate
+#### 6.1.1 Pre-publication coverage gate
 
 Verify the supported dependency identity and exact variant set in workspace and
 release checks. Bind the evidence to version, source/checksum where applicable,
