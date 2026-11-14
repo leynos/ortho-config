@@ -421,11 +421,14 @@ error into a successful help request.
 
 #### 6.1.1 Pre-publication coverage gate
 
-Verify the supported dependency identity and exact variant set in workspace and
-release checks. Bind the evidence to version, source/checksum where applicable,
-and the resolved `clap` to `clap_builder` edge. Reject unsupported identities,
-missing or duplicate entries, and incorrect classifications. A length
-comparison alone cannot detect a duplicate replacing a missing variant.
+`clap::error::ErrorKind` is `#[non_exhaustive]`, so a clap release can add a
+variant the matrix does not cover. The gate that detects this is a test-only
+pre-publication check in this repository. It is not a build script, and it
+makes no claim about consumer builds. A dependency's build script cannot
+observe its dependent's dependency resolution, so the build-time variant
+originally proposed here cannot be implemented; see
+[ADR-0020](adrs/adr-0020-pre-publication-clap-coverage-gate.md) for the
+evidence and the rejected alternatives.
 
 The workspace lockfile does not prove a downstream workspace's resolution. A
 package build script cannot simply assume that identity from a checked-in
