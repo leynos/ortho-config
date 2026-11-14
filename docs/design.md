@@ -1184,9 +1184,10 @@ text and errors can be patched without rewriting parser wiring.
   Collision checks are scoped per parent: two sibling commands or two sibling
   arguments that normalize to the same Fluent id panic as programmer errors.
 
-- **Error formatter:** `localize_clap_error_with_command` maps each `ErrorKind`
-  onto a Fluent identifier (`clap-error-<kebab-kind>`), special-casing help on
-  missing subcommands to reuse the `clap-error-missing-subcommand` copy. It
+- **Error formatter:** `localize_clap_error_with_command` consults the
+  `CLAP_ERROR_IDS` matrix: translated kinds name their Fluent identifier, while
+  display-only kinds (`DisplayHelp`, `DisplayVersion`, and
+  `DisplayHelpOnMissingArgumentOrSubcommand`) are returned unchanged. It
   forwards context values such as the invalid argument, offending value, and
   available subcommands using keys like `argument`, `value`, `expected`,
   `actual`, `subcommand`, and `valid_subcommands`. A nonempty `clap`-supplied
