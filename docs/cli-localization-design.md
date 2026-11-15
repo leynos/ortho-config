@@ -436,11 +436,53 @@ manifest. The gate must state its measured boundary; a stronger consumer-build
 guarantee requires a separately demonstrated mechanism. Unknown runtime kinds
 retain their original error and produce a bounded report.
 
-RFC 0005 C1 defines the acceptance controls. Coordinate this contract with the
-11.2.1 implementation in
-[PR #588](https://github.com/leynos/ortho-config/pull/588), and track the
-expanded dependency-identity and coverage gate under 11.2.5, rather than
-treating a proposed build-script/count sketch as a proven gate.
+For the supported registry identity the check locates the source defining
+`ErrorKind` through metadata: the crate root is the `src_path` reported for the
+package's unique library target — never a path inferred from registry directory
+names, and never the `src/lib.rs` default — and the walk starts there, follows
+unconditional `mod` declarations, parses every file it reaches with `syn`, and
+counts every top-level variant without assigning meaning to any of them.
+Attributes and `cfg` conditions are audited for the supported source, and a
+declaration shape whose compiled inventory cannot be established exhaustively
+fails closed.
+
+The count is the total declared variant count for that builder package, not
+only the raisable variants; classification as translated or `DisplayOnly`
+remains in `CLAP_ERROR_IDS`. The reviewed identity and its total are explicit
+test data beside the matrix test, in
+`ortho_config/tests/support/clap_reviewed.rs` and
+`ortho_config/tests/support/clap_publication/identity.rs`; the
+[developers' guide](developers-guide.md#the-pre-publication-clap-coverage-gate)
+owns the operating procedure. As reviewed on 2026-11-09 the workspace resolves
+`clap_builder` `4.6.7` from
+`registry+https://github.com/rust-lang/crates.io-index` with checksum
+`ec0797fb7aeb1406c84efac526901f7ec3ead2124f946b494e72879d4b54704d`, and that
+`ErrorKind` declares seventeen variants; the test data, not this paragraph,
+remains authoritative.
+
+The publication test compares the parsed source count with the reviewed total,
+and the matrix test compares the matrix length with it at compile time:
+
+```rust
+// In ortho_config's test suite.
+const CLAP_ERROR_KIND_COUNT: usize = 17;
+const_assert_eq!(CLAP_ERROR_IDS.len(), CLAP_ERROR_KIND_COUNT);
+```
+
+The two comparisons answer different questions. A new upstream variant changes
+the parsed count, so the publication test fails until the total is reviewed and
+updated. Once the total is updated, a matrix that omits the new variant, or
+duplicates another to preserve its length, fails the const assertion or the
+semantic inventory test. Neither comparison parses source on its own. A new
+matrix entry points at a Fluent identifier for a raisable variant or marks the
+variant `DisplayOnly` for a new display shape. Roadmap §11.2.1 references this
+section rather than restating the mechanism.
+
+**Limit of the guarantee.** The gate validates this repository's configured
+publication graph only. A consumer that resolves a different `clap_builder`
+receives no identity assurance from it, keeps the shipped matrix, and relies on
+the §6.3 fallback for an unmapped kind. Consumers are not required to run the
+gate, and no consumer build fails because of it.
 
 ### 6.2 Canonical mapping constant
 
