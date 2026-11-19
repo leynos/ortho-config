@@ -121,6 +121,7 @@
   review the ordered summary-locale preference, the resource-and-build
   acceptance rule, the same-language fallback, and the decision to report the
   choice through tracing rather than a schema field.
+<<<<<<< HEAD
 - [ADR-0028: Reject scalar–object collisions when merging environment keys](adrs/adr-0028-reject-scalar-object-collisions-when-merging-environment-keys.md):
   review the recursive environment-key merge, the order-independent collision
   diagnostic, and the decision to keep the helper private to `CsvEnv`.
@@ -140,6 +141,19 @@
   the existing runtime, configuration, tooling, and application boundaries.
 - [ADR-0020: Pre-publication clap coverage gate](adrs/adr-0020-pre-publication-clap-coverage-gate.md):
 - [ADR-0022: Pre-publication clap coverage gate](adrs/adr-0022-pre-publication-clap-coverage-gate.md):
+<<<<<<< HEAD
+||||||| parent of 2d10055b (Re-version the clap notes and renumber the gate ADR)
+  review the test-only workspace gate for `ErrorKind` growth, the build-time
+  identity mechanism it supersedes, and the limits of the guarantee.
+=======
+||||||| parent of fadccb6f (Re-version the clap notes and renumber the gate ADR)
+- [ADR-0022: Pre-publication clap coverage gate](adrs/adr-0022-pre-publication-clap-coverage-gate.md):
+=======
+- [ADR-0028: Pre-publication clap coverage gate](adrs/adr-0028-pre-publication-clap-coverage-gate.md):
+>>>>>>> fadccb6f (Re-version the clap notes and renumber the gate ADR)
+  review the test-only workspace gate for `ErrorKind` growth, the build-time
+  identity mechanism it supersedes, and the limits of the guarantee.
+>>>>>>> 2d10055b (Re-version the clap notes and renumber the gate ADR)
 - [Archived v0.8.0 roadmap](archive/v0-8-0-roadmap.md): review completed
   phases, steps, and tasks from the roadmap that preceded the active
   agent-native plan.
@@ -197,9 +211,21 @@
   `renderer` field when building documentation IR or `AgentCommand` literals,
   optionally declare how a command renders, collect bridge-cache metrics from
   the CLI, and adopt the shared test subprocess helpers.
+<<<<<<< HEAD
 - [v0.12.0 migration guide](v0-12-0-migration-guide.md): review nested
   environment keys, missing-value errors, subcommand bounds, and generated
   documentation when upgrading from v0.11.0.
+||||||| parent of d2169a3df (Re-version the clap notes and renumber the gate ADR)
+- [v0.12.0 migration guide](v0-12-0-migration-guide.md): no required code
+  changes; optionally call `with_use_isolating(false)` to remove the Unicode
+  isolation marks `Fluent` writes around interpolated values.
+=======
+- [v0.12.0 migration guide](v0-12-0-migration-guide.md): optionally call
+  `with_use_isolating(false)` to remove the Unicode isolation marks `Fluent`
+  writes around interpolated values; re-check a `clap-error-missing-subcommand`
+  override; and enumerate `CLAP_ERROR_IDS` rather than hard-coding the
+  translated error kinds.
+>>>>>>> d2169a3df (Re-version the clap notes and renumber the gate ADR)
 
 ## Testing and documentation references
 
