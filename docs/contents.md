@@ -341,6 +341,10 @@
   - [Boundary deadline evidence](execplans/harden-boundary-deadline-evidence-20261113.md):
     historical record of the packaging-lease investigation and why the
     boundary preparation step superseded it.
+  - [Windows-only complexity coverage](execplans/issue-738-restore-cognitive-complexity-coverage-for-windows-only-rust-code.md):
+    plan for scoring `#[cfg(windows)]` code with Whitaker's macro-aware
+    cognitive-complexity lint at the Windows target, and for the self-test that
+    proves the gate can still fail.
 
 [adr-0008]: adrs/adr-0008-agent-native-policy-configuration.md
 [adr-0009]: adrs/adr-0009-linux-build-test-runner-placement.md
