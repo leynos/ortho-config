@@ -128,6 +128,9 @@
   review the `is_absolute()` completeness rule, derived discovery's prefix
   anchoring and drive-relative rejection, subcommand discovery's refusal of
   both shapes, and the excluded caller-supplied surfaces.
+- [ADR-0028: Clap declarations drive the documented CLI surface](adrs/adr-0028-clap-declarations-drive-documented-cli-surface.md):
+  review the per-field source rule, positional IR metadata, the subcommand
+  environment and file namespaces, and the localization-path choice.
 - [Archived v0.8.0 roadmap](archive/v0-8-0-roadmap.md): review completed
   phases, steps, and tasks from the roadmap that preceded the active
   agent-native plan.

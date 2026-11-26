@@ -339,3 +339,4 @@ fn font_wrappers_escape_text(#[case] font: FontWrapper) {
         "the {font:?} wrapper should escape backslashes"
     );
 }
+
