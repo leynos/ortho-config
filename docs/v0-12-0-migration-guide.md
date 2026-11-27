@@ -5,9 +5,15 @@
 Read this guide before upgrading an application or library from OrthoConfig
 v0.11.0 to v0.12.0. Most applications need no code changes. The release adds
 one opt-in builder method for controlling how `Fluent` isolates interpolated
-values, and it changes how nested environment variables combine. Applications
-that set a parent environment variable and a child under the same key must read
-section 3.
+values, changes how nested environment variables combine, defines when a
+Windows path is complete, and updates generated documentation to describe the
+clap command line that executes. Applications that set a parent environment
+variable and a child under the same key must read section 3; applications that
+name or pin Windows paths should read section 4; applications that document a
+clap-derived struct should read section 5. Code that builds the public
+documentation metadata or agent-context types with struct literals must set the
+new fields described in
+[section 6](#6-set-the-new-documentation-metadata-fields).
 
 ## Impact at a glance
 
@@ -18,6 +24,8 @@ section 3.
 | **Check**    | Windows path shapes       | Read section 4 if any source names or pins a Windows path, injected or process-backed. |
 | **Optional** | `Fluent` isolation marks  | Call `with_use_isolating(false)` in terminals that must not show them.                 |
 | **Optional** | Prebuilt consumer bundles | Passing an explicit `true` or `false` now overrides the bundle's choice.               |
+| **Required** | Documentation literals    | Set `CliMetadata.positional` and the new `AgentInput` fields where you construct those types directly. |
+| **Optional** | Documentation metadata    | Declare `#[arg(long)]` or `#[arg(skip)]` where a clap-declared struct must keep a named flag or hide a field. |
 
 _Table 1: Application-facing work when moving from v0.11.0 to v0.12.0._
 
@@ -201,3 +209,63 @@ for the decision and its rejected alternatives, and "Use one environment and
 inject the working directory" in the
 [user's guide](users-guide.md#use-one-environment-and-inject-the-working-directory)
 for the interface.
+
+## 5. Review generated documentation for clap-declared structs
+
+Generated documentation metadata now describes the command line that clap
+parses. A clap helper attribute only compiles when a clap derive registered it,
+so a struct carrying any clap helper — a struct-level `#[command(...)]`,
+`#[arg(...)]`, `#[command(flatten)]`, or `#[command(subcommand)]` — is a clap
+command throughout: every field without its own declaration is documented as
+the positional operand clap derives for it, with clap's one-based index and
+value name. An implicit index after a flattened container is suppressed rather
+than guessed, because the child's operand count is unknown, and so is one after
+a `long`/`short` spelling the derive cannot resolve, because that expression
+may be clap's `None` reset. A struct that carries no clap helper at all keeps
+the generated `OrthoConfig` flag surface.
+
+- Add `#[arg(long)]` or `#[arg(short)]` to a field that must remain a named
+  option in a clap-declared struct.
+- Add `#[arg(skip)]` to a field that must not appear on the command line at
+  all. `#[ortho_config(skip_cli)]` only affects the generated loader parser,
+  which clap does not read.
+- Generated environment suffixes and file keys follow Serde's deserialization
+  key, so `#[serde(rename = "...")]`, `#[serde(rename(deserialize = "..."))]`,
+  and a container `rename_all` rule change the documented names. A
+  serialization-only rename does not. A kebab-case key keeps its hyphen in the
+  environment spelling; a camel-case, dotted, or double-underscore key keeps
+  its file key but has no environment route, because the provider cannot read
+  such a variable back as that key.
+- A clap declaration the derive cannot read statically, such as
+  `value_name = SOME_CONST`, is documented without CLI metadata. Use a literal
+  value name when the placeholder must appear.
+
+Apart from the documentation metadata types described below, no Rust API
+changes are required. Rendered man pages, PowerShell help, and agent context
+change only where the previous metadata disagreed with clap.
+
+## 6. Set the new documentation metadata fields
+
+`CliMetadata` gains `positional: Option<PositionalMetadata>`, and `AgentInput`
+gains `positional`, `value_name`, `short`, and `last`. Both types are public
+and exhaustive, so a struct literal that listed the previous fields no longer
+compiles until it sets the new ones:
+
+```rust
+let cli = ortho_config::docs::CliMetadata {
+    long: Some(String::from("port")),
+    short: None,
+    value_name: Some(String::from("PORT")),
+    multiple: false,
+    takes_value: true,
+    value_optional: false,
+    possible_values: Vec::new(),
+    hide_in_help: false,
+    positional: None, // new
+};
+```
+
+Neither type implements `Default` or a constructor, so state each new field
+explicitly. An `AgentInput` literal likewise sets `positional: None`,
+`value_name: None`, `short: None`, and `last: false` when it describes a plain
+named flag. The derive-generated metadata is unaffected.
