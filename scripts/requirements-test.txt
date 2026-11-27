@@ -1,3 +1,6 @@
 pytest>=9.2.0,<10
 hypothesis>=6.170.17,<7
 interrogate>=1.7.0,<2
+# The doctest lane imports the scripts that declare it, so the CLI framework
+# they run on has to be importable here as well.
+cyclopts>=2.9,<6
