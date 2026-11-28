@@ -5,7 +5,6 @@ use std::process::{Child, Command};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const PROBE_WAIT: Duration = Duration::from_secs(8);
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
 pub(in crate::bridge::bridge_build::tests) struct ProbeProcess(Option<Child>);
@@ -13,6 +12,36 @@ pub(in crate::bridge::bridge_build::tests) struct ProbeProcess(Option<Child>);
 impl ProbeProcess {
     pub(in crate::bridge::bridge_build::tests) fn spawn(command: &mut Command) -> Result<Self> {
         Ok(Self(Some(command.spawn()?)))
+    }
+
+    /// Wait until `ready` reports true, failing at once if the probe exits first.
+    ///
+    /// Readiness is the probe publishing what the caller waits for; there is no
+    /// time limit, so a slow start under load is not a failure, while a probe
+    /// that dies before it is ready is reported with its exit status.
+    pub(in crate::bridge::bridge_build::tests) fn wait_until(
+        &mut self,
+        what: &str,
+        mut ready: impl FnMut() -> Result<bool>,
+    ) -> Result<()> {
+        let child = self
+            .0
+            .as_mut()
+            .context("controlled probe process was already reaped")?;
+        loop {
+            if ready()? {
+                return Ok(());
+            }
+            if let Some(status) = child
+                .try_wait()
+                .context("polling controlled owner process")?
+            {
+                // It may have published and exited between the two checks.
+                ensure!(ready()?, "probe process exited with {status} before {what}");
+                return Ok(());
+            }
+            thread::sleep(POLL_INTERVAL);
+        }
     }
 
     pub(in crate::bridge::bridge_build::tests) fn wait(mut self) -> Result<()> {
@@ -33,25 +62,22 @@ impl Drop for ProbeProcess {
     }
 }
 
+/// Wait for the probe to exit, however long a loaded host takes to schedule it.
+///
+/// There is no wall-clock cap here: a cap short enough to be a useful test
+/// bound is shorter than a probe's start-up under compile-admission load, and
+/// failed sound code. A probe that hangs is stopped by the runner's own test
+/// timeout, and one that dies is reported at once by its exit status.
 fn wait_for_success(child: &mut Child) -> Result<()> {
-    let deadline = Instant::now() + PROBE_WAIT;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                ensure!(status.success(), "probe process exited with {status}");
-                return Ok(());
-            }
-            Ok(None) if Instant::now() < deadline => thread::sleep(POLL_INTERVAL),
-            Ok(None) => {
-                kill_probe(child);
-                reap_after_kill(child);
-                anyhow::bail!("controlled owner process exceeded its bounded wait")
-            }
-            Err(error) => {
-                kill_probe(child);
-                reap_after_kill(child);
-                return Err(error).context("waiting for controlled owner process");
-            }
+    match child.wait() {
+        Ok(status) => {
+            ensure!(status.success(), "probe process exited with {status}");
+            Ok(())
+        }
+        Err(error) => {
+            kill_probe(child);
+            reap_after_kill(child);
+            Err(error).context("waiting for controlled owner process")
         }
     }
 }

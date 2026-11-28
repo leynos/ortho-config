@@ -1253,10 +1253,12 @@ a thread-local recorder, reject extra label keys or values, and drive one real
 emission through the installed CLI recorder to prove the export path.
 
 An interrupted build whose writer lifetime cannot be confirmed leaves a
-fail-closed ownership marker. A later invocation must not treat that marker as
-stale automatically. Recovery requires confirming that the bridge's Cargo and
-compiler processes have exited before removing it; unrelated processes and
-shared cache services are outside the bridge's ownership.
+fail-closed ownership marker. A later invocation treats that marker as stale
+only when it holds the OS-level build lock (the owner is dead) and no Cargo
+build lock in the target is held (Cargo is not building); it then removes the
+marker and reports the reclaim. A held Cargo lock keeps the marker and is named
+in the refusal. Unrelated processes and shared cache services are outside the
+bridge's ownership.
 
 ## 6.4 Localized IR JSON output
 

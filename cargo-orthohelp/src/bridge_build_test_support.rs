@@ -10,7 +10,7 @@ use serde_json::json;
 use std::io::{Cursor, Read, Write};
 use std::process::Command;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[path = "bridge_build_test_process.rs"]
 mod process;
@@ -25,7 +25,6 @@ const PROBE_TARGET: &str = "ORTHOHELP_BRIDGE_PROBE_TARGET";
 const PROBE_OWNER: &str = "ORTHOHELP_BRIDGE_PROBE_OWNER";
 const PROBE_COORDINATION: &str = "ORTHOHELP_BRIDGE_PROBE_COORDINATION";
 const PROBE_SNAPSHOT: &str = "ORTHOHELP_BRIDGE_PROBE_SNAPSHOT";
-const PROBE_WAIT: Duration = Duration::from_secs(8);
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 const OVERSIZED_CARGO_RECORD_CHUNK: [u8; 8192] = [b'x'; 8192];
 const FIXTURE_BINARY_NAME: &str = "orthohelp_bridge_fixture";
@@ -285,15 +284,23 @@ fn confirm_other_process_holds_lock(target: &Utf8Path) -> Result<()> {
     }
 }
 
+/// Wait in the parent test for `probe` to publish `path`.
+///
+/// Readiness, not a clock: the wait ends when the file appears, and fails at
+/// once, naming the exit status, if the probe exits without publishing it.
+pub(super) fn wait_for_probe_file(probe: &mut ProbeProcess, path: &Utf8Path) -> Result<()> {
+    probe.wait_until(&format!("publishing {path}"), || path_exists(path))
+}
+
+/// Wait in a probe for the parent to publish `path`.
+///
+/// The parent releases or kills every probe it spawns, so this wait ends with
+/// the parent's own test and needs no clock of its own.
 pub(super) fn wait_for_file(path: &Utf8Path) -> Result<()> {
-    let deadline = Instant::now() + PROBE_WAIT;
-    while Instant::now() < deadline {
-        if path_exists(path)? {
-            return Ok(());
-        }
+    while !path_exists(path)? {
         thread::sleep(POLL_INTERVAL);
     }
-    anyhow::bail!("timed out waiting for controlled probe file {path}")
+    Ok(())
 }
 
 pub(super) fn release_owner_on_drop(coordination: &Utf8Path) -> ReleaseOwner {

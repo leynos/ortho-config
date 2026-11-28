@@ -20,6 +20,16 @@ pub(super) fn stale_marker_rejected() {
     );
 }
 
+/// Report that a stale marker was removed because no Cargo build lock was held.
+pub(super) fn stale_marker_reclaimed() {
+    tracing::warn!(
+        operation = "bridge_build_marker",
+        outcome = "stale_marker_reclaimed",
+        marker_retained = false,
+        "bridge build reclaimed a marker left by a dead owner; no Cargo build lock was held"
+    );
+}
+
 /// Report that a failed build retained its marker because a writer may live on.
 pub(super) fn writer_lifetime_unconfirmed() {
     tracing::warn!(
