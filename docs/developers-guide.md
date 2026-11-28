@@ -568,11 +568,13 @@ binary that includes a shared nested-build module, so a new trybuild,
 documentation-workspace or BDD binary that builds a nested crate belongs in a
 Makefile list and in the filter. A new cargo-orthohelp bridge binary needs no
 list entry of its own, since `golden_tests` warms the shared bridge target, but
-it belongs in the `orthohelp_cache` filter. Two limits of the feature
-selection: a local `cargo nextest run` with default features warms with
-`--all-features` unless `WARMUP_FEATURES` is set to match it, and make reads
-the variable from the environment, so a stray value there changes `make test`'s
-warm-up without changing its workspace run. Unset it.
+it belongs in both the `orthohelp_cache` override filter and the
+`nested-cargo-builds` script filter, so that a nextest run selecting only that
+binary still triggers the warm-up. Two limits of the feature selection: a local
+`cargo nextest run` with default features warms with `--all-features` unless
+`WARMUP_FEATURES` is set to match it, and make reads the variable from the
+environment, so a stray value there changes `make test`'s warm-up without
+changing its workspace run. Unset it.
 
 `ortho_l10n --test boundary` is in neither list. Its timed body was the nested
 compile, so no cap smaller than its own allowance could warm it (#755); it has
