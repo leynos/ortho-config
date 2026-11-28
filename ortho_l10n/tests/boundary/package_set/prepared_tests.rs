@@ -75,7 +75,7 @@ impl Scene {
     }
 
     fn snapshot(&self) -> Result<Snapshot> {
-        Snapshot::capture(&self.repository, TOOLCHAIN)
+        Snapshot::capture(&self.repository, TOOLCHAIN)?.with_verified_archives(&self.target)
     }
 
     fn prepare(&self) -> Result<()> {
@@ -279,6 +279,38 @@ fn coverage_profile_data_does_not_change_the_digests() -> Result<()> {
     )?;
     scene.put(Utf8Path::new("ortho_config/merged.profdata"), b"merged\n")?;
     scene.check(TOOLCHAIN)
+}
+
+/// A root edited between verification and publication is not recorded as verified.
+#[test]
+fn a_root_edited_before_publication_is_refused() -> Result<()> {
+    let scene = Scene::new()?;
+    let snapshot = scene.snapshot()?;
+    scene.put_in_target(
+        &first_packaged_root()?.join("src/lib.rs"),
+        b"// edited after verification\n",
+    )?;
+    let message = refusal(write(snapshot, &scene.target))?;
+    ensure!(
+        message.contains("between verification and publication") && message.contains("src/lib.rs"),
+        "the drifting root file should be named: {message}",
+    );
+    Ok(())
+}
+
+/// The root README is packaged through `ortho_config`'s `readme` key, so it counts.
+#[test]
+fn an_edited_root_readme_makes_the_record_stale() -> Result<()> {
+    let scene = Scene::new()?;
+    scene.put(Utf8Path::new("README.md"), b"one\n")?;
+    scene.prepare()?;
+    scene.put(Utf8Path::new("README.md"), b"two\n")?;
+    let message = refusal(scene.check(TOOLCHAIN))?;
+    ensure!(
+        message.contains("changed README.md"),
+        "an edited README should be named: {message}",
+    );
+    Ok(())
 }
 
 /// A replaced archive is not the one that passed verification.

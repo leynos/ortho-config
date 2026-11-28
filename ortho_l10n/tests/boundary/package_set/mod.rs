@@ -123,6 +123,7 @@ const ORTHO_CONFIG_DEPENDENCIES: &[(&str, &str)] = &[
     ("ortho_config_test_helpers", "test_helpers"),
 ];
 
+mod changes;
 mod fingerprint;
 mod prepared;
 mod roots;

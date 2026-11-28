@@ -28,7 +28,9 @@ const MEMBER_DIRECTORIES: [&str; 4] = [
 ];
 
 /// Files at the repository root that decide how the members resolve and build.
-const ROOT_FILES: [&str; 4] = [
+const ROOT_FILES: [&str; 5] = [
+    // `ortho_config/Cargo.toml` names it as its `readme`, so Cargo packages it.
+    "README.md",
     "Cargo.toml",
     "Cargo.lock",
     "rust-toolchain.toml",

@@ -216,20 +216,18 @@ filter = 'binary(powershell_windows) | binary(nested_subcommand_end_to_end) | bi
 test-group = 'orthohelp_cache'
 slow-timeout = { period = "120s", terminate-after = 8 }
 
-# The boundary contracts materialize their packaged crates once per *process*,
-# and nextest runs each test in its own process. Several of them therefore run
-# `cargo package` and unpack the same target directory side by side. Cargo's
-# own lock does not cover that: it does not hold readers out while a package
-# root is removed and unpacked, so one process can replace a root another is
-# reading. Serialize the binary.
+# The timed boundary contracts no longer run `cargo package`: `make
+# boundary-prepare` does that once, outside every timed test, and each contract
+# checks the record it leaves and reads the unpacked roots. They still build
+# and run consumers in fresh foreign workspaces, and nextest runs each test in
+# its own process, so the binary stays serialized: the consumer builds share
+# Cargo's package cache and one target directory's lock.
 #
 # The allowance is 960 s, eight warning periods of 120 s, the same tier as the
-# trybuild and documentation scenarios. Two packaging invocations share one
-# test, and each is bounded at 440 s
-# (`ortho_l10n/tests/boundary/package_set`), so the pair fits with 80 s for the
-# root checks around them. A bound that did not fit would never fire: nextest
-# would stop the test first, and the error naming the invocation that hung
-# would never be printed.
+# trybuild and documentation scenarios. The consumer builds inside one test are
+# bounded by the fixture's own deadlines, which must stay below this allowance:
+# a bound that did not fit would never fire, because nextest would stop the
+# test first and the error naming the call that hung would never be printed.
 #
 # The earlier 240 s bounds sat inside the 600 s base allowance, and six packaged
 # contracts still timed out on a shared host while their children queued behind

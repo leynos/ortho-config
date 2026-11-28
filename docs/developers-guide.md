@@ -430,9 +430,15 @@ recomputes the digests and refuses on any difference, naming the recipe, the
 toolchain, or the changed, added and removed paths (eight named, the rest
 counted by directory and extension), so the roots it reads are the ones that
 passed verification, for these sources, under this toolchain. Editing any file
-under `ortho_l10n`, `ortho_config`, `ortho_config_macros` or `test_helpers`
-therefore makes the record stale, as it changes what `cargo package` would
-produce; `make test` and `make boundary` re-prepare automatically.
+under `ortho_l10n`, `ortho_config`, `ortho_config_macros` or `test_helpers`, or
+the root `README.md` that `ortho_config` packages, therefore makes the record
+stale, as it changes what `cargo package` would produce. The exceptions are
+`target`, `.git` and `.profraw`/`.profdata` coverage output, which are not
+packaged or are written by instrumented test binaries after the record exists.
+Preparation also compares the archives and unpacked roots with how verification
+left them, immediately before it publishes, and refuses to write a record if
+anything changed in between; `make test` and `make boundary` re-prepare
+automatically.
 
 The contracts still assert on the real packaged roots and on consumers built
 and tested in fresh foreign workspaces: only the compile of the dependency
@@ -532,18 +538,19 @@ described below. Two targets share two lists, and two entry points call them:
   `unexport CARGO_ENCODED_RUSTFLAGS` for that call (`cargo-llvm-cov` passes its
   flags that way when they cannot be space-encoded), so the warm-up inherits
   them whole. The exception is defined by the call's shape: `WARMUP_ENV` given
-  empty on the command line and no goal but the two warm-up targets. Any other
-  goal, or a non-empty `WARMUP_ENV` (an inherited encoded value would override
-  its assignment), still drops the variable. `WARMUP_FEATURES` carries the
-  feature selection the same way: it defaults to `--all-features`, and each
-  coverage step in `.github/workflows/ci.yml` sets it to that leg's
-  `--features`, because trybuild derives its scratch build's features from the
-  test binary. Do not clear `WARMUP_ENV` for `make test`: the warm-up would
-  then build under other flags from the gate it warms. The heavy list holds the
-  binaries whose test bodies are long on a warm host (the generated
-  documentation workspaces and the cargo-orthohelp scenarios) or whose cold
-  build is a few seconds; nextest needs them because it terminates a test at
-  its own allowance, and `make test` does not pay to run them twice.
+  empty on the command line and no goal but the warm-up targets (`test-warmup`,
+  `test-warmup-full` and `boundary-prepare`). Any other goal, or a non-empty
+  `WARMUP_ENV` (an inherited encoded value would override its assignment),
+  still drops the variable. `WARMUP_FEATURES` carries the feature selection the
+  same way: it defaults to `--all-features`, and each coverage step in
+  `.github/workflows/ci.yml` sets it to that leg's `--features`, because
+  trybuild derives its scratch build's features from the test binary. Do not
+  clear `WARMUP_ENV` for `make test`: the warm-up would then build under other
+  flags from the gate it warms. The heavy list holds the binaries whose test
+  bodies are long on a warm host (the generated documentation workspaces and
+  the cargo-orthohelp scenarios) or whose cold build is a few seconds; nextest
+  needs them because it terminates a test at its own allowance, and `make test`
+  does not pay to run them twice.
 
 A failing test in the warm-up fails the run with that test's own output, before
 any timed test starts; `--no-fail-fast` makes the warm-up run every binary

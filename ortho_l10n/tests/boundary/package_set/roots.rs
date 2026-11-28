@@ -167,7 +167,11 @@ pub(crate) fn begin_preparation(budget: Budget) -> Result<Preparation> {
     let toolchain = prepared::toolchain_identity(&repository)?;
     let snapshot = prepared::Snapshot::capture(&repository, &toolchain)?;
     run_packaging_invocations(&repository, &target, budget)?;
-    Ok(Preparation { snapshot, target })
+    let verified = snapshot.with_verified_archives(&target)?;
+    Ok(Preparation {
+        snapshot: verified,
+        target,
+    })
 }
 
 /// The materialized packaged set.

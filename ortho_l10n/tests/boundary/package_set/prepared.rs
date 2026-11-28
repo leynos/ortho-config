@@ -20,6 +20,7 @@
 //! not a timeout, and nothing here reaches the network.
 
 use super::super::fixture_cargo::{cargo_binary, inherited_toolchain};
+use super::changes::describe_changes;
 use super::fingerprint::{file_digests, sha256_hex, tree_digests};
 use super::{PACKAGED_CRATES, PACKAGING_INVOCATIONS};
 use anyhow::{Context, Result, bail, ensure};
@@ -131,9 +132,26 @@ pub(super) struct Snapshot {
     toolchain: String,
     /// Digest of every source, manifest and lock file the recipe reads.
     files: BTreeMap<String, String>,
+    /// Digest of each archive and unpacked root as verification left them,
+    /// once [`Snapshot::with_verified_archives`] has recorded it.
+    archives: Option<BTreeMap<String, String>>,
 }
 
 impl Snapshot {
+    /// Digest the archives and unpacked roots as packaging just left them.
+    ///
+    /// Call it straight after both verified invocations and before any
+    /// consumer build touches the roots, so [`write`] can refuse a root that
+    /// changed in between instead of recording it as verified.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when an archive or root cannot be read.
+    pub(super) fn with_verified_archives(mut self, target: &Utf8Path) -> Result<Self> {
+        self.archives = Some(artefact_digests(target)?);
+        Ok(self)
+    }
+
     /// Digest the sources now.
     ///
     /// # Errors
@@ -143,6 +161,7 @@ impl Snapshot {
         Ok(Self {
             toolchain: toolchain.to_owned(),
             files: file_digests(repository)?,
+            archives: None,
         })
     }
 }
@@ -180,6 +199,15 @@ pub(super) fn invalidate(target: &Utf8Path) -> Result<()> {
 /// Returns an error when the archives or unpacked roots, or the record, cannot
 /// be read or written.
 pub(super) fn write(snapshot: Snapshot, target: &Utf8Path) -> Result<()> {
+    let verified = snapshot
+        .archives
+        .context("the archives were never digested straight after verification")?;
+    let artefacts = artefact_digests(target)?;
+    let drift = describe_changes(&verified, &artefacts);
+    ensure!(
+        drift.is_empty(),
+        "the archives or unpacked roots changed between verification and publication ({drift})",
+    );
     let record = Record {
         format: RECORD_FORMAT,
         version: super::PACKAGED_VERSION.to_owned(),
@@ -187,7 +215,7 @@ pub(super) fn write(snapshot: Snapshot, target: &Utf8Path) -> Result<()> {
         toolchain: snapshot.toolchain,
         files: snapshot.files,
         verified: invocation_descriptions(),
-        artefacts: artefact_digests(target)?,
+        artefacts,
     };
     let text = serde_json::to_string_pretty(&record).context("render the preparation record")?;
     let directory = Dir::open_ambient_dir(target, cap_std::ambient_authority())
@@ -321,75 +349,6 @@ fn matches_current(
          ({artefact_changes})",
     );
     Ok(())
-}
-
-/// How many changed paths a stale-record message names before it summarizes.
-const NAMED_CHANGES: usize = 8;
-
-/// Say which files differ between a record and the sources now, or nothing.
-///
-/// A stale record is only useful if it says what made it stale: a source the
-/// developer edited, and a file some other process left in a packaged member,
-/// call for different fixes.
-fn describe_changes(
-    recorded: &BTreeMap<String, String>,
-    current: &BTreeMap<String, String>,
-) -> String {
-    let mut changes: Vec<(&str, &str)> = Vec::new();
-    for (path, digest) in current {
-        match recorded.get(path) {
-            None => changes.push(("added", path)),
-            Some(before) if before != digest => changes.push(("changed", path)),
-            Some(_unchanged) => {}
-        }
-    }
-    changes.extend(
-        recorded
-            .keys()
-            .filter(|path| !current.contains_key(*path))
-            .map(|path| ("removed", path.as_str())),
-    );
-    let (named, rest) = changes.split_at(changes.len().min(NAMED_CHANGES));
-    let mut parts: Vec<String> = named
-        .iter()
-        .map(|(verb, path)| format!("{verb} {path}"))
-        .collect();
-    if !rest.is_empty() {
-        parts.push(format!(
-            "and {} more: {}",
-            rest.len(),
-            summarize_by_pattern(rest)
-        ));
-    }
-    parts.join(", ")
-}
-
-/// How many kinds of change the summary of the unnamed ones lists.
-const SUMMARIZED_KINDS: usize = 5;
-
-/// Count `changes` by what they did and where, as `3 x added dir/*.ext`.
-///
-/// A stale record caused by a process that wrote hundreds of files names its
-/// cause once rather than eight paths of it.
-fn summarize_by_pattern(changes: &[(&str, &str)]) -> String {
-    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    for (verb, path) in changes {
-        let location = Utf8Path::new(path);
-        let directory = location.parent().map_or("", Utf8Path::as_str);
-        let pattern = location.extension().map_or_else(
-            || (*path).to_owned(),
-            |extension| format!("{directory}/*.{extension}"),
-        );
-        *counts.entry(format!("{verb} {pattern}")).or_default() += 1;
-    }
-    let mut kinds: Vec<(usize, String)> = counts.into_iter().map(|(kind, n)| (n, kind)).collect();
-    kinds.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(&right.1)));
-    kinds
-        .iter()
-        .take(SUMMARIZED_KINDS)
-        .map(|(count, kind)| format!("{count} x {kind}"))
-        .collect::<Vec<_>>()
-        .join("; ")
 }
 
 #[cfg(test)]
