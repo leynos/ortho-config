@@ -216,20 +216,18 @@ filter = 'binary(powershell_windows) | binary(nested_subcommand_end_to_end) | bi
 test-group = 'orthohelp_cache'
 slow-timeout = { period = "120s", terminate-after = 8 }
 
-# The boundary contracts materialize their packaged crates once per *process*,
-# and nextest runs each test in its own process. Several of them therefore run
-# `cargo package` and unpack the same target directory side by side. Cargo's
-# own lock does not cover that: it does not hold readers out while a package
-# root is removed and unpacked, so one process can replace a root another is
-# reading. Serialize the binary.
+# The timed boundary contracts no longer run `cargo package`: `make
+# boundary-prepare` does that once, outside every timed test, and each contract
+# checks the record it leaves and reads the unpacked roots. They still build
+# and run consumers in fresh foreign workspaces, and nextest runs each test in
+# its own process, so the binary stays serialized: the consumer builds share
+# Cargo's package cache and one target directory's lock.
 #
 # The allowance is 960 s, eight warning periods of 120 s, the same tier as the
-# trybuild and documentation scenarios. Two packaging invocations share one
-# test, and each is bounded at 440 s
-# (`ortho_l10n/tests/boundary/package_set`), so the pair fits with 80 s for the
-# root checks around them. A bound that did not fit would never fire: nextest
-# would stop the test first, and the error naming the invocation that hung
-# would never be printed.
+# trybuild and documentation scenarios. The consumer builds inside one test are
+# bounded by the fixture's own deadlines, which must stay below this allowance:
+# a bound that did not fit would never fire, because nextest would stop the
+# test first and the error naming the call that hung would never be printed.
 #
 # The earlier 240 s bounds sat inside the 600 s base allowance, and six packaged
 # contracts still timed out on a shared host while their children queued behind
@@ -278,8 +276,8 @@ slow-timeout = { period = "120s", terminate-after = 8 }
 # comes from `WARMUP_FEATURES`, which a coverage leg that selects features sets
 # in its step's environment. `ortho_l10n --test boundary` is not warmed here.
 # Its work is the nested compiles themselves, so it cannot sit under a cap
-# smaller than its own 960s allowance (#755). Moving that work out of the timed
-# body is tracked in #700.
+# smaller than its own 960s allowance (#755). The `boundary-prepare` script
+# below owns it.
 #
 # The script's allowance is 900s (three warning periods of 300s). It counts
 # against `[profile.default]`'s 2,300s global-timeout, which covers setup and
@@ -289,6 +287,23 @@ slow-timeout = { period = "120s", terminate-after = 8 }
 [scripts.setup.nested-cargo-builds]
 command = ["make", "test-warmup-full", "WARMUP_ENV="]
 slow-timeout = { period = "300s", terminate-after = 3 }
+
+# The boundary binary's work is the nested compiles themselves, so it cannot be
+# warmed under the 900s allowance above, which is smaller than the 960s the
+# binary's own tests are granted (#755). Its preparation step runs the two
+# verified `cargo package` invocations and builds every consumer shape's tests
+# under no per-test deadline, then writes the record the timed contracts check
+# (see `boundary-prepare` in the Makefile). It has no `slow-timeout`: the step
+# is bounded by its own hang guard, which reports the failing invocation with
+# its output, and by the job ceiling. It counts against `[profile.default]`'s
+# `global-timeout` like every setup script, so the whole-run budget is still the
+# bound that stops a wedged run.
+[scripts.setup.boundary-prepare]
+command = ["make", "boundary-prepare", "WARMUP_ENV="]
+
+[[profile.default.scripts]]
+filter = 'binary(boundary)'
+setup = "boundary-prepare"
 
 [[profile.default.scripts]]
 filter = 'binary(boolean_cli_trybuild) | binary(compile_fail) | binary(crate_path_trybuild) | binary(declarative_merge_trybuild) | binary(documentation_examples_rust_tests) | binary(env_source_trybuild) | binary(generated_lint_trybuild) | binary(identifier_artefact_e2e) | binary(localization_trybuild) | binary(localized_parse_trybuild) | binary(subcommand_trybuild) | binary(evidence_trybuild) | binary(compile_time) | binary(rstest_bdd) | binary(documentation_examples_tests) | binary(documentation_examples_loader_tests) | binary(documentation_installation_tests) | binary(nested_docs_ir) | binary(documented_command) | binary(agent_context_renderer_end_to_end) | binary(agent_context_output_end_to_end)'
