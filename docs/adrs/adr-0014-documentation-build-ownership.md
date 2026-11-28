@@ -290,10 +290,21 @@ interrupted builds automatically or infer that a cache service is safe to
 restart.
 
 For the production bridge, a build or snapshot error that cannot confirm the
-Cargo writer's lifetime also retains a fail-closed marker. A later invocation
-must not remove it automatically. Recovery requires confirming that the bridge
-Cargo and compiler processes have exited before removing the marker. The bridge
-helper may not terminate unrelated processes or restart shared cache services.
+Cargo writer's lifetime also retains a fail-closed marker. The original
+decision was that a later invocation must never remove it automatically.
+
+Amendment, 28 November 2026 (accepted by the repository owner, to stop a killed
+build wedging every later run): a later invocation removes it only on positive
+evidence that the writer is gone: it holds the OS-level build lock, which the
+kernel releases when the owner dies, and no Cargo build lock (`.cargo-lock` in
+the target directory or one or two levels below it) is held, which Cargo keeps
+for as long as it builds. A held or unprobeable Cargo lock keeps the marker and
+names the lock in the refusal. The evidence has two known gaps, accepted as
+residual risk: a Cargo orphaned before it has taken its build lock (for example
+while it waits on the package cache lock), and a `rustc` that outlives a killed
+Cargo, which finishes its current unit and is covered by Cargo's own
+fingerprinting on the next build. The bridge helper may not terminate unrelated
+processes or restart shared cache services.
 
 ## Timeout policy and validation status
 

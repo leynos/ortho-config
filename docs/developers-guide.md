@@ -2718,13 +2718,16 @@ data-flow details.
 
 The lock is not a recovery signal. The fail-closed marker is
 `<selected-target>/orthohelp-bridge-build.in-progress`. If an interruption
-leaves it behind, confirm no Cargo, rustc, or wrapper-managed build process is
-still using that target before removing only the marker file and rerunning the
-command. Let healthy compiler admission and Cargo lock waits complete; do not
-infer that a build has stopped from a queued wrapper alone. The bridge helper
-must not clear an unconfirmed marker, kill unrelated processes, remove the
-shared cache, or restart a cache service. The existing nextest serialization
-groups remain until their shared-state assumptions are independently disproven.
+leaves it behind, the next bridge build removes it itself when it holds the
+build lock (the owner is dead) and no Cargo build lock (`.cargo-lock`) in the
+target is held, and logs `stale_marker_reclaimed`. If a Cargo lock is held, the
+refusal names it: confirm no Cargo, rustc, or wrapper-managed build process is
+still using that target, wait for it, and rerun the command. Let healthy
+compiler admission and Cargo lock waits complete; do not infer that a build has
+stopped from a queued wrapper alone. The bridge helper must not clear an
+unconfirmed marker, kill unrelated processes, remove the shared cache, or
+restart a cache service. The existing nextest serialization groups remain until
+their shared-state assumptions are independently disproven.
 
 #### Windows nested Cargo builds
 

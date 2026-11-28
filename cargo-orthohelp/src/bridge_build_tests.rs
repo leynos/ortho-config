@@ -100,29 +100,96 @@ fn invalid_records_fail_and_clear_marker(#[case] mode: &str, #[case] expected: &
     Ok(())
 }
 
-#[test]
-fn stale_marker_blocks_build_without_removal() -> Result<()> {
-    let temporary = tempdir()?;
-    let target = support::utf8_path(temporary.path().join("target"))?;
-    let snapshot = support::utf8_path(temporary.path().join("private-run"))?;
-    support::create_directory_all(&target)?;
-    support::create_directory_all(&snapshot)?;
-    let target_dir = Dir::open_ambient_dir(&target, ambient_authority())?;
+/// Lay down the marker an owner killed mid-build leaves behind.
+fn leave_dead_owner_marker(target: &camino::Utf8Path) -> Result<()> {
+    support::create_directory_all(target)?;
+    let target_dir = Dir::open_ambient_dir(target, ambient_authority())?;
     target_dir
         .open_with(MARKER_FILE, OpenOptions::new().write(true).create_new(true))?
         .write_all(b"interrupted owner")?;
+    Ok(())
+}
+
+/// Run a build whose runner fails, and report whether the runner was reached.
+fn build_reaching_runner(
+    target: &camino::Utf8Path,
+    snapshot: &camino::Utf8Path,
+) -> Result<(bool, String)> {
+    support::create_directory_all(snapshot)?;
     let runner_called = Cell::new(false);
     let result =
-        super::build_and_snapshot_with(&target, &snapshot, "orthohelp_bridge_fixture", || {
+        super::build_and_snapshot_with(target, snapshot, "orthohelp_bridge_fixture", || {
             runner_called.set(true);
             Err(super::CargoFailure::confirmed(
-                crate::error::OrthohelpError::Message("unexpected Cargo runner call".to_owned()),
+                crate::error::OrthohelpError::Message("runner reached".to_owned()),
             ))
         });
+    let error = result
+        .err()
+        .ok_or_else(|| anyhow::anyhow!("the build unexpectedly succeeded"))?;
+    Ok((runner_called.get(), error.to_string()))
+}
 
-    ensure!(result.is_err());
-    ensure!(!runner_called.get());
-    ensure!(support::path_exists(&target.join(MARKER_FILE))?);
+/// The lock owner is dead (the caller holds the build lock) and no Cargo holds
+/// its own build lock, so the marker is reclaimed and the build proceeds.
+#[test]
+fn dead_owner_marker_is_reclaimed_when_no_cargo_lock_is_held() -> Result<()> {
+    let temporary = tempdir()?;
+    let target = support::utf8_path(temporary.path().join("target"))?;
+    let snapshot = support::utf8_path(temporary.path().join("private-run"))?;
+    leave_dead_owner_marker(&target)?;
+
+    let (runner_reached, message) = build_reaching_runner(&target, &snapshot)?;
+
+    ensure!(
+        runner_reached,
+        "the build should proceed past a reclaimed marker: {message}"
+    );
+    ensure!(
+        message.contains("runner reached"),
+        "unexpected error: {message}"
+    );
+    ensure!(
+        !support::path_exists(&target.join(MARKER_FILE))?,
+        "the reclaimed marker should be gone after the build settles"
+    );
+    Ok(())
+}
+
+/// A Cargo that outlived its owner still holds its build lock, so the marker
+/// stays and the refusal names the lock.
+#[test]
+fn marker_is_kept_while_a_cargo_build_lock_is_held() -> Result<()> {
+    use fs4::FileExt;
+    let temporary = tempdir()?;
+    let target = support::utf8_path(temporary.path().join("target"))?;
+    let snapshot = support::utf8_path(temporary.path().join("private-run"))?;
+    leave_dead_owner_marker(&target)?;
+    let profile = target.join("wasm32-unknown-unknown/release");
+    support::create_directory_all(&profile)?;
+    let held = Dir::open_ambient_dir(&profile, ambient_authority())?
+        .open_with(
+            ".cargo-lock",
+            OpenOptions::new().read(true).write(true).create(true),
+        )?
+        .into_std();
+    FileExt::lock(&held)?;
+
+    let (runner_reached, message) = build_reaching_runner(&target, &snapshot)?;
+
+    ensure!(
+        !runner_reached,
+        "the runner must not start beside a live Cargo"
+    );
+    ensure!(
+        message.contains("wasm32-unknown-unknown/release/.cargo-lock"),
+        "the refusal should name the held lock: {message}"
+    );
+    ensure!(
+        support::path_exists(&target.join(MARKER_FILE))?,
+        "the marker must stay while a writer may live"
+    );
+    drop(held);
     Ok(())
 }
 
