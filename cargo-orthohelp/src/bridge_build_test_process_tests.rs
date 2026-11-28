@@ -71,28 +71,39 @@ fn a_stuck_probe_is_killed_and_the_wait_named_when_the_budget_runs_out() -> Resu
         started.elapsed() < Duration::from_secs(20),
         "the stuck probe should stop at the budget, not the sleep"
     );
+    let child = probe
+        .0
+        .as_mut()
+        .ok_or_else(|| anyhow::anyhow!("the probe handle should still be held"))?;
+    ensure!(
+        child.try_wait()?.is_some(),
+        "timeout cleanup should have killed and reaped the stuck probe"
+    );
     Ok(())
 }
 
 #[test]
 fn waits_in_one_test_share_a_single_budget() -> Result<()> {
-    let budget = ProbeBudget::of(Duration::from_millis(300));
+    let budget = ProbeBudget::of(Duration::from_secs(2));
     let mut first = ProbeProcess::spawn(&mut stays_alive())?;
-    let started = Instant::now();
     let first_result = first.wait_until(&budget, "the first file", || Ok(false));
     ensure!(
         first_result.is_err(),
         "the first wait should exhaust the budget"
     );
     let second = ProbeProcess::spawn(&mut stays_alive())?;
+    let second_started = Instant::now();
     let second_result = second.wait(&budget);
     ensure!(
         second_result.is_err(),
         "the second wait inherits the spent budget"
     );
+    // A fresh 2 s budget would hold the second wait for about 2 s; the spent
+    // one ends it at once, with a wide margin for a loaded host.
     ensure!(
-        started.elapsed() < Duration::from_secs(20),
-        "the second wait must not start a fresh budget"
+        second_started.elapsed() < Duration::from_secs(1),
+        "the second wait must not start a fresh budget: {:?}",
+        second_started.elapsed()
     );
     Ok(())
 }
