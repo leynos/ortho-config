@@ -291,15 +291,9 @@ restart.
 
 For the production bridge, a build or snapshot error that cannot confirm the
 Cargo writer's lifetime also retains a fail-closed marker. A later invocation
-removes it only on positive evidence that the writer is gone: it holds the
-OS-level build lock, which the kernel releases when the owner dies, and no
-Cargo build lock (`.cargo-lock` in the target directory or one or two levels
-below it) is held, which Cargo keeps for as long as it builds. A held or
-unprobeable Cargo lock keeps the marker and names the lock in the refusal. The
-evidence does not reach a `rustc` that outlives a killed Cargo, which finishes
-its current unit and is covered by Cargo's own fingerprinting on the next
-build. The bridge helper may not terminate unrelated processes or restart
-shared cache services.
+must not remove it automatically. Recovery requires confirming that the bridge
+Cargo and compiler processes have exited before removing the marker. The bridge
+helper may not terminate unrelated processes or restart shared cache services.
 
 ## Timeout policy and validation status
 

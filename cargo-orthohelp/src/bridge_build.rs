@@ -16,8 +16,6 @@ mod outputs_tests;
 mod process;
 #[path = "bridge_build_protocol.rs"]
 mod protocol;
-#[path = "bridge_build_recovery.rs"]
-mod recovery;
 #[path = "bridge_build_snapshot.rs"]
 mod snapshot;
 #[path = "bridge_build_telemetry.rs"]
@@ -115,7 +113,7 @@ fn build_and_snapshot_with(
         binary_name,
     };
     let ownership = BuildOwnership::acquire(target.directory)?;
-    recover_stale_marker(&ownership.directory, target.directory)?;
+    refuse_stale_marker(&ownership.directory, target.directory)?;
     Dir::create_ambient_dir_all(snapshot_directory, ambient_authority())
         .map_err(|error| io_error(snapshot_directory, error))?;
     let snapshot = open_directory(snapshot_directory)?;
@@ -291,39 +289,19 @@ fn open_directory(path: &Utf8Path) -> Result<Dir, OrthohelpError> {
     Dir::open_ambient_dir(path, ambient_authority()).map_err(|error| io_error(path, error))
 }
 
-/// Reclaim a target left by an interrupted owner, or refuse while a writer may live.
-///
-/// The caller holds the build lock, and the kernel releases that lock when its
-/// owner dies, so a marker found here belongs to an owner that is gone. That
-/// does not show that the Cargo the owner started is gone too, so the marker is
-/// removed only when no Cargo build lock in the target is held. A held lock, or
-/// a lock that could not be probed, keeps the refusal and names the lock.
-fn recover_stale_marker(
-    directory: &Dir,
-    target_directory: &Utf8Path,
-) -> Result<(), OrthohelpError> {
-    let marker_path = target_directory.join(MARKER_FILE);
+/// Refuse to reuse a target carrying evidence of an interrupted prior owner.
+fn refuse_stale_marker(directory: &Dir, target_directory: &Utf8Path) -> Result<(), OrthohelpError> {
     match directory.symlink_metadata(MARKER_FILE) {
-        Ok(_) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(io_error(&marker_path, error)),
+        Ok(_) => {
+            telemetry::stale_marker_rejected();
+            Err(message_error(&format!(
+                "bridge target requires owner recovery after an interrupted build: {}; confirm no Cargo or rustc process still uses the target directory, then remove the marker and rerun",
+                target_directory.join(MARKER_FILE)
+            )))
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(io_error(&target_directory.join(MARKER_FILE), error)),
     }
-    let held =
-        recovery::held_cargo_lock(directory).map_err(|error| io_error(target_directory, error))?;
-    if let Some(lock) = held {
-        telemetry::stale_marker_rejected();
-        return Err(message_error(&format!(
-            "bridge target requires owner recovery after an interrupted build: {marker_path}; \
-             Cargo's build lock {} is still held, so a Cargo or rustc process may still use the \
-             target directory; wait for it to finish or stop it, then rerun",
-            target_directory.join(lock)
-        )));
-    }
-    directory
-        .remove_file(MARKER_FILE)
-        .map_err(|error| io_error(&marker_path, error))?;
-    telemetry::stale_marker_reclaimed();
-    Ok(())
 }
 
 /// Try to remove a recovery marker without replacing the primary build error.
