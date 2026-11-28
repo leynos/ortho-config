@@ -19,7 +19,7 @@ mod stream;
 
 use stream::fixture_cargo_stream;
 
-pub(super) use process::ProbeProcess;
+pub(super) use process::{ProbeBudget, ProbeProcess};
 
 const PROBE_TARGET: &str = "ORTHOHELP_BRIDGE_PROBE_TARGET";
 const PROBE_OWNER: &str = "ORTHOHELP_BRIDGE_PROBE_OWNER";
@@ -288,8 +288,12 @@ fn confirm_other_process_holds_lock(target: &Utf8Path) -> Result<()> {
 ///
 /// Readiness, not a clock: the wait ends when the file appears, and fails at
 /// once, naming the exit status, if the probe exits without publishing it.
-pub(super) fn wait_for_probe_file(probe: &mut ProbeProcess, path: &Utf8Path) -> Result<()> {
-    probe.wait_until(&format!("publishing {path}"), || path_exists(path))
+pub(super) fn wait_for_probe_file(
+    probe: &mut ProbeProcess,
+    budget: &ProbeBudget,
+    path: &Utf8Path,
+) -> Result<()> {
+    probe.wait_until(budget, &format!("publishing {path}"), || path_exists(path))
 }
 
 /// Wait in a probe for the parent to publish `path`.

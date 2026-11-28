@@ -7,13 +7,38 @@ use std::time::{Duration, Instant};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
-/// Backstop for a probe that neither publishes nor exits.
+/// One backstop shared by every wait in a test.
 ///
 /// It is not a performance bound: a healthy probe on a loaded host is still
 /// compiling or queueing well inside it. It exists so a hung probe is named,
 /// killed and reaped, with the wait that stalled, before the runner's 600 s
-/// default test allowance ends the test without saying why.
-const PROBE_BACKSTOP: Duration = Duration::from_secs(240);
+/// default test allowance ends the test without saying why. One budget covers
+/// all the sequential waits of a test, so they cannot stack past it.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::bridge::bridge_build::tests) struct ProbeBudget {
+    deadline: Instant,
+    total: Duration,
+}
+
+impl ProbeBudget {
+    /// The backstop for a whole test: 240 s, leaving 360 s of the 600 s
+    /// default allowance for cleanup and reporting.
+    pub(in crate::bridge::bridge_build::tests) fn standard() -> Self {
+        Self::of(Duration::from_secs(240))
+    }
+
+    /// A budget of `total`, counted from now.
+    pub(in crate::bridge::bridge_build::tests) fn of(total: Duration) -> Self {
+        Self {
+            deadline: Instant::now() + total,
+            total,
+        }
+    }
+
+    fn expired(&self) -> bool {
+        Instant::now() >= self.deadline
+    }
+}
 
 pub(in crate::bridge::bridge_build::tests) struct ProbeProcess(Option<Child>);
 
@@ -26,10 +51,11 @@ impl ProbeProcess {
     ///
     /// Readiness is the probe publishing what the caller waits for, so a slow
     /// start under load is not a failure, while a probe that dies before it is
-    /// ready is reported with its exit status. [`PROBE_BACKSTOP`] only names and
-    /// stops a probe that hangs, ahead of the runner's own timeout.
+    /// ready is reported with its exit status. `budget` only names and stops a
+    /// probe that hangs.
     pub(in crate::bridge::bridge_build::tests) fn wait_until(
         &mut self,
+        budget: &ProbeBudget,
         what: &str,
         mut ready: impl FnMut() -> Result<bool>,
     ) -> Result<()> {
@@ -37,7 +63,6 @@ impl ProbeProcess {
             .0
             .as_mut()
             .context("controlled probe process was already reaped")?;
-        let backstop = Instant::now() + PROBE_BACKSTOP;
         loop {
             if ready()? {
                 return Ok(());
@@ -50,22 +75,26 @@ impl ProbeProcess {
                 ensure!(ready()?, "probe process exited with {status} before {what}");
                 return Ok(());
             }
-            if Instant::now() >= backstop {
+            if budget.expired() {
                 stop_hung_probe(child);
                 anyhow::bail!(
-                    "probe process was still running, without {what}, after {PROBE_BACKSTOP:?}"
+                    "probe process was still running, without {what}, when the test's {:?} probe budget ran out",
+                    budget.total
                 );
             }
             thread::sleep(POLL_INTERVAL);
         }
     }
 
-    pub(in crate::bridge::bridge_build::tests) fn wait(mut self) -> Result<()> {
+    pub(in crate::bridge::bridge_build::tests) fn wait(
+        mut self,
+        budget: &ProbeBudget,
+    ) -> Result<()> {
         let mut child = self
             .0
             .take()
             .context("controlled probe process was already reaped")?;
-        wait_for_success(&mut child)
+        wait_for_success(&mut child, budget)
     }
 }
 
@@ -80,22 +109,24 @@ impl Drop for ProbeProcess {
 
 /// Wait for the probe to exit, however long a loaded host takes to schedule it.
 ///
-/// Only [`PROBE_BACKSTOP`] bounds the wait: a cap short enough to be a useful
+/// Only the shared budget bounds the wait: a cap short enough to be a useful
 /// test bound is shorter than a probe's start-up under compile-admission load,
 /// and failed sound code. A probe that dies is reported at once by its exit
-/// status; one that hangs is named, killed and reaped at the backstop.
-fn wait_for_success(child: &mut Child) -> Result<()> {
-    let backstop = Instant::now() + PROBE_BACKSTOP;
+/// status; one that hangs is named, killed and reaped when the budget runs out.
+fn wait_for_success(child: &mut Child, budget: &ProbeBudget) -> Result<()> {
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
                 ensure!(status.success(), "probe process exited with {status}");
                 return Ok(());
             }
-            Ok(None) if Instant::now() < backstop => thread::sleep(POLL_INTERVAL),
+            Ok(None) if !budget.expired() => thread::sleep(POLL_INTERVAL),
             Ok(None) => {
                 stop_hung_probe(child);
-                anyhow::bail!("probe process had not exited after {PROBE_BACKSTOP:?}");
+                anyhow::bail!(
+                    "probe process had not exited when the test's {:?} probe budget ran out",
+                    budget.total
+                );
             }
             Err(error) => {
                 stop_hung_probe(child);
@@ -105,7 +136,7 @@ fn wait_for_success(child: &mut Child) -> Result<()> {
     }
 }
 
-/// Kill a probe that outlived its backstop and reap it before reporting.
+/// Kill a probe that outlived its budget and reap it before reporting.
 fn stop_hung_probe(child: &mut Child) {
     kill_probe(child);
     reap_after_kill(child);
@@ -139,3 +170,7 @@ fn kill_probe(child: &mut Child) {
         tracing::warn!(error = %error, "failed to terminate controlled test probe");
     }
 }
+
+#[cfg(test)]
+#[path = "bridge_build_test_process_tests.rs"]
+mod tests;
