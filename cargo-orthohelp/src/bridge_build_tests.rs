@@ -137,21 +137,26 @@ fn separate_processes_snapshot_same_named_artifacts_privately() -> Result<()> {
     for path in [&target, &coordination, &snapshot_a, &snapshot_b] {
         support::create_directory_all(path)?;
     }
+    let budget = support::ProbeBudget::standard();
     let mut first = support::owner_process("A", &target, &coordination, &snapshot_a)?;
-    let first_child = support::ProbeProcess::spawn(&mut first)?;
+    let mut first_child = support::ProbeProcess::spawn(&mut first)?;
     let release_first_owner = support::release_owner_on_drop(&coordination);
-    support::wait_for_file(&coordination.join("started-A"))?;
+    support::wait_for_probe_file(&mut first_child, &budget, &coordination.join("started-A"))?;
 
     let mut second = support::owner_process("B", &target, &coordination, &snapshot_b)?;
-    let second_child = support::ProbeProcess::spawn(&mut second)?;
-    support::wait_for_file(&coordination.join("attempted-B"))?;
+    let mut second_child = support::ProbeProcess::spawn(&mut second)?;
+    support::wait_for_probe_file(
+        &mut second_child,
+        &budget,
+        &coordination.join("attempted-B"),
+    )?;
     thread::sleep(Duration::from_millis(250));
     let started_while_locked = support::path_exists(&coordination.join("started-B"))?;
     support::write_bytes(&coordination.join("release-A"), b"release")?;
     drop(release_first_owner);
 
-    let first_result = first_child.wait();
-    let second_result = second_child.wait();
+    let first_result = first_child.wait(&budget);
+    let second_result = second_child.wait(&budget);
     first_result?;
     second_result?;
     ensure!(

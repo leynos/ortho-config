@@ -295,8 +295,8 @@ fn refuse_stale_marker(directory: &Dir, target_directory: &Utf8Path) -> Result<(
         Ok(_) => {
             telemetry::stale_marker_rejected();
             Err(message_error(&format!(
-                "bridge target requires owner recovery after an interrupted build: {}; confirm no Cargo or rustc process still uses the target directory, then remove the marker and rerun",
-                target_directory.join(MARKER_FILE)
+                "bridge target requires owner recovery after an interrupted build. To clear it: first confirm that the interrupted build's cargo, its compilers and any other processes it started have all stopped (check the whole process list, for example `ps -ef | grep -E 'cargo|rustc'`, not only processes whose working directory is {target_directory}); if you cannot confirm that, leave the marker in place and wait; otherwise delete only the file {marker} and rerun",
+                marker = target_directory.join(MARKER_FILE)
             )))
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
