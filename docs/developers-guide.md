@@ -516,18 +516,23 @@ binaries it lists once, through
 `cargo test --locked $WARMUP_FEATURES --no-fail-fast` (`--all-features` by
 default; `WARMUP_FEATURES` overrides it, as a coverage leg does below and as a
 caller or the environment can), before the timed run. The lists cover the
-trybuild, documentation-workspace and BDD binaries; the cargo-orthohelp bridge
-binaries (`golden_tests`, `cli_dispatch` and the agent-context ones) are not in
-them (issue 759), and `ortho_l10n --test boundary` has a step of its own,
-described below. Two targets share two lists, and two entry points call them:
+trybuild, documentation-workspace and BDD binaries, and `golden_tests` for the
+cargo-orthohelp bridge. Every bridge binary (`golden_tests`, `cli_dispatch`,
+`documented_command` and the agent-context ones) builds its generated crate in
+the one shared `target/orthohelp` directory, so running `golden_tests` fills
+the dependency compile for all of them (measured: 49 s cold, 5 s warm; the
+others add 1 to 16 s on a warm directory). `ortho_l10n --test boundary` has a
+step of its own, described below. Two targets share two lists, and two entry
+points call them:
 
 - `make test` depends on `test-warmup`, which runs `NESTED_WARM_TESTS`: the
   binaries whose cold nested build is the most expensive and whose warm run is
-  short (`boolean_cli_trybuild`, `compile_fail`, `evidence_trybuild`, and the
-  two `compile_time` binaries). By default a contributor's gate warms them
-  under the gate's own compiler flags; a `WARMUP_ENV` inherited from the
-  environment or given on the command line changes the warm-up's flags without
-  changing the workspace run's, so do not set it for `make test`.
+  short (`boolean_cli_trybuild`, `compile_fail`, `evidence_trybuild`, the two
+  `compile_time` binaries, and the cargo-orthohelp `golden_tests`). By default
+  a contributor's gate warms them under the gate's own compiler flags; a
+  `WARMUP_ENV` inherited from the environment or given on the command line
+  changes the warm-up's flags without changing the workspace run's, so do not
+  set it for `make test`.
 - The `nested-cargo-builds` setup script in `.config/nextest.toml` runs
   `make test-warmup-full WARMUP_ENV=`, which adds `NESTED_WARM_TESTS_HEAVY`,
   before nextest starts any test whose binary the `[[profile.default.scripts]]`
@@ -561,11 +566,14 @@ s `global-timeout`, which covers setup and tests together and sits inside the
 added to the run, so the budget is not raised. The filter must name every
 binary that includes a shared nested-build module, so a new trybuild,
 documentation-workspace or BDD binary that builds a nested crate belongs in a
-Makefile list and in the filter. The cargo-orthohelp bridge binaries are the
-known exception until #759 is finished. Two limits of the feature selection: a
-local `cargo nextest run` with default features warms with `--all-features`
-unless `WARMUP_FEATURES` is set to match it, and make reads the variable from
-the environment, so a stray value there changes `make test`'s warm-up without
+Makefile list and in the filter. A new cargo-orthohelp bridge binary needs no
+list entry of its own, since `golden_tests` warms the shared bridge target, but
+it belongs in both the `orthohelp_cache` override filter and the
+`nested-cargo-builds` script filter, so that a nextest run selecting only that
+binary still triggers the warm-up. Two limits of the feature selection: a local
+`cargo nextest run` with default features warms with `--all-features` unless
+`WARMUP_FEATURES` is set to match it, and make reads the variable from the
+environment, so a stray value there changes `make test`'s warm-up without
 changing its workspace run. Unset it.
 
 `ortho_l10n --test boundary` is in neither list. Its timed body was the nested

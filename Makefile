@@ -242,8 +242,12 @@ test: check-build-tools python-test-deps test-warmup boundary-prepare ## Run tes
 # the cargo-orthohelp scenarios) or whose cold build is a few seconds;
 # nextest's setup script adds them, because nextest terminates a test at its
 # own allowance. These lists cover the trybuild, documentation-workspace and
-# BDD binaries only; the cargo-orthohelp bridge binaries (`golden_tests`,
-# `cli_dispatch` and the agent-context ones) are in neither (#759).
+# BDD binaries, plus `golden_tests` for the cargo-orthohelp bridge: every
+# bridge binary (`golden_tests`, `cli_dispatch`, `documented_command` and the
+# agent-context ones) builds its generated bridge crate in the one shared
+# `target/orthohelp` directory, so running the first of them fills the
+# dependency compile for all (cold 49 s, then 5 s warm; the others add 1 to 16 s
+# on a warm directory).
 # `ortho_l10n --test boundary` has its own step, `boundary-prepare`, below.
 #
 # `.config/nextest.toml` runs `test-warmup-full` as its setup script, so the
@@ -254,7 +258,7 @@ NESTED_WARM_TESTS = \
 	-p ortho_config --test boolean_cli_trybuild --test compile_fail \
 	-p ortho_config_macros --test evidence_trybuild \
 	-p ortho_config_test_helpers --test compile_time \
-	-p cargo-orthohelp --test compile_time
+	-p cargo-orthohelp --test compile_time --test golden_tests
 NESTED_WARM_TESTS_HEAVY = \
 	-p ortho_config \
 	--test crate_path_trybuild --test declarative_merge_trybuild \
