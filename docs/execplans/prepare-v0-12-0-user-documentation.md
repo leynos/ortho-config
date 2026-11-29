@@ -222,3 +222,9 @@ Hosted checks and review reconciliation remain pending.
 
 Revision note (2026-11-29). Recorded the audit findings, successful gates and
 the disposition of the file-count exception. The remaining work is PR delivery.
+
+Revision note (2026-11-29). The hosted completeness assessment identified two
+gaps. The historical v0.11.0 guide now distinguishes old JSON decoding from the
+renderer key present in generated agent context. The first-run scenario now
+uses three distinct values for the same port and checks both the
+environment-over-file and flag-over-environment outcomes.

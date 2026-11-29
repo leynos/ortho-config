@@ -3,11 +3,11 @@
 ## Who should read this
 
 Read this guide before upgrading an application or library from OrthoConfig
-v0.10.0 to v0.11.0. Applications that derive their configuration and read agent
-context need no code changes: every new capability is opt-in, and the wire
-contract stays additive.
+v0.10.0 to v0.11.0. An application that derives its configuration can continue
+to load it the same way. Review any integration code and generated metadata
+tests listed below.
 
-Two areas deserve a review before release:
+Review these areas before release:
 
 - Rust code that builds documentation IR or an `AgentCommand` with a struct
   literal must name the new `renderer` field;
@@ -16,9 +16,9 @@ Two areas deserve a review before release:
 - authors who want to describe how a command renders can now adopt a
   `renderer(...)` declaration.
 
-JSON consumers need no change, and neither do Fluent catalogues. The
-documentation IR version stays at 2.0, because the new field is optional and
-omitted when undeclared.
+Readers of older JSON can continue to decode it. Snapshots and validators that
+expect an exact set of keys should account for the `renderer` key in generated
+agent context. Existing Fluent catalogues work with the upgraded application.
 
 ## Impact at a glance
 
@@ -121,20 +121,21 @@ output supported, machine output not. Use it for a command that declares
 nothing. If your code already declares renderer metadata, project that
 declaration instead.
 
-## 4. The wire contract is unchanged
+## 4. Review generated renderer metadata
 
 The field is `#[serde(default)]` on both the authoring IR and the agent-context
 wire. As a result:
 
-- JSON produced by v0.10.0 still decodes, and the `renderer` key is simply
-  absent;
-- documentation IR stays at 2.0, so consumers pinned to that version keep
-  decoding documents that carry the new field;
+- JSON produced by v0.10.0 still decodes without a `renderer` key;
+- v0.11.0 agent context always includes `renderer` for each command, even when
+  the application uses the default contract. Update snapshots and fixed-key
+  validators to accept the extra key;
+- documentation IR omits `renderer` when the command leaves it undeclared;
 - unknown policy tokens still normalize to `unknown` on the tolerant
   agent-context side, and still fail on the strict authoring side.
 
-This is a Rust source break only. Roadmap 13.1 tracks the constructor-based
-remedy that will remove it.
+Agent context stays at schema version 1 and documentation IR stays at 2.0.
+Roadmap 13.1 tracks a constructor-based remedy for the Rust source break.
 
 ## 5. Optionally declare how a command renders
 

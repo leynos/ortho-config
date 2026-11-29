@@ -160,19 +160,22 @@ port = 9000
 log_level = "debug"
 ```
 
-At deployment time, an environment variable can change the host without
-rewriting the file. For a one-off run, a CLI option can change the port again:
+At deployment time, `ACME_PORT` can change the port without rewriting the file.
+For a one-off run, use `--port` to override that environment value:
 
 <!-- tested-example: guide-file-run -->
 ```console
-$ ACME_HOST=api.internal cargo run -- --port 3000
-host=api.internal port=3000 log_level=debug
+$ ACME_PORT=7000 cargo run
+host=0.0.0.0 port=7000 log_level=debug
+$ ACME_PORT=7000 cargo run -- --port 3000
+host=0.0.0.0 port=3000 log_level=debug
 ```
 
-The result shows all three surfaces working together: `log_level` comes from
-TOML, `ACME_HOST` supplies `host`, and `--port` wins for `port`. The command
-uses POSIX shell syntax; in PowerShell, set `$env:ACME_HOST = "api.internal"`
-before running the same Cargo command.
+Both runs read `host` and `log_level` from the file. The first takes port
+`7000` from the environment instead of `9000` from the file. The second takes
+port `3000` from the flag. For these commands in PowerShell, set
+`$env:ACME_PORT = "7000"` and run the two Cargo commands without the leading
+assignment.
 
 ### Where files are found
 

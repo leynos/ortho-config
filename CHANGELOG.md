@@ -225,13 +225,10 @@ _Applications upgrading from v0.11.0 can follow the
   assembles these documents by struct literal must name `renderer: None`;
   `AgentCommand` consumers must supply `renderer: RendererContract::default()`,
   because the type does not implement `Default`. The field is
-  `#[serde(default)]`, so the wire contract stays additive: JSON without
-  `renderer` still deserializes, wire version 1 and documentation IR 2.0 are
-  unchanged, and no existing field changed shape, spelling, ordering, or
-  null-versus-omission rule. Applications that only derive their configuration
-  and read agent context need no change. This is a Rust source break, not a
-  JSON compatibility break; see the
-  [v0.11.0 migration guide](docs/v0-11-0-migration-guide.md) for the exact
+  `#[serde(default)]`, so JSON without `renderer` still deserializes. Generated
+  agent commands always include the key, so update exact-output snapshots and
+  fixed-key validators. Documentation IR omits the field when undeclared. See
+  the [v0.11.0 migration guide](docs/v0-11-0-migration-guide.md) for the source
   edits and roadmap 13.1 for the constructor-based remedy.
 
 ### Removed (test helpers)
