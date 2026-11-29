@@ -1940,16 +1940,22 @@ stopping and reporting.
          unpublished additive macro since #589. Owner: the release process — a
          version bump publishes both crates in lockstep — and, separately,
          issue #761 for making the check meaningful between releases.
-      2. **A quieter host.** Standalone `make test` and `make boundary` need
-         nested Cargo builds to finish inside main's own 900 s and 440 s
-         deadlines. Compile admission has held all four slots with queues of
-         100-640 for two days, and every local failure is a deadline. The
-         structural remedy — warming every test-time nested build before the
-         run and keeping those fixtures in the workspace graph — is recorded as
-         issues #759 and #760; until then this needs a host whose admission is
-         not saturated.
-      This item stays unchecked until one of those conditions changes; the
-      logs under `/tmp` are the evidence.
+      2. **A quieter host — resolved.** Standalone `make test` and
+         `make boundary` needed nested Cargo builds to finish inside main's
+         own deadlines while compile admission held all four slots with queues
+         of 100-640. Main then landed the structural remedy this branch had
+         filed as #759 and #760: #771 warms the workspace test targets before
+         `make test`, #772 prepares the boundary fixtures, #774 warms the
+         bridge target and #775 removes a fixed delay. On the Round-51 replay
+         both targets passed under continued saturation — `make test` at 135
+         binaries and 128 Python tests with no failures, `make boundary` at 72
+         passed and 0 failed — after the bridge target was warmed once outside
+         the timed harness. The warmup's own golden-test stage can still lose
+         its 480 s child deadline to a 205-deep queue, as the first attempt
+         did; the remedy is to run it again, not to widen the deadline.
+      This item stays unchecked while publication verification (#761) remains
+      outside this branch's authority; the logs under `/tmp` and hosted run
+      `46236589852` are the evidence.
 
 - [x] (2026-11-21) Round-22 conflict dispositions. Five paths conflicted, and
       every one was resolved by preserving both sides' intent rather than by
@@ -2526,7 +2532,7 @@ enumerates the matrix, names the override identifiers, and documents the
 display-only and missing-input behaviour; the developers' guide owns the gate's
 troubleshooting procedure and its variant-intake steps; the roadmap keeps
 11.2.1 unchecked until the final candidate carries a full certificate, with its
-finding and validation notes; and ADR-0027 records the mechanism.
+finding and validation notes; and ADR-0028 records the mechanism.
 
 The gate is not claimed to have reached its final shape. Twelve whole-plan
 assessment rounds have each removed a way for the count to describe a build the
