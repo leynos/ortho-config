@@ -740,10 +740,12 @@ workarounds consumers can remove. See RFC 0005 C1 and its acceptance matrix.
     typecheck`, `make lint`, `make markdownlint`, `make nixie`, `make
     test-workflow-contracts`, `make test` (135 binaries and 128 Python tests,
     no failures) and standalone `make boundary` (72 passed, 0 failed), with
-    every pull-request CI job green. Only `Publish dry run` cannot pass until
-    the next release bumps the version and publishes the library and macro
-    crate together (#761). Recheck this box once the dispatch dry runs pass on
-    the release that closes #761.
+    every pull-request CI job green. Only `Publish dry run` is outstanding: the
+    packaged 0.11.0 library is verified against the published 0.11.0 macro
+    crate while the tree carries the unpublished derive from #589, and #761
+    records both that mismatch and a verification-workflow change that could
+    restore the step before a release. Recheck this box once both dispatch dry
+    runs pass, on that change or on the next coordinated release.
   - [x] Add Fluent strings for `NoEquals`, `ValueValidation`, `TooManyValues`,
     `TooFewValues`, `WrongNumberOfValues`, `ArgumentConflict`,
     `InvalidUtf8`, `Io`, and `Format` (alongside the four existing

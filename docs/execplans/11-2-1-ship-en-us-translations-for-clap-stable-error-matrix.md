@@ -2123,11 +2123,11 @@ fails three independent checks. A duplicated case line remains undetectable by
 construction; the production matrix, the reviewed constant, and the publication
 gate are what bound the enumeration.
 
-The gate uses `cargo metadata --locked --offline` with the workspace's default
-feature resolution and every target platform. `clap` and `clap_builder` are
-unconditional dependencies, so a wider graph cannot hide the facade edge, and a
-`cfg`-conditional declaration in the resolved source fails closed rather than
-narrowing the count.
+The gate uses `cargo metadata --locked --offline --filter-platform host-tuple`
+with the workspace's default feature resolution and the host target platform.
+`clap` and `clap_builder` are unconditional dependencies, so a wider graph
+cannot hide the facade edge, and a `cfg`-conditional declaration in the
+resolved source fails closed rather than narrowing the count.
 
 `cargo fmt` here is rustfmt's own `cargo-fmt` 1.10.0, which rejects
 `--workspace`; `make check-fmt` uses `--all`, so use `--all` in ad-hoc runs.
@@ -2559,18 +2559,29 @@ now reviews at 10.0 and the delta against `origin/main` reports no issues in
 the checked changes. No CodeScene issue is outstanding.
 
 The standalone `make boundary` acceptance item is closed on this branch. The
-target has a green local run on each repaired tree, most recently 44 passed, 0
-failed and 10 ignored in 31.70 s in the Round-20 certificate, after two earlier
-attempts were load-blocked under compile-admission saturation (35 passed, 9
-failed, 10 ignored in 905.20 s, then 34 passed, 10 failed, 10 ignored in 907.83
-s), every one of those failures an allowance kill with no assertion or rustc
-diagnostic. The dispatch-only `Publish dry run` is red on the code head, and
-that red is release ordering inherited from main rather than a defect in this
-change. The code head carrying the 2026-11-20 repairs, `09a82c4e`, carries the
-full local gate certificate and is green on every job of the pull-request lane,
-including CodeScene and Gecko. On `6d421d5f`, run `43796595772` completed with
-step 38 green on Linux and step 37 on Windows, because that head predates
-main's #661; `ef46b48d` then made `cargo-orthohelp` import
+target has a green local run on each repaired tree, most recently 72 passed, 0
+failed and 11 ignored in the Round-51 certificate, superseding the Round-20
+result of 44 passed, 0 failed and 10 ignored in 31.70 s. Two attempts before
+that were load-blocked under compile-admission saturation (35 passed, 9 failed,
+10 ignored in 905.20 s, then 34 passed, 10 failed, 10 ignored in 907.83 s),
+every one of those failures an allowance kill with no assertion or rustc
+diagnostic. The dispatch-only `Publish dry run` remains red between releases.
+The current failure is `E0432` for `ortho_config_macros::RequiredConfigSchema`:
+the packaged `ortho_config` 0.11.0 is verified against the published 0.11.0
+macro crate while the tree has carried the unpublished derive since
+[#589](https://github.com/leynos/ortho-config/pull/589). The dependency
+mismatch and a verification-workflow change that could make the step meaningful
+before a release are recorded in
+[#761](https://github.com/leynos/ortho-config/issues/761); closing that issue
+does not depend only on publishing new crates. The mismatch is release ordering
+inherited from main rather than a defect in this change. The code head carrying
+the 2026-11-20 repairs, `09a82c4e`, carries the full local gate certificate and
+is green on every job of the pull-request lane, including CodeScene and Gecko.
+
+An earlier instance of the same class is history: on `6d421d5f`, run
+`43796595772` completed with step 38 green on Linux and step 37 on Windows,
+because that head predates main's #661; `ef46b48d` then made `cargo-orthohelp`
+import
 `ortho_config::agent_context::{ExitClass, OutputContract, StdoutPurpose}`,
 which the published `ortho_config` 0.11.0 does not have. Every
 `cargo-orthohelp` file naming those types is byte-identical to `origin/main`,

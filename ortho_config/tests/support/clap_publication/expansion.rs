@@ -363,12 +363,12 @@ fn item_attributes(declaration: &Item) -> &[Attribute] {
 }
 
 /// Whether `path` names one of the compiler's own attributes.
-fn is_inert_attribute(path: &Path) -> bool {
+pub(super) fn is_inert_attribute(path: &Path) -> bool {
     sole_identifier(path).is_some_and(|name| INERT_ATTRIBUTES.contains(&name.as_str()))
 }
 
 /// Whether `path` names one of the compiler's own derives.
-fn is_inert_derive(path: &Path) -> bool {
+pub(super) fn is_inert_derive(path: &Path) -> bool {
     sole_identifier(path).is_some_and(|name| is_builtin_derive(&name))
 }
 

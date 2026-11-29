@@ -1,0 +1,68 @@
+//! Macro-transcription controls for the publication gate.
+//!
+//! These trees extend [`super::module_tree`] with the shapes a transcription
+//! can hide behind when its tokens are read rather than parsed: a qualified
+//! call that is not the prelude macro of its last segment, an identifier with
+//! a combining mark, and an attribute applied inside the expansion. Each is a
+//! committed tree beside a seventeen-variant decoy, which equals the reviewed
+//! total: a gate that ignored the transcription would count the decoy and
+//! accept, so the refusal control is non-vacuous. The accepted fixture keeps
+//! the compiler's own attributes working, so the refusal stays bounded.
+
+use anyhow::{Result, ensure};
+use rstest::rstest;
+
+use super::controls::{ensure_refusal, fixture_root, refusal};
+use super::source::count_error_kinds_under;
+
+/// Transcription shapes the macro audit must refuse, each for its own reason.
+#[rstest]
+// A qualified call such as `crate::provider::assert!` is not the prelude macro
+// of that name: the path can reach a local re-export whose expansion splices
+// an inventory the walk never reads.
+#[case::qualified_nested_macro(
+    "qualified_nested_macro",
+    "its expansion can declare items this walk cannot read"
+)]
+// The same qualification applied to an inert item-level name, whose exemption
+// only covers the prelude macro the file leaves unbound.
+#[case::qualified_inert_macro(
+    "qualified_inert_macro",
+    "its expansion can declare items this walk cannot read"
+)]
+// `q̇` is one Rust identifier; a reader that used `char::is_alphanumeric`
+// would drop the combining mark, omit the invocation, and accept the decoy.
+#[case::combining_identifier_macro(
+    "combining_identifier_macro",
+    "its expansion can declare items this walk cannot read"
+)]
+// An attribute applied inside a transcription can replace the annotated item
+// with items the source count never reads, exactly as one applied to parsed
+// source can.
+#[case::attribute_macro_transcription(
+    "attribute_macro_transcription",
+    "its expansion can declare items this walk cannot read"
+)]
+fn macro_transcription_is_refused(#[case] fixture: &str, #[case] expected: &str) -> Result<()> {
+    let root = fixture_root().join("module_tree").join(fixture);
+
+    let error = refusal(count_error_kinds_under(&root).map(|_| ()));
+    ensure_refusal(&error, expected)
+}
+
+/// A transcription may apply the compiler's own attributes.
+///
+/// `#[allow]` and `#[derive(Debug)]` are expansions the compiler implements
+/// itself, so accepting them keeps the transcription audit from becoming a
+/// blanket refusal of every attributed macro.
+#[test]
+fn transcription_builtin_attributes_are_accepted() -> Result<()> {
+    let root = fixture_root().join("module_tree/transcription_builtin_attribute");
+
+    let count = count_error_kinds_under(&root)?;
+    ensure!(
+        count == 3,
+        "the attributed-transcription fixture should count three variants, found {count}",
+    );
+    Ok(())
+}

@@ -32,6 +32,7 @@ use syn::{Item, ItemMacro, ItemMod};
 
 use super::imports::{CrateScope, Imports};
 use super::tokens::{identifier_name, invoked_macro_names, mentions_inventory, quote_path};
+use super::transcription_attrs::attributes_are_inert;
 
 /// Item-level macros that cannot declare anything the gate would count.
 ///
@@ -323,9 +324,15 @@ fn expands_without_inventory(
 /// that splice, and an unresolvable one fails the audit as it does inside a
 /// transcription.
 fn arguments_are_clean(arguments: &str, site: &CallSite, proven: &mut BTreeSet<String>) -> bool {
-    invoked_macro_names(arguments)
-        .iter()
-        .all(|nested| nested_is_clean(nested, site, proven))
+    attributes_are_inert(arguments, &may_bind(site))
+        && invoked_macro_names(arguments)
+            .iter()
+            .all(|nested| nested_is_clean(nested, site, proven))
+}
+
+/// Whether the call site's imports could have rebound a name.
+fn may_bind<'a>(site: &'a CallSite<'_>) -> impl Fn(&str) -> bool + 'a {
+    move |name| site.imports.may_bind(name, site.crate_scope)
 }
 
 /// Whether a transcription and everything it invokes stay clear of the name.
@@ -344,7 +351,7 @@ fn transcription_is_clean(
     site: &CallSite,
     proven: &mut BTreeSet<String>,
 ) -> bool {
-    if mentions_inventory(body) {
+    if mentions_inventory(body) || !attributes_are_inert(body, &may_bind(site)) {
         return false;
     }
     if !proven.insert(name.to_owned()) {

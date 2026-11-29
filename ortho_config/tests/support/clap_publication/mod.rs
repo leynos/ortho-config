@@ -11,6 +11,7 @@
 //! paths whose procedural expansion the walk cannot read, `imports` records the
 //! `use` bindings the item-macro audit has to resolve, `macros` holds the
 //! item-macro refusals, `tokens` reads the rendered token streams they inspect,
+//! `transcription_attrs` bounds the attributes a transcription applies,
 //! `symlinks` stages the trees that prove which symlinks the walk may ignore and
 //! which it must refuse, `module_tree` holds the committed trees that prove
 //! which module shapes the walk follows and which it refuses, and `files`
@@ -31,6 +32,7 @@ mod macros;
 mod reachability;
 mod source;
 mod tokens;
+mod transcription_attrs;
 mod use_tree;
 
 #[cfg(test)]
@@ -41,6 +43,9 @@ mod controls;
 
 #[cfg(test)]
 mod module_tree;
+
+#[cfg(test)]
+mod module_tree_macros;
 
 #[cfg(test)]
 mod properties;

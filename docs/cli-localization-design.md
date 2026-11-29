@@ -662,11 +662,13 @@ also the prior one, so the extractor adds `prior` and sets `conflict_kind` to
 single message blaming "another argument" would misdescribe a flag supplied
 twice.
 
-A Fluent pattern with an unbound variable does not format, so an override
-catalogue that omits one of these arguments resolves to no message and takes
-the §6.3 fallback to `clap`'s own text. That is the intended direction: a
-catalogue written against an earlier release degrades to a usable stock
-diagnostic rather than printing a half-formed sentence.
+A Fluent pattern that references a variable the caller does not supply does not
+format, so such an override resolves to no message and takes the §6.3 fallback
+to `clap`'s own text. Supplying arguments a pattern does not reference is
+harmless, so an override written against the earlier argument list, which uses
+only `$argument`, keeps formatting. The fallback exists for the former case: a
+catalogue that needs a variable this runtime does not provide degrades to a
+usable stock diagnostic rather than printing a half-formed sentence.
 
 ### 6.3 Observable fallback
 

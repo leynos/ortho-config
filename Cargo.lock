@@ -1533,6 +1533,7 @@ dependencies = [
  "ortho_config_test_helpers",
  "ortho_l10n",
  "pretty_assertions",
+ "proc-macro2",
  "process-wrap",
  "proptest",
  "rstest",
