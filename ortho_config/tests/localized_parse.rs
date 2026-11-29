@@ -363,3 +363,7 @@ fn missing_clap_error_translation_emits_warning_fields(fallback_localizer: Trans
 // within the repository's 400-line limit.
 #[path = "support/localized_parse_agreement.rs"]
 mod agreement;
+
+// Hidden-subcommand coverage follows the same arrangement.
+#[path = "support/localized_parse_hidden.rs"]
+mod hidden;

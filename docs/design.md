@@ -1070,11 +1070,18 @@ text and errors can be patched without rewriting parser wiring.
   missing subcommands to reuse the `clap-error-missing-subcommand` copy. It
   forwards context values such as the invalid argument, offending value, and
   available subcommands using keys like `argument`, `value`, `expected`,
-  `actual`, `subcommand`, and `valid_subcommands`. When `clap` omits these
-  details (for example, `DisplayHelpOnMissingArgumentOrSubcommand`), the
-  command is inspected to populate subcommand names. Display requests (`--help`/
-  `--version`) bypass localization. When a lookup fails, the original `clap`
-  message is preserved, ensuring the formatter is non-destructive. A companion
+  `actual`, `subcommand`, and `valid_subcommands`. A nonempty `clap`-supplied
+  `ValidSubcommand` list wins and is forwarded verbatim, so the translated
+  message agrees with the stock one, including any hidden names `clap` chose to
+  include. When `clap` omits these details (for example,
+  `DisplayHelpOnMissingArgumentOrSubcommand` or a `FromArgMatches` conversion
+  error), the command is inspected to populate subcommand names, and that
+  fallback lists only direct children whose `Command::is_hide_set` is false:
+  stock help never shows a hidden command, so a fallback message must not
+  introduce one. An empty visible set omits the placeholder and the formatter
+  falls back to the original error. Display requests (`--help`/ `--version`)
+  bypass localization. When a lookup fails, the original `clap` message is
+  preserved, ensuring the formatter is non-destructive. A companion
   `clap_error_formatter` closure wraps a shared `Arc<dyn Localizer>` so command
   builders can reuse the formatter without cloning localizer internals;
   `localize_clap_error` remains as a convenience when the command is

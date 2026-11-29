@@ -1574,6 +1574,20 @@ command available, while `FromArgMatches::from_arg_matches` errors must be
 enriched with `with_cmd(&command)` so missing-subcommand translations retain
 `valid_subcommands`.
 
+`localization_args` fills `valid_subcommands` in this precedence order. A
+nonempty `ContextKind::ValidSubcommand` value on the error wins and is
+forwarded verbatim, preserving parity with the stock `clap` rendering that
+consumes the same context; the formatter does not sanitize it, and `clap`'s
+parser supplies every declared subcommand name there, hidden ones included.
+Otherwise the fallback lists the direct subcommands of the supplied command, in
+declaration order, filtering out any child whose `Command::is_hide_set` is
+true. It does not recurse and does not expand aliases. When the visible set is
+empty the key is omitted, the shipped catalogue fails to format the
+placeholder, and the formatter returns the original `clap` error. The filter
+therefore governs only errors where `clap` supplies no context, notably the
+`FromArgMatches` conversion path, where the derive raises a raw
+`MissingSubcommand` error.
+
 Compile-time coverage for this API belongs in `trybuild` pass/fail cases that
 exercise the public trait bound (`LocalizedParse: clap::Parser`). Fluent-unsafe
 command identifiers are still a documented runtime panic contract owned by

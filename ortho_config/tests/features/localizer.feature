@@ -48,6 +48,12 @@ Feature: Localizer trait
     When I parse a demo command missing an argument
     Then the localized text matches the baseline clap output
 
+  Scenario: Hidden subcommands are omitted from the localized missing-subcommand message
+    Given a subcommand-echo localizer
+    When I localize a conversion-path error for a hidden subcommand tree
+    Then the first line of the localized text contains greet
+    And the first line of the localized text omits internal
+
   Scenario: Help text resolves through derive-generated identifiers
     Given a derived configuration struct with a localization catalogue
     When the command line is parsed with a Fluent localizer

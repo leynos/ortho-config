@@ -153,8 +153,16 @@ fn message_id(kind: ErrorKind) -> String {
 
 /// Copies supported `clap` context into the placeholder keys used by error catalogues.
 ///
-/// If `clap` does not supply valid subcommands, command metadata supplies that list
-/// when available; an empty list is omitted so a translation can use its own fallback.
+/// `valid_subcommands` follows a fixed precedence. A nonempty
+/// [`ContextKind::ValidSubcommand`] value supplied by `clap` wins and is
+/// forwarded verbatim, which keeps the localized diagnostic in parity with the
+/// stock `clap` rendering that uses the same context. That context is not
+/// sanitized here. When `clap` supplies no usable value (absent, empty, or an
+/// unsupported value kind), the command tree's visible direct subcommands are
+/// used instead, excluding hidden commands because stock help omits them. When
+/// neither source yields a name the key is omitted, leaving the catalogue to
+/// report a missing placeholder, so the formatter falls back to the original
+/// `clap` error.
 fn localization_args(
     error: &ClapError,
     command: Option<&ClapCommand>,
@@ -190,17 +198,26 @@ fn localization_args(
     if !args.contains_key("valid_subcommands")
         && let Some(cmd) = command
     {
-        let names: Vec<String> = cmd
-            .get_subcommands()
-            .map(clap::Command::get_name)
-            .map(str::to_owned)
-            .collect();
+        let names = visible_subcommand_names(cmd);
         if !names.is_empty() {
             args.insert("valid_subcommands", names.join(", ").into());
         }
     }
 
     args
+}
+
+/// Collects the primary names of direct children that are not hidden.
+///
+/// The list preserves `clap`'s declaration order, ignores aliases, and does not
+/// recurse, mirroring what a help listing at this command level would show.
+fn visible_subcommand_names(command: &ClapCommand) -> Vec<String> {
+    command
+        .get_subcommands()
+        .filter(|subcommand| !subcommand.is_hide_set())
+        .map(ClapCommand::get_name)
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Adds one non-empty context value, leaving absent and unsupported values out of the map.
