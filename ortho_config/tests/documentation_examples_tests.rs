@@ -37,6 +37,8 @@ const EXPECTED_EXAMPLE_IDS: &[&str] = &[
     "guide-collection-file",
     "guide-collections",
     "guide-compose-layers-with-sources",
+    "guide-csv-env-collision",
+    "guide-csv-env-siblings",
     "guide-csv-env-with-source",
     "guide-discovery",
     "guide-errors",

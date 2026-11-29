@@ -1786,6 +1786,40 @@ under [#412](https://github.com/leynos/ortho-config/issues/412); supplying the
 merge layer through `EnvSource` remains out of scope, because that path
 requires enumeration, which `EnvSource` deliberately does not offer.
 
+### Merge nested environment variables
+
+Variables that share a parent are deep-merged, so sibling keys coexist instead
+of replacing one another. With `split("__")`, both of these contribute to the
+same `database` object:
+
+<!-- tested-example: guide-csv-env-siblings -->
+```plaintext
+APP_DATABASE__URL=postgres://localhost/app
+APP_DATABASE__POOL_SIZE=8
+```
+
+The rules apply at every depth: objects merge recursively, a key set by only
+one variable is inserted, and two scalar values at the same key take the later
+value. Three-level keys such as `APP_DATABASE__POOL__MIN` and
+`APP_DATABASE__POOL__MAX` therefore merge under the shared `database.pool`
+parent, and a CSV value such as `APP_DATABASE__HOSTS=primary,replica` becomes
+an array beside its sibling leaves.
+
+A parent cannot be both a scalar and an object. Setting `APP_DATABASE` to a
+plain value while another variable sets `APP_DATABASE__URL` is rejected rather
+than resolved by whichever variable the platform enumerates last:
+
+<!-- tested-example: guide-csv-env-collision -->
+```plaintext
+environment key `database` conflicts: found object and string
+```
+
+The diagnostic names the dotted key path and both conflicting types. Figment
+appends the provider's own key interpolation, so the complete message also
+names the source variable. Resolve the conflict by removing whichever variable
+is unintended, or by renaming one side so the parent and the leaf no longer
+overlap.
+
 ### Inject sources into a subcommand
 
 For an `OrthoConfig`-derived subcommand, pass a `SharedScanEnvSource` to

@@ -868,6 +868,27 @@ containing literal commas must be wrapped in quotes or brackets to avoid being
 split. The derive macro now uses `CsvEnv` instead of `Env` so list handling is
 consistent across files, environment, and CLI inputs.
 
+Each variable becomes its own nested dictionary, and those dictionaries are
+combined with a recursive merge rather than a shallow insertion. Two variables
+that share a parent therefore contribute sibling keys to one object:
+`APP_DATABASE__URL` and `APP_DATABASE__POOL_SIZE` both survive under
+`database`. The merge follows these rules at every depth:
+
+- two objects keep the union of their keys, merged recursively;
+- a key present in only one dictionary is inserted;
+- two leaves at one key take the later value, matching Figment's merge
+  precedence; and
+- an object paired with a leaf is rejected with a diagnostic naming the dotted
+  key path and both type names.
+
+The last rule matters because environment enumeration order is not stable:
+`ScanEnvSource` implementations such as `MapEnv` iterate a hash map, and the
+process environment has no guaranteed order either. Silently letting the last
+variable win would make the loaded configuration depend on that order, so the
+conflict is reported instead. The check compares both sides after they are
+known, so either visitation order yields the same error. See
+[ADR-0028](adrs/adr-0028-reject-scalar-object-collisions-when-merging-environment-keys.md).
+
 ### 4.10. Configuration Inheritance
 
 Some projects require a base configuration that can be extended by other files.

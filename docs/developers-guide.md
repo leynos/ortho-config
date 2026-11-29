@@ -3972,6 +3972,14 @@ variables for tests.
   replays only the declarative prefix, case, split, and CSV options. Calling
   `CsvEnv::with_source` after `map()` or `filter_map()` is rejected because
   arbitrary closures cannot be replayed against an injected `ScanEnvSource`.
+- **Nested environment keys merge recursively.** `csv_env::merge` is private to
+  the provider and is not a general merge engine. It accumulates one nested
+  dictionary per variable: sibling keys under a shared parent are unioned, two
+  leaves at one key take the later value, and an object paired with a leaf is
+  rejected with a `figment::error::Error` naming the dotted path and both type
+  names. The check is order-independent because `ScanEnvSource` adapters may
+  enumerate in any order; see
+  [ADR-0028](adrs/adr-0028-reject-scalar-object-collisions-when-merging-environment-keys.md).
 - **Owned returns, deliberately.** An `impl Iterator` return would be
   return-position `impl Trait` in traits (RPITIT) and make the trait unusable
   behind a trait object, forcing `ConfigDiscovery<S>` generics to leak through
