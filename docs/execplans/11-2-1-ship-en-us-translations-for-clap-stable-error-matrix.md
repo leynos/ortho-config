@@ -1872,7 +1872,12 @@ stopping and reporting.
       wall time against 15s of user CPU. After confirming the marker's owner
       pid was dead, the marker was cleared, the bridge target warmed once
       outside the timed harness, and the full run passed: 135 test binaries
-      with no failures and 128 Python tests passing (5 skipped).
+      with no failures and 128 Python tests passing (5 skipped). Standalone
+      `make boundary` then passed on the same tree: 72 passed, 0 failed, 11
+      ignored, after its preparation step. Hosted run `46230521687` is green
+      on every job of the pull-request lane for `208656f2`: both `build-test`
+      legs (Linux 23m24s, Windows 43m54s), both Clippy legs, `msrv`, and all
+      three packaging dry runs, with CodeScene and Gecko also passing.
 - [x] (2026-11-28) Round-50 replay onto `origin/main` `de2e7ae1`. Main advanced
       six commits, including PR #748 (Fluent isolation marks) which created its
       own `docs/v0-12-0-migration-guide.md`, and PR #754 which published
