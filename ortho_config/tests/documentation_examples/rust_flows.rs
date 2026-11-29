@@ -31,6 +31,26 @@ pub(super) fn assert_tracing_flow(workspace: &mut ExampleWorkspace) -> Result<()
     Ok(())
 }
 
+/// The published diagnostic comes from the example's missing-value branch.
+pub(super) fn assert_missing_values_flow(workspace: &mut ExampleWorkspace) -> Result<()> {
+    let output = workspace.run(
+        ExampleId("guide-missing-values"),
+        std::iter::empty::<&str>(),
+    )?;
+    let stderr =
+        String::from_utf8(output.stderr).context("missing-value report should be UTF-8")?;
+    let expected = documented_example("guide-missing-values-output")?;
+    ensure!(
+        output.status.code() == Some(2) && output.stdout.is_empty(),
+        "missing values should exit with status 2 and empty stdout: {stderr}"
+    );
+    ensure!(
+        stderr == expected.body,
+        "published missing-value diagnostic differed: {stderr:?}"
+    );
+    Ok(())
+}
+
 pub(super) fn assert_console_flows(workspace: &mut ExampleWorkspace) -> Result<()> {
     let readme_console = documented_example("readme-run")?;
     ensure!(

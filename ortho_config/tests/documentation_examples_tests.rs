@@ -106,6 +106,8 @@ const EXPECTED_EXAMPLE_IDS: &[&str] = &[
     "migration-l10n-dependency",
     "migration-l10n-runtime",
     "migration-profile-precedence",
+    "migration-v0-12-dependencies-after",
+    "migration-v0-12-dependencies-before",
     "orthohelp-agent-context-en-gb",
     "orthohelp-readme-agent-context",
     "orthohelp-readme-cargo-metadata",
@@ -117,8 +119,6 @@ const EXPECTED_EXAMPLE_IDS: &[&str] = &[
     "orthohelp-readme-quick-start-man-ps",
     "orthohelp-readme-usage",
     "readme-binstall",
-    "readme-cargo-derive-dependencies",
-    "readme-cargo-derive-subcommand",
     "readme-install",
     "readme-main",
     "readme-run",
@@ -149,63 +149,59 @@ fn published_crate_packages_the_repository_readme() -> Result<()> {
     Ok(())
 }
 
-/// Both Cargo subcommand recipes name the crates and binary the template uses.
+/// The Cargo subcommand recipe names the crates and binary the template uses.
 #[test]
-fn cargo_derive_dependency_recipes_are_complete() -> Result<()> {
-    for id in [
-        "readme-cargo-derive-dependencies",
-        "guide-cargo-derive-dependencies",
+fn cargo_derive_dependency_recipe_is_complete() -> Result<()> {
+    let id = "guide-cargo-derive-dependencies";
+    let recipe = documented_example(id)?;
+    ensure!(recipe.language == "toml", "{id} should be TOML");
+    let manifest: toml::Value =
+        toml::from_str(&recipe.body).with_context(|| format!("parse {id}"))?;
+    let package = manifest
+        .get("package")
+        .and_then(toml::Value::as_table)
+        .with_context(|| format!("{id} should declare a package"))?;
+    ensure!(
+        package.get("name").and_then(toml::Value::as_str) == Some("cargo-demo"),
+        "{id} should name the installed binary cargo-demo"
+    );
+    ensure!(
+        package
+            .get("version")
+            .and_then(toml::Value::as_str)
+            .is_some(),
+        "{id} should declare a package version"
+    );
+    ensure!(
+        package.get("edition").and_then(toml::Value::as_str) == Some("2024"),
+        "{id} should select the 2024 edition so the published program compiles"
+    );
+    let dependencies = manifest
+        .get("dependencies")
+        .and_then(toml::Value::as_table)
+        .with_context(|| format!("{id} should declare dependencies"))?;
+    for dependency in [
+        "ortho_config",
+        "clap",
+        "serde",
+        "tracing",
+        "tracing-subscriber",
     ] {
-        let recipe = documented_example(id)?;
-        ensure!(recipe.language == "toml", "{id} should be TOML");
-        let manifest: toml::Value =
-            toml::from_str(&recipe.body).with_context(|| format!("parse {id}"))?;
-        let package = manifest
-            .get("package")
-            .and_then(toml::Value::as_table)
-            .with_context(|| format!("{id} should declare a package"))?;
         ensure!(
-            package.get("name").and_then(toml::Value::as_str) == Some("cargo-demo"),
-            "{id} should name the installed binary cargo-demo"
+            dependencies.contains_key(dependency),
+            "{id} should declare {dependency}"
         );
-        ensure!(
-            package
-                .get("version")
-                .and_then(toml::Value::as_str)
-                .is_some(),
-            "{id} should declare a package version"
-        );
-        ensure!(
-            package.get("edition").and_then(toml::Value::as_str) == Some("2024"),
-            "{id} should select the 2024 edition so the published program compiles"
-        );
-        let dependencies = manifest
-            .get("dependencies")
-            .and_then(toml::Value::as_table)
-            .with_context(|| format!("{id} should declare dependencies"))?;
-        for dependency in [
-            "ortho_config",
-            "clap",
-            "serde",
-            "tracing",
-            "tracing-subscriber",
-        ] {
-            ensure!(
-                dependencies.contains_key(dependency),
-                "{id} should declare {dependency}"
-            );
-        }
-        let clap_features = dependencies
-            .get("clap")
-            .and_then(|clap| clap.get("features"))
-            .and_then(toml::Value::as_array)
-            .is_some_and(|features| {
-                features
-                    .iter()
-                    .any(|feature| feature.as_str() == Some("derive"))
-            });
-        ensure!(clap_features, "{id} should enable clap's derive feature");
     }
+    let clap_features = dependencies
+        .get("clap")
+        .and_then(|clap| clap.get("features"))
+        .and_then(toml::Value::as_array)
+        .is_some_and(|features| {
+            features
+                .iter()
+                .any(|feature| feature.as_str() == Some("derive"))
+        });
+    ensure!(clap_features, "{id} should enable clap's derive feature");
     Ok(())
 }
 

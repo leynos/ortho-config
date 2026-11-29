@@ -1,7 +1,6 @@
 //! Run-time contracts for the derive-based Cargo subcommand templates.
 //!
-//! Both public documents publish the same wrapper. Building each exact fence
-//! as `cargo-demo` proves the source compiles, and the probes show that Cargo's
+//! Build the guide’s wrapper as `cargo-demo` and probe whether Cargo’s
 //! injected token reaches the existing options struct.
 
 use anyhow::{Context, Result};
@@ -17,14 +16,12 @@ use crate::workspace::{DependencyAlias, EnvironmentVariable, ExampleId, ExampleW
 /// target.
 const BINARY: &str = "cargo-demo";
 
-/// Both published templates accept Cargo dispatch and direct invocation.
-#[rstest]
-#[case("readme-cargo-derive-subcommand")]
-#[case("guide-cargo-derive-subcommand")]
+/// The published template accepts Cargo dispatch and direct invocation.
+#[test]
 #[serial_test::serial(documentation_build)]
-fn documented_derive_cargo_subcommand(#[case] example: &str) -> Result<()> {
+fn documented_derive_cargo_subcommand() -> Result<()> {
     let mut workspace = ExampleWorkspace::new(DependencyAlias("ortho_config"))?;
-    workspace.add_binary_as(BINARY, documented_example(example)?)?;
+    workspace.add_binary_as(BINARY, documented_example("guide-cargo-derive-subcommand")?)?;
     workspace.build()?;
 
     assert_direct_invocation(&mut workspace)?;
@@ -44,10 +41,6 @@ struct PublishedExample {
 /// The generated documentation manifest is not used here, so a recipe that
 /// omits a required dependency or package setting fails the build.
 #[rstest]
-#[case(PublishedExample {
-    recipe: "readme-cargo-derive-dependencies",
-    example: "readme-cargo-derive-subcommand",
-})]
 #[case(PublishedExample {
     recipe: "guide-cargo-derive-dependencies",
     example: "guide-cargo-derive-subcommand",
