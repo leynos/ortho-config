@@ -176,6 +176,32 @@ fn both_loaders_enforce_the_chain_boundary(#[case] case: BoundaryCase) -> Result
     })
 }
 
+/// The file past the limit is rejected before it is parsed.
+///
+/// The deepest ancestor of a one-past-limit chain is invalid TOML. If either
+/// loader parsed it before enforcing the bound, the malformed document would
+/// surface as a file error; the depth diagnostic proves the file was never
+/// read. Both loaders share the admission helper, so both are checked.
+#[rstest]
+#[case::plain(false)]
+#[case::layered(true)]
+fn the_file_past_the_limit_is_not_parsed(#[case] is_layered: bool) -> Result<()> {
+    with_fresh_root(|dir, _root, current| {
+        write_chain(dir, beyond_limit())?;
+        // `link_0.toml` is the file the walk would admit last.
+        dir.write("link_0.toml", b"not = [valid")?;
+        let error = if is_layered {
+            expect_failure(
+                load_config_file_as_chain(current),
+                ExpectedError::DepthLimit,
+            )?
+        } else {
+            expect_failure(load_config_file(current), ExpectedError::DepthLimit)?
+        };
+        assert_depth_diagnostic(error.as_ref())
+    })
+}
+
 /// Assert the depth diagnostic names the limit and both ends of the chain.
 ///
 /// A row that expects a cycle returns early: its variant was already asserted,

@@ -181,10 +181,14 @@ file, so the failure is actionable.
 Chains are resolved iteratively and bounded: a single chain may name at most
 `ortho_config::MAX_EXTENDS_DEPTH` files, counting the file you load. A longer
 chain fails with `OrthoError::ExtendsDepthExceeded`, which names the limit and
-the chain resolved so far, before the file that would exceed it is read. A
-chain that loops back on itself is still reported as
+the chain resolved so far, before the file that would exceed it is read. The
+bound counts files, not bytes, so each admitted file may still be large.
+
+A chain that loops back to a file it already contains is reported as
 `OrthoError::CyclicExtends` with the offending path sequence, including when
-the loop closes at the depth limit.
+the repeat is detected at the depth limit. A loop whose closing edge would only
+be reachable beyond the limit is reported as the depth violation instead,
+because the extra file is rejected before its `extends` value is read.
 
 ## Merge lists and maps
 

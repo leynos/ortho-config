@@ -20,9 +20,10 @@ use super::path::{canonicalise, normalize_cycle_key, resolve_base_path};
 /// Maximum number of files in one `extends` chain, including the file that
 /// starts the chain.
 ///
-/// Resolution is iterative, so this bound caps the I/O and memory a crafted
-/// chain can consume rather than guarding the process stack. A chain that
-/// names more files than the limit fails with
+/// Resolution is iterative, so this bound caps how many files one chain can
+/// read rather than guarding the process stack. It is a file-count bound, not
+/// a byte or memory budget: each admitted file may still be arbitrarily large.
+/// A chain that names more files than the limit fails with
 /// [`OrthoError::ExtendsDepthExceeded`] before the extra file is read.
 ///
 /// The limit counts files, not links: a configuration with no `extends` key is
@@ -143,9 +144,14 @@ impl ExtendsWalk {
     ///
     /// A path already in the chain is a cycle. A new path when
     /// [`MAX_EXTENDS_DEPTH`] files are already admitted would make the chain
-    /// deeper than the bound. The cycle check runs first, so a repeat is
-    /// always reported as [`OrthoError::CyclicExtends`] however deep the chain
-    /// has become; the depth bound never masks a genuine cycle.
+    /// deeper than the bound.
+    ///
+    /// The cycle check runs first, so a repeat among the admitted files is
+    /// always reported as [`OrthoError::CyclicExtends`], including a repeat
+    /// detected at the depth limit. A loop whose closing edge is only
+    /// reachable through more files than the bound permits is reported as the
+    /// depth violation instead: the bound rejects the next file before its
+    /// `extends` value can be read.
     fn admit(&mut self, path: &Path) -> OrthoResult<Option<PathBuf>> {
         if file_exists_and_is_regular(path)?.is_none() {
             return Ok(None);
@@ -223,35 +229,28 @@ pub fn load_config_file(path: &Path) -> OrthoResult<Option<Figment>> {
 ///
 /// The walk is iterative: each iteration reads the current file, parses it,
 /// and follows its `extends` value, so a long acyclic chain consumes no stack.
-/// Parents are merged beneath the child as they are found, which matches
-/// resolving the whole chain first and merging from the root ancestor down.
+/// Parents are merged beneath the accumulated child as they are found, which
+/// matches resolving the whole chain first and merging from the root ancestor
+/// down.
+///
+/// The requested file's own Figment is the seed, not an empty one, so a file
+/// with no `extends` is returned exactly as parsed: callers iterating
+/// [`Figment::metadata`] see no provider the load never read.
 pub(super) fn load_config_file_inner(path: &Path) -> OrthoResult<Option<Figment>> {
     let mut walk = ExtendsWalk::new();
-    let mut candidate = path.to_path_buf();
-    let mut figments = Vec::new();
-    loop {
-        let Some(canonical) = walk.admit(&candidate)? else {
-            return if figments.is_empty() {
-                Ok(None)
-            } else {
-                Err(not_found(
-                    &candidate,
-                    "extended file disappeared during load",
-                ))
-            };
+    let Some(root) = walk.admit(path)? else {
+        return Ok(None);
+    };
+    let mut merged = read_figment(&root)?;
+    let mut candidate = next_parent(&merged, &root)?;
+    while let Some(next) = candidate {
+        let Some(canonical) = walk.admit(&next)? else {
+            return Err(not_found(&next, "extended file disappeared during load"));
         };
-        let figment = read_figment(&canonical)?;
-        let parent = next_parent(&figment, &canonical)?;
-        figments.push(figment);
-        let Some(next) = parent else { break };
-        candidate = next;
+        let parent = read_figment(&canonical)?;
+        candidate = next_parent(&parent, &canonical)?;
+        merged = merge_parent(merged, parent);
     }
-    // The walk records the requested file first; folding in reverse merges
-    // each child over its parent, so the child's values win.
-    let merged = figments
-        .into_iter()
-        .rev()
-        .fold(Figment::new(), |parent, child| merge_parent(child, parent));
     Ok(Some(merged))
 }
 

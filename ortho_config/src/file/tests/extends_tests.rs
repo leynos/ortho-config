@@ -142,6 +142,35 @@ fn load_resolves_relative_and_absolute_extends(#[case] is_abs: bool) -> Result<(
     })
 }
 
+/// A single-file load returns exactly the metadata its parse produced.
+///
+/// Starting the parent merge from an empty [`Figment`] would add a `Default`
+/// metadata entry for a file with no `extends`, so a caller iterating
+/// `Figment::metadata()` would see a provider the load never read.
+#[test]
+fn a_single_file_load_keeps_its_parsed_metadata() -> Result<()> {
+    with_fresh_root(|dir, _root, current| {
+        dir.write(ENTRY_FILE, b"level = 0\n")?;
+        let loaded =
+            to_anyhow(load_config_file(current))?.context("a present entry file must load")?;
+        let default_entries: Vec<&str> = loaded
+            .metadata()
+            .map(|metadata| metadata.name.as_ref())
+            .filter(|name| *name == "Default")
+            .collect();
+        ensure!(
+            default_entries.is_empty(),
+            "a single-file load must not add default metadata: {default_entries:?}"
+        );
+        ensure!(
+            loaded.metadata().count() == 1,
+            "a single-file load should keep one provider, got {}",
+            loaded.metadata().count()
+        );
+        Ok(())
+    })
+}
+
 /// Assert a parentless current path is rejected before any filesystem work.
 ///
 /// An empty path has no parent, so a relative `extends` cannot be anchored.
