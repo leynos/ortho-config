@@ -12,8 +12,12 @@ use rstest::rstest;
 /// A line is a request when its first character is `.` or `'`. Encoded text
 /// may still contain newlines, so every line is checked rather than only the
 /// first.
-pub(super) fn starts_a_request_line(rendered: &str) -> bool {
-    rendered.lines().any(|line| line.starts_with(['.', '\'']))
+pub(super) fn starts_a_request_line<'a>(rendered: impl Into<RawText<'a>>) -> bool {
+    rendered
+        .into()
+        .as_str()
+        .lines()
+        .any(|line| line.starts_with(['.', '\'']))
 }
 
 /// Payloads that try to introduce a roff request line.
@@ -33,18 +37,173 @@ const INJECTION_PAYLOADS: &[&str] = &[
 ];
 
 #[rstest]
-#[case("hello", "hello")]
-#[case("path\\to\\file", "path\\\\to\\\\file")]
-#[case("-flag", "\\-flag")]
-#[case(".macro", "\\&.macro")]
-#[case("'quote", "\\&'quote")]
-#[case("normal-dash", "normal-dash")]
-#[case("a.period", "a.period")]
-fn escape_text_handles_special_chars(#[case] input: &str, #[case] expected: &str) {
+// Text: ordinary escaping, line breaks, trailing breaks, and controls groff
+// discards. groff 1.23 does not treat a lone CR as a line break: it warns
+// about an invalid input character and drops it, so treating a CR as a break
+// keeps the encoded bytes valid for every processor and stops a CR-separated
+// request from reappearing as text.
+#[case(EncodedSlot::Text, RawText::new("hello"), RawText::new("hello"))]
+#[case(
+    EncodedSlot::Text,
+    RawText::new("path\\to\\file"),
+    RawText::new("path\\\\to\\\\file")
+)]
+#[case(EncodedSlot::Text, RawText::new("-flag"), RawText::new("\\-flag"))]
+#[case(EncodedSlot::Text, RawText::new(".macro"), RawText::new("\\&.macro"))]
+#[case(EncodedSlot::Text, RawText::new("'quote"), RawText::new("\\&'quote"))]
+#[case(
+    EncodedSlot::Text,
+    RawText::new("normal-dash"),
+    RawText::new("normal-dash")
+)]
+#[case(EncodedSlot::Text, RawText::new("a.period"), RawText::new("a.period"))]
+#[case(EncodedSlot::Text, RawText::new("hello\n"), RawText::new("hello\n"))]
+#[case(EncodedSlot::Text, RawText::new("hello\r"), RawText::new("hello\n"))]
+#[case(
+    EncodedSlot::Text,
+    RawText::new("first\rsecond"),
+    RawText::new("first\nsecond")
+)]
+#[case(
+    EncodedSlot::Text,
+    RawText::new("first\r\nsecond"),
+    RawText::new("first\nsecond")
+)]
+#[case(
+    EncodedSlot::Text,
+    RawText::new("first\nsecond"),
+    RawText::new("first\nsecond")
+)]
+#[case(
+    EncodedSlot::Text,
+    RawText::new("first\r.tm injected"),
+    RawText::new("first\n\\&.tm injected")
+)]
+#[case(
+    EncodedSlot::Text,
+    RawText::new("first\r'tm injected"),
+    RawText::new("first\n\\&'tm injected")
+)]
+#[case(EncodedSlot::Text, RawText::new("a\n\nb"), RawText::new("a\n\nb"))]
+#[case(
+    EncodedSlot::Text,
+    RawText::new("\0.so /etc/passwd"),
+    RawText::new("\\&.so /etc/passwd")
+)]
+#[case(
+    EncodedSlot::Text,
+    RawText::new("\u{0b}.tm injected"),
+    RawText::new("\\&.tm injected")
+)]
+#[case(
+    EncodedSlot::Text,
+    RawText::new("\u{1f}'tm injected"),
+    RawText::new("\\&'tm injected")
+)]
+#[case(EncodedSlot::Text, RawText::new("a\u{0}b"), RawText::new("ab"))]
+// Quoted argument: spaces survive, and the extra interpretation layer a macro
+// argument receives is what the `\(rs` and `\(dq` glyphs answer.
+#[case(EncodedSlot::Quoted, RawText::new("hello"), RawText::new("hello"))]
+#[case(
+    EncodedSlot::Quoted,
+    RawText::new("path\\to\\file"),
+    RawText::new("path\\(rsto\\(rsfile")
+)]
+#[case(
+    EncodedSlot::Quoted,
+    RawText::new("with \"quotes\""),
+    RawText::new("with \\(dqquotes\\(dq")
+)]
+#[case(
+    EncodedSlot::Quoted,
+    RawText::new("mixed\\and\"both"),
+    RawText::new("mixed\\(rsand\\(dqboth")
+)]
+#[case(
+    EncodedSlot::Quoted,
+    RawText::new("2026-01-31\n.tm injected"),
+    RawText::new("2026-01-31 .tm injected")
+)]
+#[case(
+    EncodedSlot::Quoted,
+    RawText::new("line\r.so /etc/passwd"),
+    RawText::new("line .so /etc/passwd")
+)]
+#[case(
+    EncodedSlot::Quoted,
+    RawText::new(".leading"),
+    RawText::new(".leading")
+)]
+#[case(EncodedSlot::Quoted, RawText::new("a\0b"), RawText::new("ab"))]
+// Unquoted argument: one bare token, so whitespace is encoded and a leading
+// `.` or `'` is guarded.
+#[case(EncodedSlot::Unquoted, RawText::new("plain"), RawText::new("plain"))]
+#[case(
+    EncodedSlot::Unquoted,
+    RawText::new("two words"),
+    RawText::new("two\\ words")
+)]
+#[case(
+    EncodedSlot::Unquoted,
+    RawText::new("tab\there"),
+    RawText::new("tab\\ here")
+)]
+#[case(
+    EncodedSlot::Unquoted,
+    RawText::new("line\nbreak"),
+    RawText::new("line\\ break")
+)]
+#[case(
+    EncodedSlot::Unquoted,
+    RawText::new("line\rbreak"),
+    RawText::new("line\\ break")
+)]
+#[case(
+    EncodedSlot::Unquoted,
+    RawText::new(".hidden"),
+    RawText::new("\\&.hidden")
+)]
+#[case(
+    EncodedSlot::Unquoted,
+    RawText::new("'quote"),
+    RawText::new("\\&'quote")
+)]
+#[case(
+    EncodedSlot::Unquoted,
+    RawText::new("back\\slash"),
+    RawText::new("back\\(rsslash")
+)]
+#[case(
+    EncodedSlot::Unquoted,
+    RawText::new("say \"hi\""),
+    RawText::new("say\\ \\(dqhi\\(dq")
+)]
+#[case(
+    EncodedSlot::Unquoted,
+    RawText::new("\"quoted"),
+    RawText::new("\\(dqquoted")
+)]
+#[case(
+    EncodedSlot::Unquoted,
+    RawText::new("\0.hidden"),
+    RawText::new("\\&.hidden")
+)]
+#[case(
+    EncodedSlot::Unquoted,
+    RawText::new("\u{0b}'quote"),
+    RawText::new("\\&'quote")
+)]
+#[case(EncodedSlot::Unquoted, RawText::new("a.b"), RawText::new("a.b"))]
+#[case(EncodedSlot::Unquoted, RawText::new("a'b"), RawText::new("a'b"))]
+fn encoders_produce_the_documented_encodings(
+    #[case] slot: EncodedSlot,
+    #[case] input: RawText<'static>,
+    #[case] expected: RawText<'static>,
+) {
     assert_eq!(
-        escape_text(input),
-        expected,
-        "text {input:?} should escape to {expected:?}"
+        slot.encode(input),
+        expected.as_str(),
+        "the {slot:?} slot should encode {input:?} as {expected:?}"
     );
 }
 
@@ -60,75 +219,11 @@ fn escape_text_handles_multiline() {
 }
 
 #[rstest]
-fn escape_text_preserves_trailing_newline() {
-    assert_eq!(
-        escape_text("hello\n"),
-        "hello\n",
-        "a trailing LF should be preserved as one newline"
-    );
-    assert_eq!(
-        escape_text("hello"),
-        "hello",
-        "text without a trailing break should gain none"
-    );
-}
-
-#[rstest]
-#[case("first\rsecond", "first\nsecond")]
-#[case("first\r\nsecond", "first\nsecond")]
-#[case("first\nsecond", "first\nsecond")]
-#[case("first\r.tm injected", "first\n\\&.tm injected")]
-#[case("first\r'tm injected", "first\n\\&'tm injected")]
-#[case("a\n\nb", "a\n\nb")]
-#[case("\0.so /etc/passwd", "\\&.so /etc/passwd")]
-#[case("\u{0b}.tm injected", "\\&.tm injected")]
-#[case("\u{1f}'tm injected", "\\&'tm injected")]
-#[case("a\u{0}b", "ab")]
-fn escape_text_treats_every_line_break_as_a_new_line(#[case] input: &str, #[case] expected: &str) {
-    // groff 1.23 does not treat a lone CR as a line break: it warns about an
-    // invalid input character and drops it. Passing it through would therefore
-    // emit invalid input whose handling belongs to whichever processor reads
-    // the page; treating it as a break keeps the encoded bytes valid for all
-    // of them and stops a CR-separated request from reappearing as text.
-    assert_eq!(
-        escape_text(input),
-        expected,
-        "text {input:?} should break into the expected lines"
-    );
-}
-
-#[rstest]
-fn escape_text_preserves_a_trailing_carriage_return_as_a_newline() {
-    assert_eq!(
-        escape_text("hello\r"),
-        "hello\n",
-        "a trailing lone CR is a line break like any other"
-    );
-}
-
-#[rstest]
-#[case("hello", "hello")]
-#[case("path\\to\\file", "path\\(rsto\\(rsfile")]
-#[case("with \"quotes\"", "with \\(dqquotes\\(dq")]
-#[case("mixed\\and\"both", "mixed\\(rsand\\(dqboth")]
-#[case("2026-01-31\n.tm injected", "2026-01-31 .tm injected")]
-#[case("line\r.so /etc/passwd", "line .so /etc/passwd")]
-#[case(".leading", ".leading")]
-#[case("a\0b", "ab")]
-fn escape_quoted_arg_handles_special_chars(#[case] input: &str, #[case] expected: &str) {
-    assert_eq!(
-        escape_quoted_arg(input),
-        expected,
-        "quoted argument {input:?} should escape to {expected:?}"
-    );
-}
-
-#[rstest]
-#[case("single line")]
-#[case("a\nb")]
-#[case("a\rb")]
-#[case("a\r\nb")]
-fn escape_quoted_arg_collapses_line_breaks(#[case] payload: &str) {
+#[case(RawText::new("single line"))]
+#[case(RawText::new("a\nb"))]
+#[case(RawText::new("a\rb"))]
+#[case(RawText::new("a\r\nb"))]
+fn escape_quoted_arg_collapses_line_breaks(#[case] payload: RawText<'static>) {
     let escaped = escape_quoted_arg(payload);
     assert!(
         !escaped.contains(['\n', '\r']),
@@ -136,104 +231,111 @@ fn escape_quoted_arg_collapses_line_breaks(#[case] payload: &str) {
     );
 }
 
-#[rstest]
-#[case("plain", "plain")]
-#[case("two words", "two\\ words")]
-#[case("tab\there", "tab\\ here")]
-#[case("line\nbreak", "line\\ break")]
-#[case("line\rbreak", "line\\ break")]
-#[case(".hidden", "\\&.hidden")]
-#[case("'quote", "\\&'quote")]
-#[case("back\\slash", "back\\(rsslash")]
-#[case("say \"hi\"", "say\\ \\(dqhi\\(dq")]
-#[case("\"quoted", "\\(dqquoted")]
-#[case("\0.hidden", "\\&.hidden")]
-#[case("\u{0b}'quote", "\\&'quote")]
-#[case("a.b", "a.b")]
-#[case("a'b", "a'b")]
-fn escape_unquoted_arg_handles_special_chars(#[case] input: &str, #[case] expected: &str) {
-    assert_eq!(
-        escape_unquoted_arg(input),
-        expected,
-        "unquoted argument {input:?} should escape to {expected:?}"
-    );
+/// A syntactic slot the injection payloads are encoded for.
+#[derive(Clone, Copy, Debug)]
+enum EncodedSlot {
+    Quoted,
+    Unquoted,
+    Text,
 }
 
-#[rstest]
-fn escape_quoted_arg_keeps_every_payload_on_one_line() {
-    // A quoted slot ends at its closing quote, so the leading `.` of a payload
-    // is harmless once no line break can move it to the start of a line.
-    for payload in INJECTION_PAYLOADS {
-        let escaped = escape_quoted_arg(payload);
-        assert!(
-            !escaped.contains(['\n', '\r']),
-            "payload {payload:?} escaped to more than one line: {escaped:?}"
-        );
-        assert!(
-            !escaped.chars().any(char::is_control),
-            "payload {payload:?} kept a control character: {escaped:?}"
-        );
+impl EncodedSlot {
+    /// Encodes `text` with this slot's encoder.
+    fn encode<'a>(self, text: impl Into<RawText<'a>>) -> String {
+        let untrusted = text.into();
+        match self {
+            Self::Quoted => escape_quoted_arg(untrusted),
+            Self::Unquoted => escape_unquoted_arg(untrusted),
+            Self::Text => escape_text(untrusted),
+        }
+    }
+
+    /// Reports whether the value must stay on one line.
+    ///
+    /// A quoted slot ends at its delimiter and an unquoted slot ends at
+    /// whitespace, so a line break inside either would split the argument.
+    const fn is_single_line(self) -> bool {
+        matches!(self, Self::Quoted | Self::Unquoted)
+    }
+
+    /// Reports whether the encoded value can begin a request line.
+    ///
+    /// A quoted slot cannot, because its delimiters keep the value inside the
+    /// macro invocation; the other two slots can, so they must be neutralized.
+    const fn can_begin_a_line(self) -> bool {
+        matches!(self, Self::Unquoted | Self::Text)
     }
 }
 
-#[test]
-fn escape_unquoted_arg_neutralizes_injection_payloads() {
+#[rstest]
+#[case(EncodedSlot::Quoted)]
+#[case(EncodedSlot::Unquoted)]
+#[case(EncodedSlot::Text)]
+fn every_encoder_neutralizes_every_payload(#[case] slot: EncodedSlot) {
     for payload in INJECTION_PAYLOADS {
-        let escaped = escape_unquoted_arg(payload);
-        assert!(
-            !escaped.contains(['\n', '\r']),
-            "payload {payload:?} escaped to more than one line: {escaped:?}"
-        );
-        assert!(
-            !starts_a_request_line(&escaped),
-            "payload {payload:?} escaped to a request line: {escaped:?}"
-        );
-        assert!(
-            !escaped.chars().any(char::is_control),
-            "payload {payload:?} kept a control character: {escaped:?}"
-        );
-    }
-}
-
-#[test]
-fn escape_text_neutralizes_injection_payloads() {
-    for payload in INJECTION_PAYLOADS {
-        let escaped = escape_text(payload);
+        let escaped = slot.encode(*payload);
         assert!(
             !escaped.contains('\r'),
-            "payload {payload:?} kept a raw CR: {escaped:?}"
+            "the {slot:?} slot kept a raw CR for {payload:?}: {escaped:?}"
         );
-        assert!(
-            !starts_a_request_line(&escaped),
-            "payload {payload:?} escaped to a request line: {escaped:?}"
-        );
+        if slot.is_single_line() {
+            assert!(
+                !escaped.contains('\n'),
+                "the {slot:?} slot spanned lines for {payload:?}: {escaped:?}"
+            );
+        }
+        if slot.can_begin_a_line() {
+            assert!(
+                !starts_a_request_line(&escaped),
+                "the {slot:?} slot became a request line for {payload:?}: {escaped:?}"
+            );
+        }
         assert!(
             !escaped.chars().any(|ch| ch.is_control() && ch != '\n'),
-            "payload {payload:?} kept a control character other than a line break: {escaped:?}"
+            "the {slot:?} slot kept a control character for {payload:?}: {escaped:?}"
         );
     }
 }
 
-#[rstest]
-fn bold_wraps_and_escapes_text() {
-    assert_eq!(bold("text"), "\\fBtext\\fR", "bold should wrap plain text");
-    assert_eq!(
-        bold("path\\to"),
-        "\\fBpath\\\\to\\fR",
-        "bold should escape backslashes"
-    );
+/// A font wrapper around [`escape_text`].
+#[derive(Clone, Copy, Debug)]
+enum FontWrapper {
+    Bold,
+    Italic,
+}
+
+impl FontWrapper {
+    /// Wraps `text` in this font.
+    fn wrap<'a>(self, text: impl Into<RawText<'a>>) -> String {
+        let untrusted = text.into();
+        match self {
+            Self::Bold => bold(untrusted),
+            Self::Italic => italic(untrusted),
+        }
+    }
+
+    /// Returns the escape sequence that selects this font.
+    const fn escape(self) -> &'static str {
+        match self {
+            Self::Bold => "\\fB",
+            Self::Italic => "\\fI",
+        }
+    }
 }
 
 #[rstest]
-fn italic_wraps_and_escapes_text() {
+#[case(FontWrapper::Bold)]
+#[case(FontWrapper::Italic)]
+fn font_wrappers_escape_text(#[case] font: FontWrapper) {
+    let escape = font.escape();
     assert_eq!(
-        italic("text"),
-        "\\fItext\\fR",
-        "italic should wrap plain text"
+        font.wrap("text"),
+        format!("{escape}text\\fR"),
+        "the {font:?} wrapper should wrap plain text"
     );
     assert_eq!(
-        italic("path\\to"),
-        "\\fIpath\\\\to\\fR",
-        "italic should escape backslashes"
+        font.wrap("path\\to"),
+        format!("{escape}path\\\\to\\fR"),
+        "the {font:?} wrapper should escape backslashes"
     );
 }

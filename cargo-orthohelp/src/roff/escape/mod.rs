@@ -26,12 +26,59 @@
 //! flag and placeholder formatters live in the private `flags` submodule,
 //! re-exported here so call sites keep one import path.
 
+mod encoder;
 mod flags;
+
+use encoder::{Encoder, is_dropped_control};
 
 pub use flags::{
     format_flag, format_flag_with_optional_value, format_flag_with_value, format_option,
     value_type_placeholder,
 };
+
+/// A metadata value that has not yet been encoded for roff.
+///
+/// Everything the renderer receives — package metadata, localized strings,
+/// links, and command-line values — is untrusted and may contain a request
+/// line. Naming that boundary keeps the encoders' signatures honest, and the
+/// [`From`] shims let a call site pass the `&str` or `&String` it already
+/// holds without a conversion at every site.
+#[derive(Clone, Copy, Debug)]
+pub struct RawText<'a>(&'a str);
+
+impl<'a> RawText<'a> {
+    /// Wraps untrusted text for encoding.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cargo_orthohelp::roff::escape::RawText;
+    ///
+    /// assert_eq!(RawText::new("plain").as_str(), "plain");
+    /// ```
+    #[must_use]
+    pub const fn new(text: &'a str) -> Self {
+        Self(text)
+    }
+
+    /// Returns the text exactly as it was received.
+    #[must_use]
+    pub const fn as_str(&self) -> &'a str {
+        self.0
+    }
+}
+
+impl<'a> From<&'a str> for RawText<'a> {
+    fn from(text: &'a str) -> Self {
+        Self(text)
+    }
+}
+
+impl<'a> From<&'a String> for RawText<'a> {
+    fn from(text: &'a String) -> Self {
+        Self(text.as_str())
+    }
+}
 
 /// Escapes body text so no line can begin with a roff control character.
 ///
@@ -67,32 +114,34 @@ pub use flags::{
 /// );
 /// ```
 #[must_use]
-pub fn escape_text(text: &str) -> String {
-    let mut result = String::with_capacity(text.len() + text.len().div_ceil(8));
-    let mut rest = text;
+pub fn escape_text<'a>(text: impl Into<RawText<'a>>) -> String {
+    let untrusted = text.into();
+    let raw = untrusted.as_str();
+    let mut encoder = Encoder::with_capacity(raw.len() + raw.len().div_ceil(8));
+    let mut rest = raw;
     let mut is_first_line = true;
 
     while let Some((line, remainder)) = split_at_line_break(rest) {
         if !is_first_line {
-            result.push('\n');
+            encoder.push_char('\n');
         }
-        escape_line(line, &mut result);
+        encoder.push_escaped_line(line);
         is_first_line = false;
         rest = remainder;
 
         if rest.is_empty() {
             // The text ended with a line break, and roff output keeps exactly
             // one; any further breaks were consumed as blank lines above.
-            result.push('\n');
-            return result;
+            encoder.push_char('\n');
+            return encoder.into_string();
         }
     }
 
     if !is_first_line {
-        result.push('\n');
+        encoder.push_char('\n');
     }
-    escape_line(rest, &mut result);
-    result
+    encoder.push_escaped_line(rest);
+    encoder.into_string()
 }
 
 /// Splits text after its first LF, CRLF or lone CR.
@@ -106,65 +155,6 @@ fn split_at_line_break(text: &str) -> Option<(&str, &str)> {
     let break_len = usize::from(tail.starts_with("\r\n")) + 1;
     let (_, remainder) = tail.split_at(break_len);
     Some((line, remainder))
-}
-
-/// Returns whether `ch` is a control character the encoders drop.
-///
-/// Groff deletes an invalid input character (NUL, vertical tab, most C0
-/// controls, DEL, and C1 controls) while reading, *before* it decides whether
-/// the line starts a request. Emitting such a byte at the start of a line
-/// therefore hides the real first character: for `\0.tm evil`, groff drops
-/// the NUL and then executes `.tm`. Dropping the same characters ourselves
-/// keeps the leading-character check pointed at the character groff will
-/// actually see. A tab is legitimate in verbatim text, and LF and CR are line
-/// breaks the encoders handle before this predicate applies.
-fn is_dropped_control(ch: char) -> bool {
-    ch.is_control() && !matches!(ch, '\t' | '\n' | '\r')
-}
-
-/// Escapes one line, treating its first surviving character specially to
-/// prevent roff macro execution.
-fn escape_line(line: &str, result: &mut String) {
-    let mut chars = line.chars().filter(|ch| !is_dropped_control(*ch));
-
-    // Handle leading special character
-    if let Some(first) = chars.next()
-        && !push_escaped_leading_char(first, result)
-    {
-        push_escaped_char(first, result);
-    }
-
-    // Process remaining characters
-    for ch in chars {
-        push_escaped_char(ch, result);
-    }
-}
-
-/// Writes a roff-safe form for a special first character and reports whether it handled it.
-fn push_escaped_leading_char(ch: char, result: &mut String) -> bool {
-    match ch {
-        '-' => {
-            result.push_str("\\-");
-            true
-        }
-        '.' => {
-            result.push_str("\\&.");
-            true
-        }
-        '\'' => {
-            result.push_str("\\&'");
-            true
-        }
-        _ => false,
-    }
-}
-
-/// Escapes backslashes wherever they occur so input cannot introduce roff escapes.
-fn push_escaped_char(ch: char, result: &mut String) {
-    match ch {
-        '\\' => result.push_str("\\\\"),
-        _ => result.push(ch),
-    }
 }
 
 /// Escapes one macro argument that may contain spaces.
@@ -207,21 +197,14 @@ fn push_escaped_char(ch: char, result: &mut String) {
 /// );
 /// ```
 #[must_use]
-pub fn escape_quoted_arg(text: &str) -> String {
-    let mut result = String::with_capacity(text.len() + text.len().div_ceil(8));
-    for ch in text.chars() {
-        match ch {
-            // A macro argument is interpreted once more than body text, which
-            // would turn `\\\\` back into an escape. The glyph survives
-            // that extra layer as a literal backslash.
-            '\\' => result.push_str("\\(rs"),
-            '"' => result.push_str("\\(dq"),
-            '\n' | '\r' => result.push(' '),
-            dropped if is_dropped_control(dropped) => {}
-            _ => result.push(ch),
-        }
+pub fn escape_quoted_arg<'a>(text: impl Into<RawText<'a>>) -> String {
+    let untrusted = text.into();
+    let raw = untrusted.as_str();
+    let mut encoder = Encoder::with_capacity(raw.len() + raw.len().div_ceil(8));
+    for ch in raw.chars() {
+        encoder.push_quoted_char(ch);
     }
-    result
+    encoder.into_string()
 }
 
 /// Escapes a value that must stay a single unquoted macro argument.
@@ -272,32 +255,20 @@ pub fn escape_quoted_arg(text: &str) -> String {
 /// );
 /// ```
 #[must_use]
-pub fn escape_unquoted_arg(text: &str) -> String {
-    let mut result = String::with_capacity(text.len() + text.len().div_ceil(8));
+pub fn escape_unquoted_arg<'a>(text: impl Into<RawText<'a>>) -> String {
+    let untrusted = text.into();
+    let raw = untrusted.as_str();
+    let mut encoder = Encoder::with_capacity(raw.len() + raw.len().div_ceil(8));
     // The leading check follows what has been *emitted*, not the source
     // offset: a dropped control character must not shift the dot or quote out
     // of the leading position.
     let mut is_first = true;
 
-    for ch in text.chars() {
-        if is_dropped_control(ch) {
-            continue;
-        }
-        match ch {
-            '\n' | '\r' | ' ' | '\t' => result.push_str("\\ "),
-            // See `escape_quoted_arg`: a bare doubled backslash would be
-            // interpreted as an escape inside a macro argument.
-            '\\' => result.push_str("\\(rs"),
-            '"' => result.push_str("\\(dq"),
-            '.' | '\'' if is_first => {
-                result.push_str("\\&");
-                result.push(ch);
-            }
-            _ => result.push(ch),
-        }
+    for ch in raw.chars().filter(|ch| !is_dropped_control(*ch)) {
+        encoder.push_unquoted_char(ch, is_first);
         is_first = false;
     }
-    result
+    encoder.into_string()
 }
 
 /// Formats text as bold using inline font escapes.
@@ -313,7 +284,7 @@ pub fn escape_unquoted_arg(text: &str) -> String {
 /// assert_eq!(bold("path\\to"), "\\fBpath\\\\to\\fR");
 /// ```
 #[must_use]
-pub fn bold(text: &str) -> String {
+pub fn bold<'a>(text: impl Into<RawText<'a>>) -> String {
     let escaped = escape_text(text);
     format!("\\fB{escaped}\\fR")
 }
@@ -331,7 +302,7 @@ pub fn bold(text: &str) -> String {
 /// assert_eq!(italic("path\\to"), "\\fIpath\\\\to\\fR");
 /// ```
 #[must_use]
-pub fn italic(text: &str) -> String {
+pub fn italic<'a>(text: impl Into<RawText<'a>>) -> String {
     let escaped = escape_text(text);
     format!("\\fI{escaped}\\fR")
 }
