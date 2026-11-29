@@ -1338,6 +1338,20 @@ identifiers must use an explicit root rather than the binary name. Missing
 translations fall back to the original `clap` text and emit a warning event, so
 users still receive a useful error.
 
+A missing-subcommand translation interpolates `valid_subcommands`. Two sources
+can supply it, in a fixed order. When `clap` puts a nonempty `ValidSubcommand`
+value on the error, that value is forwarded unchanged, so the translated list
+matches the stock diagnostic exactly, including any names `clap` itself chose
+to supply. Otherwise the formatter falls back to the direct subcommands of the
+command tree and lists only those that are visible, skipping commands marked
+`hide`. That matters where `clap` supplies no context, such as the
+`FromArgMatches` conversion path: stock help never shows a hidden command, so a
+fallback message must not introduce one. The formatter does not sanitize the
+`clap`-supplied value, and the usage tail reattached after the translated line
+is `clap`'s own output, which this crate does not rewrite. When neither source
+yields a name, the placeholder is absent, the catalogue cannot format the
+message, and the original `clap` error is returned.
+
 ### Remove Unicode isolation marks from localized output
 
 Fluent isolates substituted values with two invisible characters: U+2068 FIRST
