@@ -153,6 +153,28 @@ an edge underscore also loses the environment route. The configuration-file
 route is always offered, and it quotes any segment outside TOML's bare-key
 alphabet, which keeps the advertised spelling one the file can actually express.
 
+### 2.2 Implemented: the bounded `extends` error
+
+A second, unrelated error-surface decision landed in the same enum: an
+`extends` chain is capped at `ortho_config::MAX_EXTENDS_DEPTH` files, and the
+cap is reported through its own variant rather than through a cycle diagnosis.
+
+```rust
+#[error("extends chain exceeds the maximum depth of {limit} files: {chain}")]
+ExtendsDepthExceeded {
+    limit: usize,
+    chain: String,
+},
+```
+
+The variant is implemented in `ortho_config/src/error/types.rs` and documented
+in the
+[users' guide](users-guide.md#handle-errors-at-the-application-boundary). It
+follows the same principle as `MissingRequiredValues`: the payload carries
+structured facts — the limit and the ordered chain — so a caller can render or
+inspect the diagnosis without parsing prose. Unlike a missing value, it offers
+no supply route; the remedy is to shorten the chain.
+
 ## 3. Implementation design
 
 The derive macro records a required-value schema alongside the loader it

@@ -178,6 +178,14 @@ are merged before the child, so the child overrides only what it restates.
 OrthoConfig reports a missing parent with its absolute path and the referencing
 file, so the failure is actionable.
 
+Chains are resolved iteratively and bounded: a single chain may name at most
+`ortho_config::MAX_EXTENDS_DEPTH` files, counting the file you load. A longer
+chain fails with `OrthoError::ExtendsDepthExceeded`, which names the limit and
+the chain resolved so far, before the file that would exceed it is read. A
+chain that loops back on itself is still reported as
+`OrthoError::CyclicExtends` with the offending path sequence, including when
+the loop closes at the depth limit.
+
 ## Merge lists and maps
 
 TOML naturally handles lists and nested values. An application can add
@@ -1116,6 +1124,14 @@ them. `OrthoError::try_aggregate` combines independent validation failures
 without inventing an error for an empty collection. The result extension traits
 `OrthoResultExt`, `OrthoMergeExt`, and `ResultIntoFigment` keep conversions
 explicit at integration boundaries.
+
+An `extends` chain has three failure shapes, each with its own variant:
+`OrthoError::File` for a missing or unreadable file, which names the resolved
+path and the referencing file; `OrthoError::CyclicExtends` for a loop, which
+lists the chain and the repeated path; and `OrthoError::ExtendsDepthExceeded`
+for a chain longer than `ortho_config::MAX_EXTENDS_DEPTH`, which names the
+limit and the chain resolved so far. The last is a resource bound, not a cycle:
+reduce the chain's depth rather than looking for a repeated file.
 
 ### Recover from missing required values
 

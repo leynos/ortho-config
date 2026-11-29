@@ -9,12 +9,36 @@ use figment::Figment;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use super::error::{file_error, invalid_input};
-use super::extends::{get_extends, process_extends};
+use super::error::{file_error, invalid_input, not_found};
+use super::extends::{get_extends, merge_parent};
 use super::helpers::open_parent_dir_and_name;
 use super::parser::parse_config_by_format;
 use super::path::{canonicalise, normalize_cycle_key, resolve_base_path};
+
+/// Maximum number of files in one `extends` chain, including the file that
+/// starts the chain.
+///
+/// Resolution is iterative, so this bound caps the I/O and memory a crafted
+/// chain can consume rather than guarding the process stack. A chain that
+/// names more files than the limit fails with
+/// [`OrthoError::ExtendsDepthExceeded`] before the extra file is read.
+///
+/// The limit counts files, not links: a configuration with no `extends` key is
+/// one file deep, and a file plus its parent is two. It is public so embedders
+/// can document the bound and tests can assert the boundary without restating
+/// the number.
+///
+/// # Examples
+///
+/// ```rust
+/// use ortho_config::MAX_EXTENDS_DEPTH;
+///
+/// // A chain always admits the requested file itself.
+/// assert!(MAX_EXTENDS_DEPTH >= 1);
+/// ```
+pub const MAX_EXTENDS_DEPTH: usize = 64;
 
 /// Values from a file inheritance chain, ordered ancestor-first.
 ///
@@ -72,6 +96,93 @@ fn read_file_to_string(path: &Path) -> OrthoResult<String> {
         .map_err(|e| file_error(path, e))
 }
 
+/// Read and parse one canonical file into a [`Figment`].
+fn read_figment(canonical: &Path) -> OrthoResult<Figment> {
+    let data = read_file_to_string(canonical)?;
+    parse_config_by_format(canonical, &data)
+}
+
+/// Resolve the parent a file extends, if any.
+///
+/// The base is resolved relative to `canonical` and canonicalised here, so a
+/// missing or unresolvable target fails with the usual not-found diagnostic
+/// before the walk attempts to admit it.
+fn next_parent(figment: &Figment, canonical: &Path) -> OrthoResult<Option<PathBuf>> {
+    get_extends(figment, canonical)?
+        .map(|base| resolve_base_path(canonical, base))
+        .transpose()
+}
+
+/// Traversal state for one `extends` chain.
+///
+/// A chain is linear: every file names at most one parent, so the walk never
+/// branches and never unwinds. Admitted paths therefore stay in `visited` for
+/// the whole traversal — a repeat is a cycle — and `stack` keeps resolution
+/// order for diagnostics. The state is created per call so two chains that
+/// share an ancestor are not mistaken for one cycle.
+struct ExtendsWalk {
+    /// Normalized canonical paths already admitted, for cycle detection.
+    visited: HashSet<PathBuf>,
+    /// Canonical paths in resolution order, for diagnostics.
+    stack: Vec<PathBuf>,
+}
+
+impl ExtendsWalk {
+    /// Start an empty walk.
+    fn new() -> Self {
+        Self {
+            visited: HashSet::new(),
+            stack: Vec::new(),
+        }
+    }
+
+    /// Admit `path` as the next file in the chain.
+    ///
+    /// Returns `Ok(None)` when the path is absent; otherwise the canonical
+    /// path, which the caller reads.
+    ///
+    /// A path already in the chain is a cycle. A new path when
+    /// [`MAX_EXTENDS_DEPTH`] files are already admitted would make the chain
+    /// deeper than the bound. The cycle check runs first, so a repeat is
+    /// always reported as [`OrthoError::CyclicExtends`] however deep the chain
+    /// has become; the depth bound never masks a genuine cycle.
+    fn admit(&mut self, path: &Path) -> OrthoResult<Option<PathBuf>> {
+        if file_exists_and_is_regular(path)?.is_none() {
+            return Ok(None);
+        }
+        let canonical = canonicalise(path)?;
+        let normalized = normalize_cycle_key(&canonical);
+        if self.visited.contains(&normalized) {
+            return Err(cycle_error(&self.stack, &canonical));
+        }
+        if self.stack.len() >= MAX_EXTENDS_DEPTH {
+            return Err(depth_exceeded_error(&self.stack, &canonical));
+        }
+        self.visited.insert(normalized);
+        self.stack.push(canonical.clone());
+        Ok(Some(canonical))
+    }
+}
+
+/// Build the diagnostic for a path that closes a loop.
+fn cycle_error(stack: &[PathBuf], repeated: &Path) -> Arc<OrthoError> {
+    let mut cycle: Vec<String> = stack.iter().map(|p| p.display().to_string()).collect();
+    cycle.push(repeated.display().to_string());
+    Arc::new(OrthoError::CyclicExtends {
+        cycle: cycle.join(" -> "),
+    })
+}
+
+/// Build the diagnostic for a path that would exceed [`MAX_EXTENDS_DEPTH`].
+fn depth_exceeded_error(stack: &[PathBuf], rejected: &Path) -> Arc<OrthoError> {
+    let mut chain: Vec<String> = stack.iter().map(|p| p.display().to_string()).collect();
+    chain.push(rejected.display().to_string());
+    Arc::new(OrthoError::ExtendsDepthExceeded {
+        limit: MAX_EXTENDS_DEPTH,
+        chain: chain.join(" -> "),
+    })
+}
+
 /// Load configuration from a file, selecting the parser based on extension.
 ///
 /// Returns `Ok(None)` if the file does not exist.
@@ -101,62 +212,47 @@ fn read_file_to_string(path: &Path) -> OrthoResult<String> {
 ///
 /// # Errors
 ///
-/// Returns an [`OrthoError`] if reading or parsing the file fails.
+/// Returns an [`OrthoError`] if reading or parsing the file fails, if an
+/// `extends` chain is cyclic, or if it is deeper than
+/// [`MAX_EXTENDS_DEPTH`].
 pub fn load_config_file(path: &Path) -> OrthoResult<Option<Figment>> {
-    let mut visited = HashSet::new();
-    let mut stack = Vec::new();
-    load_config_file_inner(path, &mut visited, &mut stack)
+    load_config_file_inner(path)
 }
 
-/// Runs one file operation with canonical-path cycle detection and ancestor
-/// stack tracking shared by recursive `extends` processing.
-fn with_cycle_detection<T, F>(
-    path: &Path,
-    visited: &mut HashSet<PathBuf>,
-    stack: &mut Vec<PathBuf>,
-    operation: F,
-) -> OrthoResult<Option<T>>
-where
-    F: FnOnce(&Path, &mut HashSet<PathBuf>, &mut Vec<PathBuf>) -> OrthoResult<T>,
-{
-    if file_exists_and_is_regular(path)?.is_none() {
-        return Ok(None);
-    }
-    let canonical = canonicalise(path)?;
-    let normalized = normalize_cycle_key(&canonical);
-    if !visited.insert(normalized.clone()) {
-        let mut cycle: Vec<String> = stack.iter().map(|p| p.display().to_string()).collect();
-        cycle.push(canonical.display().to_string());
-        return Err(std::sync::Arc::new(OrthoError::CyclicExtends {
-            cycle: cycle.join(" -> "),
-        }));
-    }
-    stack.push(canonical.clone());
-    let result = operation(&canonical, visited, stack);
-    visited.remove(&normalized);
-    stack.pop();
-    result.map(Some)
-}
-
-/// Loads and parses one file inside an existing inheritance traversal state.
+/// Loads and parses one file and every ancestor it extends.
 ///
-/// The shared visited set and stack are required so nested `extends` chains
-/// detect cycles across recursive calls.
-pub(super) fn load_config_file_inner(
-    path: &Path,
-    visited: &mut HashSet<PathBuf>,
-    stack: &mut Vec<PathBuf>,
-) -> OrthoResult<Option<Figment>> {
-    with_cycle_detection(
-        path,
-        visited,
-        stack,
-        |canonical, visited_paths, stack_paths| {
-            let data = read_file_to_string(canonical)?;
-            let figment = parse_config_by_format(canonical, &data)?;
-            process_extends(figment, canonical, visited_paths, stack_paths)
-        },
-    )
+/// The walk is iterative: each iteration reads the current file, parses it,
+/// and follows its `extends` value, so a long acyclic chain consumes no stack.
+/// Parents are merged beneath the child as they are found, which matches
+/// resolving the whole chain first and merging from the root ancestor down.
+pub(super) fn load_config_file_inner(path: &Path) -> OrthoResult<Option<Figment>> {
+    let mut walk = ExtendsWalk::new();
+    let mut candidate = path.to_path_buf();
+    let mut figments = Vec::new();
+    loop {
+        let Some(canonical) = walk.admit(&candidate)? else {
+            return if figments.is_empty() {
+                Ok(None)
+            } else {
+                Err(not_found(
+                    &candidate,
+                    "extended file disappeared during load",
+                ))
+            };
+        };
+        let figment = read_figment(&canonical)?;
+        let parent = next_parent(&figment, &canonical)?;
+        figments.push(figment);
+        let Some(next) = parent else { break };
+        candidate = next;
+    }
+    // The walk records the requested file first; folding in reverse merges
+    // each child over its parent, so the child's values win.
+    let merged = figments
+        .into_iter()
+        .rev()
+        .fold(Figment::new(), |parent, child| merge_parent(child, parent));
+    Ok(Some(merged))
 }
 
 /// Load configuration from a file as a chain of layers for declarative merging.
@@ -187,53 +283,40 @@ pub(super) fn load_config_file_inner(
 ///
 /// # Errors
 ///
-/// Returns an [`OrthoError`] if reading or parsing the file fails.
+/// Returns an [`OrthoError`] if reading or parsing the file fails, if an
+/// `extends` chain is cyclic, or if it is deeper than
+/// [`MAX_EXTENDS_DEPTH`].
 pub fn load_config_file_as_chain(path: &Path) -> OrthoResult<Option<FileLayerChain>> {
-    let mut visited = HashSet::new();
-    let mut stack = Vec::new();
-    with_cycle_detection(path, &mut visited, &mut stack, load_chain_for_file)
-}
+    let mut walk = ExtendsWalk::new();
+    let mut candidate = path.to_path_buf();
+    let mut values = Vec::new();
+    loop {
+        let Some(canonical) = walk.admit(&candidate)? else {
+            return if values.is_empty() {
+                Ok(None)
+            } else {
+                Err(not_found(
+                    &candidate,
+                    "extended file disappeared during load",
+                ))
+            };
+        };
+        let figment = read_figment(&canonical)?;
 
-/// Loads each ancestor first and appends the current file as the highest
-/// precedence layer in the returned chain.
-fn load_chain_for_file(
-    canonical: &Path,
-    visited: &mut HashSet<PathBuf>,
-    stack: &mut Vec<PathBuf>,
-) -> OrthoResult<FileLayerChain> {
-    let data = read_file_to_string(canonical)?;
-    let figment = parse_config_by_format(canonical, &data)?;
+        // Extract this file's JSON value before following the parent, so a
+        // document that cannot be represented as JSON is reported before any
+        // `extends` diagnostic.
+        let mut value: JsonValue = figment.extract().into_ortho_merge()?;
+        strip_extends_key(&mut value);
+        values.push((value, to_utf8_path(&canonical)));
 
-    // Extract this file's JSON value.
-    let mut value: JsonValue = figment.extract().into_ortho_merge()?;
-    strip_extends_key(&mut value);
-    let utf8_path = to_utf8_path(canonical);
-
-    // Get parent chain if extends is present.
-    let parent_chain = if let Some(base) = get_extends(&figment, canonical)? {
-        let base_canonical = resolve_base_path(canonical, base)?;
-        let chain = with_cycle_detection(&base_canonical, visited, stack, load_chain_for_file)?;
-        if chain.is_none() {
-            return Err(file_error(
-                &base_canonical,
-                std::io::Error::new(std::io::ErrorKind::NotFound, "extended path does not exist"),
-            ));
-        }
-        chain
-    } else {
-        None
-    };
-
-    // Build the full chain: parent chain + this file.
-    let chain = match parent_chain {
-        Some(mut parent) => {
-            parent.values.push((value, utf8_path));
-            parent
-        }
-        None => FileLayerChain {
-            values: vec![(value, utf8_path)],
-        },
-    };
-
-    Ok(chain)
+        let Some(parent) = next_parent(&figment, &canonical)? else {
+            break;
+        };
+        candidate = parent;
+    }
+    // The walk records the requested file first; layers are ordered
+    // ancestor-first, so the leaf becomes the last entry.
+    values.reverse();
+    Ok(Some(FileLayerChain { values }))
 }

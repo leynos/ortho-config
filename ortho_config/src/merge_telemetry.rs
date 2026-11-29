@@ -62,6 +62,9 @@ const CATEGORY_FILE: &str = "file";
 /// A configuration `extends` cycle prevented loading.
 const CATEGORY_CYCLIC_EXTENDS: &str = "cyclic_extends";
 
+/// A configuration `extends` chain was deeper than the loader permits.
+const CATEGORY_EXTENDS_DEPTH: &str = "extends_depth";
+
 /// A Figment provider could not gather a configuration layer.
 const CATEGORY_GATHERING: &str = "gathering";
 
@@ -238,6 +241,7 @@ const fn error_category(error: &OrthoError) -> &'static str {
         OrthoError::DefaultValueConversion { .. } => CATEGORY_DEFAULT_VALUE_CONVERSION,
         OrthoError::File { .. } => CATEGORY_FILE,
         OrthoError::CyclicExtends { .. } => CATEGORY_CYCLIC_EXTENDS,
+        OrthoError::ExtendsDepthExceeded { .. } => CATEGORY_EXTENDS_DEPTH,
         OrthoError::Gathering(_) => CATEGORY_GATHERING,
         OrthoError::Merge { .. } => CATEGORY_MERGE,
         OrthoError::Validation { .. } => CATEGORY_VALIDATION,
@@ -252,6 +256,7 @@ const fn error_category(error: &OrthoError) -> &'static str {
     }
 }
 
+
 /// Increment the optional counter for a merge operation entering its boundary.
 #[cfg(feature = "metrics")]
 fn count_attempt(operation: &'static str, source: &'static str) {
@@ -265,12 +270,14 @@ fn count_attempt(operation: &'static str, source: &'static str) {
     .increment(1);
 }
 
+
 /// Keeps attempt emission feature-independent when metric support is disabled.
 ///
 /// The parameters are intentionally unused: without `metrics`, this library
 /// emits no counter and does not require an application to install a recorder.
 #[cfg(not(feature = "metrics"))]
 const fn count_attempt(_operation: &'static str, _source: &'static str) {}
+
 
 /// Increment the optional counter for a completed merge operation.
 #[cfg(feature = "metrics")]
@@ -290,6 +297,7 @@ fn count_outcome(
     .increment(1);
 }
 
+
 /// Keeps outcome emission feature-independent when metric support is disabled.
 ///
 /// No counter is emitted and the application remains free to choose whether it
@@ -302,6 +310,7 @@ const fn count_outcome(
     _category: &'static str,
 ) {
 }
+
 
 #[cfg(test)]
 mod tests {

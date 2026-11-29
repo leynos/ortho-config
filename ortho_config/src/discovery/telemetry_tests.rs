@@ -10,9 +10,9 @@
 use std::ffi::OsString;
 
 use super::telemetry::{
-    CATEGORY_CYCLIC_EXTENDS, CATEGORY_FILE, CATEGORY_GATHERING, CATEGORY_OTHER,
-    CATEGORY_VALIDATION, PRESENCE_ABSENT, PRESENCE_EMPTY, PRESENCE_PRESENT, error_category,
-    presence,
+    CATEGORY_CYCLIC_EXTENDS, CATEGORY_EXTENDS_DEPTH, CATEGORY_FILE, CATEGORY_GATHERING,
+    CATEGORY_OTHER, CATEGORY_VALIDATION, PRESENCE_ABSENT, PRESENCE_EMPTY, PRESENCE_PRESENT,
+    error_category, presence,
 };
 use super::telemetry_test_support;
 
@@ -35,6 +35,16 @@ fn error_category_covers_every_variant() {
         cycle: String::from("a -> b -> a"),
     };
     assert_eq!(error_category(&cyclic), CATEGORY_CYCLIC_EXTENDS);
+
+    let deep = OrthoError::ExtendsDepthExceeded {
+        limit: 64,
+        chain: String::from("a -> b -> c"),
+    };
+    assert_eq!(
+        error_category(&deep),
+        CATEGORY_EXTENDS_DEPTH,
+        "a depth violation must not be reported as a cycle"
+    );
 
     let gathering = OrthoError::Gathering(Box::new(figment::Error::from(String::from(
         "gathering failed",

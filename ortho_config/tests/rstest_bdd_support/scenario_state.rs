@@ -50,6 +50,10 @@ pub struct ExtendsContext {
     pub multi_level_flag: Slot<()>,
     pub replace_strategy_flag: Slot<()>,
     pub non_string_flag: Slot<()>,
+    pub depth_limit_flag: Slot<()>,
+    pub beyond_depth_flag: Slot<()>,
+    pub long_chain_flag: Slot<()>,
+    pub near_limit_cycle_flag: Slot<()>,
     pub result: Slot<ortho_config::OrthoResult<RulesConfig>>,
     pub replace_result: Slot<ortho_config::OrthoResult<ReplaceRulesConfig>>,
 }

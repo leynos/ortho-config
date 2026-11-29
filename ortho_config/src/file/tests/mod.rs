@@ -6,11 +6,11 @@ use anyhow::{Context, Result};
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 use rstest::fixture;
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tempfile::TempDir;
 
+mod extends_chain_builder;
 pub(super) mod extends_tests;
 pub(super) mod normalise_tests;
 pub(super) mod path_tests;
@@ -74,26 +74,19 @@ pub(super) fn test_root() -> Result<TestRoot> {
     })
 }
 
-/// Run `f` against a fresh isolation root and empty cycle-detection state.
+/// Run `f` against a fresh isolation root.
 ///
 /// The callback receives, in order, the root's [`Dir`], the canonical root,
-/// the current `config.toml` path, and the mutable visited and stack graph
-/// state that the extends loader threads through its cycle detection.
-pub(super) fn with_fresh_graph<F>(f: F) -> Result<()>
+/// and the `config.toml` path inside it. The loader now creates its own
+/// cycle-detection state per call, so the fixture no longer hands any in: a
+/// test cannot accidentally share traversal state between loads.
+pub(super) fn with_fresh_root<F>(f: F) -> Result<()>
 where
-    F: FnOnce(&Dir, &Path, &Path, &mut HashSet<PathBuf>, &mut Vec<PathBuf>) -> Result<()>,
+    F: FnOnce(&Dir, &Path, &Path) -> Result<()>,
 {
     let test_root = test_root()?;
     let current = test_root.root.join("config.toml");
-    let mut visited = HashSet::new();
-    let mut stack = Vec::new();
-    f(
-        &test_root.dir,
-        &test_root.root,
-        &current,
-        &mut visited,
-        &mut stack,
-    )
+    f(&test_root.dir, &test_root.root, &current)
 }
 
 /// Bridge the crate's typed error into the suite's `anyhow::Result`.

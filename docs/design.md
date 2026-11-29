@@ -581,9 +581,9 @@ vocabulary declared in `ortho_config/src/discovery/telemetry.rs`:
 - `discovery.candidate` — `operation`; `outcome`: `required_failure` or
   `optional_failure`; `required`: `bool`; `source`: `required_explicit`,
   `explicit`, `selector`, `xdg`, `windows`, `home`, or `project`; `category`:
-  `file`, `cyclic_extends`, `gathering`, `validation`, or `other`; `scope`:
-  `system`, `user`, or `project`, present only when a scoped walk met the
-  candidate and omitted on the flat first-wins walk.
+  `file`, `cyclic_extends`, `extends_depth`, `gathering`, `validation`, or
+  `other`; `scope`: `system`, `user`, or `project`, present only when a scoped
+  walk met the candidate and omitted on the flat first-wins walk.
 - `discovery.project_root` — `state = "cwd_unavailable"`, emitted only when
   the default project-root resolver fails.
 - `discovery.load` — `operation`: `discover_first`, `compose_layers`, or
@@ -959,6 +959,14 @@ while tracking visited files. On Windows only ASCII characters are folded to
 reflect the platform's case-insensitive comparison rules, whereas macOS uses a
 Unicode-aware fold. Referencing the same file with different casing now
 triggers the usual `CyclicExtends` diagnostic rather than re-entering the cycle.
+
+The chain is walked iteratively in both the merged-Figment and layered loaders,
+so a long acyclic chain consumes no process stack. A single chain may name at
+most `MAX_EXTENDS_DEPTH` files, counting the file that starts it; a deeper
+chain returns `OrthoError::ExtendsDepthExceeded`, which names the limit and the
+chain resolved so far, before the offending file is read. The cycle check runs
+first, so a loop that closes at the limit is still a `CyclicExtends` diagnosis
+rather than a depth violation.
 
 Precedence across all sources becomes:
 

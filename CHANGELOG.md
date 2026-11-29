@@ -29,6 +29,20 @@ All notable changes to this project will be documented in this file.
   and the
   [v0.12.0 migration guide](docs/v0-12-0-migration-guide.md#4-review-windows-path-shapes-on-an-injected-working-directory).
 
+### Added (bounded `extends` resolution)
+
+- **`extends` chains are bounded and resolved iteratively.**
+  `ortho_config::MAX_EXTENDS_DEPTH` documents the maximum number of files in
+  one chain (64). A deeper chain now fails with the new
+  `OrthoError::ExtendsDepthExceeded { limit, chain }` variant, which names the
+  limit and the chain resolved so far, instead of reading every file and
+  exhausting memory. Both the plain and the layered loaders walk the chain in a
+  loop, so a long acyclic chain no longer risks the embedding process's stack.
+  Cycle detection, ancestor-first layer ordering, and the existing
+  `CyclicExtends` diagnostic are unchanged, and a genuine cycle is still
+  reported as a cycle even at the depth limit
+  ([#439](https://github.com/leynos/ortho-config/issues/439)).
+
 ### Fixed (root type validation)
 
 - **Bridge source injection through `root_type`.** `cargo-orthohelp` now
