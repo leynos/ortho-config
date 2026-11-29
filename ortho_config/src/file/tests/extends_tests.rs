@@ -14,6 +14,7 @@ use figment::{
     providers::{Format, Toml},
 };
 use rstest::rstest;
+use serde_json::Value as JsonValue;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -22,6 +23,7 @@ use super::extends_chain_builder::{
     ENTRY_FILE, beyond_limit, close_loop_at_root, file_label, leaf_level, write_chain,
 };
 
+/// One accepted or rejected `extends` value.
 enum ExtCase {
     Ok(Option<PathBuf>),
     Err(&'static str),
@@ -38,56 +40,48 @@ enum ExtCase {
 #[case("extends = \"dir\"", ExtCase::Ok(Some(PathBuf::from("dir"))))]
 fn get_extends_cases(#[case] input: &str, #[case] expected: ExtCase) -> Result<()> {
     let figment = Figment::from(Toml::string(input));
+    let actual = get_extends(&figment, Path::new("cfg.toml"));
     match expected {
-        ExtCase::Ok(exp) => {
-            let ext = to_anyhow(get_extends(&figment, Path::new("cfg.toml")))?;
+        ExtCase::Ok(accepted) => {
+            let ext = to_anyhow(actual)?;
             ensure!(
-                ext == exp,
-                "unexpected extends result {ext:?}; expected {exp:?}"
+                ext == accepted,
+                "unexpected extends result {ext:?}; expected {accepted:?}"
             );
         }
-        ExtCase::Err(msg) => match get_extends(&figment, Path::new("cfg.toml")) {
-            Ok(value) => {
-                return Err(anyhow!(
-                    "expected extends to fail with message containing {msg}, got {value:?}"
-                ));
-            }
-            Err(err) => ensure!(
-                err.to_string().contains(msg),
-                "unexpected extends error {err}; expected fragment {msg}"
-            ),
-        },
+        ExtCase::Err(fragment) => {
+            let err = expect_extends_error(actual, "get_extends")?;
+            // The malformed-value cases must stay a file error: the path in the
+            // variant is what tells a user which document to correct.
+            let OrthoError::File { path, source } = err.as_ref() else {
+                return Err(anyhow!("expected OrthoError::File, received {err:?}"));
+            };
+            ensure!(path.ends_with("cfg.toml"), "unexpected file path {path:?}");
+            ensure!(
+                source.to_string().contains(fragment),
+                "unexpected error source {source}; expected fragment {fragment}"
+            );
+        }
     }
     Ok(())
 }
 
-#[rstest]
-#[case("extends = 1", "must be a string")]
-#[case("extends = \"\"", "must be a non-empty string")]
-fn get_extends_reports_error_with_file_variant(
-    #[case] input: &str,
-    #[case] expected_msg: &str,
-) -> Result<()> {
-    let figment = Figment::from(Toml::string(input));
-    let err = match get_extends(&figment, Path::new("cfg.toml")) {
-        Ok(value) => {
-            return Err(anyhow!(
-                "expected OrthoError::File but extends succeeded with {value:?}"
-            ));
-        }
-        Err(err) => err,
-    };
-    match err.as_ref() {
-        crate::OrthoError::File { path, source } => {
-            ensure!(path.ends_with("cfg.toml"), "unexpected file path {path:?}");
-            ensure!(
-                source.to_string().contains(expected_msg),
-                "unexpected error source {source}"
-            );
-        }
-        other => return Err(anyhow!("expected OrthoError::File, received {other:?}")),
+/// Assert an `extends` query failed and return the typed error.
+fn expect_extends_error(
+    result: crate::OrthoResult<Option<PathBuf>>,
+    operation: &str,
+) -> Result<Arc<OrthoError>> {
+    match result {
+        Ok(value) => Err(anyhow!("expected {operation} to fail, got {value:?}")),
+        Err(err) => Ok(err),
     }
-    Ok(())
+}
+
+/// A failing load: the message reported when the load unexpectedly succeeds,
+/// and the fragment the actual error must contain.
+struct LoadFailure {
+    unexpected_success: &'static str,
+    expected_fragment: &'static str,
 }
 
 /// Drive one failing `extends` case: stage fixtures, then assert the error.
@@ -96,7 +90,7 @@ fn get_extends_reports_error_with_file_variant(
 /// document to load, so each case describes only the filesystem state that
 /// provokes its failure. Asserting on an error *fragment* rather than an exact
 /// string keeps the case coupled to the diagnosis, not to incidental wording.
-fn expect_load_failure<F>(setup: F, failure_message: &str, expected_fragment: &str) -> Result<()>
+fn expect_load_failure<F>(setup: F, failure: &LoadFailure) -> Result<()>
 where
     F: FnOnce(&Dir) -> io::Result<String>,
 {
@@ -106,11 +100,12 @@ where
         // the entry file is what makes the load observe the case's state.
         dir.write(ENTRY_FILE, config.as_bytes())?;
         let Err(err) = load_config_file(current) else {
-            return Err(anyhow!(failure_message.to_owned()));
+            return Err(anyhow!(failure.unexpected_success));
         };
         ensure!(
-            err.to_string().contains(expected_fragment),
-            "unexpected extends error {err}; expected fragment {expected_fragment}"
+            err.to_string().contains(failure.expected_fragment),
+            "unexpected extends error {err}; expected fragment {}",
+            failure.expected_fragment
         );
         Ok(())
     })
@@ -180,26 +175,26 @@ fn resolve_base_path_rejects_path_without_parent() -> Result<()> {
         root.create_dir("dir")?;
         Ok("extends = \"dir\"".to_owned())
     },
-    "expected the load to fail when base is not a regular file",
-    "not a regular file"
+    LoadFailure {
+        unexpected_success: "expected the load to fail when base is not a regular file",
+        expected_fragment: "not a regular file",
+    }
 )]
 #[case::empty_extends(
     |root: &Dir| {
         root.write("base.toml", b"")?;
         Ok("extends = \"\"".to_owned())
     },
-    "expected the load to fail when extends value is empty",
-    "non-empty"
+    LoadFailure {
+        unexpected_success: "expected the load to fail when extends value is empty",
+        expected_fragment: "non-empty",
+    }
 )]
-fn load_error_cases<F>(
-    #[case] setup: F,
-    #[case] failure_message: &str,
-    #[case] expected_fragment: &str,
-) -> Result<()>
+fn load_error_cases<F>(#[case] setup: F, #[case] failure: LoadFailure) -> Result<()>
 where
     F: FnOnce(&Dir) -> io::Result<String>,
 {
-    expect_load_failure(setup, failure_message, expected_fragment)
+    expect_load_failure(setup, &failure)
 }
 
 #[test]
@@ -224,115 +219,220 @@ fn merge_parent_child_overrides_parent_on_conflicts() -> Result<()> {
     Ok(())
 }
 
-/// Assert a load succeeds and return its error when it does not.
-fn expect_success<T>(result: crate::OrthoResult<T>, what: &str) -> Result<T> {
+/// A successful load, named for diagnostics.
+#[derive(Clone, Copy)]
+enum ExpectedLoad {
+    ChainAtLimit,
+    LegalChain,
+}
+
+impl ExpectedLoad {
+    /// Name the load in a failure message.
+    const fn describe(self) -> &'static str {
+        match self {
+            Self::ChainAtLimit => "a chain at the limit",
+            Self::LegalChain => "a legal chain",
+        }
+    }
+}
+
+/// The error variant a boundary row must produce.
+#[derive(Clone, Copy, Debug)]
+enum ExpectedError {
+    DepthLimit,
+    Cycle,
+}
+
+impl ExpectedError {
+    /// Name the variant in a failure message.
+    const fn describe(self) -> &'static str {
+        match self {
+            Self::DepthLimit => "ExtendsDepthExceeded",
+            Self::Cycle => "CyclicExtends",
+        }
+    }
+
+    /// Whether `error` is the variant this row expects.
+    fn matches(self, error: &OrthoError) -> bool {
+        match self {
+            Self::DepthLimit => matches!(error, OrthoError::ExtendsDepthExceeded { .. }),
+            Self::Cycle => matches!(error, OrthoError::CyclicExtends { .. }),
+        }
+    }
+}
+
+/// Assert a load succeeds, or report which load was expected.
+fn expect_success<T>(result: crate::OrthoResult<T>, expected: ExpectedLoad) -> Result<T> {
     match result {
         Ok(value) => Ok(value),
-        Err(err) => Err(anyhow!("expected {what} to load, received {err}")),
+        Err(err) => Err(anyhow!(
+            "expected {} to load, received {err}",
+            expected.describe()
+        )),
     }
 }
 
-/// Assert a load fails and return the typed error.
-fn expect_failure<T>(result: crate::OrthoResult<T>, variant: &str) -> Result<Arc<OrthoError>> {
-    match result {
-        Ok(_) => Err(anyhow!("expected {variant}, but the load succeeded")),
-        Err(err) => Ok(err),
+/// Assert a load fails with `expected` and return the typed error.
+fn expect_failure<T>(
+    result: crate::OrthoResult<T>,
+    expected: ExpectedError,
+) -> Result<Arc<OrthoError>> {
+    let Err(error) = result else {
+        return Err(anyhow!(
+            "expected {}, but the load succeeded",
+            expected.describe()
+        ));
+    };
+    ensure!(
+        expected.matches(&error),
+        "expected {}, received {error:?}",
+        expected.describe()
+    );
+    Ok(error)
+}
+
+/// Which loader and boundary condition one table row exercises.
+#[derive(Clone, Copy, Debug)]
+enum BoundaryCase {
+    PlainAtLimit,
+    LayeredAtLimit,
+    PlainBeyondLimit,
+    LayeredBeyondLimit,
+    PlainNearLimitCycle,
+    LayeredNearLimitCycle,
+}
+
+impl BoundaryCase {
+    /// Whether the row loads the layered chain rather than the merged figment.
+    const fn is_layered(self) -> bool {
+        matches!(
+            self,
+            Self::LayeredAtLimit | Self::LayeredBeyondLimit | Self::LayeredNearLimitCycle
+        )
+    }
+
+    /// Whether the row builds a chain longer than the bound.
+    const fn is_beyond_limit(self) -> bool {
+        matches!(self, Self::PlainBeyondLimit | Self::LayeredBeyondLimit)
+    }
+
+    /// Whether the row closes the chain into a loop at the limit.
+    const fn is_cycle(self) -> bool {
+        matches!(
+            self,
+            Self::PlainNearLimitCycle | Self::LayeredNearLimitCycle
+        )
+    }
+
+    /// The error the row must produce, or `None` when it must load.
+    const fn expected_error(self) -> Option<ExpectedError> {
+        if self.is_cycle() {
+            Some(ExpectedError::Cycle)
+        } else if self.is_beyond_limit() {
+            Some(ExpectedError::DepthLimit)
+        } else {
+            None
+        }
     }
 }
 
-/// A chain exactly at the limit resolves, and its deepest value wins.
+/// Both loaders admit a chain at the limit and reject one past it.
 ///
-/// This is the boundary the bound must admit: a chain of
-/// [`MAX_EXTENDS_DEPTH`] files is legal, so the off-by-one matters as much as
-/// the rejection itself.
-#[test]
-fn chain_at_the_limit_resolves() -> Result<()> {
+/// The rows pair each loader with each boundary. The near-limit rows build a
+/// chain of exactly [`MAX_EXTENDS_DEPTH`] files and close it into a loop, so
+/// the repeated path arrives when the depth check would also fire; the cycle
+/// diagnosis must win. Merging the rows keeps one shape for the shared setup
+/// and assertions, which is what makes the boundaries comparable at a glance.
+#[rstest]
+#[case::plain_at_limit(BoundaryCase::PlainAtLimit)]
+#[case::layered_at_limit(BoundaryCase::LayeredAtLimit)]
+#[case::plain_beyond_limit(BoundaryCase::PlainBeyondLimit)]
+#[case::layered_beyond_limit(BoundaryCase::LayeredBeyondLimit)]
+#[case::plain_near_limit_cycle(BoundaryCase::PlainNearLimitCycle)]
+#[case::layered_near_limit_cycle(BoundaryCase::LayeredNearLimitCycle)]
+fn both_loaders_enforce_the_chain_boundary(#[case] case: BoundaryCase) -> Result<()> {
     with_fresh_root(|dir, _root, current| {
-        write_chain(dir, MAX_EXTENDS_DEPTH)?;
-        let merged = expect_success(load_config_file(current), "a chain at the limit")?
-            .context("a chain at the limit must be present")?;
-        let level = merged
-            .find_value("level")
-            .context("merged chain must carry the leaf level")?;
-        ensure!(
-            level.to_i128() == Some(i128::from(leaf_level(MAX_EXTENDS_DEPTH))),
-            "unexpected level {level:?}; the deepest file must win"
-        );
-        Ok(())
-    })
-}
-
-/// One file beyond the limit is refused with the dedicated error.
-#[test]
-fn chain_beyond_the_limit_is_refused() -> Result<()> {
-    with_fresh_root(|dir, _root, current| {
-        write_chain(dir, beyond_limit())?;
-        let err = expect_failure(load_config_file(current), "ExtendsDepthExceeded")?;
-        let OrthoError::ExtendsDepthExceeded { limit, chain } = err.as_ref() else {
-            return Err(anyhow!("expected ExtendsDepthExceeded, received {err:?}"));
+        let depth = if case.is_beyond_limit() {
+            beyond_limit()
+        } else {
+            MAX_EXTENDS_DEPTH
         };
-        ensure!(
-            *limit == MAX_EXTENDS_DEPTH,
-            "unexpected limit {limit}; expected {MAX_EXTENDS_DEPTH}"
-        );
-        ensure!(
-            chain.contains("link_0.toml"),
-            "chain should reach the root ancestor: {chain}"
-        );
-        ensure!(
-            chain.contains(ENTRY_FILE),
-            "chain should name the requested file: {chain}"
-        );
-        Ok(())
+        write_chain(dir, depth)?;
+        if case.is_cycle() {
+            close_loop_at_root(dir)?;
+        }
+        match case.expected_error() {
+            Some(expected) => {
+                let error = if case.is_layered() {
+                    expect_failure(load_config_file_as_chain(current), expected)?
+                } else {
+                    expect_failure(load_config_file(current), expected)?
+                };
+                assert_depth_diagnostic(error.as_ref())
+            }
+            None => assert_leaf_level(case, current),
+        }
     })
 }
 
-/// A cycle closed at the deepest admitted file is still reported as a cycle.
+/// Assert the depth diagnostic names the limit and both ends of the chain.
 ///
-/// The chain is exactly at the limit, so the repeated path arrives while the
-/// depth check would also fire. Cycle detection must win: the diagnosis is a
-/// loop, not a size problem.
-#[test]
-fn cycle_near_the_limit_is_still_a_cycle() -> Result<()> {
-    with_fresh_root(|dir, _root, current| {
-        write_chain(dir, MAX_EXTENDS_DEPTH)?;
-        close_loop_at_root(dir)?;
-        let err = expect_failure(load_config_file(current), "CyclicExtends")?;
-        ensure!(
-            matches!(err.as_ref(), OrthoError::CyclicExtends { .. }),
-            "a near-limit cycle must not be reported as a depth violation: {err:?}"
-        );
-        Ok(())
-    })
+/// A row that expects a cycle returns early: its variant was already asserted,
+/// and a cycle legitimately carries no depth limit.
+fn assert_depth_diagnostic(error: &OrthoError) -> Result<()> {
+    let OrthoError::ExtendsDepthExceeded { limit, chain } = error else {
+        return Ok(());
+    };
+    ensure!(
+        *limit == MAX_EXTENDS_DEPTH,
+        "unexpected limit {limit}; expected {MAX_EXTENDS_DEPTH}"
+    );
+    ensure!(
+        chain.contains("link_0.toml"),
+        "chain should reach the root ancestor: {chain}"
+    );
+    ensure!(
+        chain.contains(ENTRY_FILE),
+        "chain should name the requested file: {chain}"
+    );
+    Ok(())
 }
 
-/// The chain loader applies the same depth bound as the plain loader.
-#[test]
-fn chain_loader_bounds_depth() -> Result<()> {
-    with_fresh_root(|dir, _root, current| {
-        write_chain(dir, beyond_limit())?;
-        let err = expect_failure(load_config_file_as_chain(current), "ExtendsDepthExceeded")?;
+/// Assert a chain at the limit loads and its deepest layer wins.
+fn assert_leaf_level(case: BoundaryCase, current: &Path) -> Result<()> {
+    let expected = i128::from(leaf_level(MAX_EXTENDS_DEPTH));
+    let observed = if case.is_layered() {
+        let chain = expect_success(
+            load_config_file_as_chain(current),
+            ExpectedLoad::ChainAtLimit,
+        )?
+        .context("a chain at the limit must be present")?;
         ensure!(
-            matches!(err.as_ref(), OrthoError::ExtendsDepthExceeded { .. }),
-            "expected ExtendsDepthExceeded, received {err:?}"
+            chain.values.len() == MAX_EXTENDS_DEPTH,
+            "unexpected layer count {}; expected {MAX_EXTENDS_DEPTH}",
+            chain.values.len()
         );
-        Ok(())
-    })
-}
-
-/// The chain loader applies the same cycle diagnosis as the plain loader.
-#[test]
-fn chain_loader_detects_cycles() -> Result<()> {
-    with_fresh_root(|dir, _root, current| {
-        write_chain(dir, 3)?;
-        close_loop_at_root(dir)?;
-        let err = expect_failure(load_config_file_as_chain(current), "CyclicExtends")?;
-        ensure!(
-            matches!(err.as_ref(), OrthoError::CyclicExtends { .. }),
-            "expected CyclicExtends, received {err:?}"
-        );
-        Ok(())
-    })
+        let (value, _) = chain
+            .values
+            .last()
+            .context("a chain must record its leaf layer")?;
+        value
+            .get("level")
+            .and_then(JsonValue::as_i64)
+            .map(i128::from)
+    } else {
+        let merged = expect_success(load_config_file(current), ExpectedLoad::ChainAtLimit)?
+            .context("a chain at the limit must be present")?;
+        merged
+            .find_value("level")
+            .ok()
+            .and_then(|level| level.to_i128())
+    };
+    ensure!(
+        observed == Some(expected),
+        "unexpected leaf level {observed:?}; expected {expected}"
+    );
+    Ok(())
 }
 
 /// The chain loader records a legal chain ancestor-first, one layer per file.
@@ -341,7 +441,7 @@ fn chain_loader_records_layers_ancestor_first() -> Result<()> {
     with_fresh_root(|dir, _root, current| {
         write_chain(dir, 4)?;
         let chain: FileLayerChain =
-            expect_success(load_config_file_as_chain(current), "a legal chain")?
+            expect_success(load_config_file_as_chain(current), ExpectedLoad::LegalChain)?
                 .context("a legal chain must be present")?;
         let paths: Vec<String> = chain
             .values

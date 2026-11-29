@@ -154,70 +154,103 @@ fn inherited_rule_count(extends_context: &ExtendsContext, count: String) -> Resu
     Ok(())
 }
 
-#[then("the first inherited rule is {rule}")]
-fn first_inherited_rule(extends_context: &ExtendsContext, rule: String) -> Result<()> {
-    let expected = normalize_scalar(&rule);
+/// Which end of the inherited rule list a step asserts.
+#[derive(Clone, Copy, Debug)]
+enum RuleEnd {
+    First,
+    Last,
+}
+
+impl RuleEnd {
+    /// Select this end from the inherited rules.
+    fn pick(self, rules: &[String]) -> Option<&String> {
+        match self {
+            Self::First => rules.first(),
+            Self::Last => rules.last(),
+        }
+    }
+}
+
+/// Assert the inherited rule at `end` equals `rule`.
+fn assert_inherited_rule(extends_context: &ExtendsContext, end: RuleEnd, rule: &str) -> Result<()> {
+    let expected = normalize_scalar(rule);
     let rules = inherited_rules(extends_context)?;
-    let first = rules
-        .first()
+    let actual = end
+        .pick(&rules)
         .ok_or_else(|| anyhow!("the chain inherited no rules"))?;
     ensure!(
-        first == &expected,
-        "unexpected first rule {first:?}; expected {expected:?}"
+        actual == &expected,
+        "unexpected {end:?} rule {actual:?}; expected {expected:?}"
     );
     Ok(())
+}
+
+#[then("the first inherited rule is {rule}")]
+fn first_inherited_rule(extends_context: &ExtendsContext, rule: String) -> Result<()> {
+    assert_inherited_rule(extends_context, RuleEnd::First, &rule)
 }
 
 #[then("the last inherited rule is {rule}")]
 fn last_inherited_rule(extends_context: &ExtendsContext, rule: String) -> Result<()> {
-    let expected = normalize_scalar(&rule);
-    let rules = inherited_rules(extends_context)?;
-    let last = rules
-        .last()
-        .ok_or_else(|| anyhow!("the chain inherited no rules"))?;
+    assert_inherited_rule(extends_context, RuleEnd::Last, &rule)
+}
+
+/// The extends failure a step asserts.
+#[derive(Clone, Copy, Debug)]
+enum ExpectedExtendsError {
+    DepthLimit,
+    Cycle,
+}
+
+impl ExpectedExtendsError {
+    /// Name the diagnosis in a failure message.
+    const fn describe(self) -> &'static str {
+        match self {
+            Self::DepthLimit => "a depth-limit error",
+            Self::Cycle => "a cyclic extends error",
+        }
+    }
+
+    /// Whether `error` is the expected variant.
+    fn matches(self, error: &OrthoError) -> bool {
+        match self {
+            Self::DepthLimit => matches!(error, OrthoError::ExtendsDepthExceeded { .. }),
+            Self::Cycle => matches!(error, OrthoError::CyclicExtends { .. }),
+        }
+    }
+}
+
+/// Assert the scenario's load failed with `expected`.
+fn expect_extends_error(
+    extends_context: &ExtendsContext,
+    expected: ExpectedExtendsError,
+) -> Result<()> {
+    let result = extends_context
+        .result
+        .take_or("configuration result unavailable")?;
+    let error = match result {
+        Ok(cfg) => {
+            return Err(anyhow!(
+                "expected {}, but the configuration loaded: {cfg:?}",
+                expected.describe()
+            ));
+        }
+        Err(err) => err,
+    };
     ensure!(
-        last == &expected,
-        "unexpected last rule {last:?}; expected {expected:?}"
+        expected.matches(&error),
+        "expected {}, received {error:?}",
+        expected.describe()
     );
     Ok(())
 }
 
-/// Assert the load failed with the dedicated depth error.
 #[then("a depth-limit error occurs")]
 fn depth_limit_error_occurs(extends_context: &ExtendsContext) -> Result<()> {
-    let result = extends_context
-        .result
-        .take_or("configuration result unavailable")?;
-    match result {
-        Ok(cfg) => Err(anyhow!(
-            "expected a depth-limit error, but the configuration loaded: {cfg:?}"
-        )),
-        Err(err) => {
-            ensure!(
-                matches!(&*err, OrthoError::ExtendsDepthExceeded { .. }),
-                "expected ExtendsDepthExceeded, received {err:?}"
-            );
-            Ok(())
-        }
-    }
+    expect_extends_error(extends_context, ExpectedExtendsError::DepthLimit)
 }
 
-/// Assert the load failed with the cyclic-extends diagnosis.
 #[then("a cyclic extends error occurs")]
 fn cyclic_error_occurs(extends_context: &ExtendsContext) -> Result<()> {
-    let result = extends_context
-        .result
-        .take_or("configuration result unavailable")?;
-    match result {
-        Ok(cfg) => Err(anyhow!(
-            "expected a cyclic extends error, but the configuration loaded: {cfg:?}"
-        )),
-        Err(err) => {
-            ensure!(
-                matches!(&*err, OrthoError::CyclicExtends { .. }),
-                "expected CyclicExtends, received {err:?}"
-            );
-            Ok(())
-        }
-    }
+    expect_extends_error(extends_context, ExpectedExtendsError::Cycle)
 }
