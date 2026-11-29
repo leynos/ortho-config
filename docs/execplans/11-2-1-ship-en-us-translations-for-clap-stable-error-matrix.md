@@ -8,7 +8,7 @@ all in place; M3 is delivered and delivery continues through review and merge.
 The branch was first replayed onto `origin/main` at `0dbd7bd7`, after main
 released v0.11.0 and published its own ADR-0023, so this branch's notes were
 re-versioned to v0.12.0 and its gate ADR was renumbered then to 0024. It now
-sits on `origin/main` at `de2e7ae1`, and the gate ADR is **ADR-0028**: main has
+sits on `origin/main` at `0fa57cc2`, and the gate ADR is **ADR-0028**: main has
 since published ADR-0024 through ADR-0027, so the renumbers at each replay
 followed. Candidate `a0ba5f1b` passed the full nine-gate certificate; its two
 documentation successors `6d421d5f` and `5ab1e7e9` are green in hosted CI and
@@ -1851,6 +1851,28 @@ stopping and reporting.
       full target passes 110 tests on the replayed head, Clippy is clean, and
       the PR reports `MERGEABLE` again.
 
+- [x] (2026-11-29) Round-51 replay onto `origin/main` `0fa57cc2`. Main advanced
+      four commits that deliver the nested-build warmup work: #771 warms the
+      workspace test targets before `make test` runs them, #772 prepares the
+      boundary fixtures outside the timed contracts, #774 warms the
+      cargo-orthohelp bridge target, and #775 waits on readiness rather than a
+      fixed delay in the bridge-build probes. This supplies the warmup that
+      issue #759 asked for. The 99-commit series was replayed with the Weave
+      bypass; the single conflict was `.config/nextest.toml`, where our
+      clap-error override block was kept and main's rewritten
+      boundary-paragraph comment adopted in place of our stale copy. Gates on
+      the replayed head: `make check-fmt` (119 files unchanged),
+      `make typecheck`, `make lint` (rustdoc, Clippy, Whitaker and 100%
+      docstring coverage) and `make test` all pass. The first `make test`
+      attempt failed in the new `test-warmup` stage: the golden agent-context
+      tests' 480-second child-build deadline expired while every compile slot
+      on the host was held by other agents (a 205-request queue), and the
+      interrupted build left the bridge marker that made the redaction case
+      refuse. Once admission cleared, the cold bridge build took 13m17s of
+      wall time against 15s of user CPU. After confirming the marker's owner
+      pid was dead, the marker was cleared, the bridge target warmed once
+      outside the timed harness, and the full run passed: 135 test binaries
+      with no failures and 128 Python tests passing (5 skipped).
 - [x] (2026-11-28) Round-50 replay onto `origin/main` `de2e7ae1`. Main advanced
       six commits, including PR #748 (Fluent isolation marks) which created its
       own `docs/v0-12-0-migration-guide.md`, and PR #754 which published
