@@ -102,27 +102,43 @@ fn aliased_manifest_renames_the_ortho_config_package() -> Result<()> {
     Ok(())
 }
 
-/// The upgrade example differs only in the version it selects, so a reader
-/// can apply it without changing features by accident.
+/// Identifiers and release versions for one documented upgrade.
+struct MigrationManifestCase {
+    /// Fence for the original dependency declaration.
+    before: &'static str,
+    /// Fence for the upgraded dependency declaration.
+    after: &'static str,
+    /// Version selected by the original declaration.
+    previous_release: &'static str,
+    /// Version selected by the upgraded declaration.
+    target_release: &'static str,
+}
+
+/// The upgrade example preserves the original features while selecting the new version.
 #[rstest]
 #[case::v0_10(
-    "migration-dependencies-before",
-    "migration-dependencies-after",
-    "0.9.0",
-    "0.10.0"
+    MigrationManifestCase {
+        before: "migration-dependencies-before",
+        after: "migration-dependencies-after",
+        previous_release: "0.9.0",
+        target_release: "0.10.0",
+    }
 )]
 #[case::v0_12(
-    "migration-v0-12-dependencies-before",
-    "migration-v0-12-dependencies-after",
-    "0.11.0",
-    "0.12.0"
+    MigrationManifestCase {
+        before: "migration-v0-12-dependencies-before",
+        after: "migration-v0-12-dependencies-after",
+        previous_release: "0.11.0",
+        target_release: "0.12.0",
+    }
 )]
-fn migration_manifests_upgrade_only_the_version(
-    #[case] before: &str,
-    #[case] after: &str,
-    #[case] previous_release: &str,
-    #[case] target_release: &str,
-) -> Result<()> {
+fn migration_manifests_upgrade_only_the_version(#[case] case: MigrationManifestCase) -> Result<()> {
+    let MigrationManifestCase {
+        before,
+        after,
+        previous_release,
+        target_release,
+    } = case;
     let previous = parse_manifest(documented_example(before)?)?;
     let upgraded = parse_manifest(documented_example(after)?)?;
     let previous_dependency = ortho_config_dependency(&previous)?;
