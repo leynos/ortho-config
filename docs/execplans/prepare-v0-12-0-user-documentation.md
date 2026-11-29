@@ -228,3 +228,10 @@ gaps. The historical v0.11.0 guide now distinguishes old JSON decoding from the
 renderer key present in generated agent context. The first-run scenario now
 uses three distinct values for the same port and checks both the
 environment-over-file and flag-over-environment outcomes.
+
+Revision note (2026-11-29). The negative checks in an isolated checkout failed
+for a wrong migration version and a missing fence marker. Both checks passed
+after restoring the published guide. Formal review identified an outdated test
+registry inventory in the developer's guide. The review repair adds that file
+to the delivery scope and describes the registry, migration checks and runtime
+flows for contributors.

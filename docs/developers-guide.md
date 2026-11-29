@@ -2440,12 +2440,12 @@ cargo test -p ortho_config --test <target>
 
 ### Public documentation examples
 
-The root README, `docs/users-guide.md`, `docs/cargo-orthohelp-api-guide.md`, and
-`docs/v0-10-0-migration-guide.md` are executable documentation. Every fenced
-block in those files must have a unique `tested-example` marker on the
-immediately preceding line. The documentation-example test support owns parsing
-and lookup for these examples. It is test infrastructure only; production code,
-other crates, and examples must not depend on it.
+The documentation-example registry covers both the root and `cargo-orthohelp`
+READMEs, `docs/users-guide.md`, `docs/cargo-orthohelp-api-guide.md`,
+`docs/v0-10-0-migration-guide.md`, and `docs/v0-12-0-migration-guide.md`. Give
+every fenced block in a registered document a unique `tested-example` marker on
+the preceding line. The documentation-example test support owns parsing and
+lookup for these examples. Its callers are documentation integration tests.
 
 The loader is shared by the documentation integration-test targets. Each target
 loads and parses the documents once, then borrows examples from its cached
@@ -2709,14 +2709,17 @@ the layout used in Netsuke:
   as configuration files, JSON documents, and command spellings;
 - `documentation_installation_tests.rs` owns installation and upgrade
   manifests. It sweeps every TOML fence that depends on `ortho_config` and
-  requires the version to equal `CARGO_PKG_VERSION`, so
-  `scripts/bump_version.py`, which delegates to `lading bump` and rewrites the
-  README and user's guide, keeps the contract and the documentation in step. The
-  `[bump.documentation]` globs in `lading.toml` also name
-  `ortho_l10n/README.md`, so its install line moves with each bump; that README
-  is a doctest target of `ortho_l10n` rather than part of this sweep. Migration
-  guides are excluded from the sweep because their versions describe a fixed
-  upgrade path;
+  requires the version to equal `CARGO_PKG_VERSION`. The
+  `scripts/bump_version.py` helper delegates the version and documentation
+  rewrites to `lading bump`, keeping the README and user's guide in step.
+  The `[bump.documentation]` globs in `lading.toml` also name
+  `ortho_l10n/README.md`, which is a doctest target of `ortho_l10n`.
+  The `MIGRATION_GUIDES` list excludes guides whose version snippets describe
+  a fixed upgrade path. The parameterized cases check the before and after
+  versions while preserving features, including the
+  `migration-v0-12-dependencies-before` and
+  `migration-v0-12-dependencies-after` examples. The same target checks that
+  the documented source install selects the bridge-cache `metrics` feature;
 - `documentation_examples_rust_tests.rs` compiles every Rust fence into one
   temporary workspace and runs it. Examples whose contract is their output for
   fixed arguments belong in the table in
@@ -2737,6 +2740,12 @@ then run the binary under the conditions each command line names and compare
 the output with the lines that follow it. Placeholder package names in command
 examples, such as `my-cli`, are mapped onto workspace fixture packages whose
 manifests carry the documented configuration.
+
+The first-run flow in `documentation_examples/rust_flows.rs` checks port
+precedence using a file-only baseline, then `ACME_PORT`, then an explicit
+`--port`. The same module checks that the missing-values example exits with
+status 2 and empty stdout, with stderr matching `guide-missing-values-output`
+exactly.
 
 The `ortho_config` crate publishes the repository README itself: its manifest
 sets `readme = "../README.md"`, and `cargo package` copies that file into the
