@@ -667,10 +667,10 @@ format, so the consumer catalogue yields no message. The lookup then tries the
 embedded catalogue, and only when no bundle produces a formatted message does
 the caller take the §6.3 fallback to `clap`'s own text. Supplying arguments a
 pattern does not reference is harmless, so an override written against the
-earlier argument list, which uses only `$argument`, keeps formatting. The
-fallback exists for the former case: a catalogue that needs a variable this
-runtime does not provide degrades to a usable stock diagnostic rather than
-printing a half-formed sentence.
+earlier argument list, which uses only `$argument`, keeps formatting. The stock
+fallback exists for the case where no bundle returns a formatted message: a
+catalogue that needs a variable this runtime does not provide degrades to a
+usable stock diagnostic rather than printing a half-formed sentence.
 
 ### 6.3 Observable fallback
 

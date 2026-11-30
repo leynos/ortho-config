@@ -43,6 +43,13 @@ use super::source::count_error_kinds_under;
     "attribute_macro_transcription",
     "its expansion can declare items this walk cannot read"
 )]
+// A transcription that emits its own `use` binds a name the call-site check
+// never sees; the imported derive can append an inventory under a built-in
+// name.
+#[case::transcription_import_binding(
+    "transcription_import_binding",
+    "its expansion can declare items this walk cannot read"
+)]
 fn macro_transcription_is_refused(#[case] fixture: &str, #[case] expected: &str) -> Result<()> {
     let root = fixture_root().join("module_tree").join(fixture);
 

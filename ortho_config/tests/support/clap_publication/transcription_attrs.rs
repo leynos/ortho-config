@@ -32,6 +32,30 @@ pub(super) fn attributes_are_inert(tokens: &str, may_bind: &dyn Fn(&str) -> bool
     stream_is_inert(stream, may_bind)
 }
 
+/// Whether a transcription emits no binding of its own.
+///
+/// A `use` or `extern crate` inside the transcription is in scope for the items
+/// the macro expands to, but the item list the audit reads does not contain it,
+/// so the call-site binding check cannot see it. `use inventory_macros::Inject
+/// as Debug;` followed by `#[derive(Debug)]` would otherwise pass as the
+/// compiler's derive while the imported procedural derive appends items. Rather
+/// than model the expansion's scope, any emitted binding fails closed.
+pub(super) fn bindings_are_inert(tokens: &str) -> bool {
+    let Ok(stream) = syn::parse_str::<TokenStream>(tokens) else {
+        return false;
+    };
+    stream_has_no_binding(stream)
+}
+
+/// Whether one token tree, at any depth, names no `use` or `extern` item.
+fn stream_has_no_binding(stream: TokenStream) -> bool {
+    stream.into_iter().all(|tree| match tree {
+        TokenTree::Group(group) => stream_has_no_binding(group.stream()),
+        TokenTree::Ident(ident) => !matches!(ident.to_string().as_str(), "use" | "extern"),
+        TokenTree::Punct(_) | TokenTree::Literal(_) => true,
+    })
+}
+
 /// Whether every attribute in one token tree, at any depth, is inert.
 fn stream_is_inert(stream: TokenStream, may_bind: &dyn Fn(&str) -> bool) -> bool {
     let mut trees = stream.into_iter().peekable();
@@ -199,6 +223,39 @@ mod raw_tests {
                 &|_: &str| false,
             ),
             "`#[r#cfg_attr]` applies its payload attributes, so they must be audited",
+        );
+    }
+}
+
+#[cfg(test)]
+mod binding_tests {
+    //! A transcription that binds a name itself must fail closed.
+
+    use super::bindings_are_inert;
+
+    #[test]
+    fn emitted_use_binding_is_refused() {
+        assert!(
+            !bindings_are_inert(
+                "use inventory_macros :: Inject as Debug ; # [derive (Debug)] struct Marker ;",
+            ),
+            "a transcription-emitted import is invisible to the call-site binding check",
+        );
+    }
+
+    #[test]
+    fn emitted_extern_binding_is_refused() {
+        assert!(
+            !bindings_are_inert("# [macro_use] extern crate inventory_macros ;"),
+            "an emitted extern crate can import macro names the audit cannot resolve",
+        );
+    }
+
+    #[test]
+    fn plain_transcription_keeps_passing() {
+        assert!(
+            bindings_are_inert("# [allow (dead_code)] struct Marker ;"),
+            "a transcription with no binding must still be accepted",
         );
     }
 }

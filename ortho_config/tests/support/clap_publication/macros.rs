@@ -32,7 +32,7 @@ use syn::{Item, ItemMacro, ItemMod};
 
 use super::imports::{CrateScope, Imports};
 use super::tokens::{identifier_name, invoked_macro_names, mentions_inventory, quote_path};
-use super::transcription_attrs::attributes_are_inert;
+use super::transcription_attrs::{attributes_are_inert, bindings_are_inert};
 
 /// Item-level macros that cannot declare anything the gate would count.
 ///
@@ -325,6 +325,7 @@ fn expands_without_inventory(
 /// transcription.
 fn arguments_are_clean(arguments: &str, site: &CallSite, proven: &mut BTreeSet<String>) -> bool {
     attributes_are_inert(arguments, &may_bind(site))
+        && bindings_are_inert(arguments)
         && invoked_macro_names(arguments)
             .iter()
             .all(|nested| nested_is_clean(nested, site, proven))
@@ -351,7 +352,7 @@ fn transcription_is_clean(
     site: &CallSite,
     proven: &mut BTreeSet<String>,
 ) -> bool {
-    if mentions_inventory(body) || !attributes_are_inert(body, &may_bind(site)) {
+    if !transcription_is_verifiable(body, site) {
         return false;
     }
     if !proven.insert(name.to_owned()) {
@@ -360,6 +361,17 @@ fn transcription_is_clean(
     invoked_macro_names(body)
         .iter()
         .all(|nested| nested_is_clean(nested, site, proven))
+}
+
+/// Whether nothing in a transcription can produce items the walk cannot read.
+///
+/// The three refusals are the name the expansion must not spell, the
+/// attributes it applies, and the bindings it emits; each is checked in the
+/// module that owns it, and this predicate keeps the caller's condition single.
+fn transcription_is_verifiable(body: &str, site: &CallSite<'_>) -> bool {
+    !mentions_inventory(body)
+        && attributes_are_inert(body, &may_bind(site))
+        && bindings_are_inert(body)
 }
 
 /// Whether a nested invocation provably contributes no item.

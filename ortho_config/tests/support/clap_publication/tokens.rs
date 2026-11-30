@@ -63,15 +63,26 @@ fn starts_delimiter(after: &str) -> bool {
 /// that is not an identifier becomes a `::<word>` marker for the same reason:
 /// it must resolve to nothing.
 fn invoked_name(before: &str) -> String {
-    let trimmed = before.trim_end();
-    let (head, last) = trimmed
-        .rsplit_once(char::is_whitespace)
-        .unwrap_or(("", trimmed));
-    let is_qualified = last.contains("::") || head.trim_end().ends_with("::");
-    if is_qualified {
-        return format!("{head}{last}").replace(char::is_whitespace, "");
+    let words: Vec<&str> = before.split_whitespace().collect();
+    let mut path: Vec<&str> = Vec::new();
+    for word in words.iter().rev() {
+        if *word != "::" && !is_path_segment(word) {
+            break;
+        }
+        path.push(word);
     }
-    macro_name(last).map_or_else(|| format!("::{last}"), str::to_owned)
+    path.reverse();
+    let joined = path.concat();
+    if joined.contains("::") {
+        return joined;
+    }
+    macro_name(&joined).map_or_else(|| format!("::{joined}"), str::to_owned)
+}
+
+/// Whether a rendered word is one `::`-joined run of identifiers.
+fn is_path_segment(word: &str) -> bool {
+    word.split("::")
+        .all(|segment| !segment.is_empty() && is_identifier(segment))
 }
 
 /// The name an identifier denotes, with a raw identifier normalized.
@@ -156,6 +167,16 @@ mod tests {
             names,
             vec!["compile_error".to_owned()],
             "an unqualified call should keep its name, found {names:?}",
+        );
+    }
+
+    #[test]
+    fn preceding_tokens_are_not_part_of_the_path() {
+        let names = invoked_macro_names("prefix ; crate :: helper :: compile_error ! ()");
+        assert_eq!(
+            names,
+            vec!["crate::helper::compile_error".to_owned()],
+            "only the contiguous path before `!` belongs to the name, found {names:?}",
         );
     }
 
