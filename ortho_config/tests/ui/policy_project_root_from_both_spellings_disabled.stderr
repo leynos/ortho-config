@@ -1,0 +1,6 @@
+error: `project_root_from` must name a `PathBuf` or `Option<PathBuf>` CLI field that is neither `skip_cli` nor stripped of both CLI spellings
+  --> tests/ui/policy_project_root_from_both_spellings_disabled.rs:17:5
+   |
+17 | /     #[ortho_config(cli_long = false, cli_short = false)]
+18 | |     root: Option<PathBuf>,
+   | |_________________________^

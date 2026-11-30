@@ -1,0 +1,5 @@
+error: cli_short must be a character literal or `false`; omit the key to derive the spelling
+  --> tests/ui/cli_short_true_rejected.rs:11:32
+   |
+11 |     #[ortho_config(cli_short = true)]
+   |                                ^^^^

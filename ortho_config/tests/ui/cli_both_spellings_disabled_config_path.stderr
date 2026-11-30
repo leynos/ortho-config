@@ -1,0 +1,6 @@
+error: `config_path` cannot disable both CLI spellings: the generated discovery reads the parsed `config_path` argument unconditionally; use `skip_cli` or keep a spelling
+  --> tests/ui/cli_both_spellings_disabled_config_path.rs:14:5
+   |
+14 | /     #[ortho_config(cli_long = false, cli_short = false)]
+15 | |     config_path: Option<PathBuf>,
+   | |________________________________^

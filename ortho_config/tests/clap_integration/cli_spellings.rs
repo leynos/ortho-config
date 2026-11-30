@@ -60,6 +60,7 @@ fn a_long_only_field_accepts_its_long_flag(
         );
         Ok(())
     })
+    .map(|_| ())
 }
 
 #[test]
@@ -90,6 +91,7 @@ fn a_short_only_boolean_field_accepts_its_short_flag(
         );
         Ok(())
     })
+    .map(|_| ())
 }
 
 #[test]
@@ -107,8 +109,8 @@ fn a_short_only_field_rejects_its_withheld_long_flag() -> Result<()> {
 #[test]
 fn a_short_only_boolean_clears_a_lower_layer_true() -> Result<()> {
     run_config_case(
-        &[(".nospelling_short.toml", "quiet = true\n")],
-        &[("SHORTONLY_QUIET", "true")],
+        &[(".longonly_short.toml", "quiet = true\n")],
+        &[("SHORTONLY_CONFIG_PATH", ".longonly_short.toml"), ("SHORTONLY_QUIET", "true")],
         &["prog", "-q=false"],
         |config: &ShortOnlyConfig| {
             ensure!(
@@ -119,13 +121,14 @@ fn a_short_only_boolean_clears_a_lower_layer_true() -> Result<()> {
             Ok(())
         },
     )
+    .map(|_| ())
 }
 
 #[test]
 fn a_short_only_boolean_omission_preserves_lower_layers() -> Result<()> {
     run_config_case(
-        &[(".nospelling_short.toml", "quiet = true\n")],
-        &[("SHORTONLY_QUIET", "true")],
+        &[(".longonly_short.toml", "quiet = true\n")],
+        &[("SHORTONLY_CONFIG_PATH", ".longonly_short.toml"), ("SHORTONLY_QUIET", "true")],
         &["prog"],
         |config: &ShortOnlyConfig| {
             ensure!(
@@ -136,13 +139,14 @@ fn a_short_only_boolean_omission_preserves_lower_layers() -> Result<()> {
             Ok(())
         },
     )
+    .map(|_| ())
 }
 
 #[test]
 fn a_both_disabled_field_loads_from_a_file() -> Result<()> {
     run_config_case(
         &[(".nospelling_both.toml", "workers = [\"queue-a\"]\n")],
-        &[],
+        &[("NOSPELLING_CONFIG_PATH", ".nospelling_both.toml")],
         &["prog"],
         |config: &NoSpellingConfig| {
             ensure!(
@@ -153,6 +157,7 @@ fn a_both_disabled_field_loads_from_a_file() -> Result<()> {
             Ok(())
         },
     )
+    .map(|_| ())
 }
 
 #[test]
@@ -170,6 +175,7 @@ fn a_both_disabled_field_loads_from_the_environment() -> Result<()> {
             Ok(())
         },
     )
+    .map(|_| ())
 }
 
 #[rstest]

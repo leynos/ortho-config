@@ -12,13 +12,10 @@ use serde::Deserialize;
 use std::path::PathBuf;
 
 #[derive(Deserialize, OrthoConfig)]
-#[ortho_config(
-    prefix = "DISABLED_ROOT_",
-    discovery(project_root_from = "config_path")
-)]
+#[ortho_config(prefix = "DISABLED_ROOT_", discovery(project_root_from = "root"))]
 struct DisabledProjectRoot {
     #[ortho_config(cli_long = false, cli_short = false)]
-    config_path: Option<PathBuf>,
+    root: Option<PathBuf>,
     #[ortho_config(default = 1)]
     value: u32,
 }
