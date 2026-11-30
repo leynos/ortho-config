@@ -133,13 +133,35 @@ def test_the_helper_uses_the_makefile_interpreter() -> None:
 
 
 def test_the_helper_source_url_is_derived_from_the_pin() -> None:
-    """The Git source must interpolate `LADING_REF`, not repeat a literal SHA."""
+    """The Git source must place `LADING_REF` in the revision position.
+
+    Merely mentioning the constant is not enough: an expression such as
+    `("git+https://example.invalid/lading@main", LADING_REF)[0]` references it
+    while still selecting `main`. The assertion therefore pins the exact
+    f-string shape, with the constant as the sole interpolation.
+    """
     source = _assigned_value(_helper_tree(), "LADING_SOURCE")
-    assert source is not None, "scripts/bump_version.py declares no LADING_SOURCE"
-    referenced = {
-        node.id for node in ast.walk(source) if isinstance(node, ast.Name)
-    }
-    assert "LADING_REF" in referenced, (
-        "LADING_SOURCE does not interpolate LADING_REF, so the URL can name a "
-        "different revision from the constant the pin contract checks"
+    assert isinstance(source, ast.JoinedStr), (
+        "scripts/bump_version.py must build LADING_SOURCE as an f-string"
+    )
+    assert len(source.values) == 2, (
+        "LADING_SOURCE must interpolate exactly one value, the revision"
+    )
+    prefix, revision = source.values
+    assert isinstance(prefix, ast.Constant) and prefix.value == (
+        "git+https://github.com/leynos/lading@"
+    ), (
+        "LADING_SOURCE must name the lading repository before the revision; got "
+        f"{ast.unparse(prefix)!r}"
+    )
+    assert isinstance(revision, ast.FormattedValue), (
+        "LADING_SOURCE must interpolate the revision as a formatted value"
+    )
+    assert isinstance(revision.value, ast.Name) and revision.value.id == "LADING_REF", (
+        "LADING_SOURCE must interpolate LADING_REF itself, not an expression that "
+        "can discard or replace it"
+    )
+    assert revision.conversion == -1 and revision.format_spec is None, (
+        "LADING_SOURCE must interpolate LADING_REF without conversion or format "
+        "specification"
     )
