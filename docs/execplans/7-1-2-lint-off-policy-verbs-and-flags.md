@@ -5,8 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT (revised 2026-11-30 for merged 7.2.3 and the shared foundation
-with 7.1.3; awaiting user approval; no implementation has started)
+Status: APPROVED (2026-11-30) and in progress. EP-M0 found no shared foundation
+on `main` and PR #740 still a draft, so 7.1.2 delivers EP-M1.
 
 Branch: `7-1-2-lint-off-policy-verbs-and-flags`
 
@@ -314,9 +314,11 @@ nextest filter entry, so 40 lines is generous.
 - [x] (2026-11-30) Revised for user direction: 7.2.3 (#661) is merged; adopt
   #740's separate-group design and its shared exception matcher and diagnostic
   type; never recommend `--plain` for `--format text`. Rebased onto `bacb1a10`.
-- [ ] Plan approved by the user.
-- [ ] `EP-M0` Entry check and coordination.
-- [ ] `EP-M1` Shared foundation (conditional).
+- [x] (2026-11-30) Plan approved by the user.
+- [x] (2026-11-30) `EP-M0` Entry check: merged base is `bacb1a10`; neither
+  `ExceptionScope` nor `PolicyResult::replacement` exists on `main`, and PR #740
+  is still a draft, so this item delivers the shared foundation.
+- [ ] `EP-M1` Shared foundation (required on this base).
 - [ ] `EP-M2` Shared table corrections.
 - [ ] `EP-M3` `check_vocabulary` rule group with unit, snapshot, and property
   tests.
@@ -369,6 +371,9 @@ nextest filter entry, so 40 lines is generous.
   `--output`, `--skip-confirmations`) appear in neither the glossary's
   canonical names nor its near misses. Impact: no input can produce findings in
   both the vocabulary and glossary groups; a table test pins this (C11).
+- Observation (2026-11-30, EP-M0): `main` at `bacb1a10` has neither
+  `ExceptionScope` nor a `replacement` field, and PR #740 is still a draft at
+  `ebd7aeb0`. Impact: 7.1.2 delivers EP-M1 itself.
 
 ## Decision log
 
