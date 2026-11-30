@@ -96,8 +96,12 @@ def _case_wildcard_symlinked_ancestor(
 
 
 def _case_manifest_symlink(_tmp: Path, workspace: Path, outside: Path) -> None:
-    """Replace a member manifest with a symlink to the outside manifest."""
-    manifest = workspace / "alpha" / "Cargo.toml"
+    """Point a later member's manifest at the outside manifest.
+
+    `alpha` stays valid and listed first, so the rejection has to be decided
+    against a complete plan rather than before any member was examined.
+    """
+    manifest = workspace / "beta" / "Cargo.toml"
     manifest.unlink()
     make_symlink(manifest, outside / "Cargo.toml", directory=False)
 
@@ -111,15 +115,15 @@ def _case_in_root_alias(_tmp: Path, workspace: Path, _outside: Path) -> None:
 def _case_dangling_manifest_symlink(
     _tmp: Path, workspace: Path, outside: Path
 ) -> None:
-    """Point a member manifest at a missing target."""
-    manifest = workspace / "alpha" / "Cargo.toml"
+    """Point a later member's manifest at a missing target."""
+    manifest = workspace / "beta" / "Cargo.toml"
     manifest.unlink()
     make_symlink(manifest, outside / "missing" / "Cargo.toml", directory=False)
 
 
 def _case_manifest_directory(_tmp: Path, workspace: Path, _outside: Path) -> None:
-    """Replace a member manifest with a directory."""
-    manifest = workspace / "alpha" / "Cargo.toml"
+    """Replace a later member's manifest with a directory."""
+    manifest = workspace / "beta" / "Cargo.toml"
     manifest.unlink()
     manifest.mkdir()
 
@@ -143,8 +147,8 @@ def _case_unmatched_member(_tmp: Path, workspace: Path, _outside: Path) -> None:
 
 
 def _case_missing_manifest(_tmp: Path, workspace: Path, _outside: Path) -> None:
-    """Remove a declared member's manifest."""
-    (workspace / "alpha" / "Cargo.toml").unlink()
+    """Remove a later declared member's manifest."""
+    (workspace / "beta" / "Cargo.toml").unlink()
 
 
 @pytest.mark.parametrize(
@@ -177,7 +181,13 @@ def test_rejected_bump_writes_nothing(
     tmp_path: Path,
     cargo_home: Path,
 ) -> None:
-    """A rejected plan must leave every byte of the workspace untouched."""
+    """A rejected plan must leave every byte of the workspace untouched.
+
+    Every case lists a valid `alpha` before the offending entry, so a valid
+    member is always in scope when the rejection is decided. That is what
+    makes the unchanged snapshot evidence of whole-plan validation rather
+    than of a check that ran before anything was examined.
+    """
     mutate(tmp_path, workspace, tmp_path / "outside")
     before = snapshot(tmp_path)
     result = run_bump(workspace, dry_run=False, cargo_home=cargo_home)
@@ -198,7 +208,7 @@ def test_malformed_member_manifest_is_rejected_without_writes(
     workspace: Path, tmp_path: Path, cargo_home: Path
 ) -> None:
     """A manifest Cargo cannot parse must fail before any write."""
-    (workspace / "alpha" / "Cargo.toml").write_text(
+    (workspace / "beta" / "Cargo.toml").write_text(
         "[package\n", encoding="utf-8"
     )
     before = snapshot(tmp_path)
