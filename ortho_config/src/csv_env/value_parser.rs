@@ -85,7 +85,7 @@ impl CsvEnv {
     /// surrounding whitespace that the default scalar rule would trim. When it
     /// returns a [`Value`], that value replaces both CSV parsing and the
     /// default scalar rule for that path; every other path keeps the default
-    /// behaviour of trimming, recognising `true`/`false`, and falling back to
+    /// behaviour of trimming, recognizing `true`/`false`, and falling back to
     /// numeric and then string parsing. On error, extraction fails with the
     /// offending key path, and for a chained error only its head is attributed.
     ///

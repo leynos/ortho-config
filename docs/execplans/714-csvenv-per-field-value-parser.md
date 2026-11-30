@@ -1,13 +1,13 @@
 # CsvEnv per-field value parser hook (issue #714)
 
 This ExecPlan is a living document. The sections Progress, Surprises &
-Discoveries, Decision Log, and Outcomes & Retrospective must be kept up to
-date as work proceeds.
+Discoveries, Decision Log, and Outcomes & Retrospective must be kept up to date
+as work proceeds.
 
 ## Purpose / big picture
 
 `CsvEnv` applies one scalar rule to every environment value: `parse_scalar`
-recognises `true`/`false` (ASCII case-insensitive), then falls back to
+recognizes `true`/`false` (ASCII case-insensitive), then falls back to
 Figment's text parser. A consumer whose documented configuration accepts
 `MY_APP_FLAG=1` therefore cannot use `CsvEnv` for that layer, and Netsuke
 maintains a bespoke `figment::Provider` duplicating prefix normalization, `__`
@@ -51,9 +51,9 @@ Out of scope (deliberate exclusions):
 
 - `tests/*.rs` files at the `tests/` root are separate integration-test
   crates, so a `#[path]` submodule must live in a *subdirectory*
-  (`tests/csv_env_parity/value_parser.rs`), matching the existing
-  `extends.rs` + `extends/` layout. A sibling `.rs` file becomes its own crate
-  and cannot see the parent's items.
+  (`tests/csv_env_parity/value_parser.rs`), matching the existing `extends.rs` +
+  `extends/` layout. A sibling `.rs` file becomes its own crate and cannot see
+  the parent's items.
 - `rustdoc::private_intra_doc_links` denies a public doc comment that links to
   the private `parse_scalar`; the builder's docs describe the default rule in
   prose instead.

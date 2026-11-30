@@ -3193,7 +3193,7 @@ receiving sensitive input.
 
 A `CsvEnv` provider whose registered per-path parser rejects a value fails the
 collection on the first such error, so a later field's parser never runs for
-that layer. The failure is categorised `value_parser` whether the value came
+that layer. The failure is categorized `value_parser` whether the value came
 from the process or an injected source, and the key path it reports lives only
 in the returned error, never in the event. Test the hook through a `MapEnv`
 source rather than by mutating the process environment.

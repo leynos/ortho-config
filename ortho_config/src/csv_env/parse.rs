@@ -175,7 +175,7 @@ mod tests {
 
         assert!(
             matches!(failure.kind, CsvEnvFailure::ValueParser),
-            "a parser failure must be categorised separately"
+            "a parser failure must be categorized separately"
         );
         assert_eq!(
             failure.error.path,
