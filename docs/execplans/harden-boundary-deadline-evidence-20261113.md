@@ -55,7 +55,13 @@ that the supersession removed.
 
 - **Test totals attributed the whole pass increase to the lease.** The measured
   result now separates the eight added regression cases from the eight shared
-  tests that changed outcome, and attributes only the latter to the lease.
+  tests that changed outcome, and attributes only the latter to the lease. A
+  follow-up pass found the same claim in three more places - the D3 conclusion,
+  the lock-wait discovery and the outcomes summary - and each now states the
+  26-to-34 move across the shared tests beside the eight added cases. The
+  underlying split is a count from the two run summaries; it is not
+  re-derivable from the surviving logs, which retain the boundary target's
+  output but not the per-test list.
 - **`$(GATE_RUSTFLAGS)` inside a `sh` block is shell command substitution.**
   The recorded command is now `make boundary`, which expands the Makefile
   variable; the literal is called out as not pasteable into a shell.
@@ -536,8 +542,11 @@ This is not a regression the lease introduced. The baseline on unmodified
 … waited for a sibling nested Cargo invocation to finish`:
 on `main` they never started packaging at all. The lease moved the failure
 from "never ran" to "ran and was cut at a named remainder", which is a real
-diagnostic improvement and the reason the pass count rose from 26 to 42. It did
-not, and could not by arithmetic, turn the suite green.
+diagnostic improvement. It did not, and could not by arithmetic, turn the suite
+green. The higher pass column belongs to the lease only in part: of the 44
+tests shared by both runs, eight moved from failure to pass, while the other
+eight of the 62 after-run tests are the lease's own regression cases, which
+have no before-run counterpart.
 
 ### D4. Regression contract (implemented on the branch; dropped at rebase)
 
@@ -735,7 +744,9 @@ mutation check is the thing to re-run if that ever happens.
   sibling never releases the lock. Twelve of the eighteen are therefore waiting
   for a lock rather than packaging, so the lease - which only removes repeated
   packaging - cannot turn the suite green even with an unlimited budget. That
-  is why passes rose from 26 to 42.
+  is why only eight of them moved: the pass column rose from 26 to 34 across
+  the shared tests, and the remaining eight of the after-run's 42 passes are
+  the lease's own regression cases.
 - **The fill is a sequence property, not a cold-start one.** The 88.2 s repeat
   of the 802 s invocation looked like a cold-start curve, and the plan first
   read it that way. The timestamps refute that: the 802 s run began at 02:08
@@ -893,11 +904,12 @@ mutation check is the thing to re-run if that ever happens.
 ## Risks
 
 - **The lease did not make the suite green on its own, and nothing on the
-  branch did.** The 26-to-42 pass rise is not a fix. On a contended host ten
-  contracts still failed, because the shared 900 s allowance was smaller than
-  the measured 1,144 s cold fill of `cargo package --verify` and smaller than
-  the contention the suite ran under. That measurement is why the branch was
-  not merged as-is; #772 moved the fill outside every contract's allowance.
+  branch did.** Neither the higher pass column nor the eight shared tests it
+  recovered is a fix. On a contended host ten contracts still failed, because
+  the shared 900 s allowance was smaller than the measured 1,144 s cold fill of
+  `cargo package --verify` and smaller than the contention the suite ran under.
+  That measurement is why the branch was not merged as-is; #772 moved the fill
+  outside every contract's allowance.
 - The lease was new code on a filesystem boundary. It was mitigated by
   exempting only that module in `dylint.toml` and by regressions that pinned
   each property separately, but it is not in the merged tree: the exemption and
@@ -923,11 +935,11 @@ Historical, for the branch at `d07e7e93`:
 boundary suite's assertions from its wall-clock deadline with a cross-process
 lease (`package_set/lease.rs`, with 8 `rstest` cases in `lease_tests.rs`), and
 its deadline diagnostics named the invocation and the reason. On this loaded
-host the after-run finished 42 contracts where the baseline finished 26, both
-at the same ~908 s wall clock; of the 44 shared tests, eight moved from failure
-to pass and ten still failed. Every one of the ten residual failures named the
-invocation and the bound that stopped it instead of reporting an unattributed
-timeout:
+host the after-run reported 42 passes where the baseline reported 26, both at
+the same ~908 s wall clock; of those 42, eight are the lease's own regression
+cases and 34 are shared tests, of which ten still failed. Every one of the ten
+residual failures named the invocation and the bound that stopped it instead of
+reporting an unattributed timeout:
 
 - six packaging deadlines, all reading:
 
