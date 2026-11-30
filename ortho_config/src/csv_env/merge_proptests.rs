@@ -142,12 +142,22 @@ proptest! {
         let backward_result = merge_entries(&backward_entries);
 
         match (forward_result, backward_result) {
-            (Ok(forward_dict), Ok(backward_dict)) => prop_assert_eq!(
-                forward_dict,
-                backward_dict,
-                "a reordered merge changed the result",
-            ),
+            (Ok(forward_dict), Ok(backward_dict)) => {
+                prop_assert!(
+                    conflicts.is_empty(),
+                    "a merge with conflicts {conflicts:?} succeeded",
+                );
+                prop_assert_eq!(
+                    forward_dict,
+                    backward_dict,
+                    "a reordered merge changed the result",
+                );
+            }
             (Err(forward_error), Err(backward_error)) => {
+                prop_assert!(
+                    !conflicts.is_empty(),
+                    "a merge without a conflict reported an error",
+                );
                 let forward_key = forward_error.path.join(".");
                 let backward_key = backward_error.path.join(".");
                 prop_assert!(
@@ -176,6 +186,60 @@ proptest! {
                 "a reordered merge changed the outcome: \
                  {forward_outcome:?} / {backward_outcome:?}",
             ),
+        }
+    }
+
+    /// Two independent object/leaf conflicts both fail either way round, and
+    /// each diagnostic names one of the two conflicting parents.
+    #[test]
+    fn independent_conflicts_fail_in_both_orders(
+        first_parent in prop::sample::select(vec!["a", "b"]),
+        second_parent in prop::sample::select(vec!["c", "d"]),
+        first_value in leaf_strategy(),
+        first_child_value in leaf_strategy(),
+        second_value in leaf_strategy(),
+        second_child_value in leaf_strategy(),
+    ) {
+        let entries = [
+            Variable {
+                path: first_parent.to_owned(),
+                value: first_value,
+            }
+            .entry(),
+            Variable {
+                path: format!("{first_parent}.url"),
+                value: first_child_value,
+            }
+            .entry(),
+            Variable {
+                path: second_parent.to_owned(),
+                value: second_value,
+            }
+            .entry(),
+            Variable {
+                path: format!("{second_parent}.url"),
+                value: second_child_value,
+            }
+            .entry(),
+        ];
+        let conflicting = [first_parent, second_parent];
+        let mut reversed = entries.clone();
+        reversed.reverse();
+
+        for order in [entries.clone(), reversed] {
+            match merge_entries(&order) {
+                Ok(merged) => prop_assert!(
+                    false,
+                    "independent conflicts merged: {merged:?}",
+                ),
+                Err(error) => {
+                    let key = error.path.join(".");
+                    prop_assert!(
+                        conflicting.contains(&key.as_str()),
+                        "the collision `{key}` is not one of {conflicting:?}",
+                    );
+                }
+            }
         }
     }
 
