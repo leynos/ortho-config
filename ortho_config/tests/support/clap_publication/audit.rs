@@ -19,7 +19,7 @@ use camino::Utf8Path;
 use syn::punctuated::Punctuated;
 use syn::{Attribute, Item, ItemEnum, Meta, MetaList, Path, Token};
 
-use super::tokens::{identifier_name, module_path};
+use super::tokens::identifier_name;
 
 /// Refuse an enum whose own or whose variants' compilation is conditional.
 pub(super) fn audit_definition(definition: &ItemEnum, origin: &Utf8Path) -> Result<()> {
@@ -199,4 +199,16 @@ fn nested_error_kind(items: &[Item], prefix: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// Join one inline module name onto the path of its enclosing modules.
+///
+/// The refusal diagnostics name where a bad shape was found, so both the
+/// nested-enum walk and the export-binding walk build the same dotted path.
+pub(super) fn module_path(prefix: &str, name: &str) -> String {
+    if prefix.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{prefix}::{name}")
+    }
 }

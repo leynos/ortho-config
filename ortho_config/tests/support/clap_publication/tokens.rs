@@ -22,67 +22,131 @@ use syn::parse::Parser;
 /// The identifier a generated inventory would have to spell.
 const INVENTORY: &str = "ErrorKind";
 
-/// Whether the tokens can spell the inventory's identifier.
-pub(super) fn mentions_inventory(tokens: &str) -> bool {
-    tokens
-        .split(|character: char| !(character.is_alphanumeric() || character == '_'))
-        .any(|token| token == INVENTORY)
-}
-
-/// The macros a rendered transcription invokes.
+/// One rendered token stream or fragment, as `proc-macro2` prints it.
 ///
-/// A call is a name followed by `!` and a delimiter group, so `!=` and prefix
-/// negation are not mistaken for invocations. A qualified call keeps its full
-/// path, with the rendering's spaces removed: `crate::provider::assert!` is
-/// not the prelude macro of its last segment, so the path resolves to no scope
-/// entry or inert name and the audit fails closed. A word the audit cannot
-/// read becomes a `::`-prefixed marker for the same reason.
-pub(super) fn invoked_macro_names(tokens: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    let mut rest = tokens;
-    while let Some((before, after)) = rest.split_once('!') {
-        if starts_delimiter(after) {
-            names.push(invoked_name(before));
+/// The audit reads `syn`'s rendering rather than parsing every fragment again,
+/// so the text carries a contract of its own: tokens are separated by spaces,
+/// and the identifier immediately before a `!` names the invoked macro. The
+/// wrapper keeps that contract in the type instead of in a bare `&str`, which
+/// also keeps the readers below from accepting text that was never rendered.
+#[derive(Clone, Copy)]
+pub(super) struct Rendered<'a>(&'a str);
+
+impl<'a> Rendered<'a> {
+    /// Wraps text a caller has already rendered from a token stream.
+    pub(super) const fn of(text: &'a str) -> Self {
+        Self(text)
+    }
+
+    /// Whether the tokens can spell the inventory's identifier.
+    pub(super) fn mentions_inventory(self) -> bool {
+        self.0
+            .split(|character: char| !(character.is_alphanumeric() || character == '_'))
+            .any(|token| token == INVENTORY)
+    }
+
+    /// The macros a rendered transcription invokes.
+    ///
+    /// A call is a name followed by `!` and a delimiter group, so `!=` and
+    /// prefix negation are not mistaken for invocations. A qualified call
+    /// keeps its full path, with the rendering's spaces removed:
+    /// `crate::provider::assert!` is not the prelude macro of its last
+    /// segment, so the path resolves to no scope entry or inert name and the
+    /// audit fails closed. A word the audit cannot read becomes a
+    /// `::`-prefixed marker for the same reason.
+    pub(super) fn invoked_macro_names(self) -> Vec<String> {
+        let mut names = Vec::new();
+        let mut rest = self.0;
+        while let Some((before, after)) = rest.split_once('!') {
+            if Self::of(after).starts_delimiter() {
+                names.push(Self::of(before).invoked_name());
+            }
+            rest = after;
         }
-        rest = after;
+        names
     }
-    names
-}
 
-/// Whether the tokens after `!` open a macro invocation's delimiter group.
-fn starts_delimiter(after: &str) -> bool {
-    matches!(after.trim_start().chars().next(), Some('(' | '[' | '{'))
-}
+    /// Whether the tokens after `!` open a macro invocation's delimiter group.
+    fn starts_delimiter(self) -> bool {
+        matches!(self.0.trim_start().chars().next(), Some('(' | '[' | '{'))
+    }
 
-/// The name or path the tokens before `!` spell.
-///
-/// `syn` renders a path with spaces around `::`, so a qualified call reaches
-/// here as `crate :: provider :: assert`. Qualification is detected from
-/// either rendering, and the path is returned with its whitespace removed so
-/// it cannot match a bare name in the macro scope or the inert list. A word
-/// that is not an identifier becomes a `::<word>` marker for the same reason:
-/// it must resolve to nothing.
-fn invoked_name(before: &str) -> String {
-    let words: Vec<&str> = before.split_whitespace().collect();
-    let mut path: Vec<&str> = Vec::new();
-    for word in words.iter().rev() {
-        if *word != "::" && !is_path_segment(word) {
-            break;
+    /// The name or path the tokens before `!` spell.
+    ///
+    /// `syn` renders a path with spaces around `::`, so a qualified call
+    /// reaches here as `crate :: provider :: assert`. Only identifiers joined
+    /// by `::` form one path; two adjacent identifiers are separate tokens and
+    /// only the last names the invoked macro. The path is returned with its
+    /// whitespace removed so it cannot match a bare name in the macro scope or
+    /// the inert list. A word that is not an identifier becomes a `::<word>`
+    /// marker for the same reason: it must resolve to nothing.
+    fn invoked_name(self) -> String {
+        let words: Vec<Self> = self.0.split_whitespace().map(Self::of).collect();
+        let Some((last, before_last)) = words.split_last() else {
+            return "::".to_owned();
+        };
+        let mut path: Vec<Self> = vec![*last];
+        let mut remaining = before_last;
+        while let Some((separator, before_separator)) = remaining.split_last() {
+            if separator.0 != "::" {
+                break;
+            }
+            let Some((segment, before_segment)) = before_separator.split_last() else {
+                break;
+            };
+            if !segment.is_path_segment() {
+                break;
+            }
+            path.push(*separator);
+            path.push(*segment);
+            remaining = before_segment;
         }
-        path.push(word);
+        path.reverse();
+        let joined = path.iter().map(|word| word.0).collect::<String>();
+        if joined.contains("::") {
+            return joined;
+        }
+        // `joined` is a local, so it gets its own rendering lifetime rather
+        // than borrowing through the receiver's.
+        if let Some(name) = Rendered(joined.as_str()).macro_name() {
+            return name.to_owned();
+        }
+        format!("::{joined}")
     }
-    path.reverse();
-    let joined = path.concat();
-    if joined.contains("::") {
-        return joined;
-    }
-    macro_name(&joined).map_or_else(|| format!("::{joined}"), str::to_owned)
-}
 
-/// Whether a rendered word is one `::`-joined run of identifiers.
-fn is_path_segment(word: &str) -> bool {
-    word.split("::")
-        .all(|segment| !segment.is_empty() && is_identifier(segment))
+    /// Whether this word is one `::`-joined run of identifiers.
+    fn is_path_segment(self) -> bool {
+        self.0
+            .split("::")
+            .all(|segment| !segment.is_empty() && Self::of(segment).is_identifier())
+    }
+
+    /// The macro name this word spells, with a raw identifier normalized.
+    ///
+    /// Rust treats `r#include` and `include` as one identifier, so dropping the
+    /// prefix is what makes the name resolve the way the compiler resolves it.
+    /// Leaving the raw spelling unrecognized would instead treat the invocation
+    /// as naming no macro at all, which is how a wrapper can hide its splice.
+    fn macro_name(self) -> Option<&'a str> {
+        let plain = self.strip_raw_prefix();
+        Self::of(plain).is_identifier().then_some(plain)
+    }
+
+    /// Whether this token is one Rust identifier.
+    ///
+    /// The compiler's identifier grammar is not `char::is_alphanumeric`: a
+    /// combining mark is a valid continuation character, so `q̇` names a
+    /// macro. Letting `syn` decide follows the grammar the compiler uses, and
+    /// a name this check cannot read is refused by [`Self::invoked_name`]
+    /// rather than dropped from the invocation list.
+    fn is_identifier(self) -> bool {
+        syn::Ident::parse_any.parse_str(self.0).is_ok()
+    }
+
+    /// This rendering with a raw-identifier prefix removed.
+    fn strip_raw_prefix(self) -> &'a str {
+        self.0.strip_prefix("r#").unwrap_or(self.0)
+    }
 }
 
 /// The name an identifier denotes, with a raw identifier normalized.
@@ -93,34 +157,9 @@ fn is_path_segment(word: &str) -> bool {
 /// definition under the raw prefix resolve no call, which is how a splice hides
 /// behind a name the audit trusts.
 pub(super) fn identifier_name(ident: &syn::Ident) -> String {
-    strip_raw_prefix(&ident.to_string()).to_owned()
-}
-
-/// The same normalization for a name already rendered as text.
-fn strip_raw_prefix(rendered: &str) -> &str {
-    rendered.strip_prefix("r#").unwrap_or(rendered)
-}
-
-/// The macro name a rendered word spells, with a raw identifier normalized.
-///
-/// Rust treats `r#include` and `include` as one identifier, so dropping the
-/// prefix is what makes the name resolve the way the compiler resolves it.
-/// Leaving the raw spelling unrecognized would instead treat the invocation as
-/// naming no macro at all, which is how a wrapper can hide its splice.
-fn macro_name(word: &str) -> Option<&str> {
-    let plain = strip_raw_prefix(word);
-    is_identifier(plain).then_some(plain)
-}
-
-/// Whether a rendered token is one Rust identifier.
-///
-/// The compiler's identifier grammar is not `char::is_alphanumeric`: a
-/// combining mark is a valid continuation character, so `q̇` names a macro.
-/// Letting `syn` decide follows the grammar the compiler uses, and a name this
-/// check cannot read is refused by [`invoked_name`] rather than dropped from
-/// the invocation list.
-fn is_identifier(word: &str) -> bool {
-    syn::Ident::parse_any.parse_str(word).is_ok()
+    Rendered::of(&ident.to_string())
+        .strip_raw_prefix()
+        .to_owned()
 }
 
 /// Render a macro path the way the source spells it.
@@ -132,27 +171,15 @@ pub(super) fn quote_path(path: &Path) -> String {
         .join("::")
 }
 
-/// Join one inline module name onto the path of its enclosing modules.
-///
-/// The refusal diagnostics name where a bad shape was found, so both the
-/// nested-enum walk and the export-binding walk build the same dotted path.
-pub(super) fn module_path(prefix: &str, name: &str) -> String {
-    if prefix.is_empty() {
-        name.to_owned()
-    } else {
-        format!("{prefix}::{name}")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     //! Pins the token-reader rules the macro audit relies on.
 
-    use super::{invoked_macro_names, is_identifier};
+    use super::Rendered;
 
     #[test]
     fn qualification_is_kept_so_it_resolves_to_nothing() {
-        let names = invoked_macro_names("crate :: helper :: compile_error ! ()");
+        let names = Rendered::of("crate :: helper :: compile_error ! ()").invoked_macro_names();
         assert_eq!(
             names,
             vec!["crate::helper::compile_error".to_owned()],
@@ -162,7 +189,7 @@ mod tests {
 
     #[test]
     fn ordinary_calls_keep_their_name() {
-        let names = invoked_macro_names("compile_error ! (\"boom\")");
+        let names = Rendered::of("compile_error ! (\"boom\")").invoked_macro_names();
         assert_eq!(
             names,
             vec!["compile_error".to_owned()],
@@ -172,7 +199,8 @@ mod tests {
 
     #[test]
     fn preceding_tokens_are_not_part_of_the_path() {
-        let names = invoked_macro_names("prefix ; crate :: helper :: compile_error ! ()");
+        let names =
+            Rendered::of("prefix ; crate :: helper :: compile_error ! ()").invoked_macro_names();
         assert_eq!(
             names,
             vec!["crate::helper::compile_error".to_owned()],
@@ -181,8 +209,18 @@ mod tests {
     }
 
     #[test]
+    fn a_preceding_keyword_is_not_part_of_the_name() {
+        let names = Rendered::of("return helper ! ()").invoked_macro_names();
+        assert_eq!(
+            names,
+            vec!["helper".to_owned()],
+            "adjacent identifiers without `::` are separate tokens, found {names:?}",
+        );
+    }
+
+    #[test]
     fn comparison_is_not_an_invocation() {
-        let names = invoked_macro_names("left != right");
+        let names = Rendered::of("left != right").invoked_macro_names();
         assert!(
             names.is_empty(),
             "`!=` must not read as a macro call, found {names:?}",
@@ -192,7 +230,7 @@ mod tests {
     #[test]
     fn combining_mark_is_an_identifier() {
         assert!(
-            is_identifier("q\u{307}"),
+            Rendered::of("q\u{307}").is_identifier(),
             "a combining mark is a valid identifier continuation character",
         );
     }

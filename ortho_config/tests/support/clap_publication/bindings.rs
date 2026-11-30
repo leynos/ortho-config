@@ -21,8 +21,8 @@ use camino::Utf8Path;
 use syn::Item;
 
 use super::audit::is_error_kind_name;
+use super::audit::module_path;
 use super::imports::{CrateScope, Imports};
-use super::tokens::module_path;
 use super::use_tree::binds_unproven_inventory;
 
 /// Refuse a `use` item that binds the inventory name by renaming another item.

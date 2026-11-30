@@ -31,7 +31,7 @@ use camino::Utf8Path;
 use syn::{Item, ItemMacro, ItemMod};
 
 use super::imports::{CrateScope, Imports};
-use super::tokens::{identifier_name, invoked_macro_names, mentions_inventory, quote_path};
+use super::tokens::{Rendered, identifier_name, quote_path};
 use super::transcription_attrs::{attributes_are_inert, bindings_are_inert};
 
 /// Item-level macros that cannot declare anything the gate would count.
@@ -309,7 +309,7 @@ fn expands_without_inventory(
     let Some(body) = site.scope.get(name) else {
         return false;
     };
-    !mentions_inventory(arguments)
+    !Rendered::of(arguments).mentions_inventory()
         && arguments_are_clean(arguments, site, proven)
         && transcription_is_clean(name, body, site, proven)
 }
@@ -326,7 +326,8 @@ fn expands_without_inventory(
 fn arguments_are_clean(arguments: &str, site: &CallSite, proven: &mut BTreeSet<String>) -> bool {
     attributes_are_inert(arguments, &may_bind(site))
         && bindings_are_inert(arguments)
-        && invoked_macro_names(arguments)
+        && Rendered::of(arguments)
+            .invoked_macro_names()
             .iter()
             .all(|nested| nested_is_clean(nested, site, proven))
 }
@@ -358,7 +359,8 @@ fn transcription_is_clean(
     if !proven.insert(name.to_owned()) {
         return true;
     }
-    invoked_macro_names(body)
+    Rendered::of(body)
+        .invoked_macro_names()
         .iter()
         .all(|nested| nested_is_clean(nested, site, proven))
 }
@@ -369,7 +371,7 @@ fn transcription_is_clean(
 /// attributes it applies, and the bindings it emits; each is checked in the
 /// module that owns it, and this predicate keeps the caller's condition single.
 fn transcription_is_verifiable(body: &str, site: &CallSite<'_>) -> bool {
-    !mentions_inventory(body)
+    !Rendered::of(body).mentions_inventory()
         && attributes_are_inert(body, &may_bind(site))
         && bindings_are_inert(body)
 }
