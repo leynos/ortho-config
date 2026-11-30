@@ -226,11 +226,13 @@ extends that contract to selected subcommands.
   nor descended into. A canonical key and an accepted alias name the same
   value, so Serde rejects the second spelling as a duplicate field, and an
   incomplete first spelling fails with its own missing-field error before the
-  second is even reached. Different layers do not create this state: the
-  highest layer that supplies a field supersedes the other accepted spellings
-  already accumulated. The absence is therefore the deserializer's to report,
-  and no advertised route could repair it: supplying the leaf leaves both
-  spellings in the layer.
+  second is even reached. Different layers do not create this state for the
+  root struct's own fields, where the highest layer that supplies a field
+  supersedes the other accepted spellings already accumulated; a nested field
+  keeps its child's key model, so separate layers can still supply its
+  canonical key and an alias, and that input must use one unambiguous spelling.
+  The absence is therefore the deserializer's to report, and no advertised
+  route could repair it: supplying the leaf leaves both spellings in the layer.
 - An environment route is offered only when the provider's transforms leave the
   spelling unchanged and the spelling can name a variable at all. A segment
   containing `=` or a NUL can never do so: every process environment treats `=`
@@ -1771,7 +1773,7 @@ generated documentation, generated agent context, and enforceable CLI policy.
   spellings before overlaying: the highest layer that supplies the field
   determines the spelling the merged document carries, so an alias-valued file
   overrides a generated default without colliding with it and its spelling is
-  preserved for route diagnostics. ADR-0028 records the rule and its
+  preserved for route diagnostics. ADR-0030 records the rule and its
   nested-object limitation.
 
 [^hello-world-feedback]: `docs/feedback-from-hello-world-example.md`.

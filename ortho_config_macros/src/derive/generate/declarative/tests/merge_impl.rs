@@ -11,6 +11,24 @@ use super::helpers::{
     parse_ident, parse_type,
 };
 
+/// Render the merge impl for `strategies` with whitespace normalised away.
+fn rendered_merge_impl(strategies: &CollectionStrategies) -> Result<String> {
+    let krate = default_krate();
+    let state_ident = parse_ident("__SampleDeclarativeMergeState")?;
+    let config_ident = parse_ident("Sample")?;
+    Ok(
+        generate_declarative_merge_impl(
+            &state_ident,
+            &config_ident,
+            empty_plan(strategies),
+            &krate,
+        )
+        .to_string()
+        .replace(" :: ", "::")
+        .replace(' ', ""),
+    )
+}
+
 #[rstest]
 fn generate_declarative_merge_impl_emits_trait_impl() -> Result<()> {
     let krate = default_krate();
@@ -31,17 +49,8 @@ fn generate_declarative_merge_impl_emits_trait_impl() -> Result<()> {
 
 #[rstest]
 fn generate_declarative_merge_impl_handles_append_fields() -> Result<()> {
-    let krate = default_krate();
-    let state_ident = parse_ident("__SampleDeclarativeMergeState")?;
-    let config_ident = parse_ident("Sample")?;
     let strategies = append_strategies(vec![(parse_ident("items")?, parse_type("String")?)]);
-    let tokens = generate_declarative_merge_impl(
-        &state_ident,
-        &config_ident,
-        empty_plan(&strategies),
-        &krate,
-    );
-    let norm = tokens.to_string().replace(" :: ", "::").replace(' ', "");
+    let norm = rendered_merge_impl(&strategies)?;
     ensure!(
         norm.contains("append_items"),
         "expected append_items merge logic"
@@ -65,24 +74,28 @@ fn generate_declarative_merge_impl_handles_append_fields() -> Result<()> {
     Ok(())
 }
 
-fn map_only_strategies() -> Result<CollectionStrategies> {
+/// Build strategies from an optional append field beside one replace map.
+fn strategies_with(append: Option<&str>) -> Result<CollectionStrategies> {
+    let items = match append {
+        Some(name) => Some((parse_ident(name)?, parse_type("String")?)),
+        None => None,
+    };
     Ok(CollectionStrategies {
-        append: Vec::new(),
+        append: items.into_iter().collect(),
         map_replace: vec![(
             parse_ident("rules")?,
             parse_type("std::collections::BTreeMap<String, u32>")?,
         )],
+        spellings: Vec::new(),
     })
 }
 
+fn map_only_strategies() -> Result<CollectionStrategies> {
+    strategies_with(None)
+}
+
 fn mixed_strategies() -> Result<CollectionStrategies> {
-    Ok(CollectionStrategies {
-        append: vec![(parse_ident("items")?, parse_type("String")?)],
-        map_replace: vec![(
-            parse_ident("rules")?,
-            parse_type("std::collections::BTreeMap<String, u32>")?,
-        )],
-    })
+    strategies_with(Some("items"))
 }
 
 /// Verifies generated map-field merge logic and its ordering with append fields.
@@ -105,19 +118,8 @@ fn generate_declarative_merge_impl_handles_map_fields(
     #[case] expected_tokens: Vec<&'static str>,
     #[case] ordering: Option<(&'static str, &'static str)>,
 ) -> Result<()> {
-    let krate = default_krate();
-    let state_ident = parse_ident("__SampleDeclarativeMergeState")?;
-    let config_ident = parse_ident("Sample")?;
     let strategies = strategies_fn()?;
-    let norm = generate_declarative_merge_impl(
-        &state_ident,
-        &config_ident,
-        empty_plan(&strategies),
-        &krate,
-    )
-    .to_string()
-    .replace(" :: ", "::")
-    .replace(' ', "");
+    let norm = rendered_merge_impl(&strategies)?;
     for token in expected_tokens {
         ensure!(norm.contains(token), "expected merge logic for {token}");
     }

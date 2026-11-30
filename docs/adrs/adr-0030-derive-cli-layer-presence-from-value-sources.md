@@ -117,15 +117,27 @@ file that spells a renamed field under its alias and a defaults or CLI layer
 that spells it canonically would leave both keys in the merged object and Serde
 would reject the result as a duplicate field. The generated
 `DeclarativeMerge::merge_layer` therefore supersedes the accumulated spellings
-before overlaying: when the incoming layer supplies exactly one accepted
-spelling, every other accepted spelling already in the accumulator is removed.
-The highest layer that supplies the field therefore determines the spelling the
-merged document carries, and that spelling is preserved rather than rewritten,
-so route diagnostics still quote what the configuration really says. The rule
-leaves two genuinely ambiguous cases to Serde's own duplicate detection: a
-layer that supplies the canonical key beside an alias, and a layer that
-supplies more than one alias. Supersession runs before collection strategies so
-an alias-supplied collection is still seen by its append or replace rule.
+before overlaying: when the incoming layer supplies a spelling other than the
+one the accumulator holds, every other accepted spelling already accumulated is
+removed, so the highest layer determines the spelling the merged document
+carries. A layer that reuses the accumulated spelling removes nothing, so its
+value overlays a lower layer's and, for an object, the two merge recursively.
+The user's spelling is never rewritten, so route diagnostics still quote what
+the configuration really says. Supersession runs before collection strategies,
+and the strategies themselves read and write each collection field's
+deserialization key rather than its Rust member name, so a renamed collection
+still appends or replaces under its configured key.
+
+Two genuinely ambiguous inputs remain rejected by Serde's duplicate-field
+detection for ordinary fields: a layer that supplies the canonical key beside
+an alias, and a layer that supplies more than one alias. Append vectors and
+replacement maps are the exception. Their extraction consumes every accepted
+spelling and keeps the canonical value, because a collection has a defined
+merge rule for a value that arrives more than once and one key cannot carry
+both forms. An accepted alias may contain characters no identifier allows, such
+as the `Host=Name` table header; supersession treats every accepted string
+alias the same way, and the missing-value report still quotes whichever
+spelling the merged document carries.
 
 ## Goals and non-goals
 
@@ -166,13 +178,20 @@ near-identical functions. The finding is refactored, not suppressed.
   counts as explicit input; the shared emitter makes that a one-place change.
 - Alias supersession is generated for the root struct's own fields. A child
   reached through `#[ortho_config(nested)]` or `#[serde(flatten)]` keeps its
-  own key model, so a lower layer's alias spelling and a higher layer's
+  own key model, so a lower layer's accepted alias and a higher layer's
   canonical spelling for the same nested field can still reach Serde as a
-  duplicate. Covering nested objects would require traversing the merged value
-  with the child's schema and is left as future work.
-- Supersession acts only on an unambiguous incoming spelling. A layer that
-  supplies more than one accepted spelling for one field is still rejected
-  rather than silently choosing a winner.
+  duplicate. A child's spellings are not canonicalized, so this state can still
+  arise for a nested field; covering it would require traversing the merged
+  value with the child's schema and is left as future work.
+- An incoming alias removes a lower layer's differently spelled object rather
+  than merging the two, because one key cannot carry both bodies. A layer that
+  reuses the accumulated spelling does merge recursively.
+- Supersession acts only on an unambiguous incoming spelling. An ordinary
+  field that receives more than one accepted spelling in one layer is still
+  rejected rather than silently choosing a winner. Append vectors and
+  replacement maps are the exception: their extraction consumes every accepted
+  spelling and keeps the canonical value, falling back to the first declared
+  alias when the canonical key is absent.
 - A serialize-only rename is honoured by using the deserialization key for both
   merge layers; `CliValueExtractor` keeps the serialized key because it
   serializes the configuration struct.

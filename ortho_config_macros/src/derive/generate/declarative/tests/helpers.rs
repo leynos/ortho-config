@@ -42,6 +42,7 @@ pub(super) fn append_strategies(fields: Vec<(syn::Ident, syn::Type)>) -> Collect
     CollectionStrategies {
         append: fields,
         map_replace: Vec::new(),
+        spellings: Vec::new(),
     }
 }
 

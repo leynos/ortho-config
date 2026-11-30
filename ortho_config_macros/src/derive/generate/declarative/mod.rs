@@ -117,7 +117,7 @@ pub(crate) fn generate_declarative_merge_impl(
     krate: &TokenStream,
 ) -> TokenStream {
     let append_tokens = append_collection_tokens(plan.strategies, krate);
-    let map_tokens = map_collection_tokens(plan.strategies);
+    let map_tokens = map_collection_tokens(plan.strategies, krate);
     let collection_tokens::CollectionTokens {
         merge_logic: append_merge_logic,
         destructured: append_destructured,

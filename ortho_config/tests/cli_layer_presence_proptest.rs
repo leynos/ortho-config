@@ -1,11 +1,11 @@
-//! Property coverage for the sparse CLI layer's membership rule.
+//! Exhaustive coverage for the sparse CLI layer's membership rule.
 //!
 //! The generated compose body copies a field into the CLI layer exactly when
 //! clap attributes an explicit source to it. The example suite in
 //! `cli_explicit_equals_default.rs` pins one hand-picked combination per field
-//! shape; this suite generates every combination of typed and omitted fields so
-//! a rule that accidentally keyed on the parsed value, or that copied an
-//! omitted field, cannot hide behind those examples.
+//! shape; this suite enumerates all sixteen combinations of typed and omitted
+//! fields so a rule that accidentally keyed on the parsed value, or that copied
+//! an omitted field, cannot hide behind those examples.
 //!
 //! Each generated case writes a file that restates every configured default and
 //! an environment that disagrees with all of them. An omitted field therefore
@@ -19,8 +19,6 @@ use cap_std::{ambient_authority, fs_utf8::Dir};
 use ortho_config::{
     EnvSource, MapEnv, MergeLayer, MergeProvenance, OrthoConfig, OrthoResult, ScanEnvSource,
 };
-use proptest::prelude::*;
-use proptest::test_runner::{Config, TestCaseError, TestRunner};
 use rstest::rstest;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -30,17 +28,16 @@ mod hermetic_env;
 
 use hermetic_env::hermetic;
 
-/// The number of generated typed-flag vectors per compose path.
-///
-/// Each case writes and reads a small file, so this is bounded to keep the
-/// suite cheap while still reaching every combination worth exercising.
-const CASES: u32 = 16;
-
 /// Declarative configuration carrying one field of each relevant shape.
 #[derive(Debug, Deserialize, Serialize, OrthoConfig)]
 #[ortho_config(prefix = "EQD_")]
 struct DeclarativeDefaults {
     /// Scalar whose configured default a typed flag restates.
+    ///
+    /// Renamed, so the layer key (`listen_port`) differs from the flag and
+    /// member name (`port`); the key assertion proves the generated layer uses
+    /// the deserialization key.
+    #[serde(rename = "listen_port")]
     #[ortho_config(default = 443)]
     port: u16,
     /// Boolean whose configured default a typed flag restates.
@@ -59,6 +56,11 @@ struct DeclarativeDefaults {
 #[ortho_config(prefix = "EQP_", profiles)]
 struct ProfiledDefaults {
     /// Scalar whose configured default a typed flag restates.
+    ///
+    /// Renamed, so the layer key (`listen_port`) differs from the flag and
+    /// member name (`port`); the key assertion proves the generated layer uses
+    /// the deserialization key.
+    #[serde(rename = "listen_port")]
     #[ortho_config(default = 443)]
     port: u16,
     /// Boolean whose configured default a typed flag restates.
@@ -165,11 +167,12 @@ impl CaseConfig for ProfiledDefaults {
 }
 
 /// The file every generated case writes: all four configured defaults.
-const FILE_BODY: &str = "port = 443\nverbose = false\nlabel = \"info\"\ntags = [\"alpha\"]\n";
+const FILE_BODY: &str =
+    "listen_port = 443\nverbose = false\nlabel = \"info\"\ntags = [\"alpha\"]\n";
 
 /// The environment every generated case sets, disagreeing with each default.
 const ENVIRONMENT: [(&str, &str); 4] = [
-    ("PORT", "8443"),
+    ("LISTEN_PORT", "8443"),
     ("VERBOSE", "true"),
     ("LABEL", "debug"),
     ("TAGS", "[\"env\"]"),
@@ -186,47 +189,6 @@ struct Expected {
     label: &'static str,
     /// Expected collection value.
     tags: &'static [&'static str],
-}
-
-/// The CLI layer appears exactly when some field was typed on the command line.
-#[rstest]
-fn cli_layer_presence_follows_typed_arguments(
-    #[values(FixturePath::Declarative, FixturePath::Profiled)] path: FixturePath,
-) -> Result<()> {
-    // Field order: port, verbose, label, tags.
-    let strategy = proptest::collection::vec(any::<bool>(), 4);
-    let config = Config {
-        cases: CASES,
-        ..Config::default()
-    };
-    let mut runner = TestRunner::new(config);
-    runner
-        .run(&strategy, |typed: Vec<bool>| {
-            run_generated_case(path, &typed.into())
-                .map_err(|err| TestCaseError::fail(err.to_string()))
-        })
-        .map_err(|err| anyhow!("the membership property failed: {err}"))?;
-    Ok(())
-}
-
-/// Compose one generated typed-flag vector and assert membership and values.
-fn run_generated_case(path: FixturePath, typed: &TypedFields) -> Result<()> {
-    let dir = tempfile::tempdir().context("create the fixture directory")?;
-    let root = Utf8Path::from_path(dir.path())
-        .ok_or_else(|| anyhow!("temporary fixture path is not UTF-8"))?
-        .to_owned();
-    let config_path = write_config(&root)?;
-    let case = generated_case(typed);
-    match path {
-        FixturePath::Declarative => {
-            let env = generated_environment::<DeclarativeDefaults>(&root, &config_path);
-            compose_and_check::<DeclarativeDefaults, _>(&case, env)
-        }
-        FixturePath::Profiled => {
-            let env = generated_environment::<ProfiledDefaults>(&root, &config_path);
-            compose_and_check::<ProfiledDefaults, _>(&case, env)
-        }
-    }
 }
 
 /// Write `FILE_BODY` to `app.toml` beneath `root`, returning its UTF-8 path.
@@ -266,18 +228,17 @@ enum Field {
 /// The fields a generated case typed on the command line.
 struct TypedFields(std::collections::BTreeSet<Field>);
 
-impl From<Vec<bool>> for TypedFields {
-    fn from(flags: Vec<bool>) -> Self {
+impl TypedFields {
+    /// Build the set whose members are the bits set in `mask`.
+    fn from_mask(mask: u8) -> Self {
         let typed = FIELDS
             .into_iter()
-            .zip(flags)
-            .filter_map(|(field, is_typed)| is_typed.then_some(field))
+            .enumerate()
+            .filter_map(|(index, field)| (mask & (1 << index) != 0).then_some(field))
             .collect();
         Self(typed)
     }
-}
 
-impl TypedFields {
     /// Whether `field` was typed.
     fn contains(&self, field: Field) -> bool {
         self.0.contains(&field)
@@ -306,8 +267,9 @@ fn generated_case(typed: &TypedFields) -> GeneratedCase {
             arguments.push(String::from(values[1]));
         }
     }
-    // A typed `--verbose` and the environment value both yield `true`, so the
-    // boolean cannot discriminate; layer membership is its evidence.
+    // A typed `--verbose` yields `true` and an omitted one takes the
+    // environment's `true`; unlike the other fields the value cannot
+    // discriminate, so membership is the boolean's evidence.
     let expected = Expected {
         port: if typed.contains(Field::Port) {
             443
@@ -411,3 +373,6 @@ fn assert_values<T: CaseConfig>(config: &T, expected: &Expected) -> Result<()> {
 fn layer_provenances(layers: &[MergeLayer<'static>]) -> Vec<MergeProvenance> {
     layers.iter().map(MergeLayer::provenance).collect()
 }
+
+#[path = "cli_layer_presence_proptest/key_contract.rs"]
+mod key_contract;

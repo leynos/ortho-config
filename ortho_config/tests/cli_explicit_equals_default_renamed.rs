@@ -11,6 +11,9 @@
 #[path = "support/hermetic_env.rs"]
 mod hermetic_env;
 
+#[path = "cli_explicit_equals_default_renamed/matrix.rs"]
+mod matrix;
+
 use anyhow::{Context as _, Result, anyhow, ensure};
 use camino::Utf8Path;
 use cap_std::{ambient_authority, fs_utf8::Dir};
@@ -19,6 +22,7 @@ use hermetic_env::hermetic;
 use ortho_config::{MapEnv, MergeLayer, MergeProvenance, OrthoConfig};
 use rstest::rstest;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::sync::Arc;
 
 /// Configuration whose field spellings differ across namespaces.
@@ -42,6 +46,18 @@ struct RenamedDefaults {
     #[serde(rename(serialize = "wire_port"))]
     #[ortho_config(default = 8080)]
     wire: u16,
+    /// Rust member `routes`; configuration key `route_names`, appended.
+    ///
+    /// The collection strategy must read the configuration key, so a renamed
+    /// vector still appends rather than replacing or bypassing its rule.
+    #[serde(rename = "route_names", alias = "routes", alias = "old_routes")]
+    #[ortho_config(default = vec![String::from("base")], merge_strategy = "append")]
+    routes: Vec<String>,
+    /// Rust member `limits`; alias `old_limits`; replaced wholesale.
+    #[serde(alias = "old_limits", alias = "legacy_limits", default)]
+    #[clap(skip)]
+    #[ortho_config(skip_cli, merge_strategy = "replace")]
+    limits: std::collections::BTreeMap<String, u32>,
 }
 
 /// Write `contents` to `app.toml` beneath `root`.
@@ -54,147 +70,6 @@ fn write_config_with(root: &Utf8Path, contents: &[u8]) -> Result<()> {
 /// Write an empty `app.toml` beneath `root`.
 fn write_config(root: &Utf8Path) -> Result<()> {
     write_config_with(root, &[])
-}
-
-/// One row of the member/id/key matrix.
-struct Case {
-    /// Command-line arguments, including the program name.
-    cli_args: &'static [&'static str],
-    /// Value supplied through `EQRN_SERVICE_PORT`.
-    service_port: &'static str,
-    /// Value supplied through `EQRN_MODE`.
-    mode: &'static str,
-    /// Value supplied through `EQRN_WIRE`.
-    wire: &'static str,
-    /// Expected merged port.
-    expected_port: u16,
-    /// Expected merged mode.
-    expected_mode: &'static str,
-    /// Expected merged wire value.
-    expected_wire: u16,
-    /// Whether the composition must include a CLI layer.
-    expect_cli_layer: bool,
-}
-
-/// Compose one case and assert the merged values and layer presence.
-#[rstest]
-#[case::explicit_renamed_member_restates_default(Case {
-    cli_args: &["prog", "--port", "443"],
-    service_port: "8443",
-    mode: "slow",
-    wire: "9090",
-    expected_port: 443,
-    expected_mode: "slow",
-    expected_wire: 9090,
-    expect_cli_layer: true,
-})]
-#[case::absent_renamed_member_defers(Case {
-    cli_args: &["prog"],
-    service_port: "8443",
-    mode: "slow",
-    wire: "9090",
-    expected_port: 8443,
-    expected_mode: "slow",
-    expected_wire: 9090,
-    expect_cli_layer: false,
-})]
-#[case::explicit_custom_arg_id_restates_default(Case {
-    cli_args: &["prog", "--mode", "fast"],
-    service_port: "8443",
-    mode: "slow",
-    wire: "9090",
-    expected_port: 8443,
-    expected_mode: "fast",
-    expected_wire: 9090,
-    expect_cli_layer: true,
-})]
-#[case::absent_custom_arg_id_defers(Case {
-    cli_args: &["prog"],
-    service_port: "8443",
-    mode: "slow",
-    wire: "9090",
-    expected_port: 8443,
-    expected_mode: "slow",
-    expected_wire: 9090,
-    expect_cli_layer: false,
-})]
-#[case::explicit_serialize_only_rename_restates_default(Case {
-    cli_args: &["prog", "--wire", "8080"],
-    service_port: "8443",
-    mode: "slow",
-    wire: "9090",
-    expected_port: 8443,
-    expected_mode: "slow",
-    expected_wire: 8080,
-    expect_cli_layer: true,
-})]
-#[case::absent_serialize_only_rename_defers(Case {
-    cli_args: &["prog"],
-    service_port: "8443",
-    mode: "slow",
-    wire: "9090",
-    expected_port: 8443,
-    expected_mode: "slow",
-    expected_wire: 9090,
-    expect_cli_layer: false,
-})]
-fn member_name_and_serde_keys_are_bridged(#[case] case: Case) -> Result<()> {
-    let dir = tempfile::tempdir().context("create fixture dir")?;
-    let root = Utf8Path::from_path(dir.path())
-        .ok_or_else(|| anyhow!("temporary fixture path is not UTF-8"))?
-        .to_owned();
-    write_config(&root)?;
-
-    let environment = MapEnv::new()
-        .with_var("HOME", root.join("home-empty").as_std_path())
-        .with_var("EQRN_CONFIG_PATH", root.join("app.toml").as_std_path())
-        .with_var("EQRN_SERVICE_PORT", case.service_port)
-        .with_var("EQRN_MODE", case.mode)
-        .with_var("EQRN_WIRE", case.wire);
-    let env = hermetic(environment, root.as_std_path());
-
-    let composition = RenamedDefaults::compose_layers_from_iter_with_env(
-        case.cli_args.iter().copied(),
-        Arc::new(env),
-    );
-    let (layers, errors) = composition.into_parts();
-    ensure!(errors.is_empty(), "composition errors: {errors:?}");
-
-    let has_cli_layer = layers
-        .iter()
-        .any(|layer| layer.provenance() == MergeProvenance::Cli);
-    ensure!(
-        has_cli_layer == case.expect_cli_layer,
-        "expected CLI layer present = {}, got {:?}",
-        case.expect_cli_layer,
-        layers
-            .iter()
-            .map(MergeLayer::provenance)
-            .collect::<Vec<_>>()
-    );
-
-    let merged = RenamedDefaults::merge_from_layers(layers)
-        .map_err(|err| anyhow!(err))
-        .context("merge the composed layers")?;
-    ensure!(
-        merged.port == case.expected_port,
-        "expected port {}, got {}",
-        case.expected_port,
-        merged.port
-    );
-    ensure!(
-        merged.mode == case.expected_mode,
-        "expected mode {:?}, got {:?}",
-        case.expected_mode,
-        merged.mode
-    );
-    ensure!(
-        merged.wire == case.expected_wire,
-        "expected wire {}, got {}",
-        case.expected_wire,
-        merged.wire
-    );
-    Ok(())
 }
 
 /// A file spelling the field under an accepted alias still loads.
@@ -232,6 +107,99 @@ fn an_alias_spelling_replaces_the_default(#[case] file: &str, #[case] expected: 
         merged.port == expected,
         "{scenario}: expected port {expected}, got {}",
         merged.port
+    );
+    Ok(())
+}
+
+/// Merge `incoming` over the fixture's default layers.
+///
+/// Every collection case starts from the same defaults, so one helper keeps
+/// the tests about their own spelling rather than the baseline.
+fn merge_over_defaults(values: serde_json::Value) -> Result<RenamedDefaults> {
+    let incoming = MergeLayer::file(Cow::Owned(values), None);
+    let baseline = MergeLayer::defaults(Cow::Owned(serde_json::json!({
+        "service_port": 443,
+        "mode": "fast",
+        "wire": 8080,
+        "route_names": ["base"],
+    })));
+    RenamedDefaults::merge_from_layers(vec![baseline, incoming])
+        .map_err(|err| anyhow!(err))
+        .context("merge the collection layers")
+}
+
+/// A renamed collection still appends across layers.
+#[test]
+fn a_renamed_collection_appends_across_layers() -> Result<()> {
+    let merged = merge_over_defaults(serde_json::json!({ "route_names": ["extra"] }))?;
+    ensure!(
+        merged.routes == ["base", "extra"],
+        "the renamed append collection must keep the lower layer's item first, got {:?}",
+        merged.routes
+    );
+    Ok(())
+}
+
+/// An append collection supplied under an accepted alias is still appended.
+#[test]
+fn an_aliased_collection_appends_across_layers() -> Result<()> {
+    let merged = merge_over_defaults(serde_json::json!({ "routes": ["extra"] }))?;
+    ensure!(
+        merged.routes == ["base", "extra"],
+        "the aliased append collection must keep the lower layer's item first, got {:?}",
+        merged.routes
+    );
+    Ok(())
+}
+
+/// An append vector supplied under two accepted spellings keeps the canonical.
+#[test]
+fn an_ambiguous_append_collection_keeps_the_canonical_value() -> Result<()> {
+    let merged = merge_over_defaults(serde_json::json!({
+        "route_names": ["canonical"],
+        "routes": ["alias"],
+    }))?;
+    ensure!(
+        merged.routes == ["base", "canonical"],
+        "the canonical spelling must win and append to the lower layer, got {:?}",
+        merged.routes
+    );
+    Ok(())
+}
+
+/// A replacement map supplied under two accepted spellings keeps the canonical.
+#[test]
+fn an_ambiguous_replacement_map_keeps_the_canonical_value() -> Result<()> {
+    let merged = merge_over_defaults(serde_json::json!({
+        "limits": { "canonical": 1 },
+        "old_limits": { "alias": 2 },
+    }))?;
+    let keys: Vec<&str> = merged.limits.keys().map(String::as_str).collect();
+    ensure!(
+        keys == ["canonical"],
+        "the canonical map must replace the lower map wholesale, got {keys:?}"
+    );
+    Ok(())
+}
+
+/// Two aliases and no canonical key keep the first declared alias.
+#[test]
+fn several_aliases_select_the_first_declared_for_collections() -> Result<()> {
+    let merged = merge_over_defaults(serde_json::json!({
+        "routes": ["first"],
+        "old_routes": ["second"],
+        "old_limits": { "first": 1 },
+        "legacy_limits": { "second": 2 },
+    }))?;
+    ensure!(
+        merged.routes == ["base", "first"],
+        "the first declared alias must supply the append value, got {:?}",
+        merged.routes
+    );
+    let keys: Vec<&str> = merged.limits.keys().map(String::as_str).collect();
+    ensure!(
+        keys == ["first"],
+        "the first declared alias must supply the replacement map, got {keys:?}"
     );
     Ok(())
 }

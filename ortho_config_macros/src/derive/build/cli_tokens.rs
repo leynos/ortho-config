@@ -111,10 +111,50 @@ pub(crate) fn build_cli_struct_tokens(
         .filter(|(_, attrs)| attrs.cli.is_option())
         .map(|(field, attrs)| build_cli_field_info(field, attrs, serde_rename_rules))
         .collect::<syn::Result<Vec<_>>>()?;
+    let has_generated_config_selector = !cli_struct.field_names.contains("config_path");
+    reject_config_path_arg_id_collision(
+        fields,
+        field_attrs,
+        &field_info,
+        has_generated_config_selector,
+    )?;
 
     Ok(CliStructBuildResult {
         fields: cli_struct.fields,
         field_info,
         metadata,
     })
+}
+
+/// Reject a field whose clap argument ID collides with the generated selector.
+///
+/// The generated `config_path` selector registers that ID only when the struct
+/// does not declare a `config_path` field of its own. The reservation check
+/// compares Rust member names, so an explicit `#[arg(id = "config_path")]` on
+/// another field would otherwise produce two arguments with one ID when the
+/// selector is generated. Clap trips a debug assertion on that, and release
+/// builds can return the wrong value for either argument.
+fn reject_config_path_arg_id_collision(
+    fields: &[syn::Field],
+    field_attrs: &[crate::derive::parse::FieldAttrs],
+    info: &[CliFieldInfo],
+    has_generated_config_selector: bool,
+) -> syn::Result<()> {
+    if !has_generated_config_selector {
+        return Ok(());
+    }
+    let option_fields = fields
+        .iter()
+        .zip(field_attrs)
+        .filter(|(_, attrs)| attrs.cli.is_option());
+    for ((field, _), entry) in option_fields.zip(info) {
+        if entry.arg_id == "config_path" && entry.field_name != "config_path" {
+            return Err(syn::Error::new_spanned(
+                field,
+                "this field's clap argument id `config_path` is already claimed by the \
+                 generated configuration-path selector; choose a different id",
+            ));
+        }
+    }
+    Ok(())
 }
