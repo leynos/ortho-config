@@ -289,14 +289,44 @@ unsafe mutation surfaces before release.
   - [ ] Keep provider registries, selection, execution, and safety harnesses
     application-owned.
 
-- [ ] 7.2.8. Expose explicit `cargo orthohelp check` and `gen` operations.
+- [ ] 7.2.8. Define and expose reusable idempotency and retry metadata.
+  - Requires 7.2.1; extends its interaction, mutation, bypass, and dry-run
+    declarations with a separate metadata contract.
+  - Supports
+    [Weaver roadmap task 16.1.2](https://github.com/leynos/weaver/blob/main/docs/roadmap.md#L639-L650),
+    whose dependency on OrthoConfig 7.2.1 does not yet supply the idempotency
+    keys, transaction IDs, and retry matching its patch contract needs.
+  - Outcome: downstream consumers can discover declared idempotency and retry
+    semantics through documentation IR, the bridge, and agent context.
+  - [ ] Define declarations for idempotency guarantees and conditions,
+    idempotency-key inputs and scope, transaction-ID outputs, and the inputs
+    and equivalence rules used for retry matching. Describe retry eligibility
+    and limits without treating metadata as proof of safe execution.
+  - [ ] Preserve undeclared or unknown behaviour explicitly; never infer
+    idempotency or retry safety from command names, mutation declarations,
+    flags, or missing metadata. Distinguish unknown from explicitly unsupported
+    behaviour and preserve compatibility for existing consumers.
+  - [ ] Keep patch transaction execution, persistence, duplicate prevention,
+    retry scheduling and matching execution, retention, and crash recovery
+    application-owned; OrthoConfig describes the contract without implementing
+    Weaver's transaction engine or idempotency store.
+  - [ ] Document the contract and ownership boundary in
+    `agent-native-cli-design.md` and the public declaration and consumer APIs
+    in `users-guide.md` and `cargo-orthohelp-api-guide.md`.
+  - [ ] Validate declaration acceptance and rejection, unknown/default
+    handling, schema compatibility, and end-to-end propagation from derive
+    through the bridge to generated documentation and agent-context output.
+    Include unit, compile-time, behavioural, and focused snapshot tests that
+    reject accidental promotion of missing metadata to retry-safe behaviour.
+
+- [ ] 7.2.9. Expose explicit `cargo orthohelp check` and `gen` operations.
   - Requires 7.1.1, 7.2.1, and 7.2.3.
   - See [check and gen design amendment](cargo-orthohelp-check-gen-design.md)
     and the command-surface amendment to
     [ADR-0008](adrs/adr-0008-agent-native-policy-configuration.md).
   - Planning and independent CLI work may proceed alongside 7.2.3; that
     dependency gates final integration and completion, not the start of work.
-    The 7.2.3 agent continues its existing scope and does not wait for 7.2.8.
+    The 7.2.3 agent continues its existing scope and does not wait for 7.2.9.
   - [ ] Move documentation and agent-context generation behind `gen`, reusing
     the existing pipeline and preserving formats, defaults, options, artefact
     paths, locale behaviour, and cache semantics.

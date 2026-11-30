@@ -210,7 +210,7 @@ documents a CI recipe asserting the mode
 
 The requested command-surface direction is `cargo orthohelp check` for policy
 checking and `cargo orthohelp gen` for documentation and agent-context
-generation. [Roadmap item 7.2.8](../roadmap.md) owns implementation; the
+generation. [Roadmap item 7.2.9](../roadmap.md) owns implementation; the
 [design amendment](../cargo-orthohelp-check-gen-design.md) specifies the
 contract for review. This record does not claim that those commands already
 exist.
@@ -230,6 +230,6 @@ clean evaluation. Missing metadata during an enabled full check is a failure,
 not permission to fall back silently to configuration-only checking.
 
 7.2.3 continues independently as the metadata and reusable-output-checker
-producer. 7.2.8 owns CLI integration and meets that producer at its public API
+producer. 7.2.9 owns CLI integration and meets that producer at its public API
 and real-process acceptance test. This amendment neither expands 7.2.3 nor
-blocks its implementation; full 7.2.8 completion requires that integration.
+blocks its implementation; full 7.2.9 completion requires that integration.
