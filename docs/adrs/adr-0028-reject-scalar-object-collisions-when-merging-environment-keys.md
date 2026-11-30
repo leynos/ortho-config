@@ -80,8 +80,12 @@ with `declarative::merge` (which merges `serde_json::Value` layers under the
   keys and CSV values at nested leaves.
 - A configuration that previously relied on a parent scalar winning against a
   child object now fails with a diagnostic instead of loading order-dependently.
+- The determinism guarantee is per conflicting pair. Several independent
+  object/leaf conflicts report the first one encountered, so the named path can
+  vary between visitation orders although every order fails.
 - Equal leaves still replace, so repeated mappings of one key keep Figment's
-  last-wins precedence rather than becoming errors.
+  last-wins precedence rather than becoming errors. That leaf rule remains
+  order-dependent by design and is outside the collision guarantee.
 - The type names are duplicated from `file::extends` rather than shared, to
   keep the provider independent of the file loader; both lists must stay in
   step.

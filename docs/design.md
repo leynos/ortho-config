@@ -886,7 +886,15 @@ The last rule matters because environment enumeration order is not stable:
 process environment has no guaranteed order either. Silently letting the last
 variable win would make the loaded configuration depend on that order, so the
 conflict is reported instead. The check compares both sides after they are
-known, so either visitation order yields the same error. See
+known, so either visitation order yields the same error for one conflicting
+pair.
+
+The determinism guarantee is per pair, not across the whole environment. When
+several independent object/leaf conflicts exist, the first one encountered is
+reported, so the named path can vary between orders even though every order
+fails. Two variables that assign the same leaf keep Figment's incoming-wins
+rule and therefore remain order-dependent; that is the selected leaf
+precedence, not a collision. See
 [ADR-0028](adrs/adr-0028-reject-scalar-object-collisions-when-merging-environment-keys.md).
 
 ### 4.10. Configuration Inheritance

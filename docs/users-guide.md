@@ -1800,7 +1800,9 @@ APP_DATABASE__POOL_SIZE=8
 
 The rules apply at every depth: objects merge recursively, a key set by only
 one variable is inserted, and two scalar values at the same key take the later
-value. Three-level keys such as `APP_DATABASE__POOL__MIN` and
+value. That leaf rule inherits Figment's own precedence and is the one case
+where enumeration order can change the result, so give each leaf a single
+source. Three-level keys such as `APP_DATABASE__POOL__MIN` and
 `APP_DATABASE__POOL__MAX` therefore merge under the shared `database.pool`
 parent, and a CSV value such as `APP_DATABASE__HOSTS=primary,replica` becomes
 an array beside its sibling leaves.
@@ -1819,6 +1821,10 @@ appends the provider's own key interpolation, so the complete message also
 names the source variable. Resolve the conflict by removing whichever variable
 is unintended, or by renaming one side so the parent and the leaf no longer
 overlap.
+
+The stable diagnostic covers each object/leaf pair. When several independent
+conflicts exist, the error names the first one encountered, so the reported key
+can vary between runs even though every run fails.
 
 ### Inject sources into a subcommand
 

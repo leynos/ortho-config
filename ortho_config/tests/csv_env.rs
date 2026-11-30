@@ -246,22 +246,25 @@ struct HostsCfg {
 /// sibling scalar leaf under the same parent.
 #[test]
 fn parses_csv_values_at_nested_leaves() -> Result<()> {
-    let cfg: HostsCfg = extract_with(&[
+    let [hosts, url] = [
         ("DATABASE__HOSTS", "primary, replica"),
         ("DATABASE__URL", "postgres://localhost/app"),
-    ])
-    .context("extract a CSV value at a nested leaf")?;
+    ];
 
-    ensure!(
-        cfg.database.hosts == ["primary", "replica"],
-        "the nested CSV value was not parsed as a list: got {:?}",
-        cfg.database.hosts
-    );
-    ensure!(
-        cfg.database.url == "postgres://localhost/app",
-        "the sibling scalar leaf was lost: got {:?}",
-        cfg.database.url
-    );
+    for entries in [[hosts, url], [url, hosts]] {
+        let cfg: HostsCfg = extract_with(&entries)
+            .with_context(|| format!("extract a CSV value at a nested leaf for {entries:?}"))?;
+        ensure!(
+            cfg.database.hosts == ["primary", "replica"],
+            "the nested CSV value was not parsed as a list for order {entries:?}: got {:?}",
+            cfg.database.hosts
+        );
+        ensure!(
+            cfg.database.url == "postgres://localhost/app",
+            "the sibling scalar leaf was lost for order {entries:?}: got {:?}",
+            cfg.database.url
+        );
+    }
     Ok(())
 }
 
