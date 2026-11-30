@@ -96,6 +96,15 @@ Observable success:
 - [x] (2026-11-30) `make check-fmt`, `make lint` green. Four clippy rounds
       produced the `Spelling` enum, a test-only accessor, and two
       `needless_raw_string_hashes`/`useless_conversion` fixes.
+- [x] (2026-11-30) `make test-warmup` green; `boundary-prepare` green after
+      3,122 s under compile-admission contention; the `boundary` suite green
+      (72 passed); Python suite green (128 passed, 5 skipped).
+- [x] (2026-11-30) Workspace suite green except two tests that timed out
+      inside a nested Cargo build under the host's admission queue. Both pass
+      in isolation (the artefact-lease test at 119 s against a 120 s
+      allowance), which is the load signature, not a code failure.
+- [x] (2026-11-30) `documented_rust_compiles_and_runs` green with the new
+      compiled guide example and its runtime contract.
 
 ## Surprises & discoveries
 
