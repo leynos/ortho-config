@@ -50,6 +50,12 @@ use super::source::count_error_kinds_under;
     "transcription_import_binding",
     "its expansion can declare items this walk cannot read"
 )]
+// A keyword before the invocation is not part of its name: `return helper!()`
+// invokes `helper`, even when a benign `returnhelper!` also exists.
+#[case::keyword_adjacent_macro(
+    "keyword_adjacent_macro",
+    "its expansion can declare items this walk cannot read"
+)]
 fn macro_transcription_is_refused(#[case] fixture: &str, #[case] expected: &str) -> Result<()> {
     let root = fixture_root().join("module_tree").join(fixture);
 
