@@ -1,274 +1,139 @@
-"""Tests for version updates in manifests and release documentation."""
+"""Tests for the Lading-backed workspace version wrapper."""
 
+from __future__ import annotations
+
+import subprocess
 from pathlib import Path
 
 import pytest
-import tomlkit
 
-from scripts.bump_version import (
-    _update_dependency_version,
-    _update_markdown_versions,
-    replace_fences,
-    replace_version_in_toml,
-    _update_member_version,
-)
+from scripts import bump_version
+
+Command = list[str]
+RunRecorder = list[Command]
 
 
+def _install_run(monkeypatch: pytest.MonkeyPatch, status: int = 0) -> RunRecorder:
+    """Replace `subprocess.run` with a recorder returning *status*."""
+    commands: RunRecorder = []
 
-"""Tests for version updates in manifests and release documentation."""
+    def fake_run(
+        command: Command, *, check: bool
+    ) -> subprocess.CompletedProcess[bytes]:
+        """Record the command and return the requested status."""
+        commands.append(list(command))
+        assert check is False, "the wrapper must let Lading report its own failure"
+        return subprocess.CompletedProcess(command, status)
+
+    monkeypatch.setattr(bump_version.subprocess, "run", fake_run)
+    return commands
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["live", "dry-run"])
+def test_command_shape(dry_run: bool) -> None:
+    """Build the pinned `uvx` command and append `--dry-run` only when asked."""
+    command = bump_version.build_lading_command(
+        "1.2.3", Path("workspace"), dry_run=dry_run
+    )
+    expected = [
+        "uvx",
+        "--python",
+        bump_version.LADING_PYTHON,
+        "--from",
+        bump_version.LADING_SOURCE,
+        "lading",
+        "bump",
+        "1.2.3",
+        "--workspace-root",
+        "workspace",
+    ]
+    if dry_run:
+        expected.append("--dry-run")
+    assert command == expected
 
 
 @pytest.mark.parametrize(
-    "section",
-    ["dependencies", "dev-dependencies", "build-dependencies"],
-)
-@pytest.mark.parametrize(
-    "body, expected, extra",
+    "argv",
     [
-        ("foo = \"^0.1\"", "foo = \"^1.2.3\"", None),
-        (
-            'foo = { version = "~0.1", features = ["a"] }',
-            'version = "~1.2.3"',
-            'features = ["a"]',
+        pytest.param(["bump_version.py"], id="missing-version"),
+        pytest.param(["bump_version.py", "1.2.3", "--force"], id="unknown-flag"),
+        pytest.param(["bump_version.py", "--dry-run"], id="flag-as-version"),
+        pytest.param(["bump_version.py", "-1.2.3"], id="leading-dash-version"),
+        pytest.param(
+            ["bump_version.py", "1.2.3", "--dry-run", "extra"],
+            id="extra-argument",
         ),
     ],
 )
-def test_updates_dependency_version(
-    section: str, body: str, expected: str, extra: str | None
+def test_invalid_arguments_print_usage_and_skip_the_subprocess(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
 ) -> None:
-    """Update string and table dependencies while preserving adjacent data."""
-    doc = tomlkit.parse(f"[{section}]\n{body}")
-    _update_dependency_version(doc, section, "foo", "1.2.3")
-    dumped = tomlkit.dumps(doc)
-    assert expected in dumped
-    if extra:
-        assert extra in dumped
+    """Reject a malformed command line without invoking `uvx`."""
+
+    def fail_run(*_args: object, **_kwargs: object) -> None:
+        """Fail the test if the wrapper starts a subprocess."""
+        pytest.fail("subprocess.run must not be called for invalid arguments")
+
+    monkeypatch.setattr(bump_version.subprocess, "run", fail_run)
+    exit_status = bump_version.main(argv)
+    captured = capsys.readouterr()
+    assert exit_status == 1, "invalid arguments must fail"
+    assert "Usage:" in captured.err, "invalid arguments must print the usage message"
+    assert captured.out == "", "the usage message belongs on stderr"
 
 
-def test_preserves_trailing_comment_on_string_dependency() -> None:
-    """Keep a trailing comment attached to a string dependency."""
-    doc = tomlkit.parse('[dependencies]\nfoo = "^0.1"  # pinned for CI\n')
-    _update_dependency_version(doc, 'dependencies', 'foo', '1.2.3')
-    dumped = tomlkit.dumps(doc)
-    assert '# pinned for CI' in dumped, "must preserve trailing comment on value node"
-
-
-def test_preserves_quote_style_on_string_dependency() -> None:
-    """Retain single quotes when replacing a dependency version."""
-    doc = tomlkit.parse("[dependencies]\nfoo = '0.1'  # single quoted\n")
-    _update_dependency_version(doc, "dependencies", "foo", "1.2.3")
-    dumped = tomlkit.dumps(doc)
-    assert "foo = '1.2.3'" in dumped, (
-        f"expected single quotes preserved, got:\n{dumped}"
-    )
-
-
-def test_missing_dependency_no_change() -> None:
-    """Leave the manifest unchanged when the named dependency is absent."""
-    snippet = '[dependencies]\nbar = "0.1"'
-    doc = tomlkit.parse(snippet)
-    _update_dependency_version(doc, 'dependencies', 'foo', '1.2.3')
-    assert tomlkit.dumps(doc).strip() == snippet, "should be a no-op when dependency is absent"
-
-
-def test_workspace_dependency_no_version_written() -> None:
-    """Do not add a version to a workspace-inherited dependency."""
-    doc = tomlkit.parse('[dependencies]\nfoo = { workspace = true }\n')
-    _update_dependency_version(doc, 'dependencies', 'foo', '1.2.3')
-    deps = doc['dependencies']['foo']
-    assert 'version' not in deps, 'must not add version when workspace is true'
-
-
-@pytest.mark.parametrize(
-    "md_text, should_change, description",
-    [
-        (
-            """pre
-```toml
-[dependencies]
-ortho_config = \"0\"
-```
-post
-""",
-            True,
-            "must update TOML fences",
-        ),
-        (
-            """pre
-```bash
-echo hi
-```
-post
-""",
-            False,
-            "must leave non-TOML fences unchanged",
-        ),
-    ],
-)
-def test_update_markdown_versions_behavior(
-    tmp_path: Path, md_text: str, should_change: bool, description: str
+@pytest.mark.parametrize("status", [0, 1, 2])
+def test_child_status_is_propagated(
+    monkeypatch: pytest.MonkeyPatch, status: int
 ) -> None:
-    """Update TOML fences and leave other fenced languages unchanged."""
-    for rel in ("README.md", "docs/users-guide.md"):
-        md_path = tmp_path / rel
-        md_path.parent.mkdir(parents=True, exist_ok=True)
-        md_path.write_text(md_text)
-        _update_markdown_versions(md_path, "1")
-        updated = md_path.read_text()
-        if should_change:
-            assert 'ortho_config = "1"' in updated, description
-        else:
-            assert updated == md_text, description
+    """Return the Lading exit status unchanged."""
+    commands = _install_run(monkeypatch, status)
+    assert bump_version.main(["bump_version.py", "1.2.3"]) == status
+    assert len(commands) == 1, "one bump must run exactly one child command"
 
 
-def test_update_markdown_preserves_trailing_newline(tmp_path: Path) -> None:
-    """Keep the TOML fence and trailing newline while replacing a version."""
-    md_text = """```toml
-[dependencies]
-ortho_config = { version = \"0.5.0-beta1\", features = [\"json5\", \"yaml\"] }
-# Enabling these features expands file formats; precedence stays: defaults < file < env < CLI.
-```
-"""
-    md_path = tmp_path / "README.md"
-    md_path.parent.mkdir(parents=True, exist_ok=True)
-    md_path.write_text(md_text)
-
-    _update_markdown_versions(md_path, "0.5.0")
-
-    updated = md_path.read_text()
-    # Checked on the raw text: `splitlines()` discards the terminator, so the
-    # line assertions below would still pass if the rewrite dropped it.
-    assert updated.endswith("\n"), "must keep the file's trailing newline"
-    updated_lines = updated.splitlines()
-    assert 'version = "0.5.0"' in "\n".join(updated_lines), "must bump version inside TOML fence"
-    assert updated_lines[-2] == (
-        "# Enabling these features expands file formats; precedence stays: "
-        "defaults < file < env < CLI."
-    )
-    assert updated_lines[-1] == "```"
+def test_dry_run_reaches_the_child(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pass `--dry-run` through to the child when requested."""
+    commands = _install_run(monkeypatch)
+    assert bump_version.main(["bump_version.py", "1.2.3", "--dry-run"]) == 0
+    assert commands[0][-1] == "--dry-run"
 
 
-@pytest.mark.parametrize(
-    "snippet, expected_suffix",
-    [
-        ("[dependencies]\northo_config = \"0\"\n", "\n"),
-        ("[dependencies]\northo_config = \"0\"\r\n", "\r\n"),
-        ("[dependencies]\northo_config = \"0\"\n\n", "\n\n"),
-        ("[dependencies]\northo_config = \"0\"\r\n\r\n", "\r\n\r\n"),
-        ("[dependencies]\northo_config = \"0\"", ""),
-    ],
-)
-def test_replace_version_in_toml_preserves_suffix(
-    snippet: str, expected_suffix: str
+def test_workspace_root_is_the_script_directory_parent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Preserve the input's line-ending suffix when replacing a version."""
-    updated = replace_version_in_toml(snippet, "1")
-    base = updated.rstrip("\r\n")
-    actual_suffix = updated[len(base) :]
-    assert actual_suffix == expected_suffix
-    assert 'ortho_config = "1"' in updated
+    """Derive the workspace root from the helper's own location."""
+    script = tmp_path / "repository" / "scripts" / "bump_version.py"
+    script.parent.mkdir(parents=True)
+    script.write_text("", encoding="utf-8")
+    monkeypatch.setattr(bump_version, "__file__", str(script))
+
+    result = bump_version._validate_args_and_setup(["bump_version.py", "1.2.3"])
+
+    assert result is not None, "valid arguments must produce a setup result"
+    version, root, dry_run = result
+    assert version == "1.2.3"
+    assert root == script.parent.parent.resolve()
+    assert dry_run is False
 
 
-@pytest.mark.parametrize(
-    "snippet",
-    [
-        "[dependencies]\nfoo = \"0\"\n",
-        "[dependencies]\nfoo = \"0\"\r\n",
-        "[dependencies]\nfoo = \"0\"\n\n",
-        "[dev-dependencies]\nfoo = \"0\"",
-        "[build-dependencies]\nfoo = \"0\"\r\n",
-    ],
-)
-def test_replace_version_in_toml_no_dependency_returns_input(snippet: str) -> None:
-    """Return the input unchanged when no ortho_config dependency exists."""
-    assert replace_version_in_toml(snippet, "1") == snippet
+def test_missing_uvx_reports_the_install_hint(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Map an absent `uvx` to status 1 and an actionable diagnostic."""
 
+    def missing_uvx(
+        _command: Command, *, check: bool
+    ) -> subprocess.CompletedProcess[bytes]:
+        """Fail the way a missing `uvx` executable does."""
+        assert check is False, "the wrapper must not ask subprocess to raise"
+        raise FileNotFoundError("uvx")
 
-def test_member_bump_updates_every_internal_dependency(tmp_path: Path) -> None:
-    """A member's version and *all* its internal requirements move together.
-
-    ``ortho_config`` requires two internal crates, one of them in both the
-    normal and the dev table. All three entries must reach the new version: a
-    packaged crate whose requirement is stale names a version crates.io does
-    not have, and the failure appears only in the publish dry run.
-    """
-    member = tmp_path / "Cargo.toml"
-    member.write_text(
-        """[package]
-name = "ortho_config"
-version = "0.9.0"
-
-[dependencies]
-ortho_l10n = { path = "../ortho_l10n", version = "0.9.0" }
-ortho_config_macros = { path = "../ortho_config_macros", version = "0.9.0" }
-serde = "1"
-
-[dev-dependencies]
-ortho_config_macros = { path = "../ortho_config_macros", version = "0.9.0" }
-test_helpers = { package = "ortho_config_test_helpers", path = "../test_helpers", version = "0.9.0" }
-""",
-        encoding="utf-8",
+    monkeypatch.setattr(bump_version.subprocess, "run", missing_uvx)
+    assert bump_version.main(["bump_version.py", "1.2.3"]) == 1
+    captured = capsys.readouterr()
+    assert captured.err.strip() == (
+        "Error: uvx not found; install uv to run the release helper"
     )
-
-    assert _update_member_version(member, "1.2.3") is False
-
-    document = tomlkit.parse(member.read_text(encoding="utf-8"))
-    assert document["package"]["version"] == "1.2.3"
-    for table in ("dependencies", "dev-dependencies"):
-        for name, entry in document[table].items():
-            if "path" in entry:
-                assert entry["version"] == "1.2.3", (
-                    f"{table}.{name} kept a stale requirement"
-                )
-    assert document["dependencies"]["serde"] == "1"
-
-
-def test_member_bump_leaves_an_external_namesake_alone(tmp_path: Path) -> None:
-    """Only the entry declaring a ``path`` moves; a same-named external stays.
-
-    A dependency name is not globally internal. ``foo`` can be a workspace
-    sibling in ``[dependencies]`` and an unrelated crates.io package in
-    ``[build-dependencies]``. Selecting by name alone would rewrite both, so
-    the requirement of a crate this workspace does not own would start naming
-    a version that was never published.
-    """
-    member = tmp_path / "Cargo.toml"
-    member.write_text(
-        """[package]
-name = "demo"
-version = "0.9.0"
-
-[dependencies]
-shared = { path = "../shared", version = "0.9.0" }
-
-[build-dependencies]
-shared = "1"
-""",
-        encoding="utf-8",
-    )
-
-    assert _update_member_version(member, "1.2.3") is False
-
-    document = tomlkit.parse(member.read_text(encoding="utf-8"))
-    assert document["dependencies"]["shared"]["version"] == "1.2.3"
-    assert document["build-dependencies"]["shared"] == "1"
-
-
-def test_replace_fences_preserves_indentation() -> None:
-    """Retain list indentation around a transformed TOML fence."""
-    md_text = """1. item
-
-    ```toml
-    [dependencies]
-    foo = "0"
-    ```
-"""
-    replaced = replace_fences(md_text, "toml", lambda body: body.replace("0", "1"))
-    expected = """1. item
-
-    ```toml
-    [dependencies]
-    foo = "1"
-    ```
-"""
-    assert replaced == expected

@@ -217,6 +217,10 @@ jobs:
         with:
           version: 'latest'
 
+      - name: Bump confinement tests
+        if: ${{ matrix.platform == 'linux' }}
+        run: make test-bump-confinement
+
       - name: Install Nixie
         run: uv tool install nixie-cli@1.1.0
 

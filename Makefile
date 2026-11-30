@@ -1,7 +1,8 @@
 .PHONY: help all clean test test-warmup test-warmup-full boundary boundary-prepare build release lint lint-clippy lint-whitaker \
 	docstring-coverage fmt check-fmt markdownlint spellcheck spelling nixie \
 	typecheck msrv-build python-test-deps publish-check powershell-wrapper-validate \
-	test-workflow-contracts install-kani kani-check install-verus \
+	test-workflow-contracts test-bump-confinement \
+	install-kani kani-check install-verus \
 	verus-toolchain kani kani-full verus \
 	install-build-tools check-build-tools FORCE
 
@@ -141,10 +142,12 @@ PYTEST_FLAGS ?= --doctest-modules scripts/bump_version.py scripts/discard_build_
 	scripts/verify_child_cargo_reader_equivalence.py \
 	scripts/verify_release_archives.py scripts/tests -q
 # Pinned rather than tracking the default branch: the publish step depends
-# on the pre-flight skip, which v0.3.1 is the first release to carry
-# (leynos/lading#261). An unpinned `uvx --from git+...` would also change
-# what the release gate runs without anyone editing this repository.
-LADING_REF ?= f2a24c51a59783318f76182053ade0ed1e1cd329
+# on the pre-flight skip (leynos/lading#261), and `lading bump` now validates
+# every write target before it mutates anything (leynos/lading#409, merged as
+# #411). This SHA is the `v0.4.0b1` tag commit and the PR #411 merge. An
+# unpinned `uvx --from git+...` would change what the release helper runs
+# without anyone editing this repository.
+LADING_REF ?= 656506d5a8ee5bd2822c28004436c2a50e77b01c
 # lading 0.4 requires CPython 3.14 or later, so the interpreter is named
 # rather than left to whatever `uv` finds first on the runner.
 LADING ?= uvx --python cpython@3.14 --from git+https://github.com/leynos/lading@$(LADING_REF) lading
@@ -345,6 +348,15 @@ test-workflow-contracts: ## Validate the workflow caller contracts, including th
 		--with 'hypothesis>=6,<7' pytest \
 		tests/workflow_contracts \
 		--doctest-modules -q
+
+# The confinement suite drives the pinned Lading revision against temporary
+# workspaces. Its rejection cases assert that a `Preflight error:` leaves every
+# byte of the tree unchanged, so it exercises the real CLI rather than a stub.
+# It is opt-in because the first run fetches Lading through `uvx` and every case
+# invokes Cargo; the ordinary `make test` lane collects it but skips it.
+test-bump-confinement: ## Prove the delegated bump rejects escaping write targets
+	$(PYTEST) scripts/tests/test_bump_version_confinement.py \
+		--run-lading-integration -q
 
 install-kani: ## Install the repository-pinned Kani release in CARGO_HOME
 	PATH=$(call shell_quote,$(CARGO_HOME)/bin):$$PATH \
