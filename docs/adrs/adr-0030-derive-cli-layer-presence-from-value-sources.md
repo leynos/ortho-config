@@ -57,9 +57,11 @@ the JSON member that holds the parsed value. Clap reports `CommandLine`,
 ### Technical requirements
 
 - The generated layer is a sparse `serde_json::Map` keyed by each field's
-  serialized name.
+  deserialization key, the same key the defaults layer emits.
 - Membership is decided per field through `ArgMatches::value_source`, never by
   comparing whole objects.
+- An accepted alias spelling supplied by any layer overlays the same field as
+  the canonical key instead of colliding with it.
 - Generated selectors such as `profile` and `config_path` never enter the
   layer.
 - Generated code remains warning-free under `-D warnings`, including for a
@@ -108,6 +110,23 @@ for the generated `config_path` selector or the CLI layer, and `ArgMatches`
 only for the CLI layer. A struct with neither emits a validation-only parse and
 no layer; no artificial read is generated to silence an unused variable.
 
+Keying both generated layers by the deserialization key exposes a collision the
+merge engine must resolve. Serde accepts a field under its canonical key or any
+`#[serde(alias = "...")]`, but the merge overlays JSON objects by key, so a
+file that spells a renamed field under its alias and a defaults or CLI layer
+that spells it canonically would leave both keys in the merged object and Serde
+would reject the result as a duplicate field. The generated
+`DeclarativeMerge::merge_layer` therefore supersedes the accumulated spellings
+before overlaying: when the incoming layer supplies exactly one accepted
+spelling, every other accepted spelling already in the accumulator is removed.
+The highest layer that supplies the field therefore determines the spelling the
+merged document carries, and that spelling is preserved rather than rewritten,
+so route diagnostics still quote what the configuration really says. The rule
+leaves two genuinely ambiguous cases to Serde's own duplicate detection: a
+layer that supplies the canonical key beside an alias, and a layer that
+supplies more than one alias. Supersession runs before collection strategies so
+an alias-supplied collection is still seen by its append or replace rule.
+
 ## Goals and non-goals
 
 - Goals:
@@ -129,7 +148,8 @@ no layer; no artificial read is generated to silence an unused variable.
    the configuration deserialization key.
 4. Add regression coverage for explicit and absent scalar, boolean, optional,
    and collection values on both compose paths, plus renamed and relabelled
-   fields.
+   fields. The renamed-field cases cover a file layer spelling the field under
+   its canonical key and under an accepted alias beside the generated default.
 
 Step 2 also satisfies the `bumpy_road_function` policy added to the developers'
 guide: the parse shapes are split into named helpers with one decision each,
@@ -140,9 +160,15 @@ near-identical functions. The finding is refactored, not suppressed.
 
 - A future clap value source would need an explicit decision about whether it
   counts as explicit input; the shared emitter makes that a one-place change.
-- `#[serde(alias = "...")]` remains accepted by the configuration
-  deserializer, but neither layer emits a second key for the same field: doing
-  so would fail deserialization with a duplicate-field error.
+- Alias supersession is generated for the root struct's own fields. A child
+  reached through `#[ortho_config(nested)]` or `#[serde(flatten)]` keeps its
+  own key model, so a lower layer's alias spelling and a higher layer's
+  canonical spelling for the same nested field can still reach Serde as a
+  duplicate. Covering nested objects would require traversing the merged value
+  with the child's schema and is left as future work.
+- Supersession acts only on an unambiguous incoming spelling. A layer that
+  supplies more than one accepted spelling for one field is still rejected
+  rather than silently choosing a winner.
 - A serialize-only rename is honoured by using the deserialization key for both
   merge layers; `CliValueExtractor` keeps the serialized key because it
   serializes the configuration struct.

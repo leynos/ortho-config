@@ -236,6 +236,20 @@ configuration deserializer, so both name a field by its deserialization key;
 the serialized key is reserved for `CliValueExtractor`, which serializes the
 configuration struct.
 
+A layer may spell a renamed field under one of its `#[serde(alias = "...")]`
+spellings while another uses the canonical key. The generated
+`DeclarativeMerge::merge_layer` supersedes the accumulated spellings before
+overlaying: when the incoming layer supplies exactly one accepted spelling,
+every other accepted spelling already in the accumulator is removed, so the
+highest layer determines the spelling the merged document carries and the
+user's spelling is never rewritten. The call is generated from
+`AliasSupersession` values collected in
+`ortho_config_macros/src/derive/build/merge_plan.rs` and runs before collection
+strategies so append and replace rules still see the field. A layer supplying
+the canonical key beside an alias, or several aliases, is left for Serde's own
+duplicate-field rejection. Supersession covers the root struct's fields only; a
+nested or flattened child keeps its own key model.
+
 When changing this path, update parse-IR tests, generated-loader integration
 tests, and compile-fail coverage for unsupported shapes. Include cases where a
 file or environment value overrides the inferred default, while an explicit CLI

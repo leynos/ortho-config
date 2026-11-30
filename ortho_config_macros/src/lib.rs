@@ -27,6 +27,7 @@ use components::{MacroComponentArgs, build_macro_components};
 mod selected_subcommand_merge;
 mod subcommand_docs;
 
+use derive::build::MergePlan;
 use derive::generate::declarative::generate_declarative_impl;
 use derive::generate::docs::{DocsArgs, generate_docs_impl};
 use derive::generate::localization::{
@@ -77,7 +78,10 @@ fn expand_ortho_config(derive_input: &DeriveInput) -> syn::Result<proc_macro2::T
     let core_tokens = generate_trait_implementation(&ident, &components, &krate);
     let declarative_impl = generate_declarative_impl(
         &ident,
-        &components.collection_strategies,
+        MergePlan {
+            strategies: &components.collection_strategies,
+            alias_supersessions: &components.alias_supersessions,
+        },
         components.post_merge_hook,
         &krate,
     );

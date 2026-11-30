@@ -7,7 +7,7 @@ use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 use syn::parse_str;
 
-use crate::derive::build::CollectionStrategies;
+use crate::derive::build::{CollectionStrategies, MergePlan};
 use crate::derive::generate::declarative::{
     generate_declarative_merge_impl, generate_declarative_state_struct,
 };
@@ -45,6 +45,14 @@ pub(super) fn append_strategies(fields: Vec<(syn::Ident, syn::Type)>) -> Collect
     }
 }
 
+/// A merge plan with no aliased fields, for tests that exercise other logic.
+pub(super) fn empty_plan(strategies: &CollectionStrategies) -> MergePlan<'_> {
+    MergePlan {
+        strategies,
+        alias_supersessions: &[],
+    }
+}
+
 pub(super) type TokenGenerator = fn(&CollectionStrategies) -> Result<TokenStream2>;
 
 /// Generic helper that reduces duplication in token generator test utilities.
@@ -71,5 +79,19 @@ pub(super) fn state_struct_tokens(strategies: &CollectionStrategies) -> Result<T
 }
 
 pub(super) fn merge_impl_tokens(strategies: &CollectionStrategies) -> Result<TokenStream2> {
-    token_generator_helper("Sample", strategies, generate_declarative_merge_impl)
+    token_generator_helper(
+        "Sample",
+        strategies,
+        |state_ident, config_ident, plan_strategies, krate| {
+            generate_declarative_merge_impl(
+                state_ident,
+                config_ident,
+                MergePlan {
+                    strategies: plan_strategies,
+                    alias_supersessions: &[],
+                },
+                krate,
+            )
+        },
+    )
 }

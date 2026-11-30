@@ -11,6 +11,7 @@ pub(crate) mod cli_tokens;
 mod config_flag;
 mod defaults;
 mod env;
+mod merge_plan;
 mod r#override;
 #[cfg(test)]
 mod override_tests;
@@ -25,6 +26,7 @@ pub(crate) use env::{
     build_config_env_var, build_env_provider, compute_config_env_var, compute_dotfile_name,
     compute_profile_env_var, default_app_name,
 };
+pub(crate) use merge_plan::{AliasSupersession, MergePlan, collect_alias_supersessions};
 pub(crate) use r#override::{CollectionStrategies, collect_collection_strategies};
 
 #[cfg(test)]

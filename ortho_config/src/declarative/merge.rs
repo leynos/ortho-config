@@ -108,6 +108,78 @@ pub fn merge_value(target: &mut Value, layer: Value) {
     }
 }
 
+/// Remove accumulated spellings that an incoming layer supersedes.
+///
+/// Serde accepts a field under its canonical key or any declared
+/// `#[serde(alias = "...")]`, but the merge overlays JSON objects by key, so a
+/// lower layer's spelling and a higher layer's other spelling would both
+/// survive and Serde would reject the result as a duplicate field. The highest
+/// layer that supplies the field determines the spelling the merged document
+/// carries, and every other accepted spelling is removed from `accumulated`
+/// before the layer is merged. The user's spelling is therefore preserved for
+/// diagnostics rather than rewritten.
+///
+/// Nothing is removed when `layer` supplies no accepted spelling, supplies the
+/// canonical key beside an alias, or supplies several aliases: those inputs
+/// are genuinely ambiguous, and Serde's own duplicate-field detection reports
+/// them.
+///
+/// # Examples
+///
+/// ```rust
+/// use ortho_config::declarative::supersede_alias_spellings;
+/// use serde_json::{Map, Value, json};
+///
+/// let mut accumulated = json!({"service_port": 443});
+/// let layer = json!({"port": 8443});
+/// let layer = layer.as_object().expect("an object literal");
+/// supersede_alias_spellings(&mut accumulated, layer, "service_port", &["port"]);
+/// assert_eq!(accumulated, json!({"service_port": 443}));
+/// ```
+pub fn supersede_alias_spellings(
+    accumulated: &mut Value,
+    layer: &Map<String, Value>,
+    canonical: &str,
+    aliases: &[&str],
+) {
+    let Some(spelling) = supplied_spelling(layer, canonical, aliases) else {
+        return;
+    };
+    let Some(entries) = accumulated.as_object_mut() else {
+        return;
+    };
+    entries.remove(canonical);
+    for alias in aliases {
+        if *alias != spelling {
+            entries.remove(*alias);
+        }
+    }
+}
+
+/// The one accepted spelling `layer` supplies for a field, when unambiguous.
+///
+/// Returns `None` when the layer supplies no accepted spelling, both the
+/// canonical key and an alias, or more than one alias; the merge then leaves
+/// the accumulated value alone and Serde reports the duplicate.
+fn supplied_spelling<'a>(
+    layer: &Map<String, Value>,
+    canonical: &'a str,
+    aliases: &'a [&'a str],
+) -> Option<&'a str> {
+    let mut present = aliases
+        .iter()
+        .copied()
+        .filter(|alias| layer.contains_key(*alias));
+    let first_alias = present.next();
+    if present.next().is_some() {
+        return None;
+    }
+    if layer.contains_key(canonical) {
+        return first_alias.is_none().then_some(canonical);
+    }
+    first_alias
+}
+
 /// Merge the provided JSON object `map` into `target`.
 ///
 /// Behaviour mirrors [`merge_value`]: non-object targets are converted to empty
@@ -149,5 +221,70 @@ fn merge_object(target: &mut Value, map: Map<String, Value>) {
                 target_map.insert(key, value);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod alias_tests {
+    //! Unit coverage for the alias supersession rule.
+
+    use super::supersede_alias_spellings;
+    use rstest::rstest;
+    use serde_json::{Map, Value, json};
+
+    /// Borrow a JSON literal as an object map.
+    fn object(value: &Value) -> &Map<String, Value> {
+        value.as_object().expect("an object literal")
+    }
+
+    #[rstest]
+    #[case::higher_alias_supersedes_canonical(
+        json!({"service_port": 443}),
+        json!({"port": 8443}),
+        &["port"],
+        json!({})
+    )]
+    #[case::higher_canonical_key_supersedes_alias(
+        json!({"port": 8443}),
+        json!({"service_port": 443}),
+        &["port"],
+        json!({})
+    )]
+    #[case::a_layer_without_a_spelling_removes_nothing(
+        json!({"port": 8443}),
+        json!({"mode": "fast"}),
+        &["port"],
+        json!({"port": 8443})
+    )]
+    #[case::an_ambiguous_canonical_and_alias_removes_nothing(
+        json!({"service_port": 443}),
+        json!({"service_port": 8443, "port": 9000}),
+        &["port"],
+        json!({"service_port": 443})
+    )]
+    #[case::several_aliases_in_one_layer_remove_nothing(
+        json!({"service_port": 443}),
+        json!({"port": 8443, "old_port": 9000}),
+        &["port", "old_port"],
+        json!({"service_port": 443})
+    )]
+    #[case::a_non_object_accumulator_is_ignored(
+        Value::Null,
+        json!({"port": 8443}),
+        &["port"],
+        Value::Null
+    )]
+    fn supersession_outcomes(
+        #[case] accumulated: Value,
+        #[case] layer: Value,
+        #[case] aliases: &[&str],
+        #[case] expected: Value,
+    ) {
+        let mut state = accumulated;
+        supersede_alias_spellings(&mut state, object(&layer), "service_port", aliases);
+        assert_eq!(
+            state, expected,
+            "the accumulator must hold only the spellings the rule leaves"
+        );
     }
 }

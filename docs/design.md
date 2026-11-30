@@ -218,16 +218,19 @@ extends that contract to selected subcommands.
   `PascalCase` only capitalizes the first letter of each underscore-separated
   word. A general converter would disagree on identifiers such as `api_URL` or
   `api__key`, naming a key Serde never reads.
-- A `#[ortho_config(default = ...)]` value is materialized under the Rust
-  identifier. It supplies a renamed field only when that identifier is also an
-  accepted `#[serde(alias = "...")]`; otherwise the field stays required.
-- A node the merged value spells two accepted ways at once is neither reported
+- A `#[ortho_config(default = ...)]` value is materialized under the field's
+  deserialization key, so it supplies the field wherever Serde reads that key:
+  a rename, an alias, and a serialize-only rename all leave the default
+  reachable.
+- A node a single layer spells two accepted ways at once is neither reported
   nor descended into. A canonical key and an accepted alias name the same
   value, so Serde rejects the second spelling as a duplicate field, and an
   incomplete first spelling fails with its own missing-field error before the
-  second is even reached. The absence is therefore the deserializer's to
-  report, and no advertised route could repair it: supplying the leaf leaves
-  both spellings in the merged value.
+  second is even reached. Different layers do not create this state: the
+  highest layer that supplies a field supersedes the other accepted spellings
+  already accumulated. The absence is therefore the deserializer's to report,
+  and no advertised route could repair it: supplying the leaf leaves both
+  spellings in the layer.
 - An environment route is offered only when the provider's transforms leave the
   spelling unchanged and the spelling can name a variable at all. A segment
   containing `=` or a NUL can never do so: every process environment treats `=`
@@ -1763,7 +1766,13 @@ generated documentation, generated agent context, and enforceable CLI policy.
   profile layer. The sparse CLI layer and the defaults layer are both inputs to
   the configuration deserializer, so both name a field by its deserialization
   key; a serde rename, alias, or serialize-only rename therefore cannot split
-  one override across two keys.
+  one override across two keys. Because a layer may still spell a renamed field
+  under an accepted alias, the generated merge supersedes the accumulated
+  spellings before overlaying: the highest layer that supplies the field
+  determines the spelling the merged document carries, so an alias-valued file
+  overrides a generated default without colliding with it and its spelling is
+  preserved for route diagnostics. ADR-0028 records the rule and its
+  nested-object limitation.
 
 [^hello-world-feedback]: `docs/feedback-from-hello-world-example.md`.
 [^behavioural-testing]: `docs/behavioural-testing-in-rust-with-cucumber.md`.

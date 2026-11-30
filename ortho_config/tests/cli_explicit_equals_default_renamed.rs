@@ -44,11 +44,16 @@ struct RenamedDefaults {
     wire: u16,
 }
 
+/// Write `contents` to `app.toml` beneath `root`.
+fn write_config_with(root: &Utf8Path, contents: &[u8]) -> Result<()> {
+    let cap = Dir::open_ambient_dir(root, ambient_authority()).context("open fixture dir")?;
+    cap.write("app.toml", contents).context("write app.toml")?;
+    Ok(())
+}
+
 /// Write an empty `app.toml` beneath `root`.
 fn write_config(root: &Utf8Path) -> Result<()> {
-    let cap = Dir::open_ambient_dir(root, ambient_authority()).context("open fixture dir")?;
-    cap.write("app.toml", b"").context("write app.toml")?;
-    Ok(())
+    write_config_with(root, &[])
 }
 
 /// One row of the member/id/key matrix.
@@ -188,6 +193,45 @@ fn member_name_and_serde_keys_are_bridged(#[case] case: Case) -> Result<()> {
         "expected wire {}, got {}",
         case.expected_wire,
         merged.wire
+    );
+    Ok(())
+}
+
+/// A file spelling the field under an accepted alias still loads.
+///
+/// The defaults layer names the field under its canonical deserialization key.
+/// A lower layer that uses the accepted alias must be accepted without a
+/// duplicate-field error, and the alias value must win over the default.
+#[rstest]
+#[case::file_uses_the_accepted_alias("port = 8443", 8443)]
+#[case::file_uses_the_canonical_key("service_port = 8443", 8443)]
+fn an_alias_spelling_replaces_the_default(#[case] file: &str, #[case] expected: u16) -> Result<()> {
+    let dir = tempfile::tempdir().context("create fixture dir")?;
+    let root = Utf8Path::from_path(dir.path())
+        .ok_or_else(|| anyhow!("temporary fixture path is not UTF-8"))?
+        .to_owned();
+    let contents = format!("{file}\n");
+    write_config_with(&root, contents.as_bytes())?;
+
+    let environment = MapEnv::new()
+        .with_var("HOME", root.join("home-empty").as_std_path())
+        .with_var("EQRN_CONFIG_PATH", root.join("app.toml").as_std_path())
+        .with_var("EQRN_MODE", "slow")
+        .with_var("EQRN_WIRE", "9090");
+    let env = hermetic(environment, root.as_std_path());
+
+    let composition = RenamedDefaults::compose_layers_from_iter_with_env(["prog"], Arc::new(env));
+    let (layers, errors) = composition.into_parts();
+    ensure!(errors.is_empty(), "composition errors: {errors:?}");
+
+    let scenario = format!("the file spelled the field as `{file}`");
+    let merged = RenamedDefaults::merge_from_layers(layers)
+        .map_err(|err| anyhow!(err))
+        .with_context(|| scenario.clone())?;
+    ensure!(
+        merged.port == expected,
+        "{scenario}: expected port {expected}, got {}",
+        merged.port
     );
     Ok(())
 }

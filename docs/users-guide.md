@@ -124,6 +124,15 @@ can adapt them for a deployment, and a one-off CLI option can override both.
 [Named profiles](#switch-between-named-profiles) add one optional tier between
 files and environment variables; nothing else changes this order.
 
+A field that declares `#[serde(rename = ...)]` together with
+`#[serde(alias = ...)]` is read under either spelling. Supply the same field
+under one spelling in one layer and the other spelling in a higher layer and
+the higher layer still wins: the merge removes the other accepted spellings
+accumulated from lower layers, so an aliased file value overrides a generated
+default rather than failing as a duplicate field, and diagnostics keep quoting
+the spelling you used. Supplying two different accepted spellings within one
+layer remains an error.
+
 ## See the configuration surface
 
 Different sources suit different moments. Start with durable team settings in
