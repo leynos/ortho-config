@@ -112,15 +112,30 @@ impl Candidate {
 /// Grouping these fields keeps [`CandidateAccumulator::push_unique`] within the
 /// repository's four-argument ceiling, and keeps the requiredness decision next
 /// to the rung that made it instead of deriving it from the source label.
-pub(super) struct CandidateSpec {
+struct CandidateSpec {
     /// Owned path attempted by discovery; insertion order is preference order.
-    pub(super) path: PathBuf,
+    path: PathBuf,
     /// Bounded source label used in telemetry instead of exposing the path.
-    pub(super) source: &'static str,
+    source: &'static str,
     /// Whether absence or a load failure must be reported as fatal.
-    pub(super) required: bool,
+    required: bool,
     /// Automatic discovery scope, or `None` for explicit and selector paths.
-    pub(super) scope: Option<DiscoveryScope>,
+    scope: Option<DiscoveryScope>,
+}
+
+/// The requiredness and scope policy one rung applies to its candidate.
+///
+/// Grouping the two values keeps [`CandidateAccumulator::push`] within the
+/// repository's four-argument ceiling and makes the policy readable at each
+/// call site instead of relying on a pair of positional booleans.
+#[derive(Clone, Copy)]
+pub(super) enum CandidatePolicy {
+    /// A required explicit candidate; failure is fatal even if a fallback loads.
+    Required,
+    /// An optional explicit candidate with no automatic scope.
+    Optional,
+    /// An optional candidate generated from an automatic base.
+    Automatic(DiscoveryScope),
 }
 
 /// Accumulates candidates while deduplicating per the platform's path rules.
@@ -135,41 +150,26 @@ pub(super) struct CandidateAccumulator {
 }
 
 impl CandidateAccumulator {
-    /// Adds a required explicit candidate.
+    /// Adds one candidate, deriving requiredness and scope from `policy`.
     ///
-    /// A missing or failed required candidate is reported even when a later
-    /// optional candidate loads.
-    pub(super) fn push_required(&mut self, path: PathBuf, source: &'static str) -> bool {
-        self.push_unique(CandidateSpec {
-            path,
-            source,
-            required: true,
-            scope: None,
-        })
-    }
-
-    /// Adds an optional explicit candidate with no automatic scope.
-    pub(super) fn push_optional(&mut self, path: PathBuf, source: &'static str) -> bool {
-        self.push_unique(CandidateSpec {
-            path,
-            source,
-            required: false,
-            scope: None,
-        })
-    }
-
-    /// Adds an optional candidate generated from an automatic base.
-    pub(super) fn push_automatic(
+    /// A required candidate's missing or failed entry is reported even when a
+    /// later optional candidate loads.
+    pub(super) fn push(
         &mut self,
         path: PathBuf,
         source: &'static str,
-        scope: DiscoveryScope,
+        policy: CandidatePolicy,
     ) -> bool {
+        let (required, scope) = match policy {
+            CandidatePolicy::Required => (true, None),
+            CandidatePolicy::Optional => (false, None),
+            CandidatePolicy::Automatic(scope) => (false, Some(scope)),
+        };
         self.push_unique(CandidateSpec {
             path,
             source,
-            required: false,
-            scope: Some(scope),
+            required,
+            scope,
         })
     }
 
@@ -179,7 +179,7 @@ impl CandidateAccumulator {
     ///
     /// Pushing the same path for user and project scope returns `true` then
     /// `false`; the single stored candidate belongs to both scopes.
-    pub(super) fn push_unique(&mut self, spec: CandidateSpec) -> bool {
+    fn push_unique(&mut self, spec: CandidateSpec) -> bool {
         let CandidateSpec {
             path,
             source,

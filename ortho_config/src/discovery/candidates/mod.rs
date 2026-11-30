@@ -6,7 +6,9 @@ use super::telemetry;
 use super::{ConfigDiscovery, DiscoveryScope};
 
 use self::provenance::{CandidateOrigin, XdgDecisions};
-use super::candidate_set::{CandidateAccumulator, CandidateDecisions, CandidateSet};
+use super::candidate_set::{
+    CandidateAccumulator, CandidateDecisions, CandidatePolicy, CandidateSet,
+};
 
 mod anchor;
 mod provenance;
@@ -66,7 +68,11 @@ impl ConfigDiscovery {
                 continue;
             };
             for candidate in self.candidates_for_base(base_path.as_path()) {
-                let _ = acc.push_automatic(candidate, origin.source, origin.scope);
+                let _ = acc.push(
+                    candidate,
+                    origin.source,
+                    CandidatePolicy::Automatic(origin.scope),
+                );
             }
         }
     }
@@ -202,7 +208,11 @@ impl ConfigDiscovery {
                 CandidateOrigin::new(telemetry::CANDIDATE_HOME, DiscoveryScope::User),
             );
             let dotfile = home_path.join(&self.dotfile_name);
-            let _ = acc.push_automatic(dotfile, telemetry::CANDIDATE_HOME, DiscoveryScope::User);
+            let _ = acc.push(
+                dotfile,
+                telemetry::CANDIDATE_HOME,
+                CandidatePolicy::Automatic(DiscoveryScope::User),
+            );
         }
         source
     }
@@ -210,10 +220,10 @@ impl ConfigDiscovery {
     /// Adds one project filename for each configured root in caller order.
     fn push_projects(&self, acc: &mut CandidateAccumulator) {
         for root in &self.project_roots {
-            let _ = acc.push_automatic(
+            let _ = acc.push(
                 root.join(&self.project_file_name),
                 telemetry::CANDIDATE_PROJECT,
-                DiscoveryScope::Project,
+                CandidatePolicy::Automatic(DiscoveryScope::Project),
             );
         }
     }
@@ -287,11 +297,19 @@ impl ConfigDiscovery {
         let mut acc = CandidateAccumulator::default();
 
         for path in &self.required_explicit_paths {
-            let _ = acc.push_required(path.clone(), telemetry::CANDIDATE_REQUIRED_EXPLICIT);
+            let _ = acc.push(
+                path.clone(),
+                telemetry::CANDIDATE_REQUIRED_EXPLICIT,
+                CandidatePolicy::Required,
+            );
         }
 
         for path in &self.explicit_paths {
-            let _ = acc.push_optional(path.clone(), telemetry::CANDIDATE_EXPLICIT);
+            let _ = acc.push(
+                path.clone(),
+                telemetry::CANDIDATE_EXPLICIT,
+                CandidatePolicy::Optional,
+            );
         }
 
         let (selector, selector_error) = self.push_selector(&mut acc);

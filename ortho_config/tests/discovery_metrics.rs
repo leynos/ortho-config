@@ -30,17 +30,7 @@ fn counter_for(
     name: &str,
     label: (&str, &str),
 ) -> u64 {
-    entries
-        .iter()
-        .filter(|(key, _)| {
-            key.key().name() == name
-                && key
-                    .key()
-                    .labels()
-                    .any(|found| found.key() == label.0 && found.value() == label.1)
-        })
-        .map(|(_, count)| *count)
-        .sum()
+    counter_with_labels(entries, name, &[label])
 }
 
 fn counters(snapshot: Snapshot) -> Vec<(metrics_util::CompositeKey, u64)> {

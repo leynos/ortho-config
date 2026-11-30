@@ -35,11 +35,8 @@ fn write_cap_file(dir: &Utf8Dir, name: &str, contents: &str) -> Result<()> {
 
 /// Returns true when `error` names a file called `file_name`.
 ///
-/// A single discovery failure is usually returned directly; once more than one
-/// diagnostic survives it wraps them in [`OrthoError::Aggregate`], so the helper
-/// searches both shapes. Comparing the file name rather than the full path
-/// keeps the assertion portable: Windows canonical paths carry a `\\?\` prefix
-/// under `std::fs` but not under the loader's `dunce` canonicalisation.
+/// Searches aggregate errors and compares file names so Windows canonical paths
+/// (`\\?\` under `std::fs`, absent under `dunce`) stay portable.
 fn names_file_error(error: &OrthoError, file_name: &str) -> bool {
     match error {
         OrthoError::File { path, .. } => {
@@ -67,6 +64,57 @@ fn expect_file_error(
             Ok(())
         }
     }
+}
+
+/// One fail-closed case staged by [`run_required_failure_case`].
+#[derive(Clone, Copy)]
+pub(super) struct RequiredCase<'a> {
+    /// File name of the selected path inside the temporary directory.
+    pub(super) selected_name: &'a str,
+    /// Contents to write, or `None` for a missing file.
+    pub(super) selected_contents: Option<&'a str>,
+    /// Whether the path is added with `add_required_path` rather than the selector.
+    pub(super) required_explicit: bool,
+    /// File name expected in the reported error.
+    pub(super) error_name: &'a str,
+}
+
+/// Run one fail-closed case and assert its optional fallback still loads.
+///
+/// The selected path is missing or malformed; the valid fallback is written
+/// alongside it. `error_name` differs for an `extends` failure.
+pub(super) fn run_required_failure_case(
+    config_temp_dir: Result<TempDir>,
+    case: RequiredCase<'_>,
+) -> Result<()> {
+    let temp_dir = config_temp_dir?;
+    let dir_path = temp_dir.path();
+    let selected = dir_path.join(case.selected_name);
+    let valid = dir_path.join("valid.toml");
+    let dir = open_cap_utf8_dir(dir_path)?;
+    if let Some(contents) = case.selected_contents {
+        write_cap_file(&dir, case.selected_name, contents)?;
+    }
+    write_cap_file(&dir, "valid.toml", "is_enabled = true")?;
+
+    let mut builder = ConfigDiscovery::builder("hello_world");
+    if case.required_explicit {
+        builder = builder.add_required_path(&selected);
+    } else {
+        builder = builder
+            .env_var("HELLO_WORLD_CONFIG_PATH")
+            .env_source(Arc::new(
+                MapEnv::new().with_var("HELLO_WORLD_CONFIG_PATH", &selected),
+            ));
+    }
+    let discovery = builder.add_explicit_path(valid).build();
+
+    let outcome = discovery.load_first_partitioned();
+    ensure!(
+        outcome.figment.is_some(),
+        "expected the optional fallback to load"
+    );
+    expect_file_error(discovery.load_first(), case.error_name)
 }
 
 #[rstest]
@@ -135,78 +183,29 @@ fn load_first_fails_when_selector_candidate_is_invalid(
 }
 
 #[rstest]
-fn load_first_fails_when_required_path_is_missing(config_temp_dir: Result<TempDir>) -> Result<()> {
-    let temp_dir = config_temp_dir?;
-    let dir_path = temp_dir.path();
-    let missing = dir_path.join("absent.toml");
-    let valid = dir_path.join("valid.toml");
-    let dir = open_cap_utf8_dir(dir_path)?;
-    write_cap_file(&dir, "valid.toml", "is_enabled = true")?;
-
-    let discovery = ConfigDiscovery::builder("hello_world")
-        .env_source(Arc::new(MapEnv::new()))
-        .add_required_path(&missing)
-        .add_explicit_path(valid)
-        .build();
-
-    let outcome = discovery.load_first_partitioned();
-    ensure!(
-        outcome.figment.is_some(),
-        "expected the optional fallback to load"
-    );
-    expect_file_error(discovery.load_first(), "absent.toml")
-}
-
-#[rstest]
-fn load_first_fails_when_selector_path_is_missing(config_temp_dir: Result<TempDir>) -> Result<()> {
-    let temp_dir = config_temp_dir?;
-    let dir_path = temp_dir.path();
-    let missing = dir_path.join("absent.toml");
-    let valid = dir_path.join("valid.toml");
-    let dir = open_cap_utf8_dir(dir_path)?;
-    write_cap_file(&dir, "valid.toml", "is_enabled = true")?;
-
-    let discovery = ConfigDiscovery::builder("hello_world")
-        .env_var("HELLO_WORLD_CONFIG_PATH")
-        .env_source(Arc::new(
-            MapEnv::new().with_var("HELLO_WORLD_CONFIG_PATH", &missing),
-        ))
-        .add_explicit_path(valid)
-        .build();
-
-    let outcome = discovery.load_first_partitioned();
-    ensure!(
-        outcome.figment.is_some(),
-        "expected the optional fallback to load"
-    );
-    expect_file_error(discovery.load_first(), "absent.toml")
-}
-
-#[rstest]
-fn load_first_fails_when_selector_extends_chain_is_broken(
+#[case::missing_required(RequiredCase {
+    selected_name: "absent.toml",
+    selected_contents: None,
+    required_explicit: true,
+    error_name: "absent.toml",
+})]
+#[case::missing_selector(RequiredCase {
+    selected_name: "absent.toml",
+    selected_contents: None,
+    required_explicit: false,
+    error_name: "absent.toml",
+})]
+#[case::broken_extends(RequiredCase {
+    selected_name: "child.toml",
+    selected_contents: Some("extends = \"missing-base.toml\"\nis_enabled = true"),
+    required_explicit: false,
+    error_name: "missing-base.toml",
+})]
+fn load_first_fails_when_a_required_candidate_fails(
+    #[case] case: RequiredCase<'_>,
     config_temp_dir: Result<TempDir>,
 ) -> Result<()> {
-    let temp_dir = config_temp_dir?;
-    let dir_path = temp_dir.path();
-    let child = dir_path.join("child.toml");
-    let valid = dir_path.join("valid.toml");
-    let dir = open_cap_utf8_dir(dir_path)?;
-    write_cap_file(
-        &dir,
-        "child.toml",
-        "extends = \"missing-base.toml\"\nis_enabled = true",
-    )?;
-    write_cap_file(&dir, "valid.toml", "is_enabled = false")?;
-
-    let discovery = ConfigDiscovery::builder("hello_world")
-        .env_var("HELLO_WORLD_CONFIG_PATH")
-        .env_source(Arc::new(
-            MapEnv::new().with_var("HELLO_WORLD_CONFIG_PATH", &child),
-        ))
-        .add_explicit_path(valid)
-        .build();
-
-    expect_file_error(discovery.load_first(), "missing-base.toml")
+    run_required_failure_case(config_temp_dir, case)
 }
 
 /// A selector that exists but cannot be read is still a required failure.
@@ -241,31 +240,6 @@ fn load_first_fails_when_selector_is_unreadable(config_temp_dir: Result<TempDir>
         .build();
 
     expect_file_error(discovery.load_first(), "unreadable.toml")
-}
-
-/// A selector naming a file in a format disabled at build time fails closed.
-#[cfg(not(feature = "json5"))]
-#[rstest]
-fn load_first_fails_when_selector_format_is_disabled(
-    config_temp_dir: Result<TempDir>,
-) -> Result<()> {
-    let temp_dir = config_temp_dir?;
-    let dir_path = temp_dir.path();
-    let selected = dir_path.join("selected.json5");
-    let valid = dir_path.join("valid.toml");
-    let dir = open_cap_utf8_dir(dir_path)?;
-    write_cap_file(&dir, "selected.json5", "{ is_enabled: true }")?;
-    write_cap_file(&dir, "valid.toml", "is_enabled = false")?;
-
-    let discovery = ConfigDiscovery::builder("hello_world")
-        .env_var("HELLO_WORLD_CONFIG_PATH")
-        .env_source(Arc::new(
-            MapEnv::new().with_var("HELLO_WORLD_CONFIG_PATH", &selected),
-        ))
-        .add_explicit_path(valid)
-        .build();
-
-    expect_file_error(discovery.load_first(), "selected.json5")
 }
 
 /// An unset or empty selector selects nothing, so automatic discovery loads.

@@ -1,7 +1,8 @@
 //! Steps verifying aggregated error reporting.
 
 use super::common::{
-    SlotTakeOrExt, config_fixture, set_nonblank_scalar_once, set_scalar_once, shared_sources,
+    SlotTakeOrExt, assert_config_error, config_fixture, is_file_error, set_nonblank_scalar_once,
+    set_scalar_once, shared_sources,
 };
 use super::value_parsing::{is_cli_parsing_error, normalize_scalar};
 use crate::rstest_bdd_support::scenario_state::{ErrorConfig, ErrorContext};
@@ -106,38 +107,20 @@ fn load_with_missing_selected(error_context: &ErrorContext) -> Result<()> {
     Ok(())
 }
 
-/// Returns true when `error` is, or contains, a file error.
-fn is_file_error(error: &ortho_config::OrthoError) -> bool {
-    match error {
-        ortho_config::OrthoError::File { .. } => true,
-        ortho_config::OrthoError::Aggregate(aggregated) => aggregated.iter().any(is_file_error),
-        _ => false,
-    }
-}
-
 #[then("a file error is returned")]
 fn file_error_only(error_context: &ErrorContext) -> Result<()> {
-    let result = error_context
-        .agg_result
-        .take_or("aggregated result unavailable")?;
-    let err = result
-        .err()
-        .ok_or_else(|| anyhow!("expected a file error"))?;
-    ensure!(is_file_error(err.as_ref()), "unexpected error: {err:?}");
-    Ok(())
+    assert_config_error(
+        error_context.agg_result.take(),
+        is_file_error,
+        "a file error",
+    )
 }
 
 #[then("a CLI parsing error is returned")]
 fn cli_error_only(error_context: &ErrorContext) -> Result<()> {
-    let result = error_context
-        .agg_result
-        .take_or("aggregated result unavailable")?;
-    let err = result
-        .err()
-        .ok_or_else(|| anyhow!("expected CLI parsing error"))?;
-    if is_cli_parsing_error(err.as_ref()) {
-        Ok(())
-    } else {
-        Err(anyhow!("unexpected error: {err:?}"))
-    }
+    assert_config_error(
+        error_context.agg_result.take(),
+        is_cli_parsing_error,
+        "a CLI parsing error",
+    )
 }

@@ -1,9 +1,12 @@
 //! Steps demonstrating a renamed configuration path flag.
 
-use super::common::{SlotTakeOrExt, config_fixture, set_nonblank_scalar_once, shared_sources};
+use super::common::{
+    SlotTakeOrExt, assert_config_error, config_fixture, is_file_error, set_nonblank_scalar_once,
+    shared_sources,
+};
 use super::value_parsing::{is_cli_parsing_error, normalize_scalar};
 use crate::rstest_bdd_support::scenario_state::{RulesConfig, RulesContext};
-use anyhow::{Result, anyhow, ensure};
+use anyhow::{Result, ensure};
 use ortho_config::{MapEnv, OrthoConfig};
 use rstest_bdd_macros::{given, then, when};
 use std::ffi::OsString;
@@ -82,32 +85,13 @@ fn load_with_missing_custom_flag(rules_context: &RulesContext, flag: String) -> 
     Ok(())
 }
 
-/// Returns true when `error` is, or contains, a file error.
-fn is_file_error(error: &ortho_config::OrthoError) -> bool {
-    match error {
-        ortho_config::OrthoError::File { .. } => true,
-        ortho_config::OrthoError::Aggregate(aggregated) => aggregated.iter().any(is_file_error),
-        _ => false,
-    }
-}
-
 #[then("config loading fails with a required file error")]
 fn required_file_error(rules_context: &RulesContext) -> Result<()> {
-    let result = rules_context
-        .result
-        .take_or("configuration result unavailable")?;
-    match result {
-        Ok(_) => Err(anyhow!(
-            "expected a required file error but configuration succeeded"
-        )),
-        Err(err) => {
-            if is_file_error(err.as_ref()) {
-                Ok(())
-            } else {
-                Err(anyhow!("unexpected error: {err:?}"))
-            }
-        }
-    }
+    assert_config_error(
+        rules_context.result.take(),
+        is_file_error,
+        "a required file error",
+    )
 }
 
 #[when("the config is loaded with custom flag \"{flag}\" \"{path}\"")]
@@ -135,19 +119,9 @@ fn load_with_custom_flag(rules_context: &RulesContext, flag: String, path: Strin
 
 #[then("config loading fails with a CLI parsing error")]
 fn cli_error(rules_context: &RulesContext) -> Result<()> {
-    let result = rules_context
-        .result
-        .take_or("configuration result unavailable")?;
-    match result {
-        Ok(_) => Err(anyhow!(
-            "expected CLI parsing error but configuration succeeded"
-        )),
-        Err(err) => {
-            if is_cli_parsing_error(err.as_ref()) {
-                Ok(())
-            } else {
-                Err(anyhow!("unexpected error: {err:?}"))
-            }
-        }
-    }
+    assert_config_error(
+        rules_context.result.take(),
+        is_cli_parsing_error,
+        "a CLI parsing error",
+    )
 }

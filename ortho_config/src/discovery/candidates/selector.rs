@@ -11,7 +11,7 @@ use std::sync::Arc;
 use crate::OrthoError;
 
 use super::super::ConfigDiscovery;
-use super::super::candidate_set::CandidateAccumulator;
+use super::super::candidate_set::{CandidateAccumulator, CandidatePolicy};
 use super::super::telemetry;
 
 /// A configured selector's value, classified.
@@ -58,7 +58,11 @@ impl ConfigDiscovery {
                 };
                 // A non-empty selector is explicit, so its path is required even
                 // though unset and empty values reach no arm here.
-                let _ = acc.push_required(path, telemetry::CANDIDATE_SELECTOR);
+                let _ = acc.push(
+                    path,
+                    telemetry::CANDIDATE_SELECTOR,
+                    CandidatePolicy::Required,
+                );
                 (telemetry::SELECTOR_ACCEPTED, None)
             }
         }

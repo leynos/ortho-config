@@ -5,6 +5,7 @@
 //! that a first-success walk can otherwise hide: a required candidate after the
 //! first success, and a relative selector the environment source cannot anchor.
 
+#[cfg(any(feature = "json5", feature = "yaml"))]
 use std::path::Path;
 use std::sync::Arc;
 
@@ -14,6 +15,8 @@ use rstest::rstest;
 use tempfile::TempDir;
 
 use super::super::fixtures::{config_temp_dir, sample_config_file};
+#[cfg(not(feature = "json5"))]
+use super::{RequiredCase, run_required_failure_case};
 use super::{expect_file_error, open_cap_utf8_dir, write_cap_file};
 use crate::MapEnv;
 use crate::discovery::ConfigDiscovery;
@@ -129,6 +132,23 @@ fn assert_deferred_selector_failure(dir_path: &Path, file_name: &str) -> Result<
         "expected the malformed selector to be a required error"
     );
     expect_file_error(discovery.load_first(), file_name)
+}
+
+/// A selector naming a file in a format disabled at build time fails closed.
+#[cfg(not(feature = "json5"))]
+#[rstest]
+fn load_first_fails_when_selector_format_is_disabled(
+    config_temp_dir: Result<TempDir>,
+) -> Result<()> {
+    run_required_failure_case(
+        config_temp_dir,
+        RequiredCase {
+            selected_name: "selected.json5",
+            selected_contents: Some("{ is_enabled: true }"),
+            required_explicit: false,
+            error_name: "selected.json5",
+        },
+    )
 }
 
 /// A malformed JSON5 selector is reported even when an earlier file loaded.

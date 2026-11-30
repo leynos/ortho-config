@@ -118,20 +118,17 @@ where
     T: OrthoConfig,
     F: FnOnce(&T) -> Result<()>,
 {
-    let temp_dir = tempfile::tempdir()?;
-    write_fixtures(temp_dir.path(), files)?;
-    let env_map = build_env(temp_dir.path(), files, env);
-    let args = resolve_args(temp_dir.path(), cli_args);
-    let source = Arc::new(env_map);
-    let config = T::load_from_iter_with_sources(args, source.clone(), source).to_anyhow()?;
-    validate(&config)?;
-    Ok(config)
+    with_config_case::<T, T>(files, env, cli_args, |result| {
+        let config = result.to_anyhow()?;
+        validate(&config)?;
+        Ok(config)
+    })
 }
 
 /// Shared harness for a CLI case that must fail.
 ///
-/// Mirrors [`run_config_case`]'s fixture and environment setup, then hands the
-/// loader's error to `predicate` instead of requiring success.
+/// Uses the same fixture and environment setup as [`run_config_case`], then
+/// hands the loader's error to `predicate` instead of requiring success.
 pub(crate) fn run_config_case_error<T>(
     files: &[(&str, &str)],
     env: &[(&str, &str)],
@@ -141,13 +138,30 @@ pub(crate) fn run_config_case_error<T>(
 where
     T: OrthoConfig,
 {
+    with_config_case::<T, ()>(files, env, cli_args, |result| {
+        assert_ortho_error(result.map(|_| ()), "discovery", predicate)
+    })
+}
+
+/// Stage one CLI case and hand its loader result to `finish`.
+///
+/// Shared by the success and expected-failure harnesses so fixture staging,
+/// environment construction, and path-argument rewriting cannot drift apart.
+fn with_config_case<T, R>(
+    files: &[(&str, &str)],
+    env: &[(&str, &str)],
+    cli_args: &[&str],
+    finish: impl FnOnce(ortho_config::OrthoResult<T>) -> Result<R>,
+) -> Result<R>
+where
+    T: OrthoConfig,
+{
     let temp_dir = tempfile::tempdir()?;
     write_fixtures(temp_dir.path(), files)?;
     let env_map = build_env(temp_dir.path(), files, env);
     let args = resolve_args(temp_dir.path(), cli_args);
     let source = Arc::new(env_map);
-    let result = T::load_from_iter_with_sources(args, source.clone(), source).map(|_| ());
-    assert_ortho_error(result, "discovery", predicate)
+    finish(T::load_from_iter_with_sources(args, source.clone(), source))
 }
 
 /// Write each fixture beneath `root`, failing on the first that cannot be
