@@ -1134,8 +1134,9 @@ An `extends` chain has three failure shapes, each with its own variant:
 path and the referencing file; `OrthoError::CyclicExtends` for a loop, which
 lists the chain and the repeated path; and `OrthoError::ExtendsDepthExceeded`
 for a chain longer than `ortho_config::MAX_EXTENDS_DEPTH`, which names the
-limit and the chain resolved so far. The last is a resource bound, not a cycle:
-reduce the chain's depth rather than looking for a repeated file.
+limit and the chain resolved so far. The depth error is a resource bound:
+resolution stops before the loader can tell whether the chain would also have
+closed into a loop, so shorten the chain before looking for a repeated file.
 
 ### Recover from missing required values
 

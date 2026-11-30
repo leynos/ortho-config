@@ -229,29 +229,47 @@ pub fn load_config_file(path: &Path) -> OrthoResult<Option<Figment>> {
 ///
 /// The walk is iterative: each iteration reads the current file, parses it,
 /// and follows its `extends` value, so a long acyclic chain consumes no stack.
-/// Parents are merged beneath the accumulated child as they are found, which
-/// matches resolving the whole chain first and merging from the root ancestor
-/// down.
+/// The chain's parsed files are collected first and then merged from the root
+/// ancestor down. Figment's deep merge is not associative when a value changes
+/// type — it replaces on a type change but merges two tables — so the order
+/// matters and this preserves the base loader's left-associated result.
 ///
-/// The requested file's own Figment is the seed, not an empty one, so a file
-/// with no `extends` is returned exactly as parsed: callers iterating
-/// [`Figment::metadata`] see no provider the load never read.
+/// The requested file's own Figment is the merge's final child, never an empty
+/// Figment, so a file with no `extends` is returned exactly as parsed:
+/// callers iterating [`Figment::metadata`] see no provider the load never
+/// read.
 pub(super) fn load_config_file_inner(path: &Path) -> OrthoResult<Option<Figment>> {
     let mut walk = ExtendsWalk::new();
     let Some(root) = walk.admit(path)? else {
         return Ok(None);
     };
-    let mut merged = read_figment(&root)?;
-    let mut candidate = next_parent(&merged, &root)?;
+    let root_figment = read_figment(&root)?;
+    let mut candidate = next_parent(&root_figment, &root)?;
+    let mut parents = Vec::new();
     while let Some(next) = candidate {
         let Some(canonical) = walk.admit(&next)? else {
             return Err(not_found(&next, "extended file disappeared during load"));
         };
         let parent = read_figment(&canonical)?;
         candidate = next_parent(&parent, &canonical)?;
-        merged = merge_parent(merged, parent);
+        parents.push(parent);
     }
-    Ok(Some(merged))
+    Ok(Some(merge_ancestors(root_figment, parents)))
+}
+
+/// Merge `child` over its ancestors, which are listed nearest-parent first.
+///
+/// The list is folded from its far end, so the root ancestor is the base and
+/// each descendant is merged over it in resolution order; the requested file
+/// is merged last. Merging in the other direction would be wrong for a value
+/// that changes type between layers.
+fn merge_ancestors(child: Figment, parents: Vec<Figment>) -> Figment {
+    let mut ancestors = parents.into_iter().rev();
+    let Some(root) = ancestors.next() else {
+        return child;
+    };
+    let merged = ancestors.fold(root, |parent, descendant| merge_parent(descendant, parent));
+    merge_parent(child, merged)
 }
 
 /// Load configuration from a file as a chain of layers for declarative merging.

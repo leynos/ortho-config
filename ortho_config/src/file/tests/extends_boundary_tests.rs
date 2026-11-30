@@ -17,7 +17,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use super::extends_chain_builder::{
-    ENTRY_FILE, beyond_limit, close_loop_at_root, file_label, leaf_level, write_chain,
+    ENTRY_FILE, beyond_limit, close_loop_at_root, far_beyond_limit, file_label,
+    first_rejected_link, leaf_level, link_file, write_chain,
 };
 
 /// A successful load, named for diagnostics.
@@ -169,7 +170,7 @@ fn both_loaders_enforce_the_chain_boundary(#[case] case: BoundaryCase) -> Result
                 } else {
                     expect_failure(load_config_file(current), expected)?
                 };
-                assert_depth_diagnostic(error.as_ref())
+                assert_depth_diagnostic(error.as_ref(), "link_0.toml")
             }
             None => assert_leaf_level(case, current),
         }
@@ -178,18 +179,24 @@ fn both_loaders_enforce_the_chain_boundary(#[case] case: BoundaryCase) -> Result
 
 /// The file past the limit is rejected before it is parsed.
 ///
-/// The deepest ancestor of a one-past-limit chain is invalid TOML. If either
-/// loader parsed it before enforcing the bound, the malformed document would
-/// surface as a file error; the depth diagnostic proves the file was never
-/// read. Both loaders share the admission helper, so both are checked.
+/// The first link the walk would reject is invalid TOML. If either loader
+/// parsed it before enforcing the bound, the malformed document would surface
+/// as a file error; the depth diagnostic proves the file was never read. Each
+/// loader is checked at one file past the limit and at twice the limit, so the
+/// rejection is not specific to a bordering chain.
 #[rstest]
-#[case::plain(false)]
-#[case::layered(true)]
-fn the_file_past_the_limit_is_not_parsed(#[case] is_layered: bool) -> Result<()> {
+#[case::plain_one_past(false, beyond_limit())]
+#[case::layered_one_past(true, beyond_limit())]
+#[case::plain_far_past(false, far_beyond_limit())]
+#[case::layered_far_past(true, far_beyond_limit())]
+fn the_file_past_the_limit_is_not_parsed(
+    #[case] is_layered: bool,
+    #[case] depth: usize,
+) -> Result<()> {
     with_fresh_root(|dir, _root, current| {
-        write_chain(dir, beyond_limit())?;
-        // `link_0.toml` is the file the walk would admit last.
-        dir.write("link_0.toml", b"not = [valid")?;
+        write_chain(dir, depth)?;
+        let rejected = link_file(first_rejected_link(depth));
+        dir.write(&rejected, b"not = [valid")?;
         let error = if is_layered {
             expect_failure(
                 load_config_file_as_chain(current),
@@ -198,15 +205,21 @@ fn the_file_past_the_limit_is_not_parsed(#[case] is_layered: bool) -> Result<()>
         } else {
             expect_failure(load_config_file(current), ExpectedError::DepthLimit)?
         };
-        assert_depth_diagnostic(error.as_ref())
+        assert_depth_diagnostic(error.as_ref(), &rejected)
     })
 }
 
-/// Assert the depth diagnostic names the limit and both ends of the chain.
+/// Assert the depth diagnostic names the limit, the requested file, and the
+/// rejected file.
+///
+/// The rendered chain lists every admitted file and then the rejected one, so
+/// it always has one path more than the limit. `rejected` is the file name the
+/// walk refused; a one-past chain rejects `link_0.toml`, while a deeper chain
+/// rejects a higher-numbered link.
 ///
 /// A row that expects a cycle returns early: its variant was already asserted,
 /// and a cycle legitimately carries no depth limit.
-fn assert_depth_diagnostic(error: &OrthoError) -> Result<()> {
+fn assert_depth_diagnostic(error: &OrthoError, rejected: &str) -> Result<()> {
     let OrthoError::ExtendsDepthExceeded { limit, chain } = error else {
         return Ok(());
     };
@@ -214,13 +227,20 @@ fn assert_depth_diagnostic(error: &OrthoError) -> Result<()> {
         *limit == MAX_EXTENDS_DEPTH,
         "unexpected limit {limit}; expected {MAX_EXTENDS_DEPTH}"
     );
+    let paths: Vec<&str> = chain.split(" -> ").collect();
     ensure!(
-        chain.contains("link_0.toml"),
-        "chain should reach the root ancestor: {chain}"
+        paths.len() == MAX_EXTENDS_DEPTH + 1,
+        "unexpected chain length {}; expected {}",
+        paths.len(),
+        MAX_EXTENDS_DEPTH + 1
     );
     ensure!(
-        chain.contains(ENTRY_FILE),
-        "chain should name the requested file: {chain}"
+        paths.first().is_some_and(|path| path.ends_with(ENTRY_FILE)),
+        "chain should start at the requested file: {chain}"
+    );
+    ensure!(
+        paths.last().is_some_and(|path| path.ends_with(rejected)),
+        "chain should end at the rejected file {rejected}: {chain}"
     );
     Ok(())
 }

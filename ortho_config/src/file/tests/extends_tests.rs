@@ -142,6 +142,41 @@ fn load_resolves_relative_and_absolute_extends(#[case] is_abs: bool) -> Result<(
     })
 }
 
+/// A type change across the chain keeps the base loader's merge order.
+///
+/// Figment's deep merge is not associative when a value changes type: it
+/// replaces on a type change but merges two tables. The loader must therefore
+/// merge ancestor-first, as `((grandparent + parent) + child)`, so a child
+/// table replaces a scalar parent rather than reviving the grandparent's
+/// table. Right-associating the same three documents would leave `inherited`
+/// in the result.
+#[test]
+fn a_type_changing_value_merges_ancestor_first() -> Result<()> {
+    with_fresh_root(|dir, _root, current| {
+        dir.write("grandparent.toml", b"section = { inherited = 1 }\n")?;
+        dir.write(
+            "parent.toml",
+            b"extends = \"grandparent.toml\"\nsection = 0\n",
+        )?;
+        dir.write(
+            ENTRY_FILE,
+            b"extends = \"parent.toml\"\nsection = { local = 2 }\n",
+        )?;
+        let merged =
+            to_anyhow(load_config_file(current))?.context("a three-file chain must load")?;
+        let section = merged
+            .find_value("section")
+            .context("merged figment must contain section")?
+            .into_dict()
+            .context("the child's section must be a table")?;
+        ensure!(
+            section.contains_key("local") && !section.contains_key("inherited"),
+            "unexpected section {section:?}; a type-changing child must replace the ancestor table"
+        );
+        Ok(())
+    })
+}
+
 /// A single-file load returns exactly the metadata its parse produced.
 ///
 /// Starting the parent merge from an empty [`Figment`] would add a `Default`

@@ -73,6 +73,25 @@ pub(super) fn beyond_limit() -> usize {
     MAX_EXTENDS_DEPTH + 1
 }
 
+/// A chain depth far past the limit, for a non-borderline rejection case.
+pub(super) fn far_beyond_limit() -> usize {
+    MAX_EXTENDS_DEPTH * 2
+}
+
+/// The index of the link the walk rejects first in a `depth`-file chain.
+///
+/// The walk admits the entry file and then `MAX_EXTENDS_DEPTH - 1` links; the
+/// next link it would admit is the rejected one. For a chain one past the
+/// limit that is `link_0`; a deeper chain rejects a higher-numbered link.
+pub(super) fn first_rejected_link(depth: usize) -> usize {
+    depth - 1 - MAX_EXTENDS_DEPTH
+}
+
+/// Name the link file at `index` in a generated chain.
+pub(super) fn link_file(index: usize) -> String {
+    link_name(index)
+}
+
 /// Present a canonical path as its file name for order assertions.
 pub(super) fn file_label(path: &Path) -> String {
     path.file_name()
