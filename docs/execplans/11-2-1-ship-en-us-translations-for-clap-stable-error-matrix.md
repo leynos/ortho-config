@@ -8,41 +8,41 @@ all in place; M3 is delivered and delivery continues through review and merge.
 The branch was first replayed onto `origin/main` at `0dbd7bd7`, after main
 released v0.11.0 and published its own ADR-0023, so this branch's notes were
 re-versioned to v0.12.0 and its gate ADR was renumbered then to 0024. It now
-sits on `origin/main` at `6b435941`, and the gate ADR is **ADR-0028**: main has
-since published ADR-0024 through ADR-0027, so the renumbers at each replay
-followed. Candidate `a0ba5f1b` passed the full nine-gate certificate; its two
-documentation successors `6d421d5f` and `5ab1e7e9` are green in hosted CI and
-were certified for the Markdown gates alone, as Progress records. A whole-plan
-assessment of `5ab1e7e9` then returned "not yet complete" with two fail-closed
-gaps in the source walk, both repaired in a candidate that passed its own
-nine-gate certificate and a hosted run including CodeScene. The replayed
-candidate `02c37347` has since passed the same certificate, and the published
-head `4908409f` — that candidate plus its record — is green on every hosted
-job. A whole-plan assessment of `4908409f` then returned "not yet complete"
-with two further fail-closed gaps in the source walk, both repaired with a
-control apiece in candidate `b3b9d21f`, which passed the same certificate and a
-hosted run. A whole-plan assessment of `b3b9d21f` then returned "not yet
-complete" with two more: a local `macro_rules!` that shadows the standard macro
-an inert list trusts, and a conditional inline module whose declared file the
-walk skipped. Both are repaired in code head `2522013d`, which carries a full
-local certificate, and the record head `213fd827` is green on every job of the
-pull-request lane (2026-11-20). The hosted CodeScene check then flagged one
-advisory duplication in the new symlink controls; candidate `bb0fa4a3` extracts
-their shared staging, passed the re-taken certificate, and is green on every
-hosted job including CodeScene (2026-11-20), as Progress records. A further
-assessment on candidate `0895fffc` found two fail-closed gaps in the macro and
-symlink controls. The code head in this branch's next commit repairs both —
-macro names resolve against the definitions textually in scope at each call,
-the macro names a call's arguments invoke are resolved too, and each symlink
-control's target resolves to the inventory it hides — with a control for each
-and with non-vacuity probes (2026-11-20), as Progress records. The code head
-`09a82c4e` carries the full certificate, including the standalone
-`make boundary` that admission saturation had blocked, and is green on every
-hosted job including CodeScene and Gecko (2026-11-20). A whole-plan assessment
-of `8055cee0` then reported that an explicit `use` item can rebind a built-in
-derive name to a procedural macro and that the plan's `Status:` line carried a
-value outside the permitted set; both are repaired in the Round-21 candidate,
-as Progress records.
+sits on `origin/main` at `de5da700`, and the gate ADR is **ADR-0029**: main has
+since published ADR-0024 through ADR-0028, so the renumbers at each replay
+followed, most recently past main's own ADR-0028. Candidate `a0ba5f1b` passed
+the full nine-gate certificate; its two documentation successors `6d421d5f` and
+`5ab1e7e9` are green in hosted CI and were certified for the Markdown gates
+alone, as Progress records. A whole-plan assessment of `5ab1e7e9` then returned
+"not yet complete" with two fail-closed gaps in the source walk, both repaired
+in a candidate that passed its own nine-gate certificate and a hosted run
+including CodeScene. The replayed candidate `02c37347` has since passed the
+same certificate, and the published head `4908409f` — that candidate plus its
+record — is green on every hosted job. A whole-plan assessment of `4908409f`
+then returned "not yet complete" with two further fail-closed gaps in the
+source walk, both repaired with a control apiece in candidate `b3b9d21f`, which
+passed the same certificate and a hosted run. A whole-plan assessment of
+`b3b9d21f` then returned "not yet complete" with two more: a local
+`macro_rules!` that shadows the standard macro an inert list trusts, and a
+conditional inline module whose declared file the walk skipped. Both are
+repaired in code head `2522013d`, which carries a full local certificate, and
+the record head `213fd827` is green on every job of the pull-request lane
+(2026-11-20). The hosted CodeScene check then flagged one advisory duplication
+in the new symlink controls; candidate `bb0fa4a3` extracts their shared
+staging, passed the re-taken certificate, and is green on every hosted job
+including CodeScene (2026-11-20), as Progress records. A further assessment on
+candidate `0895fffc` found two fail-closed gaps in the macro and symlink
+controls. The code head in this branch's next commit repairs both — macro names
+resolve against the definitions textually in scope at each call, the macro
+names a call's arguments invoke are resolved too, and each symlink control's
+target resolves to the inventory it hides — with a control for each and with
+non-vacuity probes (2026-11-20), as Progress records. The code head `09a82c4e`
+carries the full certificate, including the standalone `make boundary` that
+admission saturation had blocked, and is green on every hosted job including
+CodeScene and Gecko (2026-11-20). A whole-plan assessment of `8055cee0` then
+reported that an explicit `use` item can rebind a built-in derive name to a
+procedural macro and that the plan's `Status:` line carried a value outside the
+permitted set; both are repaired in the Round-21 candidate, as Progress records.
 
 This ExecPlan is a living document. Keep Constraints, Tolerances, Risks,
 Progress, Surprises & discoveries, Decision log, Outcomes & retrospective,
@@ -62,7 +62,7 @@ The deliverable of this branch is the feature, its pre-publication gate, and
 the governing documents that describe them. M0 established that the approved
 build-time mechanism cannot bind consumers to their governing Clap resolution.
 At the user's request the pre-publication workspace gate replaced it, and M0.1
-amended the design, recorded ADR-0028, and reconciled the roadmap and the
+amended the design, recorded ADR-0029, and reconciled the roadmap and the
 developers' guide. M1 onward implements the matrix, strings, runtime
 integration, and gate.
 
@@ -191,7 +191,7 @@ stopping and reporting.
       feasibility; original build-time mechanism reached its stop condition.
 - [x] (2026-11-09) Select the pre-publication workspace gate after M0.
 - [x] (2026-11-09) M0.1: amended design §6.1.1, §6.1, and §12; recorded
-      [ADR-0028](../adrs/adr-0028-pre-publication-clap-coverage-gate.md);
+      [ADR-0029](../adrs/adr-0029-pre-publication-clap-coverage-gate.md);
       reconciled roadmap 11.2.1 and the developers' guide; indexed the ADR.
 - [x] (2026-11-10) M1: implemented the canonical matrix, the ten new en-US
       strings, runtime consultation, and the V1–V3 tests. The matrix,
@@ -532,7 +532,7 @@ stopping and reporting.
         declarations, and a file declaring no `ErrorKind` are refused with a
         named reason. Deterministic witnesses replace the drawn-sample record
         the assessor offered as an alternative.
-      - Documentation: the design's §6.1.1, ADR-0028 item 6, and the
+      - Documentation: the design's §6.1.1, ADR-0029 item 6, and the
         developers' guide's module split, contract, fixtures, and
         troubleshooting row all state the nested-declaration refusal. The
         decision log records that the crate root Cargo reports supersedes the
@@ -812,7 +812,7 @@ stopping and reporting.
         control still passes. Both probes were reversed byte-identically.
       - Documentation follows the behaviour: the developers' guide describes
         the item-macro and module-file refusals and the new fixture, design
-        §6.1.1 records both shapes, and ADR-0028's negative-control paragraph
+        §6.1.1 records both shapes, and ADR-0029's negative-control paragraph
         names the new controls.
       - The nine commit gates pass in one sequential run on this repair
         candidate, each started once and none retried.
@@ -879,7 +879,7 @@ stopping and reporting.
         clap sections become `docs/v0-12-0-migration-guide.md` again; and
         `docs/contents.md` and the users' guide's upgrade list index it.
       - The gate ADR moves to
-        `adr-0028-pre-publication-clap-coverage-gate.md`, with its heading and
+        `adr-0029-pre-publication-clap-coverage-gate.md`, with its heading and
         every inbound reference renumbered in the same commit: the design,
         `docs/contents.md`, the developers' guide, both migration guides, the
         `CHANGELOG`, the `ortho_config` manifest comment, the gate and fixture
@@ -1851,6 +1851,22 @@ stopping and reporting.
       full target passes 110 tests on the replayed head, Clippy is clean, and
       the PR reports `MERGEABLE` again.
 
+- [x] (2026-12-01) Round-54 replay onto `origin/main` `de5da700`. Main advanced
+      five commits: #727 (roff request injection), #780 (deep-merged sibling
+      nested environment keys, which publishes its own **ADR-0028**), #688
+      (boundary deadline evidence), and two dependency bumps. The 113-commit
+      series was replayed with the Weave bypass. Conflicts: the contents index,
+      the v0.12.0 migration guide's intro, section 3, and impact table (main's
+      environment-merge section merged ahead of this branch's missing-input and
+      inventory sections, renumbered to 4 and 5), and the CHANGELOG's Unreleased
+      section. A committed diff3 marker region in `docs/contents.md` was
+      resolved rather than replayed. Because main now owns ADR-0028, the gate
+      ADR moved to **ADR-0029** through the file name, its H1, every inbound
+      reference, the Cargo manifest comment and the gate's module docs. The
+      glob audit's crate-root lookup was also corrected: it compared Cargo's
+      absolute crate-root path with source-relative parse keys, leaving the
+      scope empty, and now strips the source root, fails closed on a missing
+      root, and has unit tests for both.
 - [x] (2026-11-30) Round-53 review repairs on the Round-52 replay. The formal
       review on `e20c14fa` returned seven further findings across three rounds
       of whole-plan assessment: qualified macro calls lost their path, a
@@ -1922,7 +1938,7 @@ stopping and reporting.
       main's dependency-version and isolation-marks sections first, then the
       clap missing-input-help and inventory sections renumbered, with the intro
       and impact table widened to cover both changes. The gate ADR is now
-      **ADR-0028**, re-targeted through the file, its H1, every inbound
+      **ADR-0029**, re-targeted through the file, its H1, every inbound
       reference and that commit's message. The full target passes 110 tests on
       the replayed head and the PR reports `MERGEABLE`.
 - [x] (2026-11-26) Round-49 hosted certificate and the two remaining blockers.
@@ -2415,7 +2431,7 @@ direction to be wrong in.
   compile time. No build-script fixture or generated build output is needed.
 - 2026-11-09: M0.1 complete. Design §6.1.1 is retitled "Pre-publication
   coverage gate" and states the workspace-only limit; §6.1 and §12 point at it;
-  ADR-0028 records the decision and the rejected alternatives; roadmap 11.2.1
+  ADR-0029 records the decision and the rejected alternatives; roadmap 11.2.1
   and the developers' guide no longer claim a build script or a consumer
   guarantee; `docs/contents.md` indexes the ADR.
 - 2026-10-14: include `InvalidSubcommand` and all three sentinels, following the
@@ -2566,7 +2582,7 @@ enumerates the matrix, names the override identifiers, and documents the
 display-only and missing-input behaviour; the developers' guide owns the gate's
 troubleshooting procedure and its variant-intake steps; the roadmap keeps
 11.2.1 unchecked until the final candidate carries a full certificate, with its
-finding and validation notes; and ADR-0028 records the mechanism.
+finding and validation notes; and ADR-0029 records the mechanism.
 
 The gate is not claimed to have reached its final shape. Twelve whole-plan
 assessment rounds have each removed a way for the count to describe a build the
@@ -2764,7 +2780,7 @@ Trace the three requirements as follows:
 - R2, design §6.2 exhaustive public matrix: M1, independent inventory,
   uniqueness, public-import, override, and pass-through tests.
 - R3, design §6.1.1 total-count mechanism, as amended by
-  [ADR-0028](../adrs/adr-0028-pre-publication-clap-coverage-gate.md): M0
+  [ADR-0029](../adrs/adr-0029-pre-publication-clap-coverage-gate.md): M0
   evidence and selected deviation; M0.1, design/ADR/roadmap reconciliation; M2,
   workspace identity gate, source count comparison, matrix const assertion, and
   deliberate drift controls.
@@ -2792,7 +2808,7 @@ Read these references before implementation; they own the surrounding rules:
 - [ADR 0015](../adrs/adr-0015-localization-runtime-boundary.md) and the
   [users' guide](../users-guide.md) describe the extracted runtime boundary;
   keep Clap-specific APIs in `ortho_config`.
-- [ADR 0028](../adrs/adr-0028-pre-publication-clap-coverage-gate.md) owns the
+- [ADR 0028](../adrs/adr-0029-pre-publication-clap-coverage-gate.md) owns the
   pre-publication coverage gate and supersedes the build-time identity
   mechanism design §6.1.1 previously proposed.
 - [ADR 0017](../adrs/adr-0017-consumer-side-prover-tooling.md), the
