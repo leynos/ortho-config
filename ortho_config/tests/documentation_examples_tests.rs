@@ -5,6 +5,9 @@ mod documentation_examples;
 #[path = "documentation_examples/format_all.rs"]
 mod format_all;
 
+#[path = "documentation_examples/nested_environment.rs"]
+mod nested_environment;
+
 #[path = "documentation_examples/static_contracts.rs"]
 mod static_contracts;
 
@@ -37,6 +40,8 @@ const EXPECTED_EXAMPLE_IDS: &[&str] = &[
     "guide-collection-file",
     "guide-collections",
     "guide-compose-layers-with-sources",
+    "guide-csv-env-collision",
+    "guide-csv-env-siblings",
     "guide-csv-env-with-source",
     "guide-discovery",
     "guide-errors",

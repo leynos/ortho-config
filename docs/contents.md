@@ -121,6 +121,9 @@
   review the ordered summary-locale preference, the resource-and-build
   acceptance rule, the same-language fallback, and the decision to report the
   choice through tracing rather than a schema field.
+- [ADR-0028: Reject scalar–object collisions when merging environment keys](adrs/adr-0028-reject-scalar-object-collisions-when-merging-environment-keys.md):
+  review the recursive environment-key merge, the order-independent collision
+  diagnostic, and the decision to keep the helper private to `CsvEnv`.
 - [Archived v0.8.0 roadmap](archive/v0-8-0-roadmap.md): review completed
   phases, steps, and tasks from the roadmap that preceded the active
   agent-native plan.

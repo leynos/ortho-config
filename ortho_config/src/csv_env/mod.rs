@@ -289,7 +289,7 @@ impl CsvEnv {
                     "environment key `{k}` produced a non-object value"
                 ))));
             };
-            dict = merge_dicts(dict, nested);
+            dict = merge_dicts(dict, nested)?;
         }
         Ok(self.inner.profile.collect(dict))
     }
