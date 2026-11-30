@@ -1,0 +1,65 @@
+---
+source: cargo-orthohelp/src/policy/rules/vocabulary_tests.rs
+expression: json
+---
+{
+  "version": "1",
+  "tool": "cargo-orthohelp",
+  "mode": "warn",
+  "results": [
+    {
+      "rule_id": "agent-native.vocabulary.noncanonical-flag",
+      "code": "noncanonical_flag",
+      "severity": "warn",
+      "message": "command `widgets export` declares `--format json`, which selects structured output; expose `--json` (other `--format` values may remain)",
+      "location": null,
+      "replacement": "--json"
+    },
+    {
+      "rule_id": "agent-native.vocabulary.noncanonical-flag",
+      "code": "noncanonical_flag",
+      "severity": "warn",
+      "message": "command `widgets export` declares off-policy flag `--skip-confirmations`; use `--force`",
+      "location": null,
+      "replacement": "--force"
+    },
+    {
+      "rule_id": "agent-native.vocabulary.noncanonical-verb",
+      "code": "noncanonical_verb",
+      "severity": "warn",
+      "message": "command `widgets info` uses off-policy verb `info`; use `get`",
+      "location": null,
+      "replacement": "get"
+    }
+  ],
+  "summary": {
+    "off": 0,
+    "warn": 3,
+    "deny": 0,
+    "total": 3
+  },
+  "exceptions": [],
+  "vocabulary": {
+    "verbs": [
+      "get",
+      "list",
+      "create",
+      "update",
+      "delete",
+      "jobs",
+      "profile",
+      "feedback"
+    ],
+    "flags": [
+      "--json",
+      "--no-input",
+      "--force",
+      "--dry-run",
+      "--limit",
+      "--cursor",
+      "--wait",
+      "--profile",
+      "--deliver"
+    ]
+  }
+}
