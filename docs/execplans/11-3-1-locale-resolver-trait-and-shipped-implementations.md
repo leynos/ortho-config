@@ -76,6 +76,11 @@ following items. Each names the decision that explains it.
 - A8 (D10). The example's `detect_locale` is replaced now rather than in 11.7.1.
 - A9 (D11). A new Architectural Decision Record (ADR) records the decisions, and
   the developers' guide gains a third permitted reader of `EnvSource`.
+- A10 (D16, D17). The new types follow the export shape of open PR #588:
+  reachable at the crate root and through the public `ortho_config::localizer`
+  module, with a test for both paths. Implementation starts from a `main` that
+  contains #588. If #588 is still open when this plan is approved, stop and ask
+  whether to wait for it or to stack this branch on its head.
 
 ## Constraints
 
@@ -130,9 +135,10 @@ starts. Count net lines (additions minus deletions) from
 - Configuration: `Cargo.toml`, `Cargo.lock`, `.config/**`, `.github/**`,
   `Makefile`, `typos*.toml`. Limit: 10 net lines. Estimate 0.
 - Documentation: `docs/**` except ExecPlans, `CHANGELOG.md`, and READMEs. Limit:
-  550 net lines. Estimate 400.
-- Files: 40 non-ExecPlan files. Estimate 31.
-- Interface: any public item beyond those in "Interfaces and dependencies".
+  550 net lines. Estimate 430.
+- Files: 40 non-ExecPlan files. Estimate 32.
+- Interface: any public item or public path beyond those in "Interfaces and
+  dependencies".
 - Dependencies: any.
 - Architecture: any change to `ortho_l10n`, `Localizer`, `EnvSource`, or derive
   output.
@@ -145,16 +151,20 @@ When a limit is reached, stop, record options in `Decision log`, and ask.
 
 ## Risks
 
-- Risk: the base moves. Draft PR #588 (11.2.1) edits
-  `ortho_config/src/localizer/mod.rs`, `ortho_config/src/lib.rs`,
-  `CHANGELOG.md`, both guides, and design §6. Severity: low. Likelihood: high.
-  Mitigation: new code sits in a new directory. Expect textual conflicts only
-  in re-export lists and prose. `lib.rs` is 364 lines, so re-check the cap
-  after any rebase.
-- Risk: the ADR number collides. Three unmerged branches already add an
-  `adr-0026`. Severity: low. Likelihood: high. Mitigation: allocate the next
-  number free on `origin/main` in `EP-M4`, and re-check before merge. This plan
-  calls it "the locale-resolution ADR".
+- Risk: #588 (11.2.1) changes again, or merges in a different shape, before
+  `EP-M1`. It edits every shared file this plan touches: the two re-export
+  lists, the BDD step and scenario registries, the three documentation-example
+  registries, `CHANGELOG.md`, the v0.12.0 migration guide, both guides, design
+  §6, and `examples/hello_world/src/localizer.rs`. Severity: low. Likelihood:
+  medium. Mitigation: D17 sequences this work after #588, and D18 places every
+  shared edit away from #588's hunks. Before `EP-M1`, re-run the comparison
+  recorded under "Coordination with #588"; a change to the export shape is a
+  deviation to record in D16, not a local fix.
+- Risk: the ADR number collides. `main` now holds ADR-0026 to ADR-0028, and
+  #588 also adds an ADR-0028, which it must renumber before it merges.
+  Severity: low. Likelihood: high. Mitigation: allocate the next number free on
+  `origin/main` in `EP-M4`, after #588 has merged, and re-check before merge.
+  This plan calls it "the locale-resolution ADR".
 - Risk: an image exports `LC_ALL=C.UTF-8`, and a user who set only `LANG` gets
   English and reports a defect. Severity: low. Likelihood: medium. Mitigation:
   POSIX and gettext require it; the guide explains it; and the `debug` event in
@@ -177,6 +187,8 @@ When a limit is reached, stop, record options in `Decision log`, and ask.
   documentation history, and the `unic-langid` parser with downstream consumers.
 - [x] (2026-11-24 20:20Z) Prior-art research and initial draft (`7db7a394`).
 - [x] (2026-11-24 20:50Z) Three-seat community-of-experts review applied.
+- [x] (2026-11-30) Shared localizer and public export edits aligned with open
+  #588 at `7b3da836` (D16 to D18).
 - [ ] Plan approved by the user.
 - [ ] `EP-M1` trait, `FixedLocaleResolver`, and `ConfigLocaleResolver`.
 - [ ] `EP-M2` `EnvLocaleResolver` and POSIX interpretation.
@@ -214,6 +226,22 @@ When a limit is reached, stop, record options in `Decision log`, and ask.
 - Observation: the developers' guide names exactly two production readers of
   `EnvSource` and says that adding one "requires a decision about scope, not a
   call site". Impact: D3 and the locale-resolution ADR.
+- Observation: #588 makes `localizer` a public module (`pub mod localizer` in
+  `ortho_config/src/lib.rs`), adds the private `clap_error_ids` module with a
+  `pub use` in `localizer/mod.rs`, and tests that its new items are exported
+  through both the crate root and `ortho_config::localizer`
+  (`matrix_is_exported_through_both_public_paths` in
+  `ortho_config/tests/clap_error_matrix.rs`). Evidence: `git diff` between
+  `6b435941` (its merge base) and `7b3da836`. Impact: D16.
+- Observation: since the first draft, `main` has gained ADR-0026 to ADR-0028
+  and `docs/v0-12-0-migration-guide.md`. ADR-0027 (agent-context summary locale
+  selection) chooses a `cargo-orthohelp` catalogue at build time. It skips an
+  unparsable locale and reports it, which is precedent for D5; it does not
+  govern runtime resolution. Impact: the ADR risk, and `EP-M4` now adds an
+  optional entry to the existing migration guide.
+- Observation: #588's coverage gate parses the resolved `clap_builder` source,
+  not `ortho_config`'s, so it constrains no module shape in this plan.
+  Evidence: ADR-0028 in #588, "Decision", steps 5 and 6.
 - Observation: the requested reference `docs/rtest-bdd-users-guide.md` does not
   exist. The file is `docs/rstest-bdd-users-guide.md`.
 
@@ -344,6 +372,56 @@ Unless stated otherwise, each decision was made by the planner on 2026-11-24.
 - D15. Decision: provide no blanket implementations for `Arc<T>`, `Box<T>`, or
   `&T`. Rationale: `Localizer` has none, and consumers hold
   `Arc<dyn LocaleResolver>`.
+- D16. Decision (2026-11-30): follow PR #588's export shape. Declare a
+  private `mod locale_resolver;` in `ortho_config/src/localizer/mod.rs`, between
+  `mod clap_error_ids;` and `mod localization_ids;`, and add this re-export
+  between the `clap_error_ids` and `localization_ids` re-exports:
+
+  ```rust
+  pub use locale_resolver::{
+      ConfigLocaleResolver, EnvLocaleResolver, FixedLocaleResolver, LocaleResolver,
+  };
+  ```
+
+  Add the same four names to `pub use localizer::{…}` in
+  `ortho_config/src/lib.rs`, in the order `cargo fmt` produces. Each type then
+  has exactly two public paths, `ortho_config::X` and
+  `ortho_config::localizer::X`. `ortho_config::localizer::locale_resolver` is
+  not public. Rationale: PR #588 makes `localizer` public and treats every
+  localizer export as reachable at both paths, with a test. A separate public
+  `locale` module, or a root-only export, would give the crate two conventions
+  in one release. Making the submodule public was rejected because it would add
+  a third path.
+- D17. Decision (2026-11-30): start `EP-M1` from a `main` that contains #588.
+  Rationale: the shared files would otherwise conflict twice, and the
+  both-paths test (D16) needs `pub mod localizer`, which only #588 introduces.
+  This plan must not make `localizer` public itself, because that decision
+  belongs to #588. If #588 is still open at approval, the choice between
+  waiting and stacking on its head is the user's (A10).
+- D18. Decision (2026-11-30): place shared edits where #588's hunks do not.
+  - Users' guide: "Resolve the user's locale" becomes the first H3 of
+    "Localize help and parse failures together", before "Remove Unicode
+    isolation marks from localized output". #588 appends "Translate or override
+    clap parse errors" at the end of that section.
+  - Developers' guide: one new paragraph in "CLI localization surface", before
+    "The remaining proposals belong at clear ownership boundaries". #588 edits
+    the proposal list after it. The list's `BootLocalizer` bullet stays,
+    because the lifecycle remains 11.3.2's work.
+  - `CHANGELOG.md`: `### Added (locale resolution)` follows #588's
+    `### Added (clap error translations)` and precedes the `### Changed`
+    subsections under `Unreleased`.
+  - Registries: `guide-locale-resolver` goes alphabetically in
+    `EXPECTED_EXAMPLE_IDS`, after `guide-load-first-outcomes` and before
+    `guide-localization`. In the guide-ordered `STANDARD_RUST_EXAMPLES` and
+    `SIMPLE_RUNS` it follows `guide-localization`. In BDD,
+    `pub mod locale_resolver_steps;` precedes `pub mod localizer_clap_steps;`
+    in `steps/mod.rs`, and the `scenarios!` binding for
+    `locale_resolver.feature` sits beside the one for `localizer.feature`.
+  - `scenario_state.rs` is not edited. #588 takes it to 392 lines, so the
+    step context lives beside its steps, as `cargo_steps.rs` does.
+
+  Rationale: each placement is also where a reader would look, and none adjoins
+  a #588 hunk, so the order of the two merges does not matter for these files.
 
 ## Outcomes & retrospective
 
@@ -351,8 +429,10 @@ Nothing is implemented. Complete this section at each milestone.
 
 ## Context and orientation
 
-Facts were gathered at `cbba0d03` (`origin/main` on 2026-11-24). Re-locate
-symbols by name rather than by line.
+Facts were gathered at `cbba0d03` (`origin/main` on 2026-11-24). Shared
+surfaces were re-checked on 2026-11-30 against `origin/main` at `bacb1a10` and
+the head of PR #588, `7b3da836`; "Coordination with #588" records the result.
+Re-locate symbols by name rather than by line.
 
 `ortho_l10n` is the localization runtime. It owns the `Localizer` trait and
 `FluentLocalizer`, and re-exports `LanguageIdentifier` and `langid!` from the
@@ -361,9 +441,11 @@ selects its embedded catalogue by language subtag only, so `ja` and `ja-JP`
 behave alike, and `fr` fails with `UnsupportedLocale`. A resolver may therefore
 return a locale with no catalogue; handling that belongs to 11.3.2.
 
-`ortho_config/src/localizer/mod.rs` (18 lines) re-exports the runtime and adds
-Clap adapters: `clap_command/`, `clap_error.rs`, and `localization_ids.rs`.
-`ortho_config/src/lib.rs` (364 lines) lists every public name in
+`ortho_config/src/localizer/mod.rs` (21 lines on `main`, 25 with #588)
+re-exports the runtime and adds Clap adapters: `clap_command/`,
+`clap_error.rs`, and `localization_ids.rs`, plus `clap_error_ids.rs` with #588.
+`ortho_config/src/lib.rs` (364 lines on both) declares `mod localizer;`, which
+PR #588 changes to `pub mod localizer;`, and lists every public name in
 `pub use localizer::{…}`. No test snapshots the public API.
 
 `ortho_config/src/env_source.rs` defines `EnvSource`, whose
@@ -394,10 +476,31 @@ Unit tests use a sibling `*_tests.rs` file declared with
 `#[cfg(test)] #[path = "posix_tests.rs"] mod tests;`. Behavioural tests live in
 `ortho_config/tests/features/*.feature`, bound in
 `tests/rstest_bdd_support/behaviour/scenarios.rs`, with steps in
-`behaviour/steps/` and contexts either in `scenario_state.rs` (364 lines) or,
-as in `cargo_steps.rs`, beside the steps. Editing a `.feature` file does not
-trigger a rebuild, so touch `tests/rstest_bdd.rs`. Step text must not begin
-"the environment variable", which overlaps existing `DDLINT_*` steps.
+`behaviour/steps/` and contexts either in `scenario_state.rs` (364 lines, 392
+with #588) or, as in `cargo_steps.rs`, beside the steps. Editing a `.feature`
+file does not trigger a rebuild, so touch `tests/rstest_bdd.rs`. Step text must
+not begin "the environment variable", which overlaps existing `DDLINT_*` steps.
+
+Coordination with #588. PR #588 (roadmap 11.2.1, open and ready for review at
+`7b3da836`) edits the same localizer files as this plan and changes their
+export convention (D16). This plan therefore follows it, sequences after it
+(D17), and places shared edits away from its hunks (D18). Its other shared
+edits concern clap errors and need no change here. They are the `hello_world`
+clap-error unit test, whose hunk spans lines 275 to 296 of
+`examples/hello_world/src/localizer.rs` on `main`, ending fifteen lines before
+the `parse_posix_locale` table this plan deletes at line 311; the README hunk
+at lines 98 to 109, which ends before the commands this plan edits at lines 119
+to 132 and the precedence paragraph at line 135; and design §6. To repeat the
+comparison, run:
+
+```sh
+H=origin/11-2-1-ship-en-us-translations-for-clap-stable-error-matrix
+git diff --stat "$(git merge-base origin/main "$H")" "$H" -- \
+  ortho_config/src/lib.rs ortho_config/src/localizer \
+  ortho_config/tests/rstest_bdd_support ortho_config/tests/documentation_examples* \
+  docs/users-guide.md docs/developers-guide.md docs/cli-localization-design.md \
+  docs/v0-12-0-migration-guide.md CHANGELOG.md examples/hello_world
+```
 
 `ortho_config/tests/localization_trybuild.rs` is a trybuild binary already
 listed in `.config/nextest.toml`; adding a fixture to it needs no configuration
@@ -410,7 +513,8 @@ compared for exact equality; `STANDARD_RUST_EXAMPLES` in
 `ortho_config/tests/documentation_examples_rust_tests.rs`, which compiles it;
 and `SIMPLE_RUNS` in
 `ortho_config/tests/documentation_examples/simple_runs.rs`, which runs it and
-compares standard output. `make test` does not run doctests; run them by hand.
+compares standard output. The first list is alphabetical; the other two follow
+the guide's order. `make test` does not run doctests; run them by hand.
 
 Prior art, retrieved 2026-11-24: POSIX.1-2024 Base Definitions §8.2 (order
 `LC_ALL`, the category variable, `LANG`; null values ignored; form
@@ -421,18 +525,19 @@ localization; `@variant` may be a script or dialect); the `sys-locale` crate's
 mapping); and `str4d/rage` issue 156. The gettext `LANGUAGE` list is out of
 scope: neither the roadmap nor the design names it.
 
-Budget survey. The 31 files are: eight sources (`locale_resolver/` with
+Budget survey. The 32 files are: eight sources (`locale_resolver/` with
 `mod.rs`, `fixed.rs`, `configured.rs`, `environment.rs`, `posix.rs`, and
 `posix_tests.rs`, then `localizer/mod.rs` and `lib.rs`); five test files
 (`locale_resolver.rs`, its two `locale_resolver_cases/` modules, the trybuild
 fixture, and `localization_trybuild.rs`); four behavioural files; three
-documentation-example registries; three example files; and eight documents.
-Comparable history: 11.1.1 landed as 31 files and 2,240 insertions, and 11.1.2
-as 57 files and 2,951 insertions, both including ExecPlans. 11.1.3 set 25 files
-and 2,500 lines and reached 50 and 4,073; 9.1.1 set 2,500 and was granted an
-exception at 8,695. Neither limit was raised repeatedly; both overran because
-tests and review repairs were under-counted. This plan therefore budgets tests
-separately, at nearly three times production, with about a third as contingency.
+documentation-example registries; three example files; and nine documents,
+including the v0.12.0 migration guide. Comparable history: 11.1.1 landed as 31
+files and 2,240 insertions, and 11.1.2 as 57 files and 2,951 insertions, both
+including ExecPlans. 11.1.3 set 25 files and 2,500 lines and reached 50 and
+4,073; 9.1.1 set 2,500 and was granted an exception at 8,695. Neither limit was
+raised repeatedly; both overran because tests and review repairs were
+under-counted. This plan therefore budgets tests separately, at nearly three
+times production, with about a third as contingency.
 
 Signposts. Documents: `docs/cli-localization-design.md` §1.1, §1.2, §5;
 `docs/design.md` §4.12; `docs/localizable-rust-libraries-with-fluent.md` (the
@@ -473,6 +578,7 @@ There is no Terms of Reference document. Upstream artefacts at `cbba0d03`:
 
 ```plaintext
 REQ-trait  -> design 5.1 -> D1, D2, D15   -> EP-M1 -> trybuild fixture, INV-explicit
+REQ-trait  -> PR #588    -> D16, D17      -> EP-M1 -> both-paths export test
 REQ-fixed  -> design 5.1 -> D8            -> EP-M1 -> INV-explicit table
 REQ-config -> design 5.1 -> D7            -> EP-M1 -> INV-config, INV-boot, BDD
 REQ-env    -> design 5.1 -> D3, D4, D5    -> EP-M2 -> INV-first, INV-base, INV-portable, BDD
@@ -617,6 +723,15 @@ submodules in `ortho_config/tests/locale_resolver_cases/` included by
   outside the crate and holding each type as `Arc<dyn LocaleResolver>`.
   Artefact: `ortho_config/tests/trybuild/locale_resolver_public_paths.rs`.
   `EP-M1` covers two types; `EP-M2` adds the third.
+- D16 export paths. Method: a named test,
+  `resolvers_are_exported_through_both_public_paths` in
+  `ortho_config/tests/locale_resolver.rs`, modelled on #588's
+  `matrix_is_exported_through_both_public_paths`. It names each type through
+  `ortho_config::localizer::` and through the crate root, and asserts that the
+  two paths resolve to one type: a value built through one path is used where
+  the other is expected. The trybuild fixture imports through both paths.
+  Negative control: drop one name from `localizer/mod.rs`; the test must fail
+  to compile.
 - REQ-opt-in construction. Method: the search under "Validation and acceptance".
   A compile-fail fixture for `Default` was rejected because its expected
   diagnostic changes with the pinned nightly.
@@ -707,20 +822,27 @@ named beside them, not the stub. The trybuild fixture is also exempt.
 
 ### `EP-M1` Trait, fixed, and configured resolvers
 
-Create `ortho_config/src/localizer/locale_resolver/mod.rs` with the trait, the
-private `parse_tag` (D13) and `explicit_locale` (D6) helpers, and module
-documentation; `fixed.rs`; and `configured.rs`. Declare the module in
-`localizer/mod.rs` and extend the `pub use localizer::{…}` list in `lib.rs`.
-The trait documentation says that a custom resolver should normally override
-only `boot_locale`, so that it keeps the override rules and the warning, and
-that a caller should call `boot_locale` once. Add
+First confirm D17. The repository squash-merges, so #588's head is never an
+ancestor of `main`. Check instead that `gh pr view 588 --json state` reports
+`MERGED`, that
+`git grep -n 'pub mod localizer;' origin/main -- ortho_config/src/lib.rs`
+matches, and that the comparison under "Coordination with #588" shows no change
+to the export shape. Create `ortho_config/src/localizer/locale_resolver/mod.rs`
+with the trait, the private `parse_tag` (D13) and `explicit_locale` (D6)
+helpers, and module documentation; `fixed.rs`; and `configured.rs`. Make the
+D16 edits to `localizer/mod.rs` and `lib.rs`, exporting `LocaleResolver`,
+`FixedLocaleResolver`, and `ConfigLocaleResolver` now and `EnvLocaleResolver` in
+`EP-M2`. The trait documentation says that a custom resolver should normally
+override only `boot_locale`, so that it keeps the override rules and the
+warning, and that a caller should call `boot_locale` once. Add
 `ortho_config/tests/locale_resolver.rs`, the override half of
 `locale_resolver_cases/telemetry.rs`, the trybuild fixture, and the
 configuration scenarios with `behaviour/steps/locale_resolver_steps.rs`, which
-holds its own `LocaleResolverContext` as `cargo_steps.rs` does. Use
-`googletest` matchers for classification and `pretty_assertions` for equality.
-Correct design §5.1's description of `ConfigLocaleResolver`, and note the typed
-value in §5.2. Every public item has a runnable Rustdoc example.
+holds its own `LocaleResolverContext` as `cargo_steps.rs` does, registered as
+D18 describes. Use `googletest` matchers for classification and
+`pretty_assertions` for equality. Correct design §5.1's description of
+`ConfigLocaleResolver`, and note the typed value in §5.2. Every public item has
+a runnable Rustdoc example.
 
 ### `EP-M2` `EnvLocaleResolver`
 
@@ -728,8 +850,9 @@ Add `posix.rs` with
 `interpret_posix_locale(&str) -> Option<LanguageIdentifier>` and
 `environment.rs` with the resolver, a private reading enum, and the event
 helper. Add `posix_tests.rs`, `locale_resolver_cases/precedence.rs`, the
-variable half of the telemetry tests, the third trybuild type, and the
-environment scenarios. The red run of the 512-state test fails on its first
+variable half of the telemetry tests, the third trybuild type, the
+`EnvLocaleResolver` names in both re-export lists and the both-paths test, and
+the environment scenarios. The red run of the 512-state test fails on its first
 state, where the fallback `en-US` is expected and `und` returned. The
 type-level documentation says that detection is opt-in and lists daemons,
 embedded interfaces, and Windows services as callers that should write their
@@ -746,25 +869,28 @@ file has 27 lines of headroom. Then change
 `parse_locale_from_env`, `parse_posix_locale`, and their table test; and
 correct the module header. Add `--bin hello_world` to the README commands,
 describe the portable and modifier rules there, and add the `CHANGELOG.md`
-entry under `Unreleased` as `### Added (locale resolution)`. All existing
-snapshots must be unchanged.
+entry under `Unreleased` as `### Added (locale resolution)`, placed as D18
+describes. All existing snapshots must be unchanged.
 
 ### `EP-M4` Documentation and closure
 
 Write the locale-resolution ADR and index it, and this ExecPlan, in
 `docs/contents.md`. Reference the ADR from design §5.1. Add "Resolve the user's
-locale" under the localization section of `docs/users-guide.md`. It states that
-environment detection is opt-in and who should not use it, the variable order,
-the portable and modifier rules, how to validate an override with Clap, when
-`ConfigLocaleResolver` is needed, and that a rejected override warns, which
-matters to an application promising JSON-only standard error. Register
-`guide-locale-resolver` in the three lists named above, with empty expected
-output. Update `docs/developers-guide.md` ("CLI localization surface" and
-"Environment access boundary", with the reuse rule: new locale sources implement
-`LocaleResolver`; the POSIX interpreter and `parse_tag` are private to the
-module) and `docs/design.md` §4.12. Add an optional-adoption entry to the next
-release's migration guide only if that guide exists by then: nothing released
-changes behaviour, and the example is not published. Search for stale claims
+locale" as the first H3 of the localization section of `docs/users-guide.md`
+(D18). It states that environment detection is opt-in and who should not use
+it, the variable order, the portable and modifier rules, how to validate an
+override with Clap, when `ConfigLocaleResolver` is needed, and that a rejected
+override warns, which matters to an application promising JSON-only standard
+error. Register `guide-locale-resolver` in the three lists named above, in the
+positions D18 gives, with empty expected output. Update
+`docs/developers-guide.md` ("CLI localization surface", with the new paragraph
+placed as D18 describes, and "Environment access boundary", with the reuse
+rule: new locale sources implement `LocaleResolver`; the POSIX interpreter and
+`parse_tag` are private to the module) and `docs/design.md` §4.12. In
+`docs/v0-12-0-migration-guide.md`, which now exists, add an **Optional** row to
+"Impact at a glance" and a final numbered section on adopting a resolver.
+Nothing released changes behaviour, and the example is not published, so no row
+is **Required**. Add the row after any rows #588 adds. Search for stale claims
 with `grep -rn 'parse_posix_locale\|LocaleResolver\|LC_MESSAGES' docs examples`,
 ignoring completed ExecPlans. Mark roadmap 11.3.1 and its three sub-items done.
 
@@ -862,7 +988,8 @@ Record red-run and negative-control transcripts here during implementation.
 
 ## Interfaces and dependencies
 
-The complete new public surface of `ortho_config`:
+The complete new public surface of `ortho_config`. Each item is reachable at
+the crate root and through `ortho_config::localizer` (D16), and nowhere else:
 
 ```rust
 pub trait LocaleResolver: Send + Sync {
@@ -927,3 +1054,14 @@ non-Unicode child-process case (the `MapEnv` case takes the same path, and the
 example's test file is near its cap), an unconditional migration note, and
 lowering the override event to `debug`; each reason is recorded above.
 Remaining work: approval, then `EP-M1` to `EP-M4`.
+
+2026-11-30, alignment with #588: the user asked for the shared localizer and
+public export edits to match open PR #588. Changed: the export shape now
+follows #588's public `localizer` module, with a both-paths test (D16);
+implementation is sequenced after #588 (D17); and every shared edit is placed
+apart from #588's hunks (D18, approval item A10). Context facts were refreshed
+against `main` and #588. `main`'s new ADR-0028 and the existing v0.12.0
+migration guide changed the ADR risk and `EP-M4`. Budgets: 32 files and 430
+documentation lines, both within their limits. The verification design and the
+milestones are otherwise unchanged. Remaining work: approval, then `EP-M1` to
+`EP-M4`.
