@@ -140,6 +140,25 @@ propagates to derived consumers without a macro change.
   the `cargo-orthohelp` trybuild child's fixed 900 s deadline under a 100+ deep
   shared compiler queue; the affected suites (33 unit, 252 integration, 148
   example tests) and pytest (128 passed, 5 skipped) passed independently.
+- Assessment repair gates, head `7613c287`: `make check-fmt` passes;
+  `make lint` passes all four phases (cargo doc 3m20s, Clippy 18m31s, Whitaker
+  45m05s, interrogate 100% of 1055 items). `make markdownlint` and `make nixie`
+  passed on the preceding head with identical documentation bytes. `make test`
+  again aborted in `test-warmup`: the six warm-up binaries ran, and only
+  `cargo-orthohelp`'s `golden_tests` failed — 35 passed, 6 failed. All seven
+  `fixture_agent_context_matches_snapshot` cases logged "running for over 60
+  seconds" at the same time, two then passed, and five exceeded the 480 s
+  command deadline. That is the known plain-`cargo test` race on the shared
+  `target/orthohelp` bridge target, which CI's nextest test-groups serialise;
+  it is not an assertion failure in this change. The previously failing
+  `must_use_compile_tests` passed (19/19, 563 s), as did the other five warm-up
+  binaries. Targeted affected suites on this head: 35 discovery unit tests, 14
+  `compose_layers`, 2 `scoped_required_selector`, 8 `scoped_stacking`, 10
+  `scoped_layers`, 2 `extends_chain_proptest`, 14 `discovery_attributes`, 8
+  `injected_env_loaders`, 4 `error_aggregation`, 7 `load_with_sources`, and 6
+  `injected_env_source_properties`. The disabled-format regression passes under
+  default features:
+  `cargo test -p ortho_config --lib load_first_fails_when_selector_format_is_disabled`.
 - CI run 45002542265 passed every required and advisory job:
   `build-test (linux)` in 36m 5s, `build-test (windows)` in 36m 19s, both
   Clippy legs, the MSRV build, and all packaging dry runs. That supplies the
