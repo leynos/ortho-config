@@ -5467,8 +5467,9 @@ optional `--dry-run`:
 ```
 
 The wrapper needs `uv` and `cargo` on `PATH`; the first run also needs network
-access so `uvx` can fetch the pinned revision. Semantic-version validation
-belongs to Lading. Before it writes anything, Lading:
+access so `uvx` can fetch the pinned revision. It rejects anything that is not
+strict SemVer 2.0.0, including the leading-zero core component that Lading's
+own validator would accept. Before it writes anything, Lading:
 
 - rejects empty, absolute, drive-qualified, UNC, and parent-traversing member,
   exclusion, and documentation patterns;
@@ -5500,10 +5501,12 @@ change leaves the tree partially bumped, and the confinement checks do not
 protect against another process replacing a path between validation and the
 write. Restore the pre-bump tree before retrying: a same-version retry sees no
 manifest change and therefore skips lockfile regeneration, so it can report
-success while `Cargo.lock` is stale. If the manifests are already correct,
-regenerate the lockfile explicitly with `cargo update --workspace`. A rejected
-plan is different: every check and every content transform run before the first
-write.
+success while `Cargo.lock` is stale. If the manifests are already correct, run
+the repair command Lading reports for each failed lockfile,
+`cargo update --workspace --manifest-path <manifest>`. A nested workspace needs
+its own manifest path; running only the root command would leave its lockfile
+stale. A rejected plan is different: every check and every content transform
+run before the first write.
 
 `make test-bump-confinement` runs the real pinned Lading revision against
 temporary workspaces and asserts that absolute patterns, parent traversal,

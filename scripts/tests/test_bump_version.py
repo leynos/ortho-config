@@ -101,6 +101,57 @@ def test_dry_run_reaches_the_child(monkeypatch: pytest.MonkeyPatch) -> None:
     assert commands[0][-1] == "--dry-run"
 
 
+@pytest.mark.parametrize(
+    "version",
+    [
+        "0.0.0",
+        "1.2.3",
+        "1.2.3-rc.1",
+        "1.2.3+build.5",
+        "1.2.3-rc.1+build.5",
+    ],
+)
+def test_valid_semver_reaches_the_child(
+    monkeypatch: pytest.MonkeyPatch, version: str
+) -> None:
+    """Accept every well-formed SemVer form, including suffixes."""
+    commands = _install_run(monkeypatch)
+    assert bump_version.main(["bump_version.py", version]) == 0
+    assert commands[0][7] == version, "the child must receive the requested version"
+
+
+@pytest.mark.parametrize(
+    "version",
+    [
+        "01.2.3",
+        "1.02.3",
+        "1.2",
+        "1.2.3.4",
+        "v1.2.3",
+        "1.2.3-",
+        "1.2.3+",
+        "1.2.3_beta",
+        "1.2.3-01",
+    ],
+)
+def test_invalid_semver_is_rejected_without_a_subprocess(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    version: str,
+) -> None:
+    """Reject a version Lading would write before any child is started."""
+
+    def fail_run(*_args: object, **_kwargs: object) -> None:
+        """Fail the test if the wrapper starts a subprocess."""
+        pytest.fail("subprocess.run must not be called for an invalid version")
+
+    monkeypatch.setattr(bump_version.subprocess, "run", fail_run)
+    assert bump_version.main(["bump_version.py", version]) == 1
+    captured = capsys.readouterr()
+    assert "semantic version" in captured.err
+    assert captured.out == ""
+
+
 def test_workspace_root_is_the_script_directory_parent(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
