@@ -108,7 +108,7 @@ pub(crate) struct StructAttrs {
 /// configuration value, whereas a skipped field is an ordinary configuration
 /// value that the author deliberately removed from the parser. Call sites that
 /// only care whether an option is rendered use [`Self::is_option`].
-#[derive(Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CliFieldMode {
     /// Rendered as a command-line option when the field's type supports one.
     #[default]
@@ -158,10 +158,19 @@ impl CliFieldMode {
 ///   active and no explicit `#[ortho_config(default = ...)]` is provided.
 #[derive(Default, Clone)]
 pub(crate) struct FieldAttrs {
-    /// Explicit long option spelling used by generated CLI metadata.
-    pub cli_long: Option<String>,
-    /// Explicit short option spelling used by generated CLI metadata.
-    pub cli_short: Option<char>,
+    /// Long option spelling used by generated CLI metadata.
+    ///
+    /// Three states: `None` derives the kebab-case of the field identifier,
+    /// `Some(Some(name))` uses the declared spelling, and `Some(None)` disables
+    /// the long option so documentation-only consumers can describe a
+    /// handwritten parser that has none.
+    pub cli_long: Option<Option<String>>,
+    /// Short option spelling used by generated CLI metadata.
+    ///
+    /// Three states, mirroring [`Self::cli_long`]: `None` derives a letter
+    /// from the field name, `Some(Some(ch))` uses the declared character, and
+    /// `Some(None)` disables the short option.
+    pub cli_short: Option<Option<char>>,
     /// User expression used when no configuration layer supplies the field.
     pub default: Option<Expr>,
     /// Clap default preserved when the CLI default must be treated as absent.
@@ -178,4 +187,33 @@ pub(crate) struct FieldAttrs {
     pub doc: DocFieldAttrs,
     /// Disclosure classification declared by `profile_field = "..."`.
     pub profile_field: Option<ProfileFieldAnnotation>,
+}
+
+impl FieldAttrs {
+    /// Whether both CLI spellings were explicitly disabled.
+    ///
+    /// A field with neither a long nor a short option is not a flag at all, so
+    /// it takes the configuration-only path that `skip_cli` already describes.
+    /// This predicate is what makes the two spellings equivalent to that key:
+    /// the parser carries no argument for the field, and the documentation
+    /// metadata reports `cli: None`, while the environment and file metadata
+    /// remain.
+    ///
+    /// # Examples
+    ///
+    /// ```rust,ignore
+    /// # use ortho_config_macros::derive::parse::FieldAttrs;
+    /// let mut attrs = FieldAttrs {
+    ///     cli_long: Some(None),
+    ///     cli_short: Some(None),
+    ///     ..FieldAttrs::default()
+    /// };
+    /// assert!(attrs.disables_both_spellings());
+    ///
+    /// attrs.cli_short = Some(Some('x'));
+    /// assert!(!attrs.disables_both_spellings());
+    /// ```
+    pub(crate) fn disables_both_spellings(&self) -> bool {
+        matches!((&self.cli_long, &self.cli_short), (Some(None), Some(None)))
+    }
 }

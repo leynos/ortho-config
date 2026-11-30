@@ -45,6 +45,30 @@ All notable changes to this project will be documented in this file.
   reachable through more files than the limit permits is reported as the depth
   error instead, because the extra file is rejected before its `extends` value
   is read ([#439](https://github.com/leynos/ortho-config/issues/439)).
+### Added (CLI spelling opt-outs)
+
+- **`cli_long = false` and `cli_short = false` withhold a derived flag.** The
+  documentation metadata describes only the flags that exist, so a
+  handwritten parser is not misrepresented by the kebab-cased long name and
+  first-letter short name the derive used to invent. The opt-out is accepted in
+  the flat keys and in the nested `cli(long = …)` and `cli(short = …)` forms,
+  and a disabled spelling claims neither a reserved name nor a short letter.
+  Disabling both spellings is equivalent to `skip_cli`: the field keeps its
+  environment and file metadata and the parser carries no argument for it.
+  `cli_long = true` and `cli_short = true` are rejected with a diagnostic that
+  points at omission as the way to derive the spelling
+  ([#631](https://github.com/leynos/ortho-config/issues/631)).
+
+### Changed (nested `cli(...)` keys)
+
+- **An unknown key inside `cli(...)` is now a compile error.** The group
+  accepts only `long`, `short`, `value_name`, and `hide_in_help`. Previously a
+  near miss such as `cli(no_short)` was accepted and discarded, so an author
+  who guessed at an opt-out spelling believed it had taken effect while the
+  derived flag was still emitted. The diagnostic names the accepted keys. The
+  top-level `#[ortho_config(...)]` namespace keeps its forwards-compatible
+  discard ([#631](https://github.com/leynos/ortho-config/issues/631)).
+
 
 ### Fixed (root type validation)
 

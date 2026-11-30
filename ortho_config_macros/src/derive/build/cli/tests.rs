@@ -144,7 +144,7 @@ fn selects_default_lowercase() -> Result<()> {
     let attrs = FieldAttrs::default();
     let mut used = HashSet::new();
     let ch = resolve_short_flag(&name, &attrs, &mut used).map_err(|err| anyhow!(err))?;
-    ensure!(ch == 'f', "expected 'f', got {ch}");
+    ensure!(ch == Some('f'), "expected Some('f'), got {ch:?}");
     ensure!(used.contains(&'f'), "expected 'f' to be recorded");
     Ok(())
 }
@@ -155,7 +155,7 @@ fn falls_back_to_uppercase() -> Result<()> {
     let attrs = FieldAttrs::default();
     let mut used = HashSet::from(['f']);
     let ch = resolve_short_flag(&name, &attrs, &mut used).map_err(|err| anyhow!(err))?;
-    ensure!(ch == 'F', "expected 'F', got {ch}");
+    ensure!(ch == Some('F'), "expected Some('F'), got {ch:?}");
     ensure!(used.contains(&'F'), "expected 'F' to be recorded");
     Ok(())
 }
@@ -166,7 +166,7 @@ fn skips_leading_underscore_for_default_short() -> Result<()> {
     let attrs = FieldAttrs::default();
     let mut used = HashSet::new();
     let ch = resolve_short_flag(&name, &attrs, &mut used).map_err(|err| anyhow!(err))?;
-    ensure!(ch == 'a', "expected 'a', got {ch}");
+    ensure!(ch == Some('a'), "expected Some('a'), got {ch:?}");
     ensure!(used.contains(&'a'), "expected 'a' to be recorded");
     Ok(())
 }
@@ -203,7 +203,7 @@ fn rejects_invalid_short_flags(
 ) -> Result<()> {
     let name: Ident = syn::parse_quote!(field);
     let attrs = FieldAttrs {
-        cli_short: Some(cli_short),
+        cli_short: Some(Some(cli_short)),
         ..FieldAttrs::default()
     };
     match resolve_short_flag(&name, &attrs, &mut used) {
@@ -257,7 +257,7 @@ fn rejects_mismatched_field_metadata_lengths() -> Result<()> {
     attrs
         .first_mut()
         .ok_or_else(|| anyhow!("expected at least one attribute entry"))?
-        .cli_long = Some("alpha".into());
+        .cli_long = Some(Some("alpha".into()));
     match build_cli_struct_fields(&fields, &attrs) {
         Ok(_) => Err(anyhow!("expected CLI field metadata mismatch")),
         Err(err) => {

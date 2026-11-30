@@ -131,7 +131,12 @@ pub(in crate::derive::build::cli) fn validate_user_cli_short(
     Ok(user)
 }
 
-/// Chooses an explicit short flag or the first available letter from the field name.
+/// Chooses an explicit short flag, a derived one, or none.
+///
+/// Returns `None` when the author disabled the spelling with
+/// `cli_short = false`. A disabled short is not validated and not reserved: a
+/// later field may still use the letter this field would have derived, because
+/// the parser carries no option for it.
 ///
 /// Explicit and derived values are inserted into `used_shorts` only after validation,
 /// so later fields observe a complete reservation set and duplicate flags fail early.
@@ -139,11 +144,15 @@ pub(in crate::derive::build::cli) fn resolve_short_flag(
     name: &Ident,
     attrs: &FieldAttrs,
     used_shorts: &mut HashSet<char>,
-) -> syn::Result<char> {
-    if let Some(user) = attrs.cli_short {
-        let ch = validate_user_cli_short(name, user, used_shorts)?;
-        used_shorts.insert(ch);
-        return Ok(ch);
+) -> syn::Result<Option<char>> {
+    match attrs.cli_short {
+        Some(None) => return Ok(None),
+        Some(Some(user)) => {
+            let ch = validate_user_cli_short(name, user, used_shorts)?;
+            used_shorts.insert(ch);
+            return Ok(Some(ch));
+        }
+        None => {}
     }
 
     let derived = name
@@ -159,7 +168,7 @@ pub(in crate::derive::build::cli) fn resolve_short_flag(
             )
         })?;
     used_shorts.insert(derived);
-    Ok(derived)
+    Ok(Some(derived))
 }
 
 /// Rejects malformed long names, including clap's reserved global help and version flags.

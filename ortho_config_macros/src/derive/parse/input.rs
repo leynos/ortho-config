@@ -98,9 +98,13 @@ fn validate_project_root_field(
     };
     let valid_type = is_path_buf(&field.ty) || option_inner(&field.ty).is_some_and(is_path_buf);
     if field_attrs.cli.is_skipped() || !valid_type {
+        // Both opt-out spellings normalize into `skip_cli`, so the message
+        // names that equivalence: an author who disabled the spellings needs
+        // to know why the field no longer qualifies as a root selector.
         return Err(syn::Error::new_spanned(
             field,
-            "`project_root_from` must name a non-skipped `PathBuf` or `Option<PathBuf>` field",
+            "`project_root_from` must name a `PathBuf` or `Option<PathBuf>` CLI field that is \
+             neither `skip_cli` nor stripped of both CLI spellings",
         ));
     }
     Ok(())

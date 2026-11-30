@@ -71,8 +71,8 @@ fn emit_with(
 fn hint(field_name: &str, is_bool: bool) -> CliFieldMetadata {
     CliFieldMetadata {
         field_name: String::from(field_name),
-        long: String::from(field_name),
-        short: 'p',
+        long: Some(String::from(field_name)),
+        short: Some('p'),
         is_bool,
     }
 }

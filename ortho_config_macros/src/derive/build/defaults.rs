@@ -81,7 +81,11 @@ pub(crate) fn build_default_struct_init(
                     return;
                 }
             };
-            if attr.cli_default_as_absent {
+            // A skipped field has no generated argument, so the loader's
+            // `matches.value_source(..)` lookup would name an id clap never
+            // registered. The opt-in describes a parsed argument, and this field
+            // is not one.
+            if attr.cli_default_as_absent && attr.cli.is_option() {
                 cli_default_as_absent_fields.push(syn::LitStr::new(&name.to_string(), name.span()));
             }
             if let Some(expr) = &attr.default {

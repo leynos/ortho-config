@@ -192,3 +192,74 @@ fn test_field_explicitly_not_required(docs_metadata: DocMetadata) -> Result<()> 
     );
     Ok(())
 }
+
+/// A disabled long spelling is reported as absent rather than derived.
+///
+/// The field documents a short-only flag, so the IR must not carry the
+/// kebab-cased long the derive used to invent: a renderer reading that value
+/// would advertise a flag the binary rejects.
+#[rstest]
+fn test_field_long_only(docs_metadata: DocMetadata) -> Result<()> {
+    let field = field_by_name(&docs_metadata, "long_only")?;
+    let cli = field
+        .cli
+        .as_ref()
+        .ok_or_else(|| anyhow!("expected long_only CLI metadata"))?;
+    ensure!(
+        cli.long.as_deref() == Some("default-target"),
+        "expected the explicit long spelling, got {:?}",
+        cli.long
+    );
+    ensure!(
+        cli.short.is_none(),
+        "a disabled short must be absent from the IR, got {:?}",
+        cli.short
+    );
+    ensure!(
+        field.env.is_some(),
+        "a long-only field keeps its environment metadata"
+    );
+    Ok(())
+}
+
+/// A disabled short spelling is reported as absent rather than derived.
+#[rstest]
+fn test_field_short_only(docs_metadata: DocMetadata) -> Result<()> {
+    let field = field_by_name(&docs_metadata, "short_only")?;
+    let cli = field
+        .cli
+        .as_ref()
+        .ok_or_else(|| anyhow!("expected short_only CLI metadata"))?;
+    ensure!(
+        cli.long.is_none(),
+        "a disabled long must be absent from the IR, got {:?}",
+        cli.long
+    );
+    ensure!(
+        cli.short == Some('s'),
+        "the derived short should still be present, got {:?}",
+        cli.short
+    );
+    Ok(())
+}
+
+/// Disabling both spellings is the configuration-only shape `skip_cli`
+/// describes: no CLI metadata at all, with the other sources retained.
+#[rstest]
+fn test_field_no_flag_is_configuration_only(docs_metadata: DocMetadata) -> Result<()> {
+    let field = field_by_name(&docs_metadata, "no_flag")?;
+    ensure!(
+        field.cli.is_none(),
+        "a field with both spellings disabled must report cli: None, got {:?}",
+        field.cli
+    );
+    ensure!(
+        field.env.is_some(),
+        "the configuration-only field keeps its environment metadata"
+    );
+    ensure!(
+        field.file.is_some(),
+        "the configuration-only field keeps its file metadata"
+    );
+    Ok(())
+}

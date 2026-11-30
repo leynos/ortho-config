@@ -8,7 +8,7 @@ use super::doc_attrs_common::{parse_example_meta, parse_link_meta, parse_note_me
 use super::doc_types::{
     DocFieldAttrs, DocStructAttrs, HeadingOverrides, PrecedenceAttrs, WindowsAttrs,
 };
-use super::literals::{lit_char, lit_str};
+use super::literals::{lit_char_or_false, lit_str, lit_str_or_false};
 use super::{
     FieldAttrs, discard_unknown, parse_behaviour_meta, parse_output_meta, parse_renderer_meta,
 };
@@ -253,26 +253,51 @@ fn parse_file_meta(meta: &ParseNestedMeta, out: &mut DocFieldAttrs) -> syn::Resu
 }
 /// Captures CLI naming and help-visibility overrides used by both parsing and
 /// documentation generation.
+///
+/// `long` and `short` accept `false` to disable the spelling, exactly as the
+/// flat `cli_long` and `cli_short` keys do. The four accepted keys are a closed
+/// set, so an unknown key is a hard error rather than a discarded value: a
+/// near miss such as `cli(no_short)` would otherwise be accepted, ignored, and
+/// believed to have taken effect.
 fn parse_cli_meta(meta: &ParseNestedMeta, out: &mut FieldAttrs) -> syn::Result<()> {
-    meta.parse_nested_meta(|nested| {
-        if nested.path.is_ident("long") {
-            out.cli_long = Some(lit_str(&nested, "long")?.value());
-            return Ok(());
-        }
-        if nested.path.is_ident("short") {
-            out.cli_short = Some(lit_char(&nested, "short")?);
-            return Ok(());
-        }
-        if nested.path.is_ident("value_name") {
-            out.doc.cli_value_name = Some(lit_str(&nested, "value_name")?.value());
-            return Ok(());
-        }
-        if nested.path.is_ident("hide_in_help") {
-            out.doc.cli_hide_in_help = parse_bool(&nested)?;
-            return Ok(());
-        }
-        discard_unknown(&nested)
-    })
+    meta.parse_nested_meta(|nested| apply_cli_key(&nested, out))
+}
+
+/// Applies one nested key of a `cli(...)` declaration.
+fn apply_cli_key(nested: &ParseNestedMeta, out: &mut FieldAttrs) -> syn::Result<()> {
+    if nested.path.is_ident("long") {
+        out.cli_long = Some(lit_str_or_false(nested, "long")?);
+        return Ok(());
+    }
+    if nested.path.is_ident("short") {
+        out.cli_short = Some(lit_char_or_false(nested, "short")?);
+        return Ok(());
+    }
+    if nested.path.is_ident("value_name") {
+        out.doc.cli_value_name = Some(lit_str(nested, "value_name")?.value());
+        return Ok(());
+    }
+    if nested.path.is_ident("hide_in_help") {
+        out.doc.cli_hide_in_help = parse_bool(nested)?;
+        return Ok(());
+    }
+    Err(unknown_cli_key(nested))
+}
+
+/// The diagnostic for a nested `cli(...)` key outside the accepted set.
+///
+/// The accepted keys are listed so the message doubles as the reference for
+/// how to spell a spelling opt-out.
+fn unknown_cli_key(nested: &ParseNestedMeta) -> syn::Error {
+    let path = &nested.path;
+    let key = quote::quote!(#path).to_string();
+    syn::Error::new(
+        nested.path.span(),
+        format!(
+            "unknown cli attribute `{key}`; expected `long`, `short`, `value_name`, or \
+             `hide_in_help`"
+        ),
+    )
 }
 /// Parses a Rust array expression containing only string literals.
 ///

@@ -103,6 +103,90 @@ pub(crate) fn lit_bool(meta: &syn::meta::ParseNestedMeta, key: &str) -> Result<b
     })
 }
 
+/// Parses a string literal, or the literal `false` meaning "derive nothing".
+///
+/// The two accepted values are `Some(Some(name))` for a string literal and
+/// `Some(None)` for `false`. `true` is rejected because it names no spelling:
+/// the way to derive the flag is to omit the key, and saying so explicitly
+/// keeps a guess such as `cli_long = true` from reading as an accepted opt-in.
+///
+/// # Examples
+///
+/// ```rust,ignore
+/// # use syn::meta::ParseNestedMeta;
+/// # fn demo(meta: &ParseNestedMeta) -> syn::Result<()> {
+/// // `cli_long = "name"` yields the spelling; `cli_long = false` yields none.
+/// assert!(matches!(lit_str_or_false(meta, "cli_long")?, Some(_)));
+/// # Ok(())
+/// # }
+/// ```
+pub(crate) fn lit_str_or_false(
+    meta: &syn::meta::ParseNestedMeta,
+    key: &str,
+) -> Result<Option<String>, syn::Error> {
+    let literal = meta.value()?.parse::<Lit>()?;
+    let span = literal.span();
+    match literal {
+        Lit::Str(value) => Ok(Some(value.value())),
+        Lit::Bool(value) if !value.value => Ok(None),
+        Lit::Bool(_) => Err(reject_true(span, key, "a string literal")),
+        _ => Err(syn::Error::new(
+            span,
+            format!(
+                "{key} must be a string literal or `false`; `false` disables the spelling and \
+omitting the key derives it"
+            ),
+        )),
+    }
+}
+
+/// Parses a character literal, or the literal `false` meaning "derive nothing".
+///
+/// Mirrors [`lit_str_or_false`], including the rejection of `true`.
+///
+/// # Examples
+///
+/// ```rust,ignore
+/// # use syn::meta::ParseNestedMeta;
+/// # fn demo(meta: &ParseNestedMeta) -> syn::Result<()> {
+/// // `cli_short = 'x'` yields the character; `cli_short = false` yields none.
+/// assert!(lit_char_or_false(meta, "cli_short")?.is_none());
+/// # Ok(())
+/// # }
+/// ```
+pub(crate) fn lit_char_or_false(
+    meta: &syn::meta::ParseNestedMeta,
+    key: &str,
+) -> Result<Option<char>, syn::Error> {
+    let literal = meta.value()?.parse::<Lit>()?;
+    let span = literal.span();
+    match literal {
+        Lit::Char(value) => Ok(Some(value.value())),
+        Lit::Bool(value) if !value.value => Ok(None),
+        Lit::Bool(_) => Err(reject_true(span, key, "a character literal")),
+        _ => Err(syn::Error::new(
+            span,
+            format!(
+                "{key} must be a character literal or `false`; `false` disables the spelling and \
+omitting the key derives it"
+            ),
+        )),
+    }
+}
+
+/// The diagnostic for `true`, which names no spelling.
+///
+/// The message names the expected literal so a wrong type still reads as a
+/// spelling problem rather than a bare "unsupported literal".
+fn reject_true(span: proc_macro2::Span, key: &str, expected: &str) -> syn::Error {
+    syn::Error::new(
+        span,
+        format!(
+            "{key} must be {expected} or `false`; omit the key to derive the spelling"
+        ),
+    )
+}
+
 /// Parses a `crate = "..."` attribute into a [`syn::Path`].
 ///
 /// Combines string literal extraction with path parsing so that every

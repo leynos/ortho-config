@@ -34,14 +34,18 @@ pub(crate) struct CliStructTokens {
 }
 
 /// Resolved CLI spellings shared by generated help and documentation metadata.
+///
+/// A spelling is `None` only when the author disabled it. The resolver is the
+/// single producer for both the generated parser and the documentation IR, so
+/// the two cannot disagree about which flags exist.
 #[derive(Debug, Clone)]
 pub(crate) struct CliFieldMetadata {
     /// Original Rust field name used to associate the metadata with its source.
     pub field_name: String,
     /// Long option spelling after explicit overrides and defaults are applied.
-    pub long: String,
+    pub long: Option<String>,
     /// Short option assigned after duplicate and reserved-name checks.
-    pub short: char,
+    pub short: Option<char>,
     /// Whether the field uses optional boolean values in CLI parsing and metadata.
     pub is_bool: bool,
 }
@@ -91,10 +95,10 @@ struct ResolvedCliField {
     name: Ident,
     /// Source spelling used to match metadata back to the declaration.
     field_name: String,
-    /// Validated long option spelling.
-    long: String,
-    /// Validated and reserved short option.
-    short: char,
+    /// Validated and reserved long option spelling, or `None` when disabled.
+    long: Option<String>,
+    /// Validated and reserved short option, or `None` when disabled.
+    short: Option<char>,
     /// Selects optional boolean parsing and omits serde's `None` filter.
     is_bool: bool,
 }
@@ -112,25 +116,19 @@ fn resolve_cli_field(
         ));
     };
 
-    let field_name = name.to_string();
-
-    // `clap_derive` unraws the identifier *before* casing it, so `r#type`
-    // yields the flag `--type`. `heck` splits words on any non-alphanumeric
-    // character, so kebab-casing the raw spelling would give `--r-type` and
-    // disagree with the flag clap renders for the same field.
-    let long = attrs
-        .cli_long
-        .clone()
-        .unwrap_or_else(|| name.unraw().to_string().to_kebab_case());
-    validate_cli_long(name, &long)?;
-
-    if !context.used_longs.insert(long.clone()) {
+    // Normalization in `parse_field_attrs` turns a both-disabled field into a
+    // `skip_cli` field, so this builder never sees one. Asserting the invariant
+    // here keeps a future caller from emitting a field with no spelling at all.
+    if attrs.disables_both_spellings() {
         return Err(syn::Error::new_spanned(
             name,
-            format!("duplicate `cli_long` value '{long}'"),
+            "a field with both CLI spellings disabled must be normalized to `skip_cli` before \
+             CLI resolution; this is a macro bug",
         ));
     }
 
+    let field_name = name.to_string();
+    let long = resolve_long_flag(name, attrs, &mut context.used_longs)?;
     let short = resolve_short_flag(name, attrs, &mut context.used_shorts)?;
     let is_bool = is_bool_type(&field.ty);
 
@@ -143,6 +141,38 @@ fn resolve_cli_field(
     })
 }
 
+/// Resolves the long option spelling, reserving it when one exists.
+///
+/// A disabled spelling is neither validated nor reserved: the reserved-name
+/// and duplicate checks describe flags the parser accepts, so claiming `help`
+/// or blocking a later field would both be wrong for a field that has no long
+/// option at all.
+///
+/// `clap_derive` unraws the identifier *before* casing it, so `r#type` yields
+/// the flag `--type`. `heck` splits words on any non-alphanumeric character, so
+/// kebab-casing the raw spelling would give `--r-type` and disagree with the
+/// flag clap renders for the same field.
+fn resolve_long_flag(
+    name: &Ident,
+    attrs: &FieldAttrs,
+    used_longs: &mut HashSet<String>,
+) -> syn::Result<Option<String>> {
+    let long = match &attrs.cli_long {
+        Some(None) => return Ok(None),
+        Some(Some(explicit)) => explicit.clone(),
+        None => name.unraw().to_string().to_kebab_case(),
+    };
+    validate_cli_long(name, &long)?;
+
+    if !used_longs.insert(long.clone()) {
+        return Err(syn::Error::new_spanned(
+            name,
+            format!("duplicate `cli_long` value '{long}'"),
+        ));
+    }
+    Ok(Some(long))
+}
+
 /// Emits one public generated CLI field with clap parsing and serde omission behaviour.
 fn process_cli_field(
     field: &syn::Field,
@@ -152,8 +182,7 @@ fn process_cli_field(
     let resolved = resolve_cli_field(field, attrs, context)?;
 
     let ty = option_type_tokens(&field.ty);
-    let long_lit = syn::LitStr::new(&resolved.long, proc_macro2::Span::call_site());
-    let short_lit = syn::LitChar::new(resolved.short, proc_macro2::Span::call_site());
+    let spellings = flag_spelling_tokens(&resolved);
     let span = resolved.name.span();
     let replay_attributes = replay::clap_replay_attributes(attrs, resolved.is_bool);
 
@@ -176,8 +205,7 @@ fn process_cli_field(
         // documentation IR reports, so generated help and the IR agree.
         quote_spanned! { span =>
             #[arg(
-                long = #long_lit,
-                short = #short_lit,
+                #spellings
                 #replay_attributes
                 value_name = "BOOL",
                 num_args = 0..=1,
@@ -187,7 +215,7 @@ fn process_cli_field(
         }
     } else {
         quote_spanned! { span =>
-            #[arg(long = #long_lit, short = #short_lit, #replay_attributes)]
+            #[arg(#spellings #replay_attributes)]
         }
     };
 
@@ -205,6 +233,24 @@ fn process_cli_field(
         #serde_attr
         pub #name: #ty
     })
+}
+
+/// Emits the clap `long` and `short` fragments that are actually present.
+///
+/// A disabled spelling contributes nothing at all, so the generated attribute
+/// declares only the flags the parser accepts. A field with neither fragment
+/// would become a positional, but such a field is normalized to `skip_cli`
+/// before this builder runs and so never reaches here.
+fn flag_spelling_tokens(resolved: &ResolvedCliField) -> proc_macro2::TokenStream {
+    let long = resolved.long.as_ref().map(|long| {
+        let lit = syn::LitStr::new(long, proc_macro2::Span::call_site());
+        quote! { long = #lit, }
+    });
+    let short = resolved.short.map(|short| {
+        let lit = syn::LitChar::new(short, proc_macro2::Span::call_site());
+        quote! { short = #lit, }
+    });
+    quote! { #long #short }
 }
 
 /// Captures the resolved field spellings used by generated documentation sections.

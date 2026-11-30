@@ -1,0 +1,318 @@
+//! Tests for the `cli_long` and `cli_short` spelling opt-outs.
+//!
+//! The opt-out spelling is `false`. The three states carried by `FieldAttrs`
+//! are "derive" (the key is absent), "explicit" (a literal), and "disabled"
+//! (`false`). A field that disables both spellings becomes configuration-only
+//! through the existing `skip_cli` path, so every consumer downstream of
+//! parsing sees one shape rather than two.
+
+use super::super::*;
+use anyhow::{Result, anyhow, ensure};
+use rstest::rstest;
+use syn::{DeriveInput, parse_quote};
+
+/// Parses a single-field struct and returns the field attributes.
+fn parse_one(input: &DeriveInput) -> Result<FieldAttrs> {
+    let (_, _fields, _struct_attrs, mut field_attrs) =
+        parse_input(input).map_err(|err| anyhow!(err))?;
+    ensure!(
+        field_attrs.len() == 1,
+        "expected exactly one parsed field, got {}",
+        field_attrs.len()
+    );
+    field_attrs
+        .pop()
+        .ok_or_else(|| anyhow!("missing parsed field attributes"))
+}
+
+/// Parses a struct expected to be rejected and returns the diagnostic text.
+fn parse_error(input: &DeriveInput) -> Result<String> {
+    match parse_input(input) {
+        Ok(_) => Err(anyhow!("expected the derive input to be rejected")),
+        Err(err) => Ok(err.to_string()),
+    }
+}
+
+#[rstest]
+#[case::flat_long(parse_quote! {
+    struct Demo {
+        #[ortho_config(cli_long = false)]
+        field: String,
+    }
+})]
+#[case::nested_long(parse_quote! {
+    struct Demo {
+        #[ortho_config(cli(long = false))]
+        field: String,
+    }
+})]
+fn disables_the_long_spelling(#[case] input: DeriveInput) -> Result<()> {
+    let attrs = parse_one(&input)?;
+    ensure!(
+        attrs.cli_long == Some(None),
+        "`false` must record the disabled long spelling, got {:?}",
+        attrs.cli_long
+    );
+    ensure!(
+        attrs.cli_short.is_none(),
+        "an untouched short must still derive, got {:?}",
+        attrs.cli_short
+    );
+    ensure!(
+        attrs.cli == CliFieldMode::Option,
+        "a long-only field still carries a CLI option"
+    );
+    Ok(())
+}
+
+#[rstest]
+#[case::flat_short(parse_quote! {
+    struct Demo {
+        #[ortho_config(cli_short = false)]
+        field: String,
+    }
+})]
+#[case::nested_short(parse_quote! {
+    struct Demo {
+        #[ortho_config(cli(short = false))]
+        field: String,
+    }
+})]
+fn disables_the_short_spelling(#[case] input: DeriveInput) -> Result<()> {
+    let attrs = parse_one(&input)?;
+    ensure!(
+        attrs.cli_short == Some(None),
+        "`false` must record the disabled short spelling, got {:?}",
+        attrs.cli_short
+    );
+    ensure!(
+        attrs.cli_long.is_none(),
+        "an untouched long must still derive, got {:?}",
+        attrs.cli_long
+    );
+    ensure!(
+        attrs.cli == CliFieldMode::Option,
+        "a short-only field still carries a CLI option"
+    );
+    Ok(())
+}
+
+#[rstest]
+#[case::flat_long(
+    parse_quote! {
+        struct Demo {
+            #[ortho_config(cli_long = true)]
+            field: String,
+        }
+    },
+    "cli_long must be a string literal or `false`; omit the key to derive the spelling"
+)]
+#[case::nested_long(
+    parse_quote! {
+        struct Demo {
+            #[ortho_config(cli(long = true))]
+            field: String,
+        }
+    },
+    "long must be a string literal or `false`; omit the key to derive the spelling"
+)]
+#[case::flat_short(
+    parse_quote! {
+        struct Demo {
+            #[ortho_config(cli_short = true)]
+            field: String,
+        }
+    },
+    "cli_short must be a character literal or `false`; omit the key to derive the spelling"
+)]
+#[case::nested_short(
+    parse_quote! {
+        struct Demo {
+            #[ortho_config(cli(short = true))]
+            field: String,
+        }
+    },
+    "short must be a character literal or `false`; omit the key to derive the spelling"
+)]
+fn rejects_true_with_derivation_guidance(
+    #[case] input: DeriveInput,
+    #[case] expected: &str,
+) -> Result<()> {
+    let message = parse_error(&input)?;
+    ensure!(
+        message == expected,
+        "unexpected diagnostic: expected {expected:?}, got {message:?}"
+    );
+    Ok(())
+}
+
+#[rstest]
+#[case::flat_wrong_literal(
+    parse_quote! {
+        struct Demo {
+            #[ortho_config(cli_long = 5)]
+            field: String,
+        }
+    },
+    "cli_long must be a string literal or `false`"
+)]
+#[case::nested_wrong_literal(
+    parse_quote! {
+        struct Demo {
+            #[ortho_config(cli(short = "x"))]
+            field: String,
+        }
+    },
+    "short must be a character literal or `false`"
+)]
+fn reports_the_expected_literal_type(
+    #[case] input: DeriveInput,
+    #[case] expected_fragment: &str,
+) -> Result<()> {
+    let message = parse_error(&input)?;
+    ensure!(
+        message.contains(expected_fragment),
+        "diagnostic {message:?} should mention {expected_fragment:?}"
+    );
+    Ok(())
+}
+
+#[rstest]
+#[case::later_nested_wins(
+    parse_quote! {
+        struct Demo {
+            #[ortho_config(cli_long = "first", cli(long = "second"))]
+            field: String,
+        }
+    },
+    Some(Some(String::from("second"))),
+    None
+)]
+#[case::later_flat_wins(
+    parse_quote! {
+        struct Demo {
+            #[ortho_config(cli(long = "first"), cli_long = "second")]
+            field: String,
+        }
+    },
+    Some(Some(String::from("second"))),
+    None
+)]
+#[case::later_disable_wins(
+    parse_quote! {
+        struct Demo {
+            #[ortho_config(cli_long = "first", cli_long = false)]
+            field: String,
+        }
+    },
+    Some(None),
+    None
+)]
+#[case::later_enable_wins_after_disable(
+    parse_quote! {
+        struct Demo {
+            #[ortho_config(cli(long = false), cli_long = "second")]
+            field: String,
+        }
+    },
+    Some(Some(String::from("second"))),
+    None
+)]
+#[case::short_last_write_wins(
+    parse_quote! {
+        struct Demo {
+            #[ortho_config(cli_short = 'a', cli(short = false))]
+            field: String,
+        }
+    },
+    None,
+    Some(None)
+)]
+fn keeps_the_last_write_across_mixed_forms(
+    #[case] input: DeriveInput,
+    #[case] expected_long: Option<Option<String>>,
+    #[case] expected_short: Option<Option<char>>,
+) -> Result<()> {
+    let attrs = parse_one(&input)?;
+    ensure!(
+        attrs.cli_long == expected_long,
+        "long mismatch: expected {expected_long:?}, got {:?}",
+        attrs.cli_long
+    );
+    ensure!(
+        attrs.cli_short == expected_short,
+        "short mismatch: expected {expected_short:?}, got {:?}",
+        attrs.cli_short
+    );
+    Ok(())
+}
+
+#[rstest]
+#[case::flat(parse_quote! {
+    struct Demo {
+        #[ortho_config(cli_long = false, cli_short = false)]
+        field: String,
+    }
+})]
+#[case::nested(parse_quote! {
+    struct Demo {
+        #[ortho_config(cli(long = false, short = false))]
+        field: String,
+    }
+})]
+#[case::mixed_forms(parse_quote! {
+    struct Demo {
+        #[ortho_config(cli_long = false, cli(short = false))]
+        field: String,
+    }
+})]
+fn both_disabled_normalizes_to_skip_cli(#[case] input: DeriveInput) -> Result<()> {
+    let attrs = parse_one(&input)?;
+    ensure!(
+        attrs.cli == CliFieldMode::Skipped,
+        "both spellings disabled must take the skip_cli path, got {:?}",
+        attrs.cli
+    );
+    ensure!(
+        attrs.cli_long == Some(None) && attrs.cli_short == Some(None),
+        "the disabled values must survive normalization, got {:?}/{:?}",
+        attrs.cli_long,
+        attrs.cli_short
+    );
+    Ok(())
+}
+
+#[rstest]
+#[case::misspelt_opt_out(
+    parse_quote! {
+        struct Demo {
+            #[ortho_config(cli(no_short))]
+            field: String,
+        }
+    },
+    "no_short"
+)]
+#[case::unknown_value(
+    parse_quote! {
+        struct Demo {
+            #[ortho_config(cli(name = "value"))]
+            field: String,
+        }
+    },
+    "name"
+)]
+fn rejects_unknown_nested_cli_keys(
+    #[case] input: DeriveInput,
+    #[case] key: &str,
+) -> Result<()> {
+    let message = parse_error(&input)?;
+    ensure!(
+        message.contains(&format!("unknown cli attribute `{key}`")),
+        "diagnostic {message:?} should name the unknown key {key:?}"
+    );
+    ensure!(
+        message.contains("expected `long`, `short`, `value_name`, or `hide_in_help`"),
+        "diagnostic {message:?} should list the accepted keys"
+    );
+    Ok(())
+}

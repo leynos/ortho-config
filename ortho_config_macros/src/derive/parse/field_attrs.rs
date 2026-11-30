@@ -7,7 +7,7 @@
 
 use syn::Token;
 
-use super::literals::{lit_char, lit_str};
+use super::literals::{lit_char_or_false, lit_str, lit_str_or_false};
 use super::localization::reject_localized_default;
 use super::{
     CliFieldMode, FieldAttrs, MergeStrategy, apply_field_doc_attr, clap_default_value,
@@ -90,11 +90,44 @@ pub(crate) fn parse_field_attrs(field: &syn::Field) -> Result<FieldAttrs, syn::E
         }
         Ok(())
     })?;
+    normalize_disabled_spellings(field, &mut out)?;
     if out.cli_default_as_absent && out.default.is_none() {
         out.inferred_clap_default = clap_default_value(field)?;
     }
     reject_profiled_flattened_container(field, out.profile_field)?;
     Ok(out)
+}
+
+/// Turns a field with both CLI spellings disabled into a configuration-only
+/// field, and rejects the one shape that cannot take that path.
+///
+/// The parser has no argument to attach to a field with neither spelling, so
+/// the field joins the existing `skip_cli` path: it keeps its environment and
+/// file metadata, gains no clap argument, and the generated loader reads it
+/// from the other layers only.
+///
+/// `config_path` is refused because discovery reads `cli.config_path`
+/// unconditionally from the generated parser struct. A field that the parser
+/// does not carry would generate member access on a struct that has no such
+/// field, so the derive reports the conflict here rather than emitting code
+/// that cannot compile.
+fn normalize_disabled_spellings(field: &syn::Field, out: &mut FieldAttrs) -> syn::Result<()> {
+    if !out.disables_both_spellings() {
+        return Ok(());
+    }
+    let is_config_path = field
+        .ident
+        .as_ref()
+        .is_some_and(|ident| ident == "config_path");
+    if is_config_path {
+        return Err(syn::Error::new_spanned(
+            field,
+            "`config_path` cannot disable both CLI spellings: the generated discovery reads the \
+             parsed `config_path` argument unconditionally; use `skip_cli` or keep a spelling",
+        ));
+    }
+    out.cli = CliFieldMode::Skipped;
+    Ok(())
 }
 
 /// Rejects `profile_field` on a container whose leaves the derive cannot see.
@@ -171,18 +204,24 @@ fn apply_field_attr(
     recognised.map(|()| true)
 }
 
-/// Records the `cli_long` flag name.
+/// Records the `cli_long` flag name, or its explicit disabling.
+///
+/// `false` stores the "disabled" state rather than clearing the slot, so a
+/// later repetition still wins and the field is distinguishable from one that
+/// never mentioned the key.
 fn set_cli_long(meta: &syn::meta::ParseNestedMeta, out: &mut FieldAttrs) -> Result<(), syn::Error> {
-    out.cli_long = Some(lit_str(meta, "cli_long")?.value());
+    out.cli_long = Some(lit_str_or_false(meta, "cli_long")?);
     Ok(())
 }
 
-/// Records the `cli_short` flag character.
+/// Records the `cli_short` flag character, or its explicit disabling.
+///
+/// Mirrors [`set_cli_long`].
 fn set_cli_short(
     meta: &syn::meta::ParseNestedMeta,
     out: &mut FieldAttrs,
 ) -> Result<(), syn::Error> {
-    out.cli_short = Some(lit_char(meta, "cli_short")?);
+    out.cli_short = Some(lit_char_or_false(meta, "cli_short")?);
     Ok(())
 }
 
