@@ -154,7 +154,7 @@ impl fmt::Display for ExceptionKind {
 ///
 /// Still empty. The vocabulary, behaviour, and output rule groups take a
 /// compiled agent context as their own argument, so a rule can be evaluated
-/// without a bridge build and 7.2.8's composition can report per-group
+/// without a bridge build and 7.2.9's composition can report per-group
 /// coverage. Configuration-scoped inputs, such as per-rule levels, would join
 /// this struct additively through the `#[non_exhaustive]` seam.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
