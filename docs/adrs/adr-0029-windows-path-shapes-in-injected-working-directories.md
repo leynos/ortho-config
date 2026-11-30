@@ -208,7 +208,7 @@ treatment of relative values.
   compiled by the cross-target check and executed only by the Windows CI leg; a
   change to them is not locally observable, which is why the literals are
   repeated rather than shared with the Unix helpers.
-- `Path::join` keeps the base prefix but does not normalise a drive-less path's
+- `Path::join` keeps the base prefix but does not normalize a drive-less path's
   own `..` components, so `\..\x` still names a location above the injected
   directory's root. This is unchanged from every other rooted join and is not
   specific to the injected case.
