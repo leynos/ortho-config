@@ -140,6 +140,11 @@ propagates to derived consumers without a macro change.
   the `cargo-orthohelp` trybuild child's fixed 900 s deadline under a 100+ deep
   shared compiler queue; the affected suites (33 unit, 252 integration, 148
   example tests) and pytest (128 passed, 5 skipped) passed independently.
+- The branch was rebased onto `origin/main` at `de5da700` (which added #440's
+  `CsvEnv` deep merge and #435's roff escaping) after the repairs. Only
+  `CHANGELOG.md` conflicted; both sides' `Unreleased` sections are preserved.
+  `git range-diff` reports every replayed commit patch-identical, and
+  `origin/main` is an ancestor of the result.
 - Assessment repair gates, head `7613c287`: `make check-fmt` passes;
   `make lint` passes all four phases (cargo doc 3m20s, Clippy 18m31s, Whitaker
   45m05s, interrogate 100% of 1055 items). `make markdownlint` and `make nixie`
@@ -149,7 +154,7 @@ propagates to derived consumers without a macro change.
   `fixture_agent_context_matches_snapshot` cases logged "running for over 60
   seconds" at the same time, two then passed, and five exceeded the 480 s
   command deadline. That is the known plain-`cargo test` race on the shared
-  `target/orthohelp` bridge target, which CI's nextest test-groups serialise;
+  `target/orthohelp` bridge target, which CI's nextest test-groups serialize;
   it is not an assertion failure in this change. The previously failing
   `must_use_compile_tests` passed (19/19, 563 s), as did the other five warm-up
   binaries. Targeted affected suites on this head: 35 discovery unit tests, 14
@@ -159,6 +164,17 @@ propagates to derived consumers without a macro change.
   `injected_env_source_properties`. The disabled-format regression passes under
   default features:
   `cargo test -p ortho_config --lib load_first_fails_when_selector_format_is_disabled`.
+- Post-rebase gates, head `edbe99e0` (base `de5da700`): `make check-fmt` passes
+  (120 files), and `make lint` passes all four phases on the combined tree
+  (cargo doc 2m48s, Clippy 12m38s, Whitaker 8m41s, interrogate 100% of 1055
+  items). The affected suites were re-run on this base: 35 discovery unit tests
+  plus 75 integration tests across `compose_layers`, `scoped_required_selector`,
+  `scoped_stacking`, `scoped_layers`, `extends_chain_proptest`,
+  `discovery_attributes`, `injected_env_loaders`, `error_aggregation`,
+  `load_with_sources`, and `injected_env_source_properties`, all passing.
+  `make markdownlint` and `make nixie` passed on the pre-rebase head; the only
+  documentation change since is the `CHANGELOG.md` merge and this record, and
+  `make check-fmt` re-validated the Markdown wrapping.
 - CI run 45002542265 passed every required and advisory job:
   `build-test (linux)` in 36m 5s, `build-test (windows)` in 36m 19s, both
   Clippy legs, the MSRV build, and all packaging dry runs. That supplies the
