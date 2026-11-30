@@ -5,8 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT (community-of-experts design review applied; awaiting user
-approval; no implementation has started)
+Status: DRAFT (design review applied; Q1–Q3 answered "yes" on 2026-11-30;
+awaiting explicit approval of the plan; no implementation has started)
 
 Branch: `8-3-3-evaluate-cargo-subcommand-wrappers-macro-attribute`
 
@@ -74,10 +74,14 @@ so the evidence, not the prediction, decides.
   (`ortho_config/src/cargo/mod.rs:105`).
 - Preserve the documented templates and their tested examples:
   `docs/users-guide.md` §"Derive-based template" and `README.md` §"Cargo
-  subcommands". Changing either template needs explicit approval (question Q3).
-- Do not edit ADR-0004. Its decision stands on every path. Any change to it
-  goes through the amendment process in `docs/documentation-style-guide.md` and
-  requires escalation.
+  subcommands". The only permitted change is option F's structural rewrite, and
+  only when D18's adoption rule is met. The rewrite keeps every tested-example
+  identifier and every rendered usage string.
+- Do not change ADR-0004's decision. If option F is adopted (D18), mark
+  ADR-0004 through the style guide's amendment process: add an
+  `Amended by ADR-nnnn (YYYY-MM-DD)` banner to its Status section and record
+  the new derive spelling in the new ADR. Any other change to ADR-0004 requires
+  escalation.
 - Add no production dependency, and no dev-dependency to any crate.
   `ortho_config` already has `rstest`, `rstest-bdd`, `googletest`,
   `pretty_assertions`, `insta`, `trybuild`, and `proptest`
@@ -160,10 +164,14 @@ Classification is by whole file:
 
 ### Limits
 
-- Files: escalate if the final diff touches more than 15 non-ExecPlan files.
-- Code (net, at the delivery commit): escalate above 200. Expected use is
-  about 110: the diagnostic module, its unit and property tests, and one
-  trybuild pair.
+- Files: escalate if the final diff touches more than 15 non-ExecPlan files,
+  or 18 if option F is adopted (adding `README.md`, ADR-0004 and
+  `ortho_config/tests/documentation_examples/cargo_derive.rs`).
+- Code (net, at the delivery commit): escalate above 200, or 230 if option F
+  is adopted. Expected use is about 110: the diagnostic module, its unit and
+  property tests, and one trybuild pair. Option F adds at most 30 lines of
+  harness changes, and none are expected, because every usage string is
+  preserved.
 - Prototype (transient code, measured at its own commit): escalate above 650
   lines across the prototype target, or if any single file exceeds 400 lines.
   The prototype is deleted before delivery, so it does not count towards the
@@ -171,7 +179,8 @@ Classification is by whole file:
 - Configuration: escalate above 0 net lines. The prototype target is
   auto-discovered (`ortho_config` does not set `autotests = false`), so it
   needs no `[[test]]` stanza.
-- Documentation (net): escalate above 480. Expected use is about 350:
+- Documentation (net): escalate above 500, or 560 if option F is adopted.
+  Expected use is about 365 without F:
 
   | Document                          | Approximate lines |
   | --------------------------------- | ----------------- |
@@ -182,7 +191,10 @@ Classification is by whole file:
   | `docs/v0-12-0-migration-guide.md` | 25                |
   | CHANGELOG                         | 12                |
   | `docs/contents.md`                | 6                 |
-  | Roadmap                           | 12                |
+  | Roadmap (tick 8.3.3, add 8.3.5)   | 27                |
+
+  Option F adds about 60 lines, across the README and guide template prose, the
+  design §4.17 derive sketch, and the ADR-0004 banner.
 
 - `struct_attrs.rs`: escalate if it would exceed 400 lines.
 
@@ -222,10 +234,12 @@ Classification is by whole file:
 
 ### ADR number collision
 
-- **Risk:** `adr-0028-*` already exists on two open branches:
-  - `origin/11-2-1-ship-en-us-translations-for-clap-stable-error-matrix`
-    (PR #588);
-  - the `issue-717` branch (PR #753).
+- **Risk:** ADR numbers are contended:
+  - since 2026-11-30, `origin/main` holds
+    `adr-0028-reject-scalar-object-collisions-when-merging-environment-keys.md`
+    (from #780);
+  - the open drafts #588 and #753 also claim 0028, so they will renumber;
+  - other open branches may claim 0029 or later.
 - **Severity:** medium. **Likelihood:** high.
 - **Mitigation:**
   - Allocate the ADR number at EP-M2, as the next number free on
@@ -320,7 +334,10 @@ Classification is by whole file:
   - viability and documentation governance.
 
   Findings were applied as D10–D15 and the revisions below.
-- [ ] Plan approved by the user, with Q1–Q3 answered.
+- [x] (2026-11-30) The user answered Q1–Q3 "yes", recorded as D16–D18.
+  The branch was rebased onto `origin/main` at
+  `bacb1a1067089f21f4748f3493134627ab2d0132`, and moved anchors were refreshed.
+- [ ] Plan approved explicitly by the user.
 - [ ] `EP-M1`: prototype, `macro_rules!` syntax stand-in, and census evidence
   committed. All gates green.
 - [ ] `EP-M2`: decision gate scored and the ADR drafted as `Proposed`.
@@ -419,8 +436,8 @@ Classification is by whole file:
   `#[command(name = "cargo", bin_name = "cargo")]`, unpacked by an irrefutable
   `let`.
 - **Impact:** that form sets a lower floor than the 8.3.2 template's
-  struct-plus-enum spelling. It is scored as option F, and changing the
-  documented template needs approval (Q3).
+  struct-plus-enum spelling. It is scored as option F. Q3 approved adopting it,
+  subject to D18's rule.
 
 ### No downstream code uses the floated syntax
 
@@ -433,10 +450,13 @@ Classification is by whole file:
   were also read directly.
 - **Impact:** D6 is safe to ship in the next minor release.
 
-### ADR-0028 is already claimed on two open branches
+### ADR-0028 is taken on `main`
 
-- **Evidence:** listed under the ADR-number-collision risk.
-- **Impact:** the ADR number is allocated at EP-M2 (D5).
+- **Evidence:** #780 merged
+  `adr-0028-reject-scalar-object-collisions-when-merging-environment-keys.md`
+  before 2026-11-30. The drafts #588 and #753 also claim 0028.
+- **Impact:** the ADR number is allocated at EP-M2 (D5), and will be 0029 or
+  later.
 
 ## Decision log
 
@@ -576,8 +596,8 @@ ortho_config::cargo::entry_doc_metadata::<E: OrthoConfigSubcommandDocs>(installe
 ```
 
 That function is deferred, not implemented: it has one consumer, so it fails
-the "multiple tools" test as well. Whether to add a roadmap item now is
-question Q2.
+the "multiple tools" test as well. Q2 approved adding a conditional roadmap
+item now (D17).
 
 ### D10. Abstraction sweep, and where the diagnostic lives
 
@@ -667,8 +687,8 @@ E is prototyped through the same stand-in machinery and scored on every gate.
 It lies outside the roadmap's `#[ortho_config]` syntax. If that is its only
 failing gate, the ADR lists it as *deferred*, not *rejected*.
 
-F is scored too. Adopting it would change the documented templates, which needs
-approval (Q3).
+F is scored too. Q3 approved revising the documented templates to F, subject to
+the adoption rule in D18.
 
 ### D13. Rejection is reversible only by superseding the ADR, and the ADR records a revisit trigger
 
@@ -689,9 +709,9 @@ The diagnostic ships in the next minor release, 0.12.0. It gets:
   `docs/v0-12-0-migration-guide.md`;
 - a short section in that guide quoting the new error.
 
-The guide currently says "No code changes are required". That sentence is
-qualified, because the change only affects code that used a syntax which never
-worked.
+The guide's opening currently says "Most applications need no code changes" (it
+changed on `main` with #780). It gains one clause naming the rejected attribute
+keys. The change only affects code that used a syntax which never worked.
 
 ### D15. Commit plan
 
@@ -705,6 +725,74 @@ transcript, and the red and green states land in one commit. The commits are:
 | EP-M3     | Diagnostic, tests and `.stderr`                                                                      |
 | EP-M4     | (a) ADR accepted plus design §4.17; (b) guides and migration guide; (c) CHANGELOG, index and roadmap |
 | EP-M5     | Review fixes, one commit per finding cluster                                                         |
+
+### D16. Q1 answered: ship the targeted diagnostic (2026-11-30)
+
+The user approved D6 as specified: a targeted compile error for struct-level
+`cargo_subcommand` and `cargo_bin`, released in 0.12.0 with a breaking
+CHANGELOG entry and migration guidance (D14). It applies on the rejection path.
+On the acceptance path the keys become the accepted surface instead.
+
+### D17. Q2 answered: add a conditional roadmap item for the metadata helper (2026-11-30)
+
+On the rejection path, EP-M4 adds roadmap item 8.3.5 after 8.3.4:
+
+- **Title:** "Add a Cargo-entry `DocMetadata` helper when a second tool needs
+  it".
+- **Dependency:** requires 8.3.3.
+- **Start condition:** a second OrthoConfig-powered Cargo tool builds
+  wrapper `DocMetadata` by hand.
+- **Success:** `cargo-theorem`'s `command_metadata()` patch and the second
+  tool's equivalent are replaced by one generic library function. Agent context
+  still names the `cargo-<name>` → `<name>` command path.
+
+Make the edit with the `mapsplice` skill, so that numbering and `Requires`
+references stay consistent. The ADR links the new item, and its revisit trigger
+(D13) names the same condition.
+
+If EP-M2 instead takes the acceptance path, D17 is revisited with the accepted
+surface.
+
+### D18. Q3 answered: adopt option F's structure under a fixed rule (2026-11-30)
+
+**What F is.** Option F replaces the template's `Cli` struct plus
+`#[command(subcommand)]` field with a single
+`#[derive(clap::Parser)] enum Cli { Demo(DemoArgs) }`, unpacked by an
+irrefutable `let Cli::Demo(args) = …;`.
+
+**Spelling is unchanged.** F keeps `bin_name = "cargo-<name>"`, so every
+rendered usage string, every harness assertion (`cargo_derive.rs:159-225`), and
+the usage strings that ADR-0004's 2026-11-11 clarification records all stay
+valid. clap's cookbook spelling, `bin_name = "cargo"`, is scored separately as
+F2. It goes in the ADR for information only and is not adopted. Q3 authorized
+revising the template's structure; changing user-visible help output was not
+part of the question.
+
+**Adoption rule.** Adopt F in EP-M4 only if all four of these hold:
+
+1. Every parse, help and version row in the prototype's template table
+   is `Same` against the current template, including byte-equal usage.
+2. The merge pattern still works through `Cli::command().get_matches()`
+   and `subcommand_matches("demo")`.
+3. Each of the three derive fences loses at least three non-blank lines.
+   The fences are `readme-cargo-derive-subcommand`,
+   `guide-cargo-derive-subcommand` and `guide-cargo-derive-merge`.
+4. G4 holds: `name = "cargo"` and the `Demo` variant keep the injected
+   token visible.
+
+**If the rule holds:**
+
+- Rewrite the three fences and their prose. "Parsing produces `Cli { … }`"
+  in `docs/users-guide.md` and the matching README paragraph become the enum
+  form.
+- Update design §4.17's derive sketch.
+- Add the `Amended by ADR-nnnn` banner to ADR-0004. ADR-0004's decision
+  bullet ("wrap their `Args` struct in a `#[command(subcommand)]` enum
+  variant") now describes one of two equivalent spellings.
+- Keep every tested-example identifier.
+- Add no migration-guide entry: the old template remains valid clap.
+
+**If the rule fails:** record F and F2 in the ADR only.
 
 ## Outcomes & retrospective
 
@@ -775,7 +863,8 @@ The code is in `ortho_config_macros/src/derive/parse/`:
 Compile-fail cases are `.rs`/`.stderr` pairs in `ortho_config/tests/ui/`, run
 by glob from `ortho_config/tests/compile_fail.rs`. To regenerate a `.stderr`,
 run `TRYBUILD=overwrite cargo test -p ortho_config --test compile_fail`, then
-run again without `TRYBUILD` (`docs/developers-guide.md:3729-3734`).
+run again without `TRYBUILD` (`docs/developers-guide.md:3863-3868` on `main` at
+`bacb1a10`).
 
 ### Derives that accept `#[ortho_config]`
 
@@ -815,7 +904,12 @@ When the plan was drafted, they were:
 
 - theoremc: `cd2cffa13614555bb2aaf369a0714782b3e9d256`;
 - rstest-bdd: `470c20ae27ef6ed9e97d361c738666a8cad22175`;
-- this repository's `origin/main`: `de2e7ae1d0ac42dfe8adf02cd9dad944283970d3`.
+- this repository's `origin/main`: `de2e7ae1d0ac42dfe8adf02cd9dad944283970d3`
+  (the branch was rebased onto `bacb1a1067089f21f4748f3493134627ab2d0132` on
+  2026-11-30).
+
+EP-M1 re-prints these commits and records any movement before it counts
+anything.
 
 The census found the following.
 
@@ -870,9 +964,9 @@ Researched with Firecrawl on 2026-11-28:
 - `docs/adrs/adr-0004-cargo-external-subcommand-entry-point.md`;
 - `docs/users-guide.md` §"Cargo external-subcommand entry points";
 - `docs/developers-guide.md`:
-  - "Subcommand dispatch changes" (line 503);
-  - "Derive expansion ownership" (line 519);
-  - "Testing these diagnostics" (line 3707);
+  - "Subcommand dispatch changes" (line 622);
+  - "Derive expansion ownership" (line 638);
+  - "Testing these diagnostics" (line 3840);
 - `docs/documentation-style-guide.md` §ADRs (line 520 onwards);
 - `docs/v0-12-0-migration-guide.md`;
 - `docs/rust-testing-with-rstest-fixtures.md`;
@@ -907,8 +1001,8 @@ Researched with Firecrawl on 2026-11-28:
 
 ### EP-M0: approval gate (no code)
 
-Present the plan for approval, with questions Q1–Q3 answered, before EP-M1
-begins.
+Q1–Q3 were answered "yes" on 2026-11-30 (D16–D18). EP-M1 begins only after the
+user explicitly approves this plan.
 
 ### EP-M1: prototype and census (prototyping milestone)
 
@@ -1189,7 +1283,16 @@ message (D15).
   update that entry's summary to state the outcome.
 - **`docs/roadmap.md`.** Tick the four 8.3.3 sub-items and mark 8.3.3 `[x]`.
   Following the 8.3.1 pattern, add a short note that states the outcome and
-  links the ADR.
+  links the ADR. Add item 8.3.5 with the `mapsplice` skill (D17).
+- **Option F, only if D18's rule holds.** In a separate commit:
+  - rewrite the README and user's-guide derive fences and their prose to
+    the single-enum form;
+  - update design §4.17's derive sketch;
+  - add the `Amended by ADR-nnnn` banner to ADR-0004;
+  - run `make test` so the documentation harness
+    (`ortho_config/tests/documentation_examples/cargo_derive.rs`) proves the
+    rewritten fences, under their unchanged identifiers, still parse both
+    invocation forms with the same usage strings.
 - **Gates.** Run `make fmt`, then `make check-fmt` and `make markdownlint`.
   `make lint` and `make test` must pass on the final EP-M4 commit.
 - `docs/repository-layout.md` needs no change. It describes macro parsing
@@ -1203,7 +1306,7 @@ message (D15).
    findings within the plan's tolerances.
 4. Complete `Outcomes & retrospective`.
 
-### Approval questions
+### Approval questions (answered "yes" on 2026-11-30; see D16–D18)
 
 - **Q1.** Approve D6: a targeted compile error for struct-level
   `cargo_subcommand` and `cargo_bin`, released in 0.12.0 as a breaking
@@ -1514,7 +1617,8 @@ Feature: Generated Cargo subcommand wrapper
 ### Sources
 
 - `docs/roadmap.md` item 8.3.3, at `origin/main`
-  `de2e7ae1d0ac42dfe8adf02cd9dad944283970d3`. Its sub-items are:
+  `de2e7ae1d0ac42dfe8adf02cd9dad944283970d3`, unchanged at
+  `bacb1a1067089f21f4748f3493134627ab2d0132`. Its sub-items are:
   - RM-a: prototype the syntax;
   - RM-b: decide the form;
   - RM-c: reject unless there is real repetition that does not hide the
@@ -1617,3 +1721,26 @@ use the existing `rstest`, `proptest` and `anyhow`.
   Effect on remaining work: the evaluation is more expensive, because of
   candidate E, the stand-in and the near-miss property. It is also harder to
   bias. The documentation budget rises by 30 lines, for the migration guide.
+- 2026-11-30, revision 2: recorded the user's answers to Q1–Q3, all "yes".
+
+  Decisions:
+  - D16 confirms the targeted diagnostic.
+  - D17 adds conditional roadmap item 8.3.5 for a Cargo-entry `DocMetadata`
+    helper.
+  - D18 fixes the rule for adopting option F's single-enum template
+    structure. It keeps the `cargo-<name>` usage spelling, so harness
+    assertions and ADR-0004's clarification stay valid.
+  - ADR-0004 now receives an amendment banner if F is adopted.
+
+  Housekeeping:
+  - The branch was rebased onto `bacb1a10`.
+  - ADR-0028 is now on `main` (#780), so the new ADR will be 0029 or later.
+  - The developers'-guide anchors and the migration-guide wording were
+    refreshed.
+
+  Budgets:
+  - Documentation rises to 500, or 560 with F, for the roadmap item and the
+    F rewrite.
+  - Files and code gain explicit allowances for F.
+
+  The plan still awaits explicit approval before EP-M1.
