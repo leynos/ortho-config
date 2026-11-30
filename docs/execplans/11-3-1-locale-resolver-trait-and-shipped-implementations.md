@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT (design review applied; awaiting user approval)
+Status: APPROVED (implementing; stacked on PR #588 per D19)
 
 Branch: `11-3-1-locale-resolver-trait-and-shipped-implementations`
 
@@ -52,8 +52,10 @@ This plan does not build a localizer from the chosen locale. That is
 
 ## Approval requested
 
-Implementation must not begin until the user approves this plan and the
-following items. Each names the decision that explains it.
+Approved on 2026-11-30. Items A1 to A9 are accepted as written. Item A10 is
+accepted for its export shape; its open sub-choice (wait for #588 or stack on
+its head) is resolved by D19 in favour of stacking. Each item names the
+decision that explains it.
 
 - A1 (D1). The new types live in `ortho_config`, not in `ortho_l10n`.
 - A2 (D4). `EnvLocaleResolver` corrects the example's POSIX rules rather than
@@ -189,7 +191,8 @@ When a limit is reached, stop, record options in `Decision log`, and ask.
 - [x] (2026-11-24 20:50Z) Three-seat community-of-experts review applied.
 - [x] (2026-11-30) Shared localizer and public export edits aligned with open
   #588 at `7b3da836` (D16 to D18).
-- [ ] Plan approved by the user.
+- [x] (2026-11-30) Plan approved by the user, with A1 to A9 accepted as
+  written and A10 resolved by D19.
 - [ ] `EP-M1` trait, `FixedLocaleResolver`, and `ConfigLocaleResolver`.
 - [ ] `EP-M2` `EnvLocaleResolver` and POSIX interpretation.
 - [ ] `EP-M3` the example's end-to-end route.
@@ -422,6 +425,15 @@ Unless stated otherwise, each decision was made by the planner on 2026-11-24.
 
   Rationale: each placement is also where a reader would look, and none adjoins
   a #588 hunk, so the order of the two merges does not matter for these files.
+- D19. Decision (2026-11-30, approval): resolve A10's open sub-choice by
+  stacking this branch on #588's head `7b3da836`, with the PR based on
+  `11-2-1-ship-en-us-translations-for-clap-stable-error-matrix`, rather than
+  waiting for #588 to merge. Rationale: at approval #588 was `OPEN`,
+  `CHANGES_REQUESTED`, and `DIRTY` against `main`, so waiting had no bounded
+  end, while stacking lets implementation proceed and the diff narrows to this
+  plan's own changes once #588 merges and this branch is rebased onto `main`
+  and retargeted. Consequence: this plan does not make `localizer` public
+  itself (D17); the both-paths test depends on #588's `pub mod localizer;`.
 
 ## Outcomes & retrospective
 
