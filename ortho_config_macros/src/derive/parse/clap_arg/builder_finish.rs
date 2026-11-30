@@ -7,9 +7,9 @@
 use syn::Type;
 
 use super::super::ClapRenameAll;
-use super::super::resolvers::{self, RepetitionFlags};
+use super::super::resolvers::{self, NameChoice, RepetitionFlags, ShortChoice};
 use super::super::value_syntax::{ValueRange, is_bare_bool, is_vec_field};
-use super::{ClapArgBuilder, ClapArgDecl, ClapPositionalDecl};
+use super::{ClapArgBuilder, ClapArgDecl, ClapPositionalDecl, Spelling};
 use crate::derive::parse::clap_attrs::{clap_arg_id, clap_field_name};
 
 impl ClapArgBuilder {
@@ -26,9 +26,11 @@ impl ClapArgBuilder {
             clap_arg_id(field)?
         };
         let raw_field = clap_field_name(field)?;
+        let long_choice = readable_choice::<NameChoice>(&self.long);
+        let short_choice = readable_choice::<ShortChoice>(&self.short);
         let (long, short) = resolvers::spellings(resolvers::SpellingInputs {
-            long: self.long.as_ref(),
-            short: self.short.as_ref(),
+            long: long_choice.as_ref(),
+            short: short_choice.as_ref(),
             explicit_id: explicit_id.as_deref(),
             raw_field: &raw_field,
             rename_all,
@@ -39,7 +41,7 @@ impl ClapArgBuilder {
             &raw_field,
         );
         let is_positional =
-            long.is_none() && short.is_none() && !self.named_declared && !self.unknown_shape;
+            matches!(self.long, Spelling::Absent) && matches!(self.short, Spelling::Absent);
         let is_vec = is_vec_field(&field.ty);
         let num_args = self.num_args;
         let takes_value = self.resolve_takes_value(is_positional, &field.ty);
@@ -76,7 +78,8 @@ impl ClapArgBuilder {
             is_skipped: self.skipped,
             is_unreadable: self.unparsed || id_unreadable,
             has_explicit_index: self.index.is_some() || self.index_declared,
-            suppresses_indices: self.unknown_shape,
+            suppresses_indices: matches!(self.long, Spelling::Unknown)
+                || matches!(self.short, Spelling::Unknown),
         })
     }
 
@@ -107,5 +110,53 @@ impl ClapArgBuilder {
             return value;
         }
         !is_bare_bool(ty)
+    }
+}
+
+/// A spelling choice the resolver consumes.
+trait SpellingChoice: Sized {
+    /// The literal a spelled key is read as.
+    type Literal: Clone;
+
+    /// The choice a bare key records.
+    fn derived() -> Self;
+
+    /// The choice an explicit literal records.
+    fn explicit(literal: Self::Literal) -> Self;
+}
+
+impl SpellingChoice for NameChoice {
+    type Literal = String;
+
+    fn derived() -> Self {
+        Self::Derived
+    }
+
+    fn explicit(literal: String) -> Self {
+        Self::Explicit(literal)
+    }
+}
+
+impl SpellingChoice for ShortChoice {
+    type Literal = char;
+
+    fn derived() -> Self {
+        Self::Derived
+    }
+
+    fn explicit(literal: char) -> Self {
+        Self::Explicit(literal)
+    }
+}
+
+/// Returns the readable choice when the final key names the argument.
+///
+/// A reset, an unreadable wrapper, and an unknown expression assign no
+/// readable spelling; the declaration's other flags record why.
+fn readable_choice<C: SpellingChoice>(spelling: &Spelling<C::Literal>) -> Option<C> {
+    match spelling {
+        Spelling::Derived => Some(C::derived()),
+        Spelling::Explicit(literal) => Some(C::explicit(literal.clone())),
+        Spelling::Absent | Spelling::NamedUnreadable | Spelling::Unknown => None,
     }
 }

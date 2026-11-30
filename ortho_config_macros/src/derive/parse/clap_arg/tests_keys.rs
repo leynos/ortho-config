@@ -55,7 +55,7 @@ fn some_spellings_are_read_from_the_wrapper() {
 }
 
 #[test]
-fn a_spelling_path_is_named_but_unreadable() {
+fn a_spelling_path_leaves_the_shape_unknown() {
     let decl = declaration(&quote::quote! {
         #[arg(long = FLAG_NAME)]
         check: Option<String>
@@ -66,11 +66,11 @@ fn a_spelling_path_is_named_but_unreadable() {
     );
     assert!(
         decl.positional.is_none(),
-        "a path spelling still names a flag"
+        "an unknown spelling is not documented as an operand"
     );
     assert!(
-        !decl.suppresses_indices,
-        "a path is a named spelling, not an unknown shape"
+        decl.suppresses_indices,
+        "a path may be a reset, so later indices cannot be assigned safely"
     );
 }
 
@@ -83,6 +83,58 @@ fn an_unknown_spelling_suppresses_later_indices() {
     assert!(
         decl.suppresses_indices,
         "an expression whose shape is unknown must suppress later indices"
+    );
+}
+
+#[test]
+fn a_later_key_replaces_an_earlier_spelling_state() {
+    let reset = declaration(&quote::quote! {
+        #[arg(long, long(None))]
+        input: String
+    });
+    assert!(
+        reset.long.is_none() && reset.positional.is_some(),
+        "a reset after a bare long restores the operand"
+    );
+
+    let reset_unknown = declaration(&quote::quote! {
+        #[arg(long = FLAG_NAME, long = None)]
+        input: String
+    });
+    assert!(
+        !reset_unknown.suppresses_indices && reset_unknown.positional.is_some(),
+        "a later reset clears an earlier unknown spelling"
+    );
+
+    let remaining = declaration(&quote::quote! {
+        #[arg(long, short, short(None))]
+        input: String
+    });
+    assert_eq!(
+        remaining.long.as_deref(),
+        Some("input"),
+        "resetting short leaves the long spelling in place"
+    );
+    assert!(
+        remaining.positional.is_none(),
+        "a remaining long spelling keeps the argument named"
+    );
+}
+
+#[test]
+fn a_later_spelling_replaces_an_earlier_reset() {
+    let decl = declaration(&quote::quote! {
+        #[arg(long(None), long)]
+        input: String
+    });
+    assert_eq!(
+        decl.long.as_deref(),
+        Some("input"),
+        "a later bare long names the argument again"
+    );
+    assert!(
+        decl.positional.is_none(),
+        "a named argument is not an operand"
     );
 }
 

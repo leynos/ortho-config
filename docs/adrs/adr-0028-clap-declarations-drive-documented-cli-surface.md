@@ -209,8 +209,11 @@ additive.
   clap parses them positionally. Declaring any one argument, a flattened
   container, a subcommand selector, or an explicit `#[arg(skip)]` makes the
   surface readable, although an implicit index after a flattened container
-  stays suppressed because the child's operand count is unknown. The standalone
-  derive in roadmap 12.3.1 removes the ambiguity.
+  stays suppressed because the child's operand count is unknown. An implicit
+  index after a `long`/`short` spelling the derive cannot resolve is suppressed
+  too, because clap accepts `Option<&str>`/`Option<char>` there and the
+  expression may be a `None` reset that turns the field into an operand. The
+  standalone derive in roadmap 12.3.1 removes the ambiguity.
 - A bare `bool` field without a declaration is left on the generated surface:
   clap derives a value-less switch for it and rejects a positional switch, so
   the struct cannot be a valid clap command.
@@ -222,7 +225,9 @@ additive.
   12.3.1 covers the expansion.
 - A clap key whose value is a non-literal expression is not modelled. That
   field is documented without CLI metadata rather than with a synthesized flag
-  that clap would reject.
+  that clap would reject. For `long` and `short`, an unreadable expression also
+  suppresses later implicit indices: only a `Some(...)` wrapper proves the
+  argument is named, and a bare path may be the `None` reset.
 - The `about_id` uses the declared base only when no parent path is supplied.
   A caller that mounts the struct somewhere else receives the mounted path,
   matching `LocalizeCmd` rather than the standalone constant.

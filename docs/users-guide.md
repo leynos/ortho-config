@@ -2284,13 +2284,15 @@ struct that carries any clap helper attribute — a struct-level
 subcommand selector — is a clap command throughout. Every field without its own
 declaration is documented as the positional operand clap derives for it, in
 declaration order, except that an implicit index after a flattened container is
-suppressed because the child's operand count is unknown. A struct with no clap
-declaration at all keeps the long and short flags generated for the OrthoConfig
-parser, because `load_from_iter` parses that surface. A bare `bool` without a
-declaration cannot be a positional switch, so such a struct is invalid for clap
-and keeps the generated flag. A configuration root that also declares clap
-arguments has two parsers: the metadata describes the declared clap command
-line, while `load_from_iter` continues to accept the generated flag form.
+suppressed because the child's operand count is unknown, and one after a
+`long`/`short` spelling the derive cannot resolve is suppressed because the
+expression may be clap's `None` reset. A struct with no clap declaration at all
+keeps the long and short flags generated for the OrthoConfig parser, because
+`load_from_iter` parses that surface. A bare `bool` without a declaration
+cannot be a positional switch, so such a struct is invalid for clap and keeps
+the generated flag. A configuration root that also declares clap arguments has
+two parsers: the metadata describes the declared clap command line, while
+`load_from_iter` continues to accept the generated flag form.
 
 Subcommand metadata is scoped to the names the subcommand merge reads. A field
 documented through `OrthoConfigSubcommandDocs`, or through a mounted command

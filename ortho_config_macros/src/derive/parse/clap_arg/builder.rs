@@ -18,7 +18,6 @@ mod finish;
 
 #[path = "builder_keys.rs"]
 mod keys;
-use super::resolvers::{NameChoice, ShortChoice};
 use super::value_syntax::{
     ValueRange, action_name, argument, is_default_value_key, parse_bool, parse_lit_str,
     parse_usize, parse_value_range,
@@ -34,20 +33,16 @@ use super::{ClapArgDecl, ClapPositionalDecl};
 pub(super) struct ClapArgBuilder {
     /// Whether any clap argument attribute was present.
     seen: bool,
-    /// Long spelling choice, if `long` was declared.
-    long: Option<NameChoice>,
-    /// Short spelling choice, if `short` was declared.
-    short: Option<ShortChoice>,
+    /// Final state of the `long` spelling key.
+    long: Spelling<String>,
+    /// Final state of the `short` spelling key.
+    short: Spelling<char>,
     /// Explicit value placeholder.
     value_name: Option<String>,
     /// Explicit positional index, when its value is readable.
     index: Option<u16>,
     /// Whether an `index` key was declared, readable or not.
     index_declared: bool,
-    /// Whether a `long` or `short` key was declared, readable or not.
-    named_declared: bool,
-    /// Whether a `long` or `short` expression leaves the shape unknown.
-    unknown_shape: bool,
     /// Explicit value-count range.
     num_args: Option<ValueRange>,
     /// Whether a clap default value was declared.
@@ -80,13 +75,25 @@ pub(super) struct ClapArgBuilder {
     unparsed: bool,
 }
 
-/// A readable `long` or `short` spelling declaration.
-#[derive(Debug)]
+/// The state the last `long` or `short` key left behind.
+///
+/// clap applies these keys in source order and both accept a resettable value,
+/// so a later key replaces an earlier one and may clear the spelling again.
+/// Only a final [`Spelling::Absent`] state makes the argument positional.
+#[derive(Debug, Default)]
 enum Spelling<T> {
+    /// No key was declared, or the last key reset the spelling.
+    #[default]
+    Absent,
     /// A bare key: clap derives the spelling from the field name.
     Derived,
     /// An explicit literal spelling.
     Explicit(T),
+    /// A `Some(...)` wrapper proves the argument is named, but its literal
+    /// value cannot be read.
+    NamedUnreadable,
+    /// A path or other expression may be a reset, so the shape is unknown.
+    Unknown,
 }
 
 /// One clap argument key and the setter that records it.
@@ -199,35 +206,34 @@ impl ClapArgBuilder {
         Ok(true)
     }
 
-    /// Classifies a `long`/`short` expression and records what both spellings
-    /// share.
+    /// Classifies a `long`/`short` expression into the state the key leaves.
     ///
-    /// A bare key derives the spelling from the field name. `= None` resets
-    /// it, so the caller assigns none. A `Some(...)` spelling or a bare path
-    /// still names the argument even when its literal value cannot be read;
-    /// any other expression also leaves the argument's shape unknown, and
-    /// later implicit indices are suppressed rather than guessed.
+    /// A bare key derives the spelling from the field name, and `= None`
+    /// resets it. A readable literal is explicit. A `Some(...)` wrapper proves
+    /// the argument is named even when its literal cannot be read. Any other
+    /// expression — including a bare path — may be a reset, because clap
+    /// accepts `Option<&str>`/`Option<char>` for these keys, so its effect is
+    /// unknown and later implicit indices are suppressed rather than guessed.
     fn classify_spelling<T>(
         &mut self,
         meta: &ParseNestedMeta,
         spelled: impl Fn(&Expr) -> Option<T>,
-    ) -> syn::Result<Option<Spelling<T>>> {
+    ) -> syn::Result<Spelling<T>> {
         let Some(expr) = argument(meta)? else {
-            self.named_declared = true;
-            return Ok(Some(Spelling::Derived));
+            return Ok(Spelling::Derived);
         };
         if is_none_reset(&expr) {
-            return Ok(None);
+            return Ok(Spelling::Absent);
         }
-        self.named_declared = true;
         if let Some(value) = spelled(&expr) {
-            return Ok(Some(Spelling::Explicit(value)));
+            return Ok(Spelling::Explicit(value));
         }
         self.unparsed = true;
-        if !(some_inner(&expr).is_some() || matches!(expr, Expr::Path(_))) {
-            self.unknown_shape = true;
+        if some_inner(&expr).is_some() {
+            Ok(Spelling::NamedUnreadable)
+        } else {
+            Ok(Spelling::Unknown)
         }
-        Ok(None)
     }
 
     /// Records the `long` key and its optional literal spelling.
@@ -235,23 +241,13 @@ impl ClapArgBuilder {
     /// `long = None` resets the spelling, so the argument is positional again
     /// unless `short` names it.
     fn set_long(&mut self, meta: &ParseNestedMeta) -> syn::Result<()> {
-        self.long = self
-            .classify_spelling(meta, spelled_str)?
-            .map(|spelling| match spelling {
-                Spelling::Derived => NameChoice::Derived,
-                Spelling::Explicit(value) => NameChoice::Explicit(value),
-            });
+        self.long = self.classify_spelling(meta, spelled_str)?;
         Ok(())
     }
 
     /// Records the `short` key and its optional literal character.
     fn set_short(&mut self, meta: &ParseNestedMeta) -> syn::Result<()> {
-        self.short = self
-            .classify_spelling(meta, spelled_char)?
-            .map(|spelling| match spelling {
-                Spelling::Derived => ShortChoice::Derived,
-                Spelling::Explicit(character) => ShortChoice::Explicit(character),
-            });
+        self.short = self.classify_spelling(meta, spelled_char)?;
         Ok(())
     }
 

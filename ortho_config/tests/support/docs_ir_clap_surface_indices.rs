@@ -5,8 +5,8 @@ use ortho_config::docs::OrthoConfigDocs;
 
 use super::fixtures::{
     ContainerDeclaredArgs, FlattenedOperandArgs, GlobalArgs, PartlyDeclaredArgs, PlainConfig,
-    RawIndexArgs, RawSpellingArgs, SelectorOnlyArgs, UnreadableArgs, UnreadableOperandArgs,
-    UnreadableOptionArgs,
+    RawIndexArgs, RawSpellingArgs, ResetLongArgs, ResetShortArgs, ResettablePathArgs,
+    SelectorOnlyArgs, UnreadableArgs, UnreadableOperandArgs, UnreadableOptionArgs,
 };
 use super::helpers::{clap_positional_index, ensure_positional, field};
 
@@ -116,21 +116,74 @@ fn ensure_unreadable_declaration_keeps_clap_index<C: OrthoConfigDocs + clap::Com
 }
 
 #[test]
-fn unreadable_spellings_and_indices_keep_claps_implicit_indices() -> Result<()> {
-    ensure_unreadable_declaration_keeps_clap_index::<RawSpellingArgs>(UnreadableIndexCase {
-        fixture: "RawSpellingArgs",
-        unreadable: "check",
-        operand: "input",
-        index: 1,
-        clap_reason: "a named option should not consume a positional index",
-    })?;
+fn unreadable_index_and_spelling_shapes_keep_claps_indices_truthful() -> Result<()> {
     ensure_unreadable_declaration_keeps_clap_index::<RawIndexArgs>(UnreadableIndexCase {
         fixture: "RawIndexArgs",
         unreadable: "first",
         operand: "second",
         index: 1,
         clap_reason: "clap does not advance its counter for an indexed operand",
-    })
+    })?;
+
+    // A path spelling may be `Some(value)` or a `None` reset, so the derive
+    // cannot know whether the field occupies a positional index. It publishes
+    // no metadata for either operand rather than guessing the later index.
+    let metadata = RawSpellingArgs::get_doc_metadata();
+    ensure!(
+        field(&metadata, "check")?.cli.is_none(),
+        "an unreadable spelling publishes no CLI metadata"
+    );
+    ensure!(
+        field(&metadata, "input")?.cli.is_none(),
+        "an implicit index after a possibly resettable spelling is a guess"
+    );
+    ensure!(
+        clap_positional_index::<RawSpellingArgs>("input") == Some(1),
+        "clap still numbers the later operand at its implicit index"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_reset_spelling_restores_the_operand_and_its_index() -> Result<()> {
+    let long_metadata = ResetLongArgs::get_doc_metadata();
+    ensure_positional(field(&long_metadata, "first")?, 1, "FIRST")?;
+    ensure_positional(field(&long_metadata, "second")?, 2, "SECOND")?;
+    ensure!(
+        clap_positional_index::<ResetLongArgs>("first") == Some(1)
+            && clap_positional_index::<ResetLongArgs>("second") == Some(2),
+        "clap should number the reset operand at 1 and its sibling at 2"
+    );
+
+    let short_metadata = ResetShortArgs::get_doc_metadata();
+    ensure_positional(field(&short_metadata, "first")?, 1, "FIRST")?;
+    ensure_positional(field(&short_metadata, "second")?, 2, "SECOND")?;
+    ensure!(
+        clap_positional_index::<ResetShortArgs>("first") == Some(1)
+            && clap_positional_index::<ResetShortArgs>("second") == Some(2),
+        "clap should number the reset short operand at 1 and its sibling at 2"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_unreadable_path_spelling_publishes_no_index() -> Result<()> {
+    let metadata = ResettablePathArgs::get_doc_metadata();
+
+    ensure!(
+        field(&metadata, "first")?.cli.is_none(),
+        "a path spelling publishes no CLI metadata"
+    );
+    ensure!(
+        field(&metadata, "second")?.cli.is_none(),
+        "a later implicit index after a possibly resettable path is a guess"
+    );
+    ensure!(
+        clap_positional_index::<ResettablePathArgs>("first") == Some(1)
+            && clap_positional_index::<ResettablePathArgs>("second") == Some(2),
+        "clap treats a `None` path as a reset and numbers both operands"
+    );
+    Ok(())
 }
 
 #[test]

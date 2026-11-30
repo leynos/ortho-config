@@ -703,9 +703,10 @@ Deterministic IDs when omitted:
   surface the OrthoConfig loader itself parses. In a struct carrying any clap
   helper, a field without its own declaration is documented as the positional
   operand clap derives, except that an implicit index after a flattened
-  container is suppressed. A configuration root that carries a clap helper
-  documents the clap command line while `OrthoConfig::load_from_iter` keeps the
-  generated flag form.
+  container is suppressed, and so is one after a `long`/`short` spelling the
+  derive cannot resolve, because the expression may be a `None` reset. A
+  configuration root that carries a clap helper documents the clap command line
+  while `OrthoConfig::load_from_iter` keeps the generated flag form.
 - Subcommand metadata uses the names the subcommand merge reads:
   `<PREFIX>_CMDS_<NAME>_` for environment variables and `cmds.<name>` for file
   keys. `<NAME>` is the payload's clap command name when it implements

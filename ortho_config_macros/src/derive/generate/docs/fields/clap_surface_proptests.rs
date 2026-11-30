@@ -28,6 +28,8 @@ enum Kind {
     BareBool,
     /// A positional whose value name cannot be read.
     Unreadable,
+    /// A spelling whose path may be a `None` reset.
+    PathSpelling,
     /// A field with no clap declaration.
     Undeclared,
 }
@@ -43,6 +45,7 @@ impl Kind {
                 | Self::Flattened
                 | Self::Selector
                 | Self::Unreadable
+                | Self::PathSpelling
         )
     }
 }
@@ -56,6 +59,7 @@ fn kind() -> impl Strategy<Value = Kind> {
         Just(Kind::Selector),
         Just(Kind::BareBool),
         Just(Kind::Unreadable),
+        Just(Kind::PathSpelling),
         Just(Kind::Undeclared),
     ]
 }
@@ -92,6 +96,10 @@ fn tokens(kinds: &[Kind]) -> proc_macro2::TokenStream {
             Kind::BareBool => quote! { #name: bool },
             Kind::Unreadable => quote! {
                 #[arg(value_name = CONST_NAME)]
+                #name: String
+            },
+            Kind::PathSpelling => quote! {
+                #[arg(long = PATH_NAME)]
                 #name: String
             },
             Kind::Undeclared => quote! { #name: String },
@@ -165,7 +173,7 @@ proptest! {
                         counter += 1;
                     }
                 }
-                Kind::Flattened => {
+                Kind::Flattened | Kind::PathSpelling => {
                     indices_unknown = true;
                     prop_assert!(!resolved.contains_key(&name));
                 }

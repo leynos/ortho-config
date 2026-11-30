@@ -184,6 +184,45 @@ pub(super) struct RawIndexArgs {
     second: String,
 }
 
+/// The long path a constant expression may reset with `None`.
+pub(super) const NO_LONG: Option<&str> = None;
+
+/// Arguments whose long spelling is reset after a bare declaration.
+#[derive(Debug, Clone, Default, Parser, Serialize, Deserialize, OrthoConfig)]
+#[ortho_config(prefix = "SPLITTERS")]
+pub(super) struct ResetLongArgs {
+    /// Operand restored by the later reset.
+    #[arg(long, long(None))]
+    first: String,
+    /// Operand that follows it.
+    #[arg(value_name = "SECOND")]
+    second: String,
+}
+
+/// Arguments whose short spelling is reset after a bare declaration.
+#[derive(Debug, Clone, Default, Parser, Serialize, Deserialize, OrthoConfig)]
+#[ortho_config(prefix = "SPLITTERS")]
+pub(super) struct ResetShortArgs {
+    /// Operand restored by the later reset.
+    #[arg(short, short(None))]
+    first: String,
+    /// Operand that follows it.
+    #[arg(value_name = "SECOND")]
+    second: String,
+}
+
+/// Arguments whose long spelling is a path that may be a `None` reset.
+#[derive(Debug, Clone, Default, Parser, Serialize, Deserialize, OrthoConfig)]
+#[ortho_config(prefix = "SPLITTERS")]
+pub(super) struct ResettablePathArgs {
+    /// Operand clap restores because the path reads as `None`.
+    #[arg(long(NO_LONG), value_name = "FIRST")]
+    first: String,
+    /// Operand that follows it.
+    #[arg(value_name = "SECOND")]
+    second: String,
+}
+
 /// A flattened child that owns an operand.
 #[derive(Debug, Clone, Default, Args, Serialize, Deserialize)]
 pub(super) struct SharedOperandArgs {
