@@ -5,8 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT (community-of-experts design review applied; awaiting user
-approval of the plan and of decisions A1–A5)
+Status: DRAFT (design review applied; refreshed against `main` at `bacb1a10`;
+awaiting user approval of the plan and of decisions A1–A5)
 
 Branch: `7-2-4-json-mode-stream-contract`
 
@@ -96,22 +96,41 @@ the §6.2 "JSON mode must be stricter than mostly JSON" contract in
 
 The design review surfaced five choices that change what is built. Each has a
 recommendation; approving the plan approves the recommendation unless the user
-says otherwise.
+says otherwise. `ADR-JM` names the new JSON-mode ADR until its number is
+allocated (`D12`).
 
 - A1. Strict JSON-mode stderr. The design's vocabulary offers only
   `one_json_diagnostic` and `jsonl_diagnostics`, so in JSON mode stderr may
-  carry only JSON diagnostics. `cargo-orthohelp` today passes Cargo's stderr
-  straight through (`cargo-orthohelp/src/bridge_build_process.rs:62`,
-  `Stdio::inherit()`) and prints a human summary on stderr, so it could not
-  truthfully declare either token. Recommendation: keep the design's strict
-  vocabulary, and add a roadmap 8.1.1 sub-bullet requiring `cargo-orthohelp` to
-  capture Cargo and bridge child output in JSON mode and verify its real
-  streams against its declared contract. Alternative: add a third stderr token
-  such as `text_diagnostics` (amends design §6.2; more tokens, weaker promise).
+  carry only JSON diagnostics. Recommendation: keep the design's strict
+  vocabulary. Alternative: add a third stderr token such as `text_diagnostics`
+  (amends design §6.2; more tokens, weaker promise).
+
+  Consequence for `cargo-orthohelp` if the owner keeps JSON-only stderr: it
+  cannot declare either stderr token until roadmap 8.1.1 captures the inherited
+  Cargo and bridge output and routes every other stderr writer. At `bacb1a10`
+  five writers reach its stderr outside a JSON document: Cargo's own stderr
+  during the bridge build is inherited
+  (`cargo-orthohelp/src/bridge_build_process.rs:62`, `spawn_cargo`,
+  `Stdio::inherit()`); retained Cargo diagnostics are forwarded
+  (`bridge_build_diagnostics.rs:11`, `forward_cargo_diagnostics`); the bridge
+  executable's captured stdout and stderr are folded into
+  `OrthohelpError::BridgeExecutionFailure` and printed as human error text
+  (`bridge_execution.rs`, `failed_execution`); the `tracing` subscriber writes
+  to stderr and, with `RUST_LOG` unset, still admits error-level events
+  (`main.rs`, `init_tracing`, `EnvFilter::from_default_env()`); and the policy
+  check prints a human summary (`policy/check/mod.rs:141`). Clap usage errors
+  are outside the contract under `D13`. This item therefore adds no `json_mode`
+  declaration to `cargo-orthohelp` itself. EP-M3 adds an 8.1.1 sub-bullet
+  requiring 8.1.1 to capture or route all five writers in JSON mode (wrapping
+  them in the JSON diagnostic or a `log` file reference) and to verify its real
+  streams against the contract it then declares, and narrows 8.1.1's existing
+  "Keep human diagnostics on stderr" bullet to human mode. If the owner chooses
+  the alternative, EP-M3 records that token in design §6.2 and 8.1.1 may keep
+  human text on stderr in JSON mode.
 - A2. An agreed artefact reference. The roadmap requires child output to
   reach a consumer only "via an agreed artefact path", and `artifact_path`
   needs a path an agent can find without application-specific knowledge.
-  Recommendation: ADR-0026 fixes one minimal reference shape — a top-level
+  Recommendation: ADR-JM fixes one minimal reference shape — a top-level
   `files` member holding an array of `{"path": …, "role": …}` objects, where
   `path` is a UTF-8 string (absolute, or relative to the invocation's working
   directory) and `role` is `result`, `log`, or another application-defined
@@ -128,7 +147,7 @@ says otherwise.
   `failure_stderr`, yet `success_stdout` also governs stdout on failure and
   `failure_stderr` also governs stderr on success. Recommendation: keep the
   published wire names (the roadmap bullets use the same words), publish an
-  outcome-by-member table in ADR-0026, and name the Rust types after the concept
+  outcome-by-member table in ADR-JM, and name the Rust types after the concept
   (`StdoutFraming`, `StderrFraming`). Alternative: rename the wire members to
   `stdout_framing` and `stderr_framing` before anything ships and amend design
   §6.2.
@@ -137,9 +156,9 @@ says otherwise.
   `stdout = "none"`. Review showed both comparisons depend on unstated bindings
   (ADR-0016 says machine output "need not be JSON"; ADR-0023's `stdout` purpose
   is mode-independent), so they would infer. Recommendation: drop both
-  conditions now and record, as an outstanding decision in ADR-0026, that a
-  later item may bind `--json` to a renderer role and to `stdout` purpose
-  before such checks are added.
+  conditions now and record, as an outstanding decision in ADR-JM, that a later
+  item may bind `--json` to a renderer role and to `stdout` purpose before such
+  checks are added.
 
 ## Constraints
 
@@ -151,13 +170,20 @@ says otherwise.
   default, locale, or parent command. A child never inherits its parent's
   `json_mode` record. Consistency conditions compare only explicit declarations
   whose meanings already bind them to the same mode.
-- Preserve schema ownership (ADR-0003): `ortho_config::docs` owns the strict
-  IR; `ortho_config::agent_context` owns the tolerant wire;
-  `cargo-orthohelp/src/schema` owns the IR mirror; the bridge mapping in
-  `cargo-orthohelp/src/agent_context/` is the only code that crosses from
-  mirror to wire. No schema module imports another.
-- Keep `ORTHO_DOCS_IR_VERSION` at `"2.0"` (`ortho_config/src/docs/mod.rs:21`
-  and `cargo-orthohelp/src/schema/mod.rs:36`),
+- Preserve schema ownership (ADR-0003 and its 2026-11-23 addendum):
+  `ortho_config::docs` owns the strict IR; `ortho_config::agent_context` owns
+  the tolerant wire; `cargo_orthohelp::schema` re-exports the owner's IR types
+  rather than mirroring them, so the new IR types are added to its `pub use`
+  list and are never redefined; the bridge mapping in
+  `cargo-orthohelp/src/agent_context/` is the only code that crosses from IR to
+  wire.
+- Preserve the disclosure boundary (ADR-0026, profile field redaction):
+  `bridge_ir_to_agent_context` projects every document through
+  `DocMetadata::redacted_for_output()` before mapping, and returns
+  `OrthoResult<AgentContext>`. That projection touches field values only; the
+  `output` block, including `json_mode`, must pass through it unchanged.
+- Keep `ORTHO_DOCS_IR_VERSION` at `"2.0"` (`ortho_config/src/docs/mod.rs:24`,
+  re-exported by `cargo_orthohelp::schema`),
   `ORTHO_AGENT_CONTEXT_SCHEMA_VERSION` at `"1"`, and
   `ORTHO_POLICY_REPORT_SCHEMA_VERSION` at `"1"`. The addition is optional and
   additive.
@@ -175,7 +201,7 @@ says otherwise.
   mappings or diagnostic class/code consistency lints (roadmap 7.2.5), or a
   runtime checker that inspects real process output. This item models and lints
   declarations; a declaration is not a certificate.
-- A token's meaning, once published in ADR-0026, never changes. A different
+- A token's meaning, once published in ADR-JM, never changes. A different
   meaning requires a new token.
 - Protocol tokens are ASCII, snake case, and never localized. The wire token
   `artifact_path` keeps the design's American spelling; prose uses "artefact".
@@ -198,8 +224,10 @@ says otherwise.
   carries a diagnostic message; no `.expect()` outside tests; lint suppressions
   only as item-scoped `#[expect(…, reason = "…")]` as a last resort;
   `excessive-nesting-threshold = 4`, `too-many-arguments-threshold = 4`,
-  `too-many-lines-threshold = 70`, and denied `integer_division` and
-  `indexing_slicing`; en-GB-oxendict spelling in prose and comments.
+  `too-many-lines-threshold = 70`, denied `integer_division` and
+  `indexing_slicing`, and Whitaker's `macro_aware_cognitive_complexity` at 9
+  (`dylint.toml`, which replaced Clippy's `cognitive_complexity` in #737);
+  en-GB-oxendict spelling in prose and comments.
 - Tests inject the environment; no new process-wide environment mutation, no
   `serial_test`, no isolated `CARGO_HOME`, no new test binary that spawns
   nested Cargo (see `D16`).
@@ -217,7 +245,7 @@ conflict in `Decision log`, set the status to `BLOCKED`, and escalate.
 ## Tolerances (exception triggers)
 
 Comparison base: the merge base with `origin/main` (currently
-`6ec295f4730003a74b131a40526ea47548d3f1db`). Count net lines (additions minus
+`bacb1a1067089f21f4748f3493134627ab2d0132`). Count net lines (additions minus
 deletions) per file with:
 
 ```sh
@@ -297,7 +325,7 @@ another.
   (A5).
 - Risk: `artifact_path` overlaps 7.2.3's `stdout = "path"`. Severity: low.
   Likelihood: medium. Mitigation: `D3` makes `artifact_path` stream framing and
-  leaves `stdout` as semantic purpose; ADR-0026 publishes an informative
+  leaves `stdout` as semantic purpose; ADR-JM publishes an informative
   purpose-by-framing table (no lint).
 - Risk: adoption ratchet. `check_output`'s remedy text tells authors to add
   `supports_json = true`; once 7.2.8 composes the new rule, that edit produces
@@ -320,9 +348,11 @@ another.
 - Risk: near-cap files. `cargo-orthohelp/src/policy/rules/output_tests.rs`
   (385 lines), `ortho_config/tests/docs_ir_output.rs` (376),
   `ortho_config/src/agent_context/tests.rs` (371),
-  `cargo-orthohelp/src/schema/tests/mod.rs` (352),
-  `tests/fixtures/orthohelp_fixture/src/lib.rs` (348),
-  `ortho_config/src/agent_context/mod.rs` (345), and
+  `cargo-orthohelp/src/schema/tests/mod.rs` (395),
+  `tests/fixtures/orthohelp_fixture/src/lib.rs` (351),
+  `ortho_config/src/agent_context/mod.rs` (347),
+  `cargo-orthohelp/src/agent_context/mod.rs` (399, do not touch: the mapping
+  call stays inside `map_output`), and
   `cargo-orthohelp/tests/rstest_bdd_support/behaviour/steps_agent_context.rs`
   (394, do not touch). Severity: low. Likelihood: high. Mitigation: new types
   and tests go in new sibling modules named in `Plan of work`; near-cap roots
@@ -331,7 +361,7 @@ another.
 - Risk: documentation fences are executable contracts. Every tested fence in
   `docs/users-guide.md` and `docs/cargo-orthohelp-api-guide.md` carries a
   `<!-- tested-example: id -->` marker whose ID appears in four inventories
-  (`ortho_config/tests/documentation_examples_tests.rs` lines 18 and 230,
+  (the two lists in `ortho_config/tests/documentation_examples_tests.rs`,
   `STANDARD_RUST_EXAMPLES` in
   `ortho_config/tests/documentation_examples_rust_tests.rs`, and the expected
   stdout in `ortho_config/tests/documentation_examples/simple_runs.rs`).
@@ -379,6 +409,11 @@ another.
   with conditions".
 - [x] (2026-11-23 14:00Z) Review findings applied (see `Decision log` and the
   revision note); approval decisions A1–A5 stated.
+- [x] (2026-11-30 10:30Z) Branch rebased onto `main` at `bacb1a10` (24 new
+  commits) and the plan refreshed against the current output projection and
+  7.2.3 tests: the IR mirror is gone, the bridge projects through redaction and
+  returns `OrthoResult`, ADR-0026 to ADR-0028 are taken, and the complexity
+  gate moved to Whitaker.
 - [ ] Plan and decisions A1–A5 approved by the user.
 - [ ] `EP-M1` JSON-mode stream contract carried from derive to agent context.
 - [ ] `EP-M2` byte-accounting policy rules delivered as a library API.
@@ -395,11 +430,26 @@ another.
   (`bridge_execution.rs`, `run_bridge`). Evidence: design review, correcting
   this plan's first draft, which wrongly said 8.1.1 could declare a capture
   policy truthfully today. Impact: decision A1 and an 8.1.1 roadmap sub-bullet.
+  The 2026-11-30 refresh found the same writers at `bacb1a10` and two more
+  stderr writers (default error-level `tracing` events and the policy check's
+  human summary), now listed under A1.
+- Observation: between the plan's first base (`6ec295f4`) and `bacb1a10`,
+  roadmap 9.1.2 (#593) deleted `cargo-orthohelp`'s IR mirror
+  (`cargo-orthohelp/src/schema/output.rs` and siblings), made
+  `cargo_orthohelp::schema` re-export `ortho_config::docs`, and routed
+  `bridge_ir_to_agent_context` through `DocMetadata::redacted_for_output()`
+  with an `OrthoResult` return. Evidence:
+  `git log 6ec295f4..origin/main -- cargo-orthohelp/src/schema/output.rs`;
+  ADR-0003 and ADR-0016 addenda dated 2026-11-23. Impact: one schema owner
+  fewer to update; every bridge test calls `.expect("bridge succeeds")`, as the
+  7.2.3 output tests now do; a new test shows `json_mode` survives the
+  redaction projection.
 - Observation: the 7.2.3 end-to-end assertion in
   `cargo-orthohelp/tests/fixtures/output_assertions.rs`
   (`expected_greet_output`, `assert_greet_output`) compares greet's whole
-  output block for equality. Evidence: lines 20–46 at `6ec295f4`. Impact: adding
-  `json_mode` to the greet fixture requires updating that literal in EP-M1.
+  output block for equality. Evidence: lines 20–46, unchanged at `bacb1a10`.
+  Impact: adding `json_mode` to the greet fixture requires updating that
+  literal in EP-M1.
 - Observation: `NestedGreetCommand` declares a machine renderer with
   `subprocess_inheritance = "allowed"` and a human renderer with
   `subprocess_inheritance = "forbidden"`, deliberately different so a swapped
@@ -432,7 +482,7 @@ another.
   `inherit_only_in_human_mode`, `forbidden`}. Name the Rust enums
   `StdoutFraming`, `StderrFraming`, and `SubprocessOutputPolicy`. Rationale:
   the names are published in design §6.2 and used by the roadmap; an
-  outcome-by-member table in ADR-0026 removes the scope ambiguity. Subject to
+  outcome-by-member table in ADR-JM removes the scope ambiguity. Subject to
   approval decision A4. Date/Author: 2026-11-23, planning agent; revised after
   design review (type names).
 - D3. Decision: `artifact_path` means the result is not inline: the command
@@ -454,7 +504,7 @@ another.
   record terminated by LF; consumers tolerate CRLF; records may be any JSON
   value. Under `jsonl_stream`, failure stdout may hold complete records already
   delivered but never a partial record; this is an explicit amendment of design
-  §6.2's "failure writes no stdout" default, recorded in ADR-0026, and only the
+  §6.2's "failure writes no stdout" default, recorded in ADR-JM, and only the
   exit status distinguishes a complete stream from a truncated one. RFC 7464
   record-separator framing was considered and rejected: nothing in the estate
   emits it and line tools cannot split it. Date/Author: 2026-11-23, planning
@@ -523,7 +573,7 @@ another.
   `inherit_only_in_human_mode` and `renderer.human.subprocess_inheritance` is
   `forbidden`. Undeclared values and `unknown` tokens never trigger a
   condition. Each condition pairs two explicit claims about the same mode that
-  cannot both be true under `D3`–`D6`, ADR-0016, and ADR-0023; ADR-0026 gives a
+  cannot both be true under `D3`–`D6`, ADR-0016, and ADR-0023; ADR-JM gives a
   one-line argument for each. The draft's machine-renderer and
   `stdout = "none"` conditions are dropped (A5). Date/Author: 2026-11-23,
   planning agent; revised after design review.
@@ -536,17 +586,19 @@ another.
   additive under the §8.2 additive-field policy, as in 7.2.2 and 7.2.3.
   Date/Author: 2026-11-23, planning agent.
 - D12. Decision: record the accepted surface in a new ADR,
-  `docs/adrs/adr-0026-json-mode-stream-contract.md` (re-check the next free
-  number at implementation time), drafted in EP-M1 and finalized at the end of
-  EP-M2 once the rule semantics are exercised. Add an `Amended by ADR-0026`
-  banner and an `## Amendments` section to ADR-0023 recording that its
-  stream-framing outstanding decision is resolved. ADR-0026 states: the scope
-  definitions (`D13`), the token table with outcome-by-member semantics, the
-  `files` reference shape, the purpose-by-framing table, the condition
-  arguments, the rule that a meaning change needs a new token, and the
-  outstanding decisions (A5's mode binding; additional stderr tokens for tools
-  that write human text in JSON mode). Date/Author: 2026-11-23, planning agent;
-  revised after design review.
+  `docs/adrs/adr-NNNN-json-mode-stream-contract.md`, written `ADR-JM` in this
+  plan until its number is allocated (ADR-0026 to ADR-0028 are taken on `main`;
+  allocate the next free number at EP-M1 after checking `main` and open pull
+  requests), drafted in EP-M1 and finalized at the end of EP-M2 once the rule
+  semantics are exercised. Add an `Amended by ADR-NNNN` banner and an
+  `## Amendments` section to ADR-0023 recording that its stream-framing
+  outstanding decision is resolved. ADR-JM states: the scope definitions
+  (`D13`), the token table with outcome-by-member semantics, the `files`
+  reference shape, the purpose-by-framing table, the condition arguments, the
+  rule that a meaning change needs a new token, and the outstanding decisions
+  (A5's mode binding; additional stderr tokens for tools that write human text
+  in JSON mode). Date/Author: 2026-11-23, planning agent; revised after design
+  review.
 - D13. Decision: define the contract's scope. JSON mode is an invocation that
   requested the command's JSON output (the `--json` capability asserted by
   `supports_json`) and whose arguments parsed. Success is exit status 0;
@@ -593,10 +645,10 @@ another.
   claim whose stream contract omits the subprocess policy, as the incomplete
   witness. Inconsistent witnesses are exercised at unit, table, and BDD level,
   which suffices because the rules are pure functions of the decoded context.
-  Rationale: adding a new subcommand would ripple through nested fixture
-  mirrors and snapshots; the draft's prune and `jsonl_stream` witnesses were
-  unrealistic for their commands. Date/Author: 2026-11-23, planning agent;
-  added after design review.
+  Rationale: adding a new subcommand would ripple through the handwritten
+  nested-fixture IR and snapshots; the draft's prune and `jsonl_stream`
+  witnesses were unrealistic for their commands. Date/Author: 2026-11-23,
+  planning agent; added after design review.
 - D18. Decision: no Verus or Kani milestone. See
   `Formal verification decision`. Date/Author: 2026-11-23, planning agent;
   confirmed by verification review.
@@ -609,8 +661,9 @@ discovery with the artefacts in `Conformance basis` before marking the plan
 
 ## Context and orientation
 
-Inspected base revision: `6ec295f4730003a74b131a40526ea47548d3f1db` on `main`.
-Line numbers below refer to that revision; relocate symbols with
+Inspected base revision: `bacb1a1067089f21f4748f3493134627ab2d0132` on `main`
+(refreshed on 2026-11-30 from the original `6ec295f4`). Line numbers below
+refer to that revision; relocate symbols with
 `grep -rn "<symbol>" --include=*.rs`.
 
 The workspace has four crates relevant here. `ortho_config` is the runtime
@@ -620,10 +673,11 @@ library and owns two schemas: the documentation IR under
 that parses `#[ortho_config(...)]` attributes and emits IR-building code.
 `cargo-orthohelp` is a Cargo subcommand that builds a small "bridge" binary
 against a target package, runs it to obtain the IR as JSON, decodes that JSON
-into its own mirror of the IR (`cargo-orthohelp/src/schema/`), and maps the
-mirror into agent context (`cargo-orthohelp/src/agent_context/`). Its `policy`
-module evaluates agent-native lint rules. `tests/fixtures/` holds fixture
-packages that the end-to-end tests compile.
+into the owner's IR types (re-exported as `cargo_orthohelp::schema`), projects
+the result through profile redaction, and maps it into agent context
+(`cargo-orthohelp/src/agent_context/`). Its `policy` module evaluates
+agent-native lint rules. `tests/fixtures/` holds fixture packages that the
+end-to-end tests compile.
 
 The 7.2.3 output pipeline that this item extends:
 
@@ -649,24 +703,33 @@ The 7.2.3 output pipeline that this item extends:
   `DocMetadata::output` (`ortho_config/src/docs/ir/mod.rs:76`). The IR enum has
   no `Unknown` variant: unknown tokens are decode errors. IR `null` reads as
   absence.
-- Mirror: `cargo-orthohelp/src/schema/output.rs` (52 lines) must serialize
-  exactly like the IR; `cargo-orthohelp/src/schema/tests/output_snapshots.rs`
-  pins it.
+- Tool schema: `cargo-orthohelp/src/schema/mod.rs` is a single
+  `pub use ortho_config::docs::{…}` list (including `OutputMetadata`,
+  `StdoutPurpose`, and `ExitClass`); there is no mirror and no
+  version-alignment test.
+  `cargo-orthohelp/src/schema/tests/output_snapshots.rs` pins the emitted
+  spelling, registered from `cargo-orthohelp/src/schema/tests/mod.rs` (395
+  lines).
 - Wire: `OutputContract`, `StdoutPurpose` (`#[non_exhaustive]`, with
   `#[serde(other)] Unknown`), `ExitClass`, `deserialize_present`, and
   `deserialize_contract` in `ortho_config/src/agent_context/output.rs` (125
   lines), attached as `AgentCommand::output`
-  (`ortho_config/src/agent_context/mod.rs:179`) and re-exported at line 44. A
+  (`ortho_config/src/agent_context/mod.rs:181`) and re-exported at line 46. A
   present `null` is a decode error in agent context. Wire tests live in
   `ortho_config/src/agent_context/tests_output_wire.rs`, registered with
   `#[path]` in `ortho_config/src/agent_context/tests.rs:28`. The canonical wire
   fixture is
   `ortho_config/src/agent_context/fixtures/agent_context_wire_contract.json`.
-- Bridge: `map_output` and `map_stdout` (one explicit arm per variant) in
+- Bridge: `bridge_ir_to_agent_context` in
+  `cargo-orthohelp/src/agent_context/mod.rs` (399 lines) now returns
+  `OrthoResult<AgentContext>` and first calls `meta.redacted_for_output()`,
+  which clones the document and strips protected field values only (see
+  `ortho_config/src/docs/profile_redaction/mod.rs`). `map_output` and
+  `map_stdout` (one explicit arm per variant) live in
   `cargo-orthohelp/src/agent_context/output.rs` (48 lines), called from
-  `cargo-orthohelp/src/agent_context/mod.rs:243`; property tests in
-  `cargo-orthohelp/src/agent_context/output_proptests.rs` with generators in
-  `output_proptests/generators.rs`.
+  `mod.rs:306`. The 7.2.3 tests `output_tests.rs` and `output_proptests.rs`
+  (generators in `output_proptests/generators.rs`) now unwrap the bridge result
+  with `.expect("bridge succeeds")`.
 - Policy: `check_output` in `cargo-orthohelp/src/policy/rules/output.rs`
   (155 lines), rule `agent-native.output.json-missing`, code
   `json_support_missing`, severity `warn` in warn mode and `deny` otherwise,
@@ -719,14 +782,15 @@ Relevant documentation and skills. Read `docs/agent-native-cli-design.md`
 §§6.2, 6.2.1, 6.2.2, 8.1, and 8.2; ADR-0003, ADR-0016, and ADR-0023;
 `docs/cargo-orthohelp-check-gen-design.md` §§4–6; `docs/design.md`;
 `docs/cargo-orthohelp-design.md`; `docs/users-guide.md` sections "Declare
-structured output and exit classes" (line 2397) and "Lint declared structured
-output" (line 2780); `docs/developers-guide.md` "Structured output metadata
-ownership" (line 847) and "Kani and Verus verification tools" (line 55);
+structured output and exit classes" (line 2653) and "Lint declared structured
+output" (line 3036); `docs/developers-guide.md` "Structured output metadata
+ownership" (line 1050) and "Kani and Verus verification tools" (line 61);
+ADR-0026 (profile field redaction) for the projection boundary;
 `docs/rust-testing-with-rstest-fixtures.md`; `docs/rstest-bdd-users-guide.md`;
 `docs/reliable-testing-in-rust-via-dependency-injection.md`;
 `docs/rust-doctest-dry-guide.md`;
 `docs/complexity-antipatterns-and-refactoring-strategies.md`; and
-`docs/documentation-style-guide.md` (ADR amendments, line 545). The
+`docs/documentation-style-guide.md` (ADR amendments, line 556). The
 localization documents (`docs/cli-localization-design.md` and
 `docs/localizable-rust-libraries-with-fluent.md`) matter only to confirm that
 tokens stay non-localized; `docs/improved-error-message-design.md` informs the
@@ -734,20 +798,22 @@ finding messages; `docs/clap-dispatch-and-ortho-config-integration.md` and
 `docs/scripting-standards.md` need no change. Load the `rust-router` skill
 first, then `rust-types-and-apis` (public types), `rust-unit-testing` (rstest,
 googletest, insta), `proptest`, `rust-verification` (method selection),
-`arch-decision-records` (ADR-0026), `execplans`, `mapsplice` (for the roadmap
+`arch-decision-records` (ADR-JM), `execplans`, `mapsplice` (for the roadmap
 sub-bullet), and `en-gb-oxendict-style` for prose. Load `verus` only if the
 formal verification decision is reopened.
 
 ## Conformance basis
 
-Upstream artefacts, all at revision `6ec295f4`:
+Upstream artefacts, all at revision `bacb1a10`:
 
 - `docs/roadmap.md` item 7.2.4 and its three bullets; item 8.1.1.
 - `docs/agent-native-cli-design.md` §6.2 (structured output and the
   `JsonModeContract`-style shape), §6.2.1 (renderer metadata), §8.1
   (defaulting), §8.2 (schema compatibility).
-- ADR-0003 (schema ownership), ADR-0016 (renderer metadata), ADR-0023
-  (structured-output declarations, outstanding decision on stream framing).
+- ADR-0003 (schema ownership, with its re-export addendum), ADR-0016
+  (renderer metadata), ADR-0023 (structured-output declarations, outstanding
+  decision on stream framing), and ADR-0026 (profile field redaction, the
+  projection the bridge applies first).
 - `docs/cargo-orthohelp-check-gen-design.md` §§4–6 (7.2.8 composition).
 - `AGENTS.md` and the user's planning request (testing, documentation, and
   verification requirements).
@@ -768,8 +834,8 @@ Requirements derived from those artefacts:
 - `REQ-byte-accounting`: the lint policy rejects commands that claim JSON mode
   but cannot state where every byte of stdout and stderr goes (§6.2).
 - `REQ-no-inference`: nothing is inferred or inherited (§8.1, ADR-0023).
-- `REQ-ownership`: schema ownership and mirror parity are preserved
-  (ADR-0003).
+- `REQ-ownership`: schema ownership is preserved and the tool consumes the
+  owner's types by re-export, without a second definition (ADR-0003).
 - `REQ-additive`: wire versions stay unchanged and older documents decode
   without acquiring claims (§8.2).
 - `REQ-nonlocalized`: protocol tokens are never localized (§6.2).
@@ -794,10 +860,10 @@ roadmap 7.2.4 bullet 2 -> REQ-failure-stderr -> GAP-fields -> EP-M1 -> tests_jso
 roadmap 7.2.4 bullet 3 -> REQ-subprocess -> GAP-fields, GAP-renderer -> EP-M1, EP-M2 -> json_mode_kernel_tests::verdict_matches_the_specification_exhaustively
 design §6.2 lint sentence -> REQ-byte-accounting -> GAP-rule -> EP-M2 -> json_mode_stream_contract.feature
 ADR-0023 no-inference -> REQ-no-inference -> EP-M1, EP-M2 -> json_mode_proptests::projection_ignores_unrelated_fields
-ADR-0003 -> REQ-ownership -> EP-M1 -> schema json_mode mirror parity snapshots
+ADR-0003 -> REQ-ownership -> EP-M1 -> schema::tests::json_mode_snapshots via the re-export
 design §8.2 -> REQ-additive -> EP-M1 -> tests_json_mode_wire::context_without_json_mode_decodes_unchanged
 design §6.2 -> REQ-nonlocalized -> EP-M1 -> agent_context_output_end_to_end, second locale
-ADR-0023 outstanding decision -> GAP-docs -> EP-M1 to EP-M3 -> ADR-0026 and amended ADR-0023
+ADR-0023 outstanding decision -> GAP-docs -> EP-M1 to EP-M3 -> ADR-JM and amended ADR-0023
 roadmap 8.1.1 -> A1 -> GAP-docs -> EP-M3 -> roadmap sub-bullet
 ```
 
@@ -825,10 +891,9 @@ and `H ∈ {⊥, allowed, forbidden, unknown}`
 `S = D = ⊥` and `J = absent`. The per-command view is therefore the tuple
 `(S, D, J, H)`, with 3 × 3 × 101 × 4 = 3,636 states.
 
-Stream semantics (normative for ADR-0026; not executed by this item), within
-the scope of `D13`. Let a JSON text be an RFC 8259 text, a record be a JSON
-value encoded without a raw line feed followed by LF, and `ε` the empty byte
-string.
+Stream semantics (normative for ADR-JM; not executed by this item), within the
+scope of `D13`. Let a JSON text be an RFC 8259 text, a record be a JSON value
+encoded without a raw line feed followed by LF, and `ε` the empty byte string.
 
 ```plaintext
 stdout, success:
@@ -896,9 +961,10 @@ Representation relation. `view : AgentCommand → (S, D, J, H)` reads exactly
 
 - `INV-preserve` (REQ-success-stdout, REQ-failure-stderr, REQ-subprocess,
   REQ-ownership): for every command independently, declared `json_mode` members
-  survive derive → IR → mirror → wire unchanged, an absent record stays absent,
-  an empty `json_mode()` stays a present empty record, and no command acquires
-  a parent's record.
+  survive derive → IR → redaction projection → wire unchanged (including when
+  the document declares protected profile fields), an absent record stays
+  absent, an empty `json_mode()` stays a present empty record, and no command
+  acquires a parent's record.
 - `INV-presence` (REQ-additive): an agent context or IR document without
   `json_mode` decodes exactly as before; serialization omits absent members and
   the absent record; a present `null` is rejected in agent context and read as
@@ -937,7 +1003,7 @@ Representation relation. `view : AgentCommand → (S, D, J, H)` reads exactly
   explicit claims that cannot both hold under `D3`–`D6`, ADR-0016, and
   ADR-0023, and each "consistent by decision" pairing listed below is
   deliberately not a condition.
-- `DEF-routing` (REQ-subprocess): ADR-0026's table assigns a destination to
+- `DEF-routing` (REQ-subprocess): ADR-JM's table assigns a destination to
   every (policy token, mode ∈ {human, JSON}, child stream ∈ {stdout, stderr}),
   and no JSON-mode destination is the parent's stdout. This is a definition
   reviewed for totality, not a theorem; nothing in this item executes it.
@@ -971,9 +1037,13 @@ Representation relation. `view : AgentCommand → (S, D, J, H)` reads exactly
   `ortho_config_macros/src/derive/parse/tests/json_mode_attrs.rs`,
   `ortho_config/tests/docs_ir_json_mode.rs`,
   `cargo-orthohelp/src/agent_context/json_mode_tests.rs`, and
-  `cargo-orthohelp/src/agent_context/json_mode_proptests.rs`. Evidence: the
-  focused EP-M1 commands fail before implementation on missing symbols and pass
-  after. Non-vacuity: a deterministic coverage test runs the strategy through a
+  `cargo-orthohelp/src/agent_context/json_mode_proptests.rs` (bridge calls
+  unwrap `OrthoResult` with `.expect("bridge succeeds")`, as the 7.2.3 suites
+  do). `json_mode_tests.rs` includes `json_mode_survives_redaction_projection`,
+  which bridges a document holding a secret profile field and asserts the
+  record is unchanged. Evidence: the focused EP-M1 commands fail before
+  implementation on missing symbols and pass after. Non-vacuity: a
+  deterministic coverage test runs the strategy through a
   `proptest::test_runner::TestRunner` with a fixed seed, samples a few hundred
   values, and asserts that every token, the absent record, the empty record,
   and a partial record occur. Seeded faults: map `forbidden` to
@@ -1055,7 +1125,7 @@ Representation relation. `view : AgentCommand → (S, D, J, H)` reads exactly
   offending and clean commands and equal paths. Seeded faults: replace
   `sort_by` with `sort_unstable_by`; deduplicate equal paths. Each must fail.
 - Obligation: `L-cond-sound`.
-  Method: argument in ADR-0026 plus named "consistent by decision" rows in
+  Method: argument in ADR-JM plus named "consistent by decision" rows in
   `json_mode_tests.rs`: `S = ⊥` with an empty record; `S = false` with an empty
   record; `S = false` with only `unknown` members; `stdout = "none"` with
   `one_json_document`; `stdout = "path"` or `"summary"` with
@@ -1078,7 +1148,7 @@ Representation relation. `view : AgentCommand → (S, D, J, H)` reads exactly
   would turn greet into an incomplete finding and fail the second test; one
   that dropped grant-access's record would remove its finding.
 - Obligation: `DEF-routing`.
-  Method: design review of the ADR-0026 table for totality (every policy, mode,
+  Method: design review of the ADR-JM table for totality (every policy, mode,
   and child stream has a destination) and for the stdout exclusion. Residual
   gap: runtime conformance is unverified until roadmap 8.1.1 checks real
   streams.
@@ -1240,23 +1310,26 @@ Green. Implement:
    `SubprocessOutputPolicy` (strict enums, no `Unknown`), with
    `OutputMetadata::json_mode: Option<JsonModeMetadata>` using the same serde
    attributes as `DocMetadata::output`. Re-export from `ortho_config::docs`.
-4. Mirror types in a new `cargo-orthohelp/src/schema/json_mode.rs`, wired into
-   `cargo-orthohelp/src/schema/output.rs`, with snapshots in
-   `cargo-orthohelp/src/schema/tests/json_mode_snapshots.rs` (empty, full, each
-   token).
+4. Add `JsonModeMetadata`, `StdoutFraming`, `StderrFraming`, and
+   `SubprocessOutputPolicy` to the `pub use ortho_config::docs::{…}` list in
+   `cargo-orthohelp/src/schema/mod.rs` (no mirror type is written), with
+   snapshots in `cargo-orthohelp/src/schema/tests/json_mode_snapshots.rs`
+   (empty, full, each token), registered in the 395-line
+   `cargo-orthohelp/src/schema/tests/mod.rs` with one `mod` line.
 5. Wire types in a new `ortho_config/src/agent_context/json_mode.rs`:
    `JsonModeContract` with each member using `deserialize_present`, and the
    three enums marked `#[non_exhaustive]` with
    `#[default] #[serde(other)] Unknown`, each variant carrying a normative
-   one-line Rustdoc summary of its ADR-0026 meaning. Add
+   one-line Rustdoc summary of its ADR-JM meaning. Add
    `OutputContract::json_mode` with a `deserialize_with` function that rejects
    a present `null`, mirroring `deserialize_contract`. Re-export the four types
    from `ortho_config::agent_context` (one `mod` line and one `pub use` line in
-   the 345-line `mod.rs`).
+   the 347-line `mod.rs`).
 6. Bridge mapping: `map_json_mode` plus one explicit-arm mapping function per
    enum, in `cargo-orthohelp/src/agent_context/output.rs` or a sibling
-   `json_mode.rs`, called from `map_output`, with property tests in
-   `cargo-orthohelp/src/agent_context/json_mode_proptests.rs`.
+   `json_mode.rs`, called from `map_output` so the 399-line
+   `cargo-orthohelp/src/agent_context/mod.rs` is untouched, with property tests
+   in `cargo-orthohelp/src/agent_context/json_mode_proptests.rs`.
 7. Update every exhaustive `OutputMetadata { … }` and `OutputContract { … }`
    literal in the workspace, fixtures, examples, doctests, and live Markdown
    examples with `json_mode: None`, excluding historical documents named in
@@ -1287,21 +1360,20 @@ Green. Implement:
    `cargo-orthohelp/tests/golden/agent_context__nested_fixture.json.snap`;
    accept only the added `json_mode` and grant-access `output` blocks.
 9. Extend the tested users' guide fence `guide-output-metadata`
-   (`docs/users-guide.md:2404`) with a `json_mode(...)` declaration, and update
+   (`docs/users-guide.md:2660`) with a `json_mode(...)` declaration, and update
    its expected stdout in
    `ortho_config/tests/documentation_examples/simple_runs.rs`.
 
 Refactor. Keep every touched file under 400 lines, share helpers rather than
-duplicating 7.2.3 test setup, and expect `make lint` (Clippy with
-`missing_const_for_fn` and `cognitive_complexity`) to find issues that
-`cargo test` does not.
+duplicating 7.2.3 test setup, and expect `make lint` (Clippy's
+`missing_const_for_fn` and Whitaker's `macro_aware_cognitive_complexity`) to
+find issues that `cargo test` does not.
 
-Documentation in the same milestone: draft ADR-0026 (status `Proposed`) with
-the token table, scope definitions, `files` reference shape, and
-purpose-by-framing table; amend ADR-0023 per `D12`; add ADR-0026 to
-`docs/contents.md`; describe the derive syntax in `docs/users-guide.md`
-"Declare structured output and exit classes", stating that the contract is a
-declaration, not a runtime guarantee.
+Documentation in the same milestone: draft ADR-JM (status `Proposed`) with the
+token table, scope definitions, `files` reference shape, and purpose-by-framing
+table; amend ADR-0023 per `D12`; add ADR-JM to `docs/contents.md`; describe the
+derive syntax in `docs/users-guide.md` "Declare structured output and exit
+classes", stating that the contract is a declaration, not a runtime guarantee.
 
 ### `EP-M2` lint byte accounting as a library API
 
@@ -1332,7 +1404,7 @@ following `check_output`'s structure: in off mode return
 `PolicyReport::with_details(mode, Vec::new(), Vec::new(), Vocabulary::canonical())`;
 otherwise collect commands, `sort_by` path (stable), project, judge, and push
 an incomplete finding then an inconsistent finding when the verdict says so.
-Keep each predicate a small private function below the cognitive-complexity
+Keep each predicate a small private function below the macro-aware complexity
 threshold. Messages name the command path; the incomplete message lists missing
 and unrecognized members separately and embeds a complete paste-able
 `json_mode(...)` template; the inconsistent message names each holding
@@ -1346,7 +1418,7 @@ leave the three-line function duplicated and record why. Run the seeded-fault
 probes listed in `Verification plan`, recording each failure and restoring a
 clean tree after each.
 
-Documentation in the same milestone: finalize ADR-0026 (status `Accepted`, with
+Documentation in the same milestone: finalize ADR-JM (status `Accepted`, with
 the condition arguments and the consistent-by-decision table); add "Lint the
 JSON mode stream contract" to `docs/users-guide.md` after "Lint declared
 structured output", including the warning for 7.2.3 adopters; add one tested
@@ -1365,20 +1437,24 @@ changing 7.2.8's acceptance gate.
 Requirements: all, through `GAP-docs`.
 
 Update `docs/agent-native-cli-design.md`: §6.2 replaces "remain roadmap 7.2.4
-work" with the delivered shape and links ADR-0026, including the `jsonl_stream`
+work" with the delivered shape and links ADR-JM, including the `jsonl_stream`
 failure amendment; §8.1 adds rows for `output.json_mode` and its three members
 (absent, `v1`, no inference) and corrects the stale "planned" renderer rows;
 §8.2 records the additive `json_mode` history and the unknown-token fallback;
 §9 removes JSON-mode stream contracts from the gap list. Update
-`docs/design.md` (the deferral near line 1399) and
-`docs/cargo-orthohelp-design.md` (deferral notes near lines 254, 815, and 948).
-Update `docs/developers-guide.md` "Structured output metadata ownership" with
-the new modules, the kernel-plus-exhaustive-table testing pattern, and the
+`docs/design.md` (the deferral near line 1477) and
+`docs/cargo-orthohelp-design.md` (deferral notes near lines 254, 879, and
+1013). Update `docs/developers-guide.md` "Structured output metadata ownership"
+with the new modules, the kernel-plus-exhaustive-table testing pattern, and the
 reasons no production proof was added. Add a `CHANGELOG.md` `## Unreleased`
 entry for the new metadata, the new rule API, the breaking struct-literal
-change, and the 7.2.3-adopter warning. Add the 8.1.1 sub-bullet from A1 to
-`docs/roadmap.md` (use the `mapsplice` skill for the structural edit). Search
-for stale claims with:
+change, and the 7.2.3-adopter warning. In `docs/roadmap.md` (use the
+`mapsplice` skill for the structural edit), apply A1's consequence to 8.1.1: if
+strict stderr is kept, add a sub-bullet requiring `cargo-orthohelp` to capture
+or route the five stderr writers listed under A1 in JSON mode before declaring
+`json_mode`, and to verify its real streams against that declaration, and
+narrow "Keep human diagnostics on stderr" to human mode; if the alternative
+token is chosen, record it instead. Search for stale claims with:
 
 ```sh
 grep -rn "7\.2\.4\|JsonModeContract\|stream framing\|stream contract" docs README.md CHANGELOG.md \
@@ -1393,7 +1469,7 @@ status to `COMPLETE`.
 ## Milestones and plateaus
 
 - Identifier and outcome: `EP-M1`, authors can declare a JSON-mode stream
-  contract and see it in IR, mirror, and agent context.
+  contract and see it in IR, the tool's re-exported schema, and agent context.
   - Requirements and gaps: `REQ-success-stdout`, `REQ-failure-stderr`,
     `REQ-subprocess` (declaration), `REQ-no-inference`, `REQ-ownership`,
     `REQ-additive`, `REQ-nonlocalized`; `GAP-fields`.
@@ -1402,7 +1478,8 @@ status to `COMPLETE`.
     gate sequence.
   - Conformance check:
     - declared members round-trip unchanged per command;
-    - ADR-0003 ownership and mirror parity hold;
+    - ADR-0003 ownership holds (re-export, no second definition) and the
+      record survives the redaction projection;
     - no version constant changed;
     - only the authorized public API changed;
     - no trust boundary or persisted-format change beyond the additive field;
@@ -1439,7 +1516,7 @@ status to `COMPLETE`.
   - Recovery: revert the documentation commit.
   - Remaining gaps: runtime conformance (8.1.1), numeric exit codes and
     diagnostic class/code consistency (7.2.5), CLI composition (7.2.8), and
-    ADR-0026's outstanding decisions (A5's mode binding; additional stderr
+    ADR-JM's outstanding decisions (A5's mode binding; additional stderr
     tokens).
   - Compatibility decision: none.
 
@@ -1547,7 +1624,7 @@ first confirm its target is in the `orthohelp_cache` nextest group, then check
 
 ## Artefacts and notes
 
-Reconnaissance facts recorded at planning time (base `6ec295f4`):
+Reconnaissance facts recorded at planning time (original base `6ec295f4`):
 
 ```plaintext
 7.2.3 squash merge ef46b48d: 97 files, +6844 -225
@@ -1617,9 +1694,9 @@ pub enum SubprocessOutputPolicy { CapturePreviewAndLog, InheritOnlyInHumanMode, 
 and `OutputMetadata` gains
 `#[serde(default, skip_serializing_if = "Option::is_none")] pub json_mode: Option<JsonModeMetadata>`.
 
-In `cargo-orthohelp/src/schema/json_mode.rs`: identical mirror types that
-serialize exactly as the IR does; the mirror `OutputMetadata` in
-`cargo-orthohelp/src/schema/output.rs` gains the same member.
+In `cargo-orthohelp/src/schema/mod.rs`: the four IR types are added to the
+existing `pub use ortho_config::docs::{…}` re-export list. No mirror type
+exists or is added.
 
 In `ortho_config/src/agent_context/json_mode.rs` (re-exported from
 `ortho_config::agent_context`): `JsonModeContract` with the same three members,
@@ -1657,15 +1734,16 @@ pub(super) struct JsonModeVerdict {
 pub(super) fn verdict(view: &JsonModeView) -> JsonModeVerdict;
 ```
 
-Reuse policy: the IR, mirror, and wire types are owned by their schema modules
-and constructed only by the derive, decoding, and the bridge respectively.
-`check_json_mode` is the only owner of the two new predicates; 7.2.8 and any
-CLI must call it rather than reimplementing them, and any applicability signal
-7.2.8 needs is added to this module, not copied. The kernel stays private until
-a second consumer exists. No new helper abstraction is introduced beyond
-private functions inside these modules; existing helpers (`group_is_empty`,
-`set_once`, `parse_token`, `enum_option_tokens`, `deserialize_present`,
-`PolicyReport::with_details`, `Vocabulary::canonical`) are reused.
+Reuse policy: the IR and wire types are owned by their schema modules and
+constructed only by the derive, decoding, and the bridge respectively;
+`cargo_orthohelp::schema` only re-exports. `check_json_mode` is the only owner
+of the two new predicates; 7.2.8 and any CLI must call it rather than
+reimplementing them, and any applicability signal 7.2.8 needs is added to this
+module, not copied. The kernel stays private until a second consumer exists. No
+new helper abstraction is introduced beyond private functions inside these
+modules; existing helpers (`group_is_empty`, `set_once`, `parse_token`,
+`enum_option_tokens`, `deserialize_present`, `PolicyReport::with_details`,
+`Vocabulary::canonical`) are reused.
 
 Dependencies: none added.
 
@@ -1686,3 +1764,13 @@ Dependencies: none added.
   budget. The corrected `cargo-orthohelp` stderr discovery added decision A1
   and an 8.1.1 roadmap sub-bullet. Milestone order unchanged; EP-M2's
   verification is larger, and remaining work now waits on approval of A1–A5.
+- 2026-11-30: refreshed against `main` at `bacb1a10` after rebasing. The IR
+  mirror removal (#593) drops the planned
+  `cargo-orthohelp/src/schema/json_mode.rs` in favour of re-exports; the
+  bridge's redaction projection and `OrthoResult` return add a
+  redaction-survival test and `.expect` unwrapping like the refreshed 7.2.3
+  suites; ADR numbering becomes `ADR-JM` (0026–0028 taken); line anchors,
+  near-cap file sizes, and the Whitaker complexity gate are updated; and A1 now
+  lists the five `cargo-orthohelp` stderr writers that roadmap 8.1.1 must
+  capture or route before it can declare JSON-only stderr. Requirements,
+  decisions D1–D18, milestone order, and budgets are unchanged.
