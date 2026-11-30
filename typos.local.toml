@@ -30,6 +30,9 @@ ignore = [
   "`normalisation`",
   "`analyzed`",
   "`env\\(allias = …\\)`",
+  # `flate2` is the upstream crate name and is absent from the shared
+  # dictionary. Exempt only that exact code span so a nearby typo is checked.
+  "`flate2`",
   "`#\\[tokio::test\\(flavor = \"current_thread\"\\)\\]`",
   "`Invoke-ScriptAnalyzer`",
   "`PSScriptAnalyzer`",
