@@ -1817,10 +1817,11 @@ environment key `database` conflicts: found object and string
 ```
 
 The diagnostic names the dotted key path and both conflicting types. Figment
-appends the provider's own key interpolation, so the complete message also
-names the source variable. Resolve the conflict by removing whichever variable
-is unintended, or by renaming one side so the parent and the leaf no longer
-overlap.
+may append the provider's key interpolation. That interpolation uppercases each
+path part and joins them with dots, so it yields `DATABASE`, not the source
+variable `APP_DATABASE__URL`. Resolve the conflict by removing whichever
+variable is unintended, or by renaming one side so the parent and the leaf no
+longer overlap.
 
 The stable diagnostic covers each object/leaf pair. When several independent
 conflicts exist, the error names the first one encountered, so the reported key

@@ -118,6 +118,10 @@ const fn value_type_name(value: &Value) -> &'static str {
 }
 
 #[cfg(test)]
+#[path = "merge_proptests.rs"]
+mod proptests;
+
+#[cfg(test)]
 mod tests {
     //! Unit tests for the recursive environment dictionary merge.
 

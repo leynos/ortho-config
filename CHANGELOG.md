@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Changed (environment merging)
+
+- **Nested environment keys deep-merge, and scalar/object conflicts fail.**
+  `CsvEnv` now merges sibling nested variables under a shared parent instead of
+  letting a later object replace an earlier one. A parent scalar paired with an
+  object child returns a `figment::error::Error` that names the dotted path and
+  both type names; previously the winner depended on enumeration order
+  ([#440](https://github.com/leynos/ortho-config/issues/440)).
+
 ### Fixed (root type validation)
 
 - **Bridge source injection through `root_type`.** `cargo-orthohelp` now

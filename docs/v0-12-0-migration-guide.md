@@ -3,15 +3,18 @@
 ## Who should read this
 
 Read this guide before upgrading an application or library from OrthoConfig
-v0.11.0 to v0.12.0. No code changes are required. The release adds one opt-in
-builder method for controlling how `Fluent` isolates interpolated values, and
-the default behaviour is unchanged.
+v0.11.0 to v0.12.0. Most applications need no code changes. The release adds
+one opt-in builder method for controlling how `Fluent` isolates interpolated
+values, and it changes how nested environment variables combine. Applications
+that set a parent environment variable and a child under the same key must read
+section 3.
 
 ## Impact at a glance
 
 | Priority     | Area                      | What to do                                                               |
 | ------------ | ------------------------- | ------------------------------------------------------------------------ |
 | **Required** | Dependency versions       | Update every OrthoConfig crate requirement to v0.12.0 together.          |
+| **Required** | Nested environment keys   | Read section 3 if one key is both a scalar and an object.                |
 | **Optional** | `Fluent` isolation marks  | Call `with_use_isolating(false)` in terminals that must not show them.   |
 | **Optional** | Prebuilt consumer bundles | Passing an explicit `true` or `false` now overrides the bundle's choice. |
 
@@ -72,3 +75,21 @@ See "Remove Unicode isolation marks from localized output" in the
 for a worked example, and
 [the design document](design.md#412-localization-architecture) for why a
 locale-script default was rejected.
+
+## 3. Deep-merged nested environment variables
+
+`CsvEnv` now deep-merges nested environment variables. Sibling keys under a
+shared parent coexist instead of one nested object replacing another, so
+`APP_DATABASE__URL` and `APP_DATABASE__POOL_SIZE` both contribute to the same
+`database` object. Three-level keys and CSV values at nested leaves follow the
+same rule.
+
+A key that one variable sets as a scalar and another sets as an object now
+fails with an `environment key ... conflicts` error. Previously the winner
+depended on enumeration order, which is not portable across platforms and can
+change between runs. Affected configurations must remove the unintended
+variable, or rename one side so the parent and the leaf no longer overlap.
+
+See "Merge nested environment variables" in the
+[user's guide](users-guide.md#merge-nested-environment-variables) for the merge
+rules, the diagnostic, and a worked example.
