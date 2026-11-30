@@ -152,7 +152,7 @@ impl Imports {
 }
 
 /// The crate-wide facts that decide what an unresolved name could be.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) struct CrateScope {
     /// Every name the crate declares as a macro or an import binding.
     names: BTreeSet<String>,
@@ -180,6 +180,13 @@ pub(super) struct CrateScope {
     has_macro_use: bool,
     /// Whether any `extern crate` is annotated `#[macro_use]`.
     has_external_macro_use: bool,
+    /// The names a crate-root `extern crate` declaration binds.
+    ///
+    /// An `extern crate … as alloc;` at the crate root joins the extern
+    /// prelude, so every module resolves the alias even though its own item
+    /// list never names it. The compiler-root exemption for a derive import
+    /// therefore has to see these names from any file.
+    crate_root_locals: BTreeSet<String>,
 }
 
 impl CrateScope {
@@ -197,7 +204,13 @@ impl CrateScope {
             imported_names,
             has_macro_use: false,
             has_external_macro_use: false,
+            crate_root_locals: BTreeSet::new(),
         }
+    }
+
+    /// The names a crate-root `extern crate` declaration binds.
+    pub(super) const fn crate_root_locals(&self) -> &BTreeSet<String> {
+        &self.crate_root_locals
     }
 
     /// Whether any item list in the crate declares a module with this name.
@@ -222,6 +235,16 @@ impl CrateScope {
             .iter()
             .filter_map(|item| match item {
                 Item::Mod(module) => Some(identifier_name(&module.ident)),
+                _ => None,
+            })
+            .collect();
+        self.crate_root_locals = root_file
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::ExternCrate(krate) => Some(identifier_name(
+                    krate.rename.as_ref().map_or(&krate.ident, |r| &r.1),
+                )),
                 _ => None,
             })
             .collect();

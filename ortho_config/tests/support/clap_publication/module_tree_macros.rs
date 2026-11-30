@@ -56,6 +56,21 @@ use super::source::count_error_kinds_under;
     "keyword_adjacent_macro",
     "its expansion can declare items this walk cannot read"
 )]
+// A crate-root `extern crate … as alloc` joins the extern prelude, so a child
+// module's import through that alias is not the compiler-root import it looks
+// like.
+#[case::crate_root_alias("crate_root_alias", "binds a derive named")]
+// `#[macro_use]` emitted by a transcription imports macros the call-site facts
+// never record, so an inert-name call there may reach a splice.
+#[case::transcription_macro_use(
+    "transcription_macro_use",
+    "its expansion can declare items this walk cannot read"
+)]
+// A `#[path]` emitted by a transcription loads a file the walk never reads.
+#[case::transcription_path_override(
+    "transcription_path_override",
+    "its expansion can declare items this walk cannot read"
+)]
 fn macro_transcription_is_refused(#[case] fixture: &str, #[case] expected: &str) -> Result<()> {
     let root = fixture_root().join("module_tree").join(fixture);
 

@@ -17,6 +17,7 @@ use syn::Item;
 
 use super::audit::{declares_module_path, is_error_kind_name};
 use super::expansion::refuse_unverified_attributes;
+use super::imports::CrateScope;
 use super::library::library_crate_root;
 use super::source::{parse_sources, rust_sources};
 use super::tokens::identifier_name;
@@ -37,11 +38,18 @@ pub(crate) fn reviewed_glob_supplies_no_inventory(package: &Package) -> Result<(
         .with_context(|| format!("open {source_root} to audit {} exports", package.name))?;
     let sources = rust_sources(&directory, Utf8Path::new(""))?;
     let parsed = parse_sources(&directory, source_root, &sources)?;
+    let mut root_scope = CrateScope::default();
+    if let Some((_, root)) = parsed
+        .iter()
+        .find(|(relative, _)| relative.as_str() == crate_root.as_str())
+    {
+        root_scope.set_root_modules(root);
+    }
     for (relative, file) in &parsed {
         // A procedural attribute or derive can add an `ErrorKind` the parse
         // does not show, so the shared attribute audit runs over every file
         // before its items are trusted, exactly as the counted source's is.
-        refuse_unverified_attributes(file, relative)?;
+        refuse_unverified_attributes(file, &root_scope, relative)?;
         if let Some(place) = mentions_error_kind(&file.items, "") {
             bail!(
                 "the reviewed glob crate {} declares `ErrorKind` in {relative} {place}, so its \

@@ -220,7 +220,7 @@ fn analyze_error_kind(
     crate_scope: &CrateScope,
     origin: &Utf8Path,
 ) -> Result<Option<usize>> {
-    refuse_unverified_attributes(file, origin)?;
+    refuse_unverified_attributes(file, crate_scope, origin)?;
     refuse_nested_error_kinds(&file.items, origin)?;
     refuse_error_kind_renames(&file.items, crate_scope, origin)?;
     refuse_error_kind_redeclarations(&file.items, origin)?;

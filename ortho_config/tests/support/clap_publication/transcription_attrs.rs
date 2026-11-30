@@ -39,7 +39,11 @@ pub(super) fn attributes_are_inert(tokens: &str, may_bind: &dyn Fn(&str) -> bool
 /// so the call-site binding check cannot see it. `use inventory_macros::Inject
 /// as Debug;` followed by `#[derive(Debug)]` would otherwise pass as the
 /// compiler's derive while the imported procedural derive appends items. Rather
-/// than model the expansion's scope, any emitted binding fails closed.
+/// than model the expansion's scope, any emitted binding fails closed. A
+/// transcription that declares a module is refused for the same reason: the
+/// declaration, and any `macro_use` on it, would reach the call site without
+/// appearing in the item list, and the module's file is one this walk may not
+/// read.
 pub(super) fn bindings_are_inert(tokens: &str) -> bool {
     let Ok(stream) = syn::parse_str::<TokenStream>(tokens) else {
         return false;
@@ -51,7 +55,7 @@ pub(super) fn bindings_are_inert(tokens: &str) -> bool {
 fn stream_has_no_binding(stream: TokenStream) -> bool {
     stream.into_iter().all(|tree| match tree {
         TokenTree::Group(group) => stream_has_no_binding(group.stream()),
-        TokenTree::Ident(ident) => !matches!(ident.to_string().as_str(), "use" | "extern"),
+        TokenTree::Ident(ident) => !matches!(ident.to_string().as_str(), "use" | "extern" | "mod"),
         TokenTree::Punct(_) | TokenTree::Literal(_) => true,
     })
 }
@@ -101,11 +105,25 @@ fn attribute_is_inert(inner: TokenStream, may_bind: &dyn Fn(&str) -> bool) -> bo
 
 /// Whether one attribute's meta names no item-producing expansion.
 fn meta_is_inert(meta: &Meta, may_bind: &dyn Fn(&str) -> bool) -> bool {
+    if expands_module_scope(meta.path()) {
+        return false;
+    }
     match meta {
         Meta::Path(path) => is_inert_attribute(path),
         Meta::NameValue(value) => is_inert_attribute(&value.path),
         Meta::List(list) => list_is_inert(list, may_bind),
     }
+}
+
+/// Whether one attribute changes which items a module contains.
+///
+/// `#[macro_use]` imports a module's `macro_rules!` definitions into the
+/// enclosing scope, and `#[path]` makes the compiler load a file this walk
+/// never reads. Both are inert on parsed source because the walk sees the
+/// module and its file; inside a transcription it sees neither, so the module
+/// the expansion declares would be counted from whatever sits beside it.
+fn expands_module_scope(path: &Path) -> bool {
+    path_names(path, "macro_use") || path_names(path, "path")
 }
 
 /// Whether one parenthesised attribute's arguments keep it inert.
@@ -256,6 +274,51 @@ mod binding_tests {
         assert!(
             bindings_are_inert("# [allow (dead_code)] struct Marker ;"),
             "a transcription with no binding must still be accepted",
+        );
+    }
+}
+
+#[cfg(test)]
+mod module_scope_tests {
+    //! A transcription that changes module scope must fail closed.
+
+    use super::{attributes_are_inert, bindings_are_inert};
+
+    #[test]
+    fn emitted_macro_use_is_refused() {
+        assert!(
+            !attributes_are_inert("# [macro_use] mod helpers ;", &|_: &str| false),
+            "an emitted `macro_use` imports macros the call-site facts never see",
+        );
+    }
+
+    #[test]
+    fn emitted_path_is_refused() {
+        assert!(
+            !attributes_are_inert(
+                "# [path = \"inventory.inc\"] pub mod error ;",
+                &|_: &str| false
+            ),
+            "an emitted `path` makes the compiler load a file the walk never reads",
+        );
+    }
+
+    #[test]
+    fn emitted_raw_path_is_refused() {
+        assert!(
+            !attributes_are_inert(
+                "# [r#path = \"inventory.inc\"] pub mod error ;",
+                &|_: &str| false
+            ),
+            "the raw spelling names the same attribute",
+        );
+    }
+
+    #[test]
+    fn emitted_module_declaration_is_refused() {
+        assert!(
+            !bindings_are_inert("# [macro_use] mod helpers ;"),
+            "an emitted module declaration is absent from the call-site facts",
         );
     }
 }

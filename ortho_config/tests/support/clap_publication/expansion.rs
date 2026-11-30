@@ -41,7 +41,7 @@ use syn::punctuated::Punctuated;
 use syn::{Attribute, Item, Meta, MetaList, Path, Token};
 
 use super::audit::{path_names, sole_identifier};
-use super::imports::Imports;
+use super::imports::{CrateScope, Imports};
 use super::tokens::{identifier_name, quote_path};
 
 /// Attributes the compiler defines, so their expansion declares nothing.
@@ -131,10 +131,15 @@ const COMPILER_DERIVE_ROOTS: [&str; 3] = ["std", "core", "alloc"];
 /// put the inventory somewhere the file-level scan never looks, so no parsed
 /// shape is trusted until every attribute path is bounded. Inline modules are
 /// descended for the same reason.
-pub(super) fn refuse_unverified_attributes(file: &syn::File, origin: &Utf8Path) -> Result<()> {
-    let shadowed = shadowed_derives(&file.items);
+pub(super) fn refuse_unverified_attributes(
+    file: &syn::File,
+    crate_scope: &CrateScope,
+    origin: &Utf8Path,
+) -> Result<()> {
+    let crate_locals = crate_scope.crate_root_locals();
+    let shadowed = shadowed_derives(&file.items, crate_locals);
     audit_attributes(&file.attrs, origin, &shadowed)?;
-    audit_items(&file.items, origin, &shadowed)
+    audit_items(&file.items, origin, crate_locals, &shadowed)
 }
 
 /// The built-in derive names this module's own declarations may rebind.
@@ -150,9 +155,12 @@ pub(super) fn refuse_unverified_attributes(file: &syn::File, origin: &Utf8Path) 
 /// A binding rooted at `std`, `core` or `alloc` cannot name a procedural
 /// derive, so it is trusted unless the module rebinds the root name itself.
 /// Every other binding refuses its name in the module.
-fn shadowed_derives(items: &[Item]) -> BTreeSet<String> {
+fn shadowed_derives(items: &[Item], crate_locals: &BTreeSet<String>) -> BTreeSet<String> {
     let imports = Imports::of(items);
-    let locals = local_names(items);
+    let mut locals = local_names(items);
+    // `extern crate … as alloc;` at the crate root joins the extern prelude, so
+    // every module resolves the alias even though its own items never name it.
+    locals.extend(crate_locals.iter().cloned());
     let mut shadowed = BTreeSet::new();
     for (name, roots) in imports.explicit_roots() {
         if is_builtin_derive(name) && !every_binding_is_compiler(roots, &locals) {
@@ -308,14 +316,19 @@ fn audit_derives(meta: &Meta, origin: &Utf8Path, shadowed: &BTreeSet<String>) ->
 /// A nested module is audited against its own declarations rather than its
 /// parent's: Rust modules do not inherit `use` bindings, so a binding beside
 /// the module says nothing about the names inside it.
-fn audit_items(items: &[Item], origin: &Utf8Path, shadowed: &BTreeSet<String>) -> Result<()> {
+fn audit_items(
+    items: &[Item],
+    origin: &Utf8Path,
+    crate_locals: &BTreeSet<String>,
+    shadowed: &BTreeSet<String>,
+) -> Result<()> {
     for item in items {
         audit_attributes(item_attributes(item), origin, shadowed)?;
         if let Item::Mod(module) = item
             && let Some((_, nested)) = &module.content
         {
-            let nested_shadowed = shadowed_derives(nested);
-            audit_items(nested, origin, &nested_shadowed)?;
+            let nested_shadowed = shadowed_derives(nested, crate_locals);
+            audit_items(nested, origin, crate_locals, &nested_shadowed)?;
         }
     }
     Ok(())
