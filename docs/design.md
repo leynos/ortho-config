@@ -498,9 +498,15 @@ skipped so later candidates can load successfully. Required candidates are
 fatal: a path added with `add_required_path`, or a non-empty path selected by
 the builder's `env_var` selector, reports its missing, unreadable, malformed,
 disabled-format, `extends`, or unanchorable-relative-path failure even when a
-later candidate loads. That matches the derive-generated `compose_layers`
-policy, which always appends required errors. Automatic discovery candidates
-stay optional, preserving the buffered-error policy established for
+later candidate loads. An empty path given to `add_required_path` names no file
+and is a required assembly failure rather than a candidate, whereas an empty
+selector *value* selects nothing. Paths are resolved and read natively, so a
+selected name that is not valid Unicode is never substituted by its lossy
+replacement-character spelling. That matches the derive-generated
+`compose_layers` policy, which always appends required errors, and chain
+composition reports a malformed file as `OrthoError::File` on that route too.
+Automatic discovery candidates stay optional, preserving the buffered-error
+policy established for
 [issue 96](https://github.com/leynos/ortho-config/issues/96). When a required
 candidate fails, or when no candidate loads and an optional candidate recorded
 an error, the helper returns `Err` containing the aggregated diagnostics

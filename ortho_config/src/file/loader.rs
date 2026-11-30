@@ -3,7 +3,7 @@
 use camino::Utf8PathBuf;
 use serde_json::Value as JsonValue;
 
-use crate::{OrthoError, OrthoMergeExt, OrthoResult};
+use crate::{OrthoError, OrthoResult};
 
 use figment::Figment;
 
@@ -12,7 +12,6 @@ use std::path::{Path, PathBuf};
 
 use super::error::{file_error, invalid_input};
 use super::extends::{get_extends, process_extends};
-use super::helpers::open_parent_dir_and_name;
 use super::parser::parse_config_by_format;
 use super::path::{canonicalise, normalize_cycle_key, resolve_base_path};
 
@@ -38,21 +37,43 @@ fn strip_extends_key(value: &mut JsonValue) {
 }
 
 /// Convert a canonical path to a UTF-8 path, falling back to lossy conversion.
+///
+/// This is only for *display and provenance*: [`Utf8PathBuf`] cannot represent
+/// a path that is not valid Unicode, and the lossy fallback replaces every
+/// invalid byte with U+FFFD. Filesystem access must therefore use the native
+/// path — a lossy path names a different file, so using it to read would let a
+/// readable `bad\u{fffd}.toml` satisfy a selection that spelled `bad\xff.toml`.
 fn to_utf8_path(canonical: &Path) -> Utf8PathBuf {
     Utf8PathBuf::from_path_buf(canonical.to_path_buf())
         .unwrap_or_else(|p| Utf8PathBuf::from(p.to_string_lossy().into_owned()))
 }
 
+/// The parent directory and final component of `path`, preserved natively.
+///
+/// An empty or root-only path has no file name, so it names nothing to read.
+fn parent_dir_and_name(path: &Path) -> std::io::Result<(&std::path::Path, &std::ffi::OsStr)> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let name = path.file_name().ok_or_else(|| {
+        std::io::Error::other("cannot determine file name for configuration file path")
+    })?;
+    Ok((parent, name))
+}
+
 /// Distinguishes an absent candidate from a present regular file and rejects
 /// directories or other non-file entries as invalid input.
 fn file_exists_and_is_regular(path: &Path) -> OrthoResult<Option<()>> {
-    let utf8_path = to_utf8_path(path);
-    let (dir, file_name) = match open_parent_dir_and_name(&utf8_path) {
+    let (parent, name) = match parent_dir_and_name(path) {
         Ok(pair) => pair,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(file_error(path, error)),
     };
-    match dir.metadata(file_name) {
+    // `metadata`, not `symlink_metadata`: a candidate that is a symlink to a
+    // regular file has always counted as a file, and only the path
+    // representation is changing here.
+    match std::fs::metadata(parent.join(name)) {
         Ok(metadata) if metadata.is_file() => Ok(Some(())),
         Ok(_) => Err(invalid_input(
             path,
@@ -63,13 +84,12 @@ fn file_exists_and_is_regular(path: &Path) -> OrthoResult<Option<()>> {
     }
 }
 
-/// Reads one selected file through its parent directory capability while
-/// retaining the original path in any I/O error.
+/// Reads one selected file, retaining the original native path in any error.
+///
+/// The path is used exactly as given: a lossy UTF-8 round trip could read a
+/// different file than the caller selected.
 fn read_file_to_string(path: &Path) -> OrthoResult<String> {
-    let utf8_path = to_utf8_path(path);
-    let (dir, file_name) = open_parent_dir_and_name(&utf8_path).map_err(|e| file_error(path, e))?;
-    dir.read_to_string(file_name)
-        .map_err(|e| file_error(path, e))
+    std::fs::read_to_string(path).map_err(|error| file_error(path, error))
 }
 
 /// Load configuration from a file, selecting the parser based on extension.
@@ -204,8 +224,15 @@ fn load_chain_for_file(
     let data = read_file_to_string(canonical)?;
     let figment = parse_config_by_format(canonical, &data)?;
 
-    // Extract this file's JSON value.
-    let mut value: JsonValue = figment.extract().into_ortho_merge()?;
+    // Extract this file's JSON value. JSON5 and YAML providers defer their
+    // parse until the Figment is queried, so a malformed file of either format
+    // reaches this point and fails here. Reporting that as `Merge` would lose
+    // the path and misattribute a file defect to the merge stage; every other
+    // load path reports the same malformed file as `File`, so this conversion
+    // keeps the chain composition consistent with `load_first`.
+    let mut value: JsonValue = figment
+        .extract()
+        .map_err(|error| file_error(canonical, error))?;
     strip_extends_key(&mut value);
     let utf8_path = to_utf8_path(canonical);
 

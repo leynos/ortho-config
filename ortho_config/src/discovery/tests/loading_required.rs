@@ -1,15 +1,17 @@
 //! Regressions for required-candidate traversal and selector anchoring.
 //!
 //! These cases complement `loading.rs` without pushing it past the
-//! repository's 400-line file cap. They exercise two fail-closed properties
-//! that a first-success walk can otherwise hide: a required candidate after the
-//! first success, and a relative selector the environment source cannot anchor.
+//! repository's 400-line file cap. They exercise fail-closed properties that a
+//! first-success walk can otherwise hide: a required candidate after the first
+//! success, a relative selector the environment source cannot anchor, an empty
+//! required path, a selected path that is not valid Unicode, and the deferred
+//! parse of a malformed JSON5 or YAML file.
 
 #[cfg(any(feature = "json5", feature = "yaml"))]
 use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::{Result, ensure};
+use anyhow::{Context as _, Result, anyhow, ensure};
 use camino::Utf8PathBuf;
 use rstest::rstest;
 use tempfile::TempDir;
@@ -103,6 +105,53 @@ fn load_first_fails_when_relative_selector_cannot_be_anchored(
     expect_file_error(discovery.load_first(), "chosen.toml")
 }
 
+/// An empty required path is a failure, not a silently ignored candidate.
+///
+/// `add_required_path("")` names no file. Dropping it quietly would leave the
+/// caller holding a successful fallback and no signal that the path they made
+/// mandatory was unusable — the same silent fallback this contract exists to
+/// prevent. An empty *selector* value is a different rule and still selects
+/// nothing; [`super::loading`] pins that half.
+#[rstest]
+fn load_first_fails_when_a_required_path_is_empty(config_temp_dir: Result<TempDir>) -> Result<()> {
+    let temp_dir = config_temp_dir?;
+    let valid = temp_dir.path().join("valid.toml");
+    let dir = open_cap_utf8_dir(temp_dir.path())?;
+    write_cap_file(&dir, "valid.toml", "is_enabled = true")?;
+
+    let discovery = ConfigDiscovery::builder("hello_world")
+        .env_source(Arc::new(MapEnv::new()))
+        .add_required_path("")
+        .add_explicit_path(&valid)
+        .build();
+
+    let outcome = discovery.load_first_partitioned();
+    ensure!(
+        outcome.figment.is_some(),
+        "the optional fallback should still load"
+    );
+    ensure!(
+        outcome.required_errors.len() == 1,
+        "the empty required path should be one required error, got {}",
+        outcome.required_errors.len()
+    );
+    match discovery.load_first() {
+        Ok(_) => Err(anyhow!(
+            "an empty required path must not be satisfied by a fallback"
+        )),
+        Err(error) => {
+            ensure!(
+                matches!(
+                    &*error,
+                    crate::OrthoError::File { path, .. } if path.as_os_str().is_empty()
+                ),
+                "expected a file error naming the empty required path, got {error:?}"
+            );
+            Ok(())
+        }
+    }
+}
+
 /// Assert that a malformed later required selector of a deferred format fails.
 ///
 /// JSON5 and YAML providers defer parse errors until the Figment is queried.
@@ -175,4 +224,90 @@ fn load_first_fails_when_later_required_yaml_selector_is_malformed(
     write_cap_file(&dir, "broken.yaml", "is_enabled: [")?;
     write_cap_file(&dir, "valid.toml", "is_enabled = false")?;
     assert_deferred_selector_failure(temp_dir.path(), "broken.yaml")
+}
+
+/// A selected path that is not valid Unicode is read as the caller spelled it.
+///
+/// The loader used to convert the path to UTF-8 before touching the
+/// filesystem, replacing invalid bytes with U+FFFD. That lossy spelling names
+/// a *different* file, so a selection of `bad\xff.toml` could be answered by a
+/// readable `bad\u{fffd}.toml` sitting beside it — the required file would be
+/// missing, yet discovery would load a value and never report the failure.
+///
+/// Both files exist here and the replacement-character one is valid, so only a
+/// native read can produce the required error. The decode marker in the valid
+/// file proves which file a regressed loader would have read.
+#[cfg(unix)]
+#[rstest]
+fn load_first_reads_a_non_utf8_selected_path_natively(
+    config_temp_dir: Result<TempDir>,
+) -> Result<()> {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let temp_dir = config_temp_dir?;
+    let dir_path = temp_dir.path();
+    let selected = dir_path.join(OsStr::from_bytes(b"bad\xff.toml"));
+    let decoded = dir_path.join("bad\u{fffd}.toml");
+    let valid = dir_path.join("valid.toml");
+
+    std::fs::write(&decoded, "decoded = true")
+        .context("write the replacement-character fixture")?;
+    std::fs::write(&selected, "{ not valid toml = =")
+        .context("write the non-UTF-8 selected fixture")?;
+    std::fs::write(&valid, "is_enabled = true").context("write the valid fallback")?;
+
+    let discovery = ConfigDiscovery::builder("hello_world")
+        .env_var("HELLO_WORLD_CONFIG_PATH")
+        .env_source(Arc::new(
+            MapEnv::new().with_var("HELLO_WORLD_CONFIG_PATH", &selected),
+        ))
+        .add_explicit_path(&valid)
+        .build();
+
+    let outcome = discovery.load_first_partitioned();
+    ensure!(
+        outcome.figment.is_some(),
+        "the optional TOML fallback should still load"
+    );
+    ensure!(
+        outcome.required_errors.len() == 1,
+        "the selected file must be attempted once and fail once, got {} error(s)",
+        outcome.required_errors.len()
+    );
+    match discovery.load_first() {
+        Ok(_) => Err(anyhow!(
+            "a lossy read would have loaded bad\u{fffd}.toml as the selected file"
+        )),
+        Err(error) => {
+            // The selected name is not valid Unicode, so it cannot be compared
+            // as a `&str`. Compare the native bytes of the final component:
+            // a lossy round trip would name the replacement-character file,
+            // and that is the file that holds valid contents.
+            let selected_name = selected
+                .file_name()
+                .ok_or_else(|| anyhow!("the selected fixture has no file name"))?;
+            ensure!(
+                names_native_file_error(error.as_ref(), selected_name.as_bytes()),
+                "the error must name the selected path, not a lossy spelling: {error:?}"
+            );
+            Ok(())
+        }
+    }
+}
+
+/// Returns true when `error` names a file whose native bytes are `expected`.
+#[cfg(unix)]
+fn names_native_file_error(error: &crate::OrthoError, expected: &[u8]) -> bool {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    match error {
+        crate::OrthoError::File { path, .. } => path
+            .file_name()
+            .is_some_and(|name| name.as_bytes() == expected),
+        crate::OrthoError::Aggregate(aggregated) => aggregated
+            .iter()
+            .any(|inner| names_native_file_error(inner, expected)),
+        _ => false,
+    }
 }

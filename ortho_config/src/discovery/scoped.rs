@@ -29,7 +29,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::MergeLayer;
+use crate::{MergeLayer, OrthoError};
 
 use super::candidate_set::{Candidate, CandidateSet};
 use super::load::{CandidateFailure, PartitionedErrors};
@@ -109,9 +109,18 @@ impl ConfigDiscovery {
         let mut layers = Vec::new();
         let mut origins = Vec::new();
         let mut loaded_paths = HashSet::new();
+        // A candidate can belong to several requested scopes at once — a
+        // project root may be arbitrary, so it can coincide with an automatic
+        // base — and each scope's walk attempts it. Layer de-duplication keeps
+        // the composition single, but a required failure would otherwise be
+        // recorded once per scope. Tracking the required candidates already
+        // reported keeps one failure per path while leaving every scope's
+        // layer ordering untouched.
+        let mut failed_required = HashSet::new();
 
         for scope in scopes {
-            let scope_layers = Self::compose_scope(*scope, &set, &mut loaded_paths);
+            let scope_layers =
+                Self::compose_scope(*scope, &set, &mut loaded_paths, &mut failed_required);
             errors.append(scope_layers.errors);
             // A scope is an origin only once a layer of its own survives
             // de-duplication. Recording the request instead would name scopes
@@ -180,32 +189,35 @@ impl ConfigDiscovery {
     /// The scope's terminal event is emitted once, after the walk, and names the
     /// effective winner: the most-preferred candidate that loaded, which is the
     /// last one applied and so the one whose values survive.
+    ///
+    /// `failed_required` accumulates the required candidates already reported
+    /// by an earlier scope. Attempting a candidate is idempotent, but recording
+    /// its failure is not: the same shared path walked by two scopes would
+    /// report the same fatal defect twice and make one broken selector look
+    /// like two.
     fn compose_scope(
         scope: DiscoveryScope,
         set: &CandidateSet,
         loaded_paths: &mut HashSet<PathBuf>,
+        failed_required: &mut HashSet<PathBuf>,
     ) -> ScopeLayers {
         let mut errors = PartitionedErrors::default();
         let mut winner = None;
         let mut layers = Vec::new();
+        let mut failures = ScopeFailureSink {
+            errors: &mut errors,
+            failed_required,
+            scope,
+        };
 
         for candidate in Self::scope_candidates(scope, set) {
-            let required = candidate.required;
-            match Self::chain_layers(&candidate.path, required) {
+            match Self::chain_layers(&candidate.path, candidate.required) {
                 Ok(Some(chain)) => {
                     layers.extend(Self::unique_layers(chain, loaded_paths));
                     winner = Some(candidate.source);
                 }
                 Ok(None) => {}
-                Err(error) => errors.record(
-                    &CandidateFailure {
-                        operation: telemetry::OPERATION_COMPOSE_LAYERS,
-                        required,
-                        source: candidate.source,
-                        scope: Some(telemetry::scope_label(scope)),
-                    },
-                    error,
-                ),
+                Err(error) => failures.record(candidate, error),
             }
         }
 
@@ -273,5 +285,43 @@ impl ConfigDiscovery {
         layer
             .path()
             .is_none_or(|path| loaded_paths.insert(path.as_std_path().to_path_buf()))
+    }
+}
+
+/// Records one scoped walk's failures, sharing the cross-scope required set.
+///
+/// A candidate can belong to several requested scopes — a project root is
+/// arbitrary, so it can coincide with an automatic base — and every scope's
+/// walk attempts it. Its *failure* is a property of the path rather than of
+/// one walk, so a required failure is recorded only by the first scope that
+/// meets it; reporting it again would present one missing file as two.
+/// Optional failures stay per-scope, where each scope's diagnostics are its
+/// own. Layer de-duplication independently stops a shared candidate from
+/// contributing twice, so this changes diagnostics only, never ordering.
+struct ScopeFailureSink<'a> {
+    /// Required and optional buckets for the scope currently being walked.
+    errors: &'a mut PartitionedErrors,
+    /// Required candidate paths an earlier scope has already reported.
+    failed_required: &'a mut HashSet<PathBuf>,
+    /// Scope whose walk met the candidate, used for the failure label.
+    scope: DiscoveryScope,
+}
+
+impl ScopeFailureSink<'_> {
+    /// Records `error`, unless an earlier scope already reported the path.
+    fn record(&mut self, candidate: &Candidate, error: Arc<OrthoError>) {
+        let required = candidate.required;
+        if required && !self.failed_required.insert(candidate.path.clone()) {
+            return;
+        }
+        self.errors.record(
+            &CandidateFailure {
+                operation: telemetry::OPERATION_COMPOSE_LAYERS,
+                required,
+                source: candidate.source,
+                scope: Some(telemetry::scope_label(self.scope)),
+            },
+            error,
+        );
     }
 }

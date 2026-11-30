@@ -36,6 +36,9 @@ mod discovery_compose_layers {
     use anyhow::{Context as _, Result, anyhow, ensure};
     use cap_std::{ambient_authority, fs::Dir};
     use ortho_config::{AutomaticMode, ConfigDiscovery, DiscoveryScope, MapEnv};
+    // Only the `json5`-gated deferred-format case inspects the error variant.
+    #[cfg(feature = "json5")]
+    use ortho_config::OrthoError;
 
     use crate::layer_assertions::{assert_layer_path, merge_layers};
     use crate::scoped_fixtures::write_body;
@@ -140,6 +143,40 @@ mod discovery_compose_layers {
         ensure!(outcome.value.is_empty(), "no layers should be returned");
         ensure!(outcome.required_errors.is_empty());
         ensure!(outcome.optional_errors.len() == 1);
+        Ok(())
+    }
+
+    /// A malformed file of a deferred format is a `File` error in composition.
+    ///
+    /// JSON5 providers defer their parse until the Figment is queried, so a
+    /// malformed selected file reaches chain extraction rather than the
+    /// parser. That must still be a `File` error naming the path: reporting it
+    /// as `Merge` would lose the path and contradict `load_first`, which
+    /// reports the same file as `File`. The derive's `compose_layers()` uses
+    /// this route, so a `Merge` here would reach every derived consumer.
+    #[cfg(feature = "json5")]
+    #[test]
+    fn a_malformed_deferred_format_composes_as_a_file_error() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let broken = write_file(dir.path(), "broken.json5", "{ value: ")?;
+
+        let outcome = isolated_builder("demo")
+            .add_required_path(&broken)
+            .build()
+            .compose_layers();
+
+        ensure!(
+            outcome.value.is_empty(),
+            "a malformed file must contribute no layers"
+        );
+        let error = outcome
+            .required_errors
+            .first()
+            .ok_or_else(|| anyhow!("the malformed selector should be a required error"))?;
+        ensure!(
+            matches!(error.as_ref(), OrthoError::File { path, .. } if path.ends_with("broken.json5")),
+            "expected a file error naming broken.json5, got {error:?}"
+        );
         Ok(())
     }
 

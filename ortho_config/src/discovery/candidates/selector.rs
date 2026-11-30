@@ -44,7 +44,9 @@ impl ConfigDiscovery {
         let Some(env_var) = self.env_var.as_ref() else {
             return (telemetry::SELECTOR_NOT_CONFIGURED, None);
         };
-
+        // An empty selector value selects nothing, so it must not be handed to
+        // the accumulator: that would classify it as a required path and fail
+        // closed, which is the opposite of the documented non-selection rule.
         match self.classify_selector(env_var) {
             SelectorValue::Unset => (telemetry::SELECTOR_UNSET, None),
             SelectorValue::Empty => (telemetry::SELECTOR_EMPTY, None),
@@ -57,7 +59,11 @@ impl ConfigDiscovery {
                     );
                 };
                 // A non-empty selector is explicit, so its path is required even
-                // though unset and empty values reach no arm here.
+                // though unset and empty values reach no arm here. An accepted
+                // value is non-empty by classification, so the accumulator
+                // cannot record an empty-path failure for it; anything it does
+                // record stays on the accumulator and reaches the caller
+                // through the assembled set, so no failure is dropped here.
                 let _ = acc.push(
                     path,
                     telemetry::CANDIDATE_SELECTOR,

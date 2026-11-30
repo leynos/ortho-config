@@ -2,6 +2,11 @@
 
 mod error;
 mod extends;
+// The UTF-8 directory helpers serve only the YAML provider: the chain loader
+// reads natively so a non-Unicode path is never replaced by its lossy
+// spelling. Gating the module keeps it from being dead code in a build
+// without that feature.
+#[cfg(feature = "yaml")]
 mod helpers;
 mod loader;
 mod parser;

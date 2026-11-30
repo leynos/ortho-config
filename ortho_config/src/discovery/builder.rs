@@ -264,6 +264,13 @@ impl ConfigDiscoveryBuilder {
     /// malformed, or broken-`extends` required path is fatal to
     /// [`ConfigDiscovery::load_first`], even when a later optional candidate
     /// loads successfully.
+    ///
+    /// An **empty path** names no file, so adding one is also fatal: it is
+    /// reported as a required failure rather than dropped. Silently ignoring it
+    /// would let a fallback load and leave the caller believing the path they
+    /// made mandatory was honoured. This differs from an unset or empty
+    /// *environment selector* value, which selects nothing and does not fail
+    /// closed.
     #[must_use]
     pub fn add_required_path(mut self, path: impl Into<PathBuf>) -> Self {
         self.required_explicit_paths.push(path.into());

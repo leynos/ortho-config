@@ -147,6 +147,9 @@ pub(super) struct CandidateAccumulator {
     /// requiredness on the entry an earlier rung created instead of being
     /// refused outright.
     seen: HashMap<DedupKey, usize>,
+    /// Required failures found while adding candidates, such as an empty
+    /// required path. They describe the request rather than any file.
+    pub(super) assembly_errors: Vec<Arc<OrthoError>>,
 }
 
 impl CandidateAccumulator {
@@ -154,6 +157,14 @@ impl CandidateAccumulator {
     ///
     /// A required candidate's missing or failed entry is reported even when a
     /// later optional candidate loads.
+    ///
+    /// An empty path names no file to read, so it is never added. For a
+    /// required policy the drop is recorded as an assembly failure instead of
+    /// being silent: silently ignoring `add_required_path("")` would let a
+    /// fallback load and satisfy a caller whose explicit choice was unusable.
+    /// An empty *selector* value never reaches here — [`ConfigDiscovery`]
+    /// classifies it as "selects nothing" before pushing — so this does not
+    /// weaken that rule.
     pub(super) fn push(
         &mut self,
         path: PathBuf,
@@ -165,6 +176,12 @@ impl CandidateAccumulator {
             CandidatePolicy::Optional => (false, None),
             CandidatePolicy::Automatic(scope) => (false, Some(scope)),
         };
+        if path.as_os_str().is_empty() {
+            if required {
+                self.assembly_errors.push(empty_required_path_error());
+            }
+            return false;
+        }
         self.push_unique(CandidateSpec {
             path,
             source,
@@ -186,9 +203,6 @@ impl CandidateAccumulator {
             required,
             scope,
         } = spec;
-        if path.as_os_str().is_empty() {
-            return false;
-        }
         let key = ConfigDiscovery::dedup_key(&path);
         if let Some(index) = self.seen.get(&key).copied() {
             // The path is already listed, so it must not be listed twice. A
@@ -244,6 +258,24 @@ impl CandidateAccumulator {
             candidate.scopes.push(scope);
         }
     }
+}
+
+/// The required failure for an empty `add_required_path` entry.
+///
+/// The path is kept as the empty `PathBuf` the caller supplied, so the
+/// diagnostic preserves what was asked for. It is a `File` error like every
+/// other required-path failure, which is the variant callers already match on.
+fn empty_required_path_error() -> Arc<OrthoError> {
+    Arc::new(OrthoError::File {
+        path: PathBuf::new(),
+        source: Box::new(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            concat!(
+                "required configuration path is empty and names no file; ",
+                "an empty path selects nothing, so add a path or omit the candidate"
+            ),
+        )),
+    })
 }
 
 /// The decisions made while assembling the candidate list.

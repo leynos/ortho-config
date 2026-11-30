@@ -293,6 +293,10 @@ impl ConfigDiscovery {
     /// configured selector, platform locations, home locations, and project
     /// roots. Deduplication preserves the first source label but promotes an
     /// entry to required when any rung that names it is required.
+    ///
+    /// Assembly failures — an empty required path, or a relative selector the
+    /// environment source cannot anchor — are returned in the set's
+    /// `assembly_errors` and must surface as required failures.
     pub(super) fn candidate_set(&self) -> CandidateSet {
         let mut acc = CandidateAccumulator::default();
 
@@ -318,9 +322,12 @@ impl ConfigDiscovery {
         let home = self.push_home(&mut acc);
         self.push_projects(&mut acc);
 
+        let mut assembly_errors = acc.assembly_errors;
+        assembly_errors.extend(selector_error);
+
         CandidateSet {
             candidates: acc.candidates,
-            assembly_errors: selector_error.into_iter().collect(),
+            assembly_errors,
             decisions: CandidateDecisions {
                 selector,
                 xdg_config_home: xdg.config_home,

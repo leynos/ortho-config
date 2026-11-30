@@ -383,8 +383,16 @@ A required candidate is stricter than an ordinary one. A path added with
 disabled-format, or `extends` error is returned even when a later optional
 candidate loaded successfully. A relative selector the environment source
 cannot anchor is also a required failure: discovery never falls back to the
-process's working directory. An unset or empty selector value selects nothing,
-so it does not fail closed, and automatic discovery candidates remain optional.
+process's working directory. A path is read as spelled, so a file whose name is
+not valid Unicode is opened natively rather than through a lossy
+replacement-character alias.
+
+An **empty path** passed to `add_required_path` names no file and is itself a
+required failure, rather than a candidate that is quietly skipped: otherwise a
+fallback would load and the caller would never learn that the path they made
+mandatory was unusable. This is deliberately different from an unset or empty
+_selector_ value, which selects nothing and does not fail closed. Automatic
+discovery candidates remain optional.
 
 <!-- tested-example: guide-load-first-outcomes -->
 ```rust

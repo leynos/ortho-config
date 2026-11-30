@@ -97,10 +97,16 @@ propagates to derived consumers without a macro change.
 - Required-path failure with a valid fallback: `load_first` returns `Err` and
   the error names the required path. Verified by a unit test in
   `ortho_config/src/discovery/tests/loading.rs`.
+- Empty required path: `add_required_path("")` is a required failure rather
+  than a silent drop, so a fallback cannot satisfy it. Verified by
+  `load_first_fails_when_a_required_path_is_empty` in `loading_required.rs`.
 - Non-empty selector failure with a valid fallback: the same, for missing,
   malformed, and `extends` failures. Verified by unit and derive tests.
 - Selector unset and empty: automatic discovery still loads. Verified by unit
-  tests.
+  tests. This is deliberately distinct from the empty *required path* rule.
+- Non-Unicode selected path: the file is read as spelled, never through a
+  lossy replacement-character alias. Verified by
+  `load_first_reads_a_non_utf8_selected_path_natively` in `loading_required.rs`.
 - Deduplication promotion: an optional explicit path later named by the
   selector becomes required. Verified by a unit test in `dedup_tests.rs`.
 - Required-after-success traversal: a required path after the first successful
@@ -112,12 +118,16 @@ propagates to derived consumers without a macro change.
   Verified by `loading_required.rs` and `injected_env_loaders.rs`.
 - Scoped composition: a required selector with no automatic scope is still
   checked by `StackScopes`, so its absence is reported even though its layers
-  are not part of the stacked composition. Verified by
+  are not part of the stacked composition. A path shared by two requested
+  scopes is reported once, not once per scope. Verified by
   `tests/scoped_required_selector.rs`.
-- Deferred formats: a malformed JSON5 or YAML selector after an earlier
-  optional success is a required file error. The loader's `extends` lookup
-  forces the deferred parse before `build` runs. Verified by
-  `loading_required.rs`.
+- Deferred formats: a malformed JSON5 or YAML file is a `File` error naming its
+  path on **both** discovery routes. In `load_first`, the loader's `extends`
+  lookup forces the deferred parse. In `compose_layers` — the route the derive
+  uses — chain extraction performs the parse, so it maps the failure to
+  `OrthoError::File` rather than `Merge`. Verified by `loading_required.rs` and
+  `a_malformed_deferred_format_composes_as_a_file_error` in
+  `tests/compose_layers.rs`.
 - Derive propagation: `load_from_iter_with_sources` returns
   `OrthoError::File` when the selector names a missing or malformed file even
   when a valid automatic file exists. Verified in
@@ -183,10 +193,14 @@ propagates to derived consumers without a macro change.
   no automatic scope, so the per-scope walk never attempted it. A pre-pass now
   checks required candidates that no requested scope will visit.
 - Review suspected that JSON5 and YAML deferred parse errors could be
-  discarded with a later required selector's value. Investigation showed that
-  `load_config_file` already queries `extends`, which forces the deferred parse
-  into a `File` error before `build` runs. Regression tests pin that behaviour;
-  no extraction change was needed.
+  discarded with a later required selector's value. For `load_first` the
+  suspicion does not hold: `load_config_file` already queries `extends`, which
+  forces the deferred parse into a `File` error before `build` runs, and
+  regression tests pin that. A later assessment showed the scope of that
+  finding was narrower than first recorded: `load_config_file_as_chain` — used
+  by `compose_layers()` and therefore by every derive — extracted the value
+  before the `extends` check and reported `Merge`. That route was fixed; see
+  the corresponding entry under Surprises & discoveries.
 - Whitaker's module-size rule enforces the 400-line cap. The selector handling
   moved into `candidates/selector.rs`, and the unanchored-selector error moved
   with it out of `load.rs`; both parent modules are now under the cap.
@@ -201,6 +215,40 @@ propagates to derived consumers without a macro change.
   `cargo-orthohelp` trybuild child has a fixed 900 s deadline and timed out
   even alone with a warm 482 MB fixture cache. This is infrastructure
   saturation, not an assertion failure in this change.
+- The post-publication ExecPlan assessment found that an empty
+  `add_required_path("")` was dropped regardless of requiredness, so it could
+  still fall through to a valid fallback. The accumulator now records it as a
+  required assembly error, pinned by
+  `load_first_fails_when_a_required_path_is_empty`. The empty *selector* rule
+  is unchanged and still selects nothing, which
+  `load_first_ignores_unset_or_empty_selector` continues to pin.
+- The same assessment found the deferred-format note above was too narrow. It
+  holds for `load_first`, whose `extends` lookup forces the parse, but
+  `load_config_file_as_chain` extracts the value *before* checking `extends`,
+  so a malformed JSON5 or YAML file surfaced as `OrthoError::Merge` there.
+  Since the derive composes through `compose_layers()`, every derived consumer
+  saw the wrong variant. Chain extraction now maps the failure to
+  `OrthoError::File` with the path, pinned by
+  `a_malformed_deferred_format_composes_as_a_file_error`.
+- The original-issue assessment found that the loader converted a selected path
+  to UTF-8 before touching the filesystem, replacing invalid bytes with U+FFFD.
+  A selection of `bad\xff.toml` could therefore be answered by a readable
+  `bad\u{fffd}.toml`, hiding a missing required file. Existence checks and
+  reads now use the native path; lossy conversion remains only for display and
+  layer provenance. Pinned by
+  `load_first_reads_a_non_utf8_selected_path_natively`. The UTF-8 directory
+  helpers are now `yaml`-gated: only that provider still uses them.
+- The ExecPlan assessment also found scoped composition could report one
+  required failure twice. A path generated by both the user and project scopes
+  is attempted by each scope's walk, and a missing one was recorded once per
+  scope. Required failures are now de-duplicated across scopes, pinned by
+  `stack_scopes_reports_a_shared_required_path_once`. Layer ordering is
+  untouched.
+- Both assessments observed that CI's coverage configurations enable `json5`,
+  so the disabled-format regression only runs under default features. It was
+  verified separately:
+  `cargo test -p ortho_config --lib load_first_fails_when_selector_format_is_disabled`
+  passes.
 
 ## Decision log
 
