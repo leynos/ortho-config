@@ -5,8 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT (community-of-experts review applied; awaiting user approval; no
-implementation has started)
+Status: DRAFT (A1 and A4 decided by the user on 2026-11-30; awaiting approval
+of the remaining items; no implementation has started)
 
 Branch: `7-1-3-canonical-human-facing-global-option-glossary`
 
@@ -80,18 +80,23 @@ every existing golden snapshot. Deliberately changed behaviour: the usage text
 for the width and locale concepts gains its placeholder (`--width <columns>`,
 `--locale <locale>`), as §5 writes it, which changes the skill validator's
 message for a global `--columns`, `--terminal-width`, `--lang`, or
-`--language`; and, only if EP-M1 runs here, `PolicyResult` (released in
-`v0.11.0`) becomes `#[non_exhaustive]` with constructors.
+`--language`; and `PolicyResult` (released in `v0.11.0`) becomes
+`#[non_exhaustive]` with constructors and a `replacement` field, which this
+item delivers for every rule group (D2).
 
 ## Approval requested
 
 Approving this plan also settles the following points. Each one touches an
 accepted document, a sibling plan, or a reading of the roadmap, so each is
-listed for an explicit decision. The plan's recommendation is given first.
+listed for an explicit decision. The plan's recommendation is given first. A1
+and A4 were decided on 2026-11-30 and are kept here as a record.
 
-- A1 (D1). Deliver a separate rule group, not candidates inside
-  `check_vocabulary`. The unapproved 7.1.2 plan (PR #705) says the opposite in
-  its D13; approving A1 means that sentence changes when 7.1.2 is next revised.
+- A1 (D1). **Decided 2026-11-30: adopted.** Deliver a separate rule group, not
+  candidates inside `check_vocabulary`, sharing the exception matcher and the
+  diagnostic type. The user's reasoning: the distinction worth preserving is
+  what each checker can say it evaluated; the distinction worth avoiding is two
+  implementations of how a command-scoped exception works. PR #705 (7.1.2)
+  follows this plan's lead.
 - A2 (D4). Judge near misses on the root command, and on nested commands only
   when the declaration itself carries evidence. Design §3.4.1 says, for skill
   validation, that global-option policy applies only to options stated to be
@@ -106,10 +111,11 @@ listed for an explicit decision. The plan's recommendation is given first.
   root command only, so that a domain command's own `--color` stays unjudged. A
   domain command's own boolean `--progress` is therefore flagged; the exception
   recipe applies.
-- A4 (D2). If 7.1.3 lands before 7.1.2, it delivers the `replacement` field that
-  ADR-0008 D14 assigns to 7.1.2, plus 7.1.2's proposed `#[non_exhaustive]` and
-  constructors (a source break of a type released in `v0.11.0`) and
-  `ExceptionScope`.
+- A4 (D2). **Decided 2026-11-30: 7.1.3 owns the shared foundation.** This item
+  delivers `ExceptionScope` and the `PolicyResult` change: the `replacement`
+  field that ADR-0008 D14 assigns to 7.1.2, `#[non_exhaustive]`, and
+  constructors (a source break of a type released in `v0.11.0`). 7.1.2 builds
+  on it.
 - A5 (D6). Do not flag `--no-color` or `--no-progress`. §5 does not list them
   and clig.dev recommends `--no-color`. Adding them later is a one-line table
   change that also affects skill validation.
@@ -121,9 +127,11 @@ listed for an explicit decision. The plan's recommendation is given first.
   conflict: "Scoped use of `googletest` and `pretty_assertions`", the D8
   assertion split in "Policy configuration test layout", and the sentence
   saying policy tests already use both.
-- A8 (D10, D11). Define `replacement` as canonical usage for all rule groups,
-  not 7.1.2's "canonical spelling", and do not require it to appear in the
-  report's `vocabulary` block, which 7.1.2 D13 cites as a concern.
+- A8 (D10, D11). Define `replacement` as canonical usage for all rule groups.
+  Because A1 and A4 make this the one diagnostic type, the definition binds
+  7.1.2 too; PR #705 already adopts it, not 7.1.2's "canonical spelling", and
+  do not require it to appear in the report's `vocabulary` block, which 7.1.2
+  D13 cites as a concern.
 - A9. Do not adopt the `--format text` → `--plain` mapping, although the 7.1.2
   revision note says it "moves to 7.1.3". If 7.1.2 removes it, no rule owns it.
 
@@ -134,6 +142,10 @@ listed for an explicit decision. The plan's recommendation is given first.
   or absent data. The rules may report a declared spelling and a declared
   shape. They must never infer that a concept is supported, never report a
   missing option, and never draw a conclusion from an undeclared value set.
+- `ExceptionScope` is the only implementation of exception matching, and
+  `PolicyResult` the only diagnostic type. No rule group, validator, or test
+  helper restates how a kind, a name, or a command-scoped exception matches;
+  each converts to `ExceptionScope` and calls `covers` (A1).
 - The glossary has one owner,
   `cargo-orthohelp/src/policy/vocabulary/global_options.rs`. No rule restates a
   spelling, a value list, or usage text. Lint scoping lives in the rule module,
@@ -161,8 +173,8 @@ listed for an explicit decision. The plan's recommendation is given first.
   new dependency is authorized.
 - Public API: pre-1.0, so callers change together and no compatibility shim is
   added. `GlobalOptionConcept` is unreleased (6.3.2 merged after `v0.11.0`).
-  `PolicyResult` is released, so if EP-M1 runs here the change needs a
-  migration note and an ADR-0008 amendment.
+  `PolicyResult` is released, so the EP-M1 change needs a migration note and an
+  ADR-0008 amendment.
 - Completed ExecPlans are historical and must not be edited. The active 7.1.2
   (PR #705) and 7.2.4 (PR #732) ExecPlans must not be edited from this branch.
 - Gates run sequentially: `make check-fmt`, `make lint`, `make test`, plus
@@ -187,8 +199,7 @@ other than ExecPlans. Limits are net lines (additions minus deletions) and are
 enforced independently.
 
 - Files: more than 36 non-ExecPlan files changed → stop and escalate.
-- Code: more than 3,400 net lines, or 2,900 if EP-M1 is already satisfied →
-  stop and escalate.
+- Code: more than 3,400 net lines → stop and escalate.
 - Configuration: more than 40 net lines → stop and escalate.
 - Documentation: more than 650 net lines → stop and escalate.
 - Interface: any public API change beyond those in `Interfaces and dependencies`
@@ -203,13 +214,13 @@ enforced independently.
   scope → stop and present options.
 
 Budget basis. The survey estimates about 2,450 net code lines: table change and
-its tests (~220), conditional foundation (~300), rule module (~170), unit
-tables and the exhaustive quotient test (~300), property tests with their
-oracle (~350), committed mutant checkers (~250), behavioural feature and steps
-(~450), end-to-end test and fixture (~310), and snapshots (~100). History
-argues against optimism. 7.1.1 raised its limit from 1,200 to 1,400 lines;
-7.2.1 landed at 2,838 against 1,500; 6.3.2 landed at 5,466 against 1,500; and
-7.2.2 and 7.2.3 landed at about 5,900 and 4,500, although both also changed the
+its tests (~220), shared foundation (~300), rule module (~170), unit tables and
+the exhaustive quotient test (~300), property tests with their oracle (~350),
+committed mutant checkers (~250), behavioural feature and steps (~450),
+end-to-end test and fixture (~310), and snapshots (~100). History argues
+against optimism. 7.1.1 raised its limit from 1,200 to 1,400 lines; 7.2.1
+landed at 2,838 against 1,500; 6.3.2 landed at 5,466 against 1,500; and 7.2.2
+and 7.2.3 landed at about 5,900 and 4,500, although both also changed the
 derive and the IR. The rule-group slices alone were about 1,230 lines (7.2.1)
 and 1,015 lines (7.2.3), and the model BDD harness is about 605 lines. Tests
 and oracles dominated each overrun, so they are itemized here. Design review
@@ -220,11 +231,16 @@ contingency. Configuration is two nextest filter entries.
 
 ## Risks
 
-- Risk: 7.1.2 (PR #705) is an unmerged draft that plans the same `PolicyResult`
-  change and the same exception matcher. Severity: medium. Likelihood: high.
-  Mitigation: EP-M1 is conditional and its contract is written out in
-  `Interfaces and dependencies`; whichever item lands second skips it and runs
-  its acceptance tests instead (D2).
+- Risk: 7.1.2 (PR #705) now depends on this item's EP-M1, so a slow 7.1.3
+  delays it. Severity: medium. Likelihood: medium. Mitigation: EP-M1 is a
+  coherent plateau with its own acceptance tests and touches no glossary code,
+  so it may be landed as its own pull request ahead of EP-M2 if 7.1.2 is ready
+  first. Its contract is written out in `Interfaces and dependencies`, so 7.1.2
+  can build against it before it merges.
+- Risk: the two plans drift apart on the shared contract. Severity: medium.
+  Likelihood: low. Mitigation: #705 adopts this plan's contract verbatim; any
+  change to it is an Interface tolerance breach here and must be reflected on
+  #705 before either merges.
 - Risk: a clean report is read as proof of conformance. Netsuke declares
   `color`, `emoji`, `progress`, and `accessibility` with
   `#[ortho_config(skip_cli)]` and adds them to clap by hand, so those options
@@ -259,9 +275,10 @@ contingency. Configuration is two nextest filter entries.
   medium. Likelihood: medium. Mitigation: one spawn only; EP-M4 measures the
   binary on a warm tree and records the figure; no contract measures run time,
   so if the figure exceeds 47 s, stop and escalate rather than raise the budget.
-- Risk: the next free ADR number is contested (PRs #588 and #723 both add an
-  ADR-0026, and the 7.2.4 plan reserves it). Severity: low. Likelihood: high.
-  Mitigation: take the next free number on `main` at implementation time.
+- Risk: the next free ADR number is contested. ADR-0026 to ADR-0028 have merged
+  since this plan was drafted, and other open plans reserve numbers. Severity:
+  low. Likelihood: high. Mitigation: take the next free number on `main` at
+  implementation time.
 
 ## Progress
 
@@ -276,8 +293,12 @@ contingency. Configuration is two nextest filter entries.
   applied; see `Revision note`.
 - [x] (2026-11-24 18:09Z) Second review round applied; the model was scripted
   and executed to pin the exhaustive totals and check each scenario's verdicts.
-- [ ] Plan approved by the user.
-- [ ] `EP-M1` Shared foundation (conditional).
+- [x] (2026-11-30) User decided A1 (separate rule group, shared exception
+  matcher and diagnostic type) and A4 (7.1.3 owns the shared foundation; PR
+  #705 follows). Plan rebased onto `bacb1a10`; policy and skill-validation code
+  is unchanged since `cbba0d03`, so no design fact moved.
+- [ ] Remaining approval items (A2, A3, A5 to A9) settled by the user.
+- [ ] `EP-M1` Shared foundation: `ExceptionScope` and `PolicyResult`.
 - [ ] `EP-M2` Glossary usage text and table well-formedness.
 - [ ] `EP-M3` `check_global_options` rule group with unit, snapshot, and
   property tests.
@@ -321,8 +342,13 @@ contingency. Configuration is two nextest filter entries.
   profile tests. Impact: D16.
 - Observation: no gate runs Rust doctests, and `make test` does not run
   `tests/workflow_contracts`. Impact: explicit commands.
-- Observation: `make verus` and `make kani` exist with empty proof registries.
-  Impact: see `Formal verification decision`.
+- Observation (2026-11-30): since the draft, roadmap 9.1.2 registered the
+  repository's first Verus proof (`verus/profile_redaction.rs`, ADR-0026), so
+  `make verus` now runs; the Kani registry is still empty. Impact: the
+  `Formal verification decision` explains why that precedent does not carry
+  over.
+- Observation (2026-11-30): ADR numbers 0026 to 0028 are now taken on `main`.
+  Impact: the new ADR takes the next free number at implementation time.
 
 ## Decision log
 
@@ -332,17 +358,20 @@ contingency. Configuration is two nextest filter entries.
   signature matches `check_behaviour`, `check_output`, and 7.1.2's planned
   `check_vocabulary`; 7.2.8 composes per-group reports and records per-group
   coverage, so "glossary evaluated" must be distinguishable from "verbs
-  evaluated"; and a separate group can land in either order with 7.1.2.
-  Alternative rejected: candidates inside `check_vocabulary` (7.1.2 draft D13),
-  which serializes two items the roadmap does not serialize and merges two
-  coverage groups. See A1.
-- D2. Decision: make the shared foundation conditional. If `ExceptionScope` and
-  `PolicyResult::replacement` are on `main` when work starts, EP-M1 is
-  satisfied; otherwise EP-M1 delivers the contract written out in
-  `Interfaces and dependencies`, which agrees with 7.1.2 D5 and D6 except for
-  the meaning of `replacement` (D11). Rationale: the roadmap dependency is
-  7.1.1 alone, and exactly one matcher and one result shape must exist
-  whichever item lands first. See A4.
+  evaluated"; and a separate group can land in either order with 7.1.2. What
+  the groups share is everything whose duplication would let them disagree:
+  exception matching and the diagnostic type (D2). Alternative rejected:
+  candidates inside `check_vocabulary` (7.1.2 draft D13), which serializes two
+  items the roadmap does not serialize and merges two coverage groups. See A1.
+- D2. Decision (user, 2026-11-30): this item owns the shared foundation. EP-M1
+  delivers `ExceptionScope` and the `PolicyResult` change written out in
+  `Interfaces and dependencies`; 7.1.2 builds on them and adopts the same
+  contract, including D11's definition of `replacement`. EP-M0 still checks
+  `main`, so that an unexpected earlier delivery is verified rather than
+  duplicated. Rationale: exactly one matcher and one result shape must exist,
+  and a single owner removes the "whichever lands first" coordination that the
+  draft needed. Superseded draft text: the foundation was conditional on which
+  item landed first. See A4.
 - D3. Decision: change the table type minimally: add
   `placeholder: Option<&'static str>` to `GlobalOptionConcept`, mark it
   `#[non_exhaustive]`, correct the `accepted_values` comment, and make
@@ -460,8 +489,9 @@ Not started.
 
 ## Conformance basis
 
-No Terms of Reference exists for this work. Upstream artefacts, all inspected at
-`cbba0d03`:
+No Terms of Reference exists for this work. Upstream artefacts, inspected at
+`cbba0d03` and re-checked at `bacb1a10` (2026-11-30), where the cited policy,
+skill-validation, and agent-context code is unchanged:
 
 - `docs/roadmap.md` 7.1.3: `RM-7.1.3-a` (standardize names when concepts are
   present), `RM-7.1.3-b` (lint near misses), `RM-7.1.3-c` (permit omission).
@@ -477,8 +507,10 @@ No Terms of Reference exists for this work. Upstream artefacts, all inspected at
   flags.
 - `docs/cargo-orthohelp-check-gen-design.md` §2.2 and §4: rule groups join
   `check` when their items land; per-group coverage.
-- The 7.1.2 ExecPlan draft at `4e6c2a5f` (PR #705), D5, D6, and D13: a
-  coordination input, not an authority.
+- The user's 2026-11-30 decision on A1 and A4 (`USER-shared-foundation`):
+  separate groups, one exception matcher, one diagnostic type, owned here.
+- The 7.1.2 ExecPlan draft at `3a9137a7` (PR #705), which adopts this plan's
+  foundation contract: a coordination input, not an authority.
 
 Baseline gaps: `GAP-consumer` (nothing lints the CLI's own options),
 `GAP-usage` (usage text omits placeholders), `GAP-placement` (no accepted rule
@@ -492,6 +524,7 @@ RM-7.1.3-a -> DES-5-near-miss -> GAP-consumer -> D4, D5 -> EP-M3 -> rules::globa
 RM-7.1.3-b -> DES-5-near-miss -> GAP-placement -> D4, D5, D14 -> EP-M3, EP-M4 -> rules::global_options_tests::roadmap_spellings
 RM-7.1.3-c -> DES-8.1-no-infer -> D4, D12 -> EP-M3, EP-M4 -> global_options_proptests::omission_never_adds_a_finding
 DES-5-exceptions -> D9 -> EP-M1, EP-M3, EP-M4 -> tests/features/global_option_policy.feature
+USER-shared-foundation -> D1, D2 -> EP-M1 -> policy::config::tests, skill_validation::proptests (covers equivalence)
 DES-5-one-table -> D3, D8 -> EP-M2 -> vocabulary::global_options::table_tests::table_is_well_formed
 UG-domain-silent -> D4, D5 -> EP-M3, EP-M4 -> rules::global_options_tests::nested_domain_options_are_silent
 ```
@@ -531,8 +564,10 @@ files at `cbba0d03`:
   redundant when it names a `CANONICAL_FLAGS` entry. No concept with accepted
   values is in that list, so an exception for `--progress` is not reported as
   redundant.
-- `tests/fixtures/orthohelp_fixture/src/lib.rs` (348 lines) is the real fixture
-  crate; its root types are selected with `--root-type`.
+- `tests/fixtures/orthohelp_fixture/src/lib.rs` (351 lines) is the real fixture
+  crate; its root types are selected with `--root-type`. Its `redaction.rs`
+  module (added by 9.1.2) is the precedent for a root type in its own module
+  file.
 - `cargo-orthohelp/tests/agent_context_output_end_to_end.rs` shows how to spawn
   the real binary. `cargo-orthohelp/tests/skill_validation_bdd.rs` and
   `skill_validation_bdd/steps.rs` show an in-process `rstest-bdd` harness.
@@ -822,9 +857,16 @@ adapters in the executable. It would prove that filter and flat-map distribute
 over append, and would say nothing about the realistic defects: a driver that
 deduplicates, skips, or miscomputes place. The signature of `classify` rules
 out context-peeking inside `classify` only; the mutant checkers address the
-driver. Kani would re-explore what enumeration already exhausts. No `assume`,
-`admit`, or trusted body is introduced, and no unproved theorem is left in
-source.
+driver. Kani would re-explore what enumeration already exhausts.
+
+The repository's one Verus proof, profile-field redaction (ADR-0026), does not
+set a precedent here. It proves a confidentiality projection over a tree of
+unbounded depth, where label-dependent rules (for example, any protected field
+removes every command example) make the model's semantics the thing under
+review. This group has no such rule. Its nearest counterpart, `INV-no-echo`,
+holds because `finding` never receives the declared values, which the type
+signature enforces and the echoing mutant tests. No `assume`, `admit`, or
+trusted body is introduced, and no unproved theorem is left in source.
 
 Triggers that reopen this decision before any code is written: a rule that
 relates two inputs or two commands (`L-pointwise` fails, for example "flag
@@ -906,12 +948,14 @@ milestones. `clippy.toml` limits functions to four parameters and 70 lines.
 Rebase onto `origin/main`. Run
 `git grep -n "pub struct ExceptionScope" cargo-orthohelp/src` and
 `git grep -n "replacement: Option<String>" cargo-orthohelp/src/policy/mod.rs`.
-If both are present, mark EP-M1 satisfied and record the commit; if one is
-present, do only the missing half. Post a coordination comment on PR #705 (or
-its successor) naming A1, A8, A9, and which item owns the foundation. If the
-glossary table has changed since `cbba0d03`, stop and reconcile.
+Neither is expected (D2). If either is present, verify it against
+`Interfaces and dependencies` and run EP-M1's acceptance tests instead of
+re-implementing it; if it departs from that contract, stop and escalate. Post a
+coordination comment on PR #705 (or its successor) stating that this item
+delivers the foundation, naming A8 and A9, and linking the EP-M1 commit once it
+exists. If the glossary table has changed since `cbba0d03`, stop and reconcile.
 
-### `EP-M1` shared foundation (conditional)
+### `EP-M1` shared foundation
 
 Requirements: `DES-5-exceptions`, D2, D9, D11. Add
 `cargo-orthohelp/src/policy/config/scope.rs` with `ExceptionScope`, and extend
@@ -929,10 +973,12 @@ Green: move `names_match` and `scope_matches` out of
 Acceptance: new cases pass, every skill-validation test passes unchanged,
 `git diff --stat -- '*.snap'` is empty, and
 `cargo test --doc -p cargo-orthohelp policy` passes. Conformance check: no
-schema version changes; the migration note and ADR-0008 amendment are queued
-for EP-M5. Recovery: revert the commit. Compatibility decision: none (pre-1.0;
-no deployed reader rejects an additional optional key). Remaining gaps: no
-glossary change.
+schema version changes; `ExceptionScope` is the only matcher left in the tree
+(`git grep -n "fn names_match\|fn scope_matches" cargo-orthohelp/src` prints
+nothing); the migration note and ADR-0008 amendment are queued for EP-M5. This
+plateau may be merged on its own (see `Risks`). Recovery: revert the commit.
+Compatibility decision: none (pre-1.0; no deployed reader rejects an additional
+optional key). Remaining gaps: no glossary change.
 
 ### `EP-M2` glossary usage text and well-formedness
 
@@ -1022,8 +1068,7 @@ Update:
   lint scopes by placement and declared evidence, while skill validation keeps
   supplied classification.
 - `docs/adrs/adr-0008-agent-native-policy-configuration.md`: an amendment
-  recording D11's definition of `replacement`, and, if EP-M1 ran here, the
-  `PolicyResult` change.
+  recording D11's definition of `replacement` and the `PolicyResult` change.
 - `docs/cargo-orthohelp-check-gen-design.md` §6: name
   `check_global_options(context, mode)` as a group 7.2.8 composes, state that
   `apply_policy_to_context` must run first or exceptions silently vanish, and
@@ -1042,13 +1087,13 @@ Update:
   testing" (new files), the three assertion-crate passages (A7), the nextest
   group list and count, the sentence that a nested-crate binary belongs in both
   the warm-up command and the filter, the stale sentence that the 7.1.2 rules
-  do not import the vocabulary, and the `ExceptionScope` re-use policy if EP-M1
-  ran.
+  do not import the vocabulary, and the `ExceptionScope` re-use policy (the
+  only matcher; every rule group and validator converts to it).
 - `docs/cargo-orthohelp-api-guide.md`: a subsection beside the structured-output
   rule, and the `PolicyReport::exceptions` field comment in code (D9).
 - `README.md` and `ortho_config_macros/README.md`: only if their "Next" wording
   becomes stale.
-- `CHANGELOG.md` under `Unreleased`; a migration note if EP-M1 ran, in an
+- `CHANGELOG.md` under `Unreleased`; a migration note for `PolicyResult`, in an
   unreleased migration guide if one exists, otherwise in a new
   `docs/v0-12-0-migration-guide.md` indexed in `docs/contents.md`.
 - `docs/roadmap.md`: mark 7.1.3 and its three sub-items done.
@@ -1098,8 +1143,8 @@ test result: ok.
 
 No Verus command is an acceptance criterion because no proof is selected. If
 the decision is reopened, the milestone that adds a proof must register it in
-`VERUS_PROOF_FILES` and add `make verus` to its acceptance; today `make verus`
-exits 2 because its registry is empty.
+`VERUS_PROOF_FILES` and add `make verus` to its acceptance. Today `make verus`
+verifies only the profile-redaction proof, which this work does not touch.
 
 ## Validation and acceptance
 
@@ -1136,7 +1181,7 @@ None yet. Planning-time evidence is cited in `Surprises & discoveries`.
 
 ## Interfaces and dependencies
 
-At the end of EP-M1 (or on `main` already) these items exist:
+At the end of EP-M1 these items exist. PR #705 builds on this contract:
 
 ```rust
 // cargo-orthohelp/src/policy/config/scope.rs
@@ -1269,3 +1314,11 @@ second consumer that needs them must first move them to a shared module under
   third criterion was corrected, the test-module path avoids a denied lint, the
   exhaustive totals are pinned from a scripted model, and A8 and A9 were added.
   Remaining work: user approval, then EP-M0.
+- 2026-11-30: recorded the user's decision on A1 and A4. The groups stay
+  separate so that each can say what it evaluated, and they share one exception
+  matcher and one diagnostic type, which this item now owns unconditionally
+  (D1, D2); #705 follows. EP-M1 may land as its own pull request. Rebased onto
+  `bacb1a10`: the cited code is unchanged, but a Verus proof now exists on
+  `main`, so the verification decision addresses that precedent, and ADR
+  numbers 0026 to 0028 are taken. Remaining work: approval of A2, A3, and A5 to
+  A9, then EP-M0.
