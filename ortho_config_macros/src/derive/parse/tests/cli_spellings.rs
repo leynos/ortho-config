@@ -301,10 +301,7 @@ fn both_disabled_normalizes_to_skip_cli(#[case] input: DeriveInput) -> Result<()
     },
     "name"
 )]
-fn rejects_unknown_nested_cli_keys(
-    #[case] input: DeriveInput,
-    #[case] key: &str,
-) -> Result<()> {
+fn rejects_unknown_nested_cli_keys(#[case] input: DeriveInput, #[case] key: &str) -> Result<()> {
     let message = parse_error(&input)?;
     ensure!(
         message.contains(&format!("unknown cli attribute `{key}`")),

@@ -48,11 +48,11 @@ All notable changes to this project will be documented in this file.
 ### Added (CLI spelling opt-outs)
 
 - **`cli_long = false` and `cli_short = false` withhold a derived flag.** The
-  documentation metadata describes only the flags that exist, so a
-  handwritten parser is not misrepresented by the kebab-cased long name and
-  first-letter short name the derive used to invent. The opt-out is accepted in
-  the flat keys and in the nested `cli(long = …)` and `cli(short = …)` forms,
-  and a disabled spelling claims neither a reserved name nor a short letter.
+  documentation metadata describes only the flags that exist, so a handwritten
+  parser is not misrepresented by the kebab-cased long name and first-letter
+  short name the derive used to invent. The opt-out is accepted in the flat
+  keys and in the nested `cli(long = …)` and `cli(short = …)` forms, and a
+  disabled spelling claims neither a reserved name nor a short letter.
   Disabling both spellings is equivalent to `skip_cli`: the field keeps its
   environment and file metadata and the parser carries no argument for it.
   `cli_long = true` and `cli_short = true` are rejected with a diagnostic that

@@ -181,9 +181,7 @@ omitting the key derives it"
 fn reject_true(span: proc_macro2::Span, key: &str, expected: &str) -> syn::Error {
     syn::Error::new(
         span,
-        format!(
-            "{key} must be {expected} or `false`; omit the key to derive the spelling"
-        ),
+        format!("{key} must be {expected} or `false`; omit the key to derive the spelling"),
     )
 }
 

@@ -110,7 +110,10 @@ fn a_short_only_field_rejects_its_withheld_long_flag() -> Result<()> {
 fn a_short_only_boolean_clears_a_lower_layer_true() -> Result<()> {
     run_config_case(
         &[(".longonly_short.toml", "quiet = true\n")],
-        &[("SHORTONLY_CONFIG_PATH", ".longonly_short.toml"), ("SHORTONLY_QUIET", "true")],
+        &[
+            ("SHORTONLY_CONFIG_PATH", ".longonly_short.toml"),
+            ("SHORTONLY_QUIET", "true"),
+        ],
         &["prog", "-q=false"],
         |config: &ShortOnlyConfig| {
             ensure!(
@@ -128,7 +131,10 @@ fn a_short_only_boolean_clears_a_lower_layer_true() -> Result<()> {
 fn a_short_only_boolean_omission_preserves_lower_layers() -> Result<()> {
     run_config_case(
         &[(".longonly_short.toml", "quiet = true\n")],
-        &[("SHORTONLY_CONFIG_PATH", ".longonly_short.toml"), ("SHORTONLY_QUIET", "true")],
+        &[
+            ("SHORTONLY_CONFIG_PATH", ".longonly_short.toml"),
+            ("SHORTONLY_QUIET", "true"),
+        ],
         &["prog"],
         |config: &ShortOnlyConfig| {
             ensure!(

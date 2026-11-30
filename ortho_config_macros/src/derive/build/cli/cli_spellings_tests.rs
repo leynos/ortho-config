@@ -45,9 +45,8 @@ fn generated_fields(source: &str) -> Result<Vec<String>> {
 
 #[test]
 fn a_disabled_short_emits_no_short_fragment() -> Result<()> {
-    let fields = generated_fields(
-        r#"struct Demo { #[ortho_config(cli_short = false)] endpoint: String }"#,
-    )?;
+    let fields =
+        generated_fields(r#"struct Demo { #[ortho_config(cli_short = false)] endpoint: String }"#)?;
     let rendered = fields
         .first()
         .ok_or_else(|| anyhow!("expected one generated field"))?;

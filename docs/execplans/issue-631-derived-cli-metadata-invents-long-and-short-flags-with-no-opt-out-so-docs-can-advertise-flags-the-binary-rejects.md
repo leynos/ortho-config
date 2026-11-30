@@ -8,18 +8,18 @@ implementation assignment authorizes delivery.
 
 ## Purpose / Big Picture
 
-`resolve_cli_field` derives a long flag for every field that is not
-`skip_cli`, and `resolve_short_flag` derives a short flag whenever `cli_short`
-is unset. There is no spelling for "document the long flag but derive no
-short", and no spelling for "this configuration field is not a flag at all"
-short of `skip_cli`, which drops the field from the CLI metadata entirely.
+`resolve_cli_field` derives a long flag for every field that is not `skip_cli`,
+and `resolve_short_flag` derives a short flag whenever `cli_short` is unset.
+There is no spelling for "document the long flag but derive no short", and no
+spelling for "this configuration field is not a flag at all" short of
+`skip_cli`, which drops the field from the CLI metadata entirely.
 
 Both behaviours are correct for the derive's own generated clap parser, which
 does accept every derived flag. They are wrong for the documentation-only
-consumers `cargo-orthohelp` serves: a real CLI's parser is usually
-handwritten, and the generated metadata is then the only description of it.
-When the derived surface and the real parser disagree, the generated man page
-advertises flags the binary rejects.
+consumers `cargo-orthohelp` serves: a real CLI's parser is usually handwritten,
+and the generated metadata is then the only description of it. When the derived
+surface and the real parser disagree, the generated man page advertises flags
+the binary rejects.
 
 After this change an author can write:
 
@@ -34,8 +34,8 @@ struct Config {
 
 The generated parser accepts `--default-target`, rejects `-d`, and the
 documentation IR reports `long: Some("default-target")` with `short: None`.
-Disabling both spellings is equivalent to `skip_cli`: the field keeps its
-file and environment metadata, gains no clap argument, and is accepted by the
+Disabling both spellings is equivalent to `skip_cli`: the field keeps its file
+and environment metadata, gains no clap argument, and is accepted by the
 generated parser only through those other layers.
 
 Observable success:
@@ -99,8 +99,8 @@ Observable success:
   long/short combinations in `format_flag` and `format_flag_suffix`, so no
   renderer change is needed.
 - (2026-11-30) `components.rs` hard-codes `has_config_path = true`, which is
-  why a skipped `config_path` generates invalid member access. The plan
-  scopes the new diagnostic to the new spelling only.
+  why a skipped `config_path` generates invalid member access. The plan scopes
+  the new diagnostic to the new spelling only.
 
 ## Decision log
 
