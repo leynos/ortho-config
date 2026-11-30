@@ -149,11 +149,11 @@ Obligations and their discharge:
 
 ## Outcomes & retrospective
 
-Delivered the three requested items plus the strict nested `cli(…)`
-namespace. The parsed spelling is a named `Spelling<T>` enum rather than the
+Delivered the three requested items plus the strict nested `cli(…)` namespace.
+The parsed spelling is a named `Spelling<T>` enum rather than the
 `Option<Option<T>>` the plan named: clippy's `option_option` is denied in this
-repository, and the enum states the three meanings more plainly than the
-nested option did.
+repository, and the enum states the three meanings more plainly than the nested
+option did.
 
 Some existing tests and two trybuild `.stderr` files changed because the
 `project_root_from` diagnostic now names the spelling opt-out as well as

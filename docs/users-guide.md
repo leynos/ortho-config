@@ -286,10 +286,10 @@ fn main() -> OrthoResult<()> {
 
 The generated parser accepts `--default-target`, and rejects both the
 kebab-cased plural it would otherwise derive and the `-d` it would take from
-the first letter of the field name. The documentation metadata
-reports `long: Some("default-target")` with `short: None`, so a renderer prints
-only the flag that exists. `cli_long = false` does the same for the long
-spelling, leaving the derived short.
+the first letter of the field name. The documentation metadata reports
+`long: Some("default-target")` with `short: None`, so a renderer prints only
+the flag that exists. `cli_long = false` does the same for the long spelling,
+leaving the derived short.
 
 These three states are distinct:
 
