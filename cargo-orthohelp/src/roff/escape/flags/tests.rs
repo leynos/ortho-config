@@ -174,6 +174,18 @@ fn placeholder_precedence(
 }
 
 #[test]
+fn explicit_name_wins_over_distinct_usable_candidates() {
+    // All three candidates are usable and distinct, so this proves the
+    // ordering rather than the fallback.
+    let flag = excited_flag();
+    assert_eq!(
+        render_optional(flag, Some("BOOL"), "PLACEHOLDER", "VALUE"),
+        "\\fB\\-\\-excited\\fR\\fI[=BOOL]\\fR",
+        "an explicit usable name should beat both other candidates"
+    );
+}
+
+#[test]
 fn unusable_explicit_name_falls_through_to_the_type_placeholder() {
     // The type placeholder is consulted before the final fallback, so a usable
     // one wins even when the explicit name encodes to nothing.

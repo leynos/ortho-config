@@ -33,16 +33,20 @@ fn hostile_string() -> impl Strategy<Value = String> {
 /// Reports whether every space or tab in an encoded token is escaped.
 ///
 /// A bare separator would end the macro argument, so the encoder writes each
-/// one as the `\ ` escape: the backslash is the character immediately before
-/// it. A doubled backslash earlier in the token cannot hide a bare separator,
-/// because the check looks only at the character that precedes it.
+/// one as the `\ ` escape: an *odd* number of backslashes immediately before
+/// it. An even run ends in a literal backslash, so the separator after it is
+/// bare and would split the argument.
 fn has_no_bare_separator(encoded: &str) -> bool {
-    let mut previous = None;
+    let mut backslashes = 0usize;
     for ch in encoded.chars() {
-        if matches!(ch, ' ' | '\t') && previous != Some('\\') {
-            return false;
+        if matches!(ch, ' ' | '\t') {
+            if backslashes.is_multiple_of(2) {
+                return false;
+            }
+            backslashes = 0;
+            continue;
         }
-        previous = Some(ch);
+        backslashes = if ch == '\\' { backslashes + 1 } else { 0 };
     }
     true
 }
@@ -108,5 +112,10 @@ fn separator_check_distinguishes_bare_and_escaped_spaces() {
     assert!(
         has_no_bare_separator("two\\ words"),
         "the encoder's escaped space must be accepted"
+    );
+    // Two backslashes are a literal backslash, so this separator is bare.
+    assert!(
+        !has_no_bare_separator(r"two\\ words"),
+        "an even backslash run must not look like an escape"
     );
 }
