@@ -139,7 +139,11 @@ treatment of relative values.
 
 - `resolve_home()` keeps its no-retry rule: `HOME` is chosen over
   `USERPROFILE` when both are non-empty, and incompleteness is judged by the
-  anchoring step rather than by that ladder.
+  anchoring step that follows. A drive-relative `HOME` therefore leaves the
+  home rung empty rather than falling through to a fully qualified
+  `USERPROFILE`. Subcommand discovery, which tests each named value for
+  usability before choosing, does fall through; the two resolvers differ here
+  by design, and each is pinned by its own test.
 - `XDG_CONFIG_DIRS` default selection, explicit paths, required explicit paths,
   project roots, and `ConfigPathSelector` are unchanged. They are supplied by
   the caller, who decides what they mean; discovery does not reinterpret them.

@@ -203,24 +203,33 @@ fn drive_less_rooted_userprofile_is_anchored(
     );
 }
 
-/// A drive-relative home contributes nothing, and the usable variable wins.
+/// A drive-relative home contributes no candidate, and the ladder does not
+/// retry past it.
+///
+/// Derived discovery's home ladder resolves `HOME` before `USERPROFILE` and
+/// does not revisit the choice when anchoring then fails, which is the rule it
+/// already had for a relative value. So a drive-relative `HOME` leaves the
+/// home rung empty even when a fully qualified `USERPROFILE` is also set. The
+/// subcommand resolver, which re-checks each named value for usability, does
+/// retry; the two are pinned separately.
+///
+/// A drive-relative `USERPROFILE` behaves the same way when `HOME` is unset,
+/// and an empty `HOME` counts as unset so the anchored case above can reach it.
 #[rstest]
-#[case::drive_relative_home(r"C:home", r"C:\users\injected", r"C:\users\injected")]
-#[case::drive_relative_userprofile(r"C:\home", r"C:users\injected", r"C:\home")]
-fn drive_relative_home_contributes_no_candidate(
-    #[case] home: &str,
-    #[case] profile: &str,
-    #[case] expected_home: &str,
-) {
+#[case::drive_relative_home(r"C:home", r"C:\users\injected")]
+#[case::drive_relative_userprofile("", r"C:users\injected")]
+fn drive_relative_home_contributes_no_candidate(#[case] home: &str, #[case] profile: &str) {
     let env = env()
         .with_var("HOME", home)
         .with_var("USERPROFILE", profile);
     let actual = candidates_in(env, r"C:\workspace");
 
+    let mut expected = base_group(r"D:\appdata");
+    expected.extend(base_group(r"D:\localappdata"));
+    expected.push(PathBuf::from(PROJECT_ROOT).join(DOTFILE));
     assert_eq!(
-        actual,
-        tail(r"D:\appdata", r"D:\localappdata", expected_home),
-        "only the fully qualified variable may name the home: {actual:?}"
+        actual, expected,
+        "a drive-relative home must contribute nothing: {actual:?}"
     );
 }
 

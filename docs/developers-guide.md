@@ -2882,10 +2882,13 @@ behaviour:
 - Derived discovery joins a drive-less rooted path to the source's working
   directory, and `Path::join` keeps the base's prefix — drive, UNC share, or
   verbatim prefix — so the result names the injected drive. A drive-relative
-  path is dropped, and the selector telemetry reports `dropped`.
+  path is dropped, and the selector telemetry reports `dropped`. Its home
+  ladder does not retry after a drop: a drive-relative `HOME` leaves the home
+  rung empty even when a fully qualified `USERPROFILE` is also set.
 - Subcommand path discovery requires `Path::is_absolute()` for a named home and
   for a source fallback, so both shapes are unusable and the ladder falls
-  through to its next rung. That resolver has no working directory to anchor
+  through to its next rung — a drive-less rooted or drive-relative `HOME` there
+  *does* reach `USERPROFILE`. That resolver has no working directory to anchor
   against.
 
 The policy is recorded in

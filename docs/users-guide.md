@@ -1703,7 +1703,8 @@ relative, and neither consults the process:
 - A drive-relative path such as `C:config.toml` is ignored, because Windows
   would resolve it against that drive's current directory, which is process
   state the injected directory cannot name. A config-path selector naming one
-  is reported as dropped.
+  is reported as dropped, and the home directory is left unnamed rather than
+  falling back to `USERPROFILE`.
 
 Subcommand path discovery has no working directory to anchor against, so it
 treats both shapes as unusable and moves on to the next location in its home
