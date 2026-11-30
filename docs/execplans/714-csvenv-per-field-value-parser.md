@@ -49,10 +49,12 @@ Out of scope (deliberate exclusions):
   - [x] All local gates green on `186814fe`.
   - [x] Local `coderabbit review --agent --base main`: 0 findings, twice.
   - [x] Original-issue assessment: verdict `clear` on `186814fe`.
-  - [ ] Hosted CI: Linux build-test, CodeScene, and Gecko green; both Clippy
-        legs, three packaging dry runs, Windows build-test and MSRV still
-        queued on GitHub-hosted capacity.
-  - [ ] Mark ready and merge once every check reports.
+  - [x] Marked ready; CodeRabbit approved `329345bb`, then its Developer
+        Documentation pre-merge check required a guide subsection, which the
+        documentation commit added.
+  - [x] Rebased onto main's #780 after it rewrote `merge_dicts`; the collector
+        now classifies a collision as invalid nesting, with telemetry cover.
+  - [ ] Hosted CI on the rebased head, then merge.
 
 ## Surprises & Discoveries
 
@@ -75,6 +77,16 @@ Out of scope (deliberate exclusions):
 - CodeScene's String Heavy Function Arguments rule is a module percentage. It
   flagged `parse.rs` at 53.8% against a 39% threshold; two newtypes (`RawValue`,
   `ConfigKey`) restored 10.00 without splitting functions.
+- Main's #780 made `merge_dicts` fallible, so the collector now maps a
+  scalar/object collision to `CsvEnvFailure::InvalidNesting` instead of
+  treating merging as infallible. Rebasing onto that change required keeping
+  both sides' additions to the three shared documents, not choosing one.
+- `Publish dry run` is gated on `workflow_dispatch` only, and it verifies
+  `ortho_config` against the **published** `ortho_config_macros`, which
+  predates the `RequiredConfigSchema` derive. It therefore cannot pass between
+  macro releases. Dispatching CI by hand turns that latent step into a red
+  required check; the normal `pull_request` run skips it. Prefer a
+  `pull_request` run when a head needs a fresh required check.
 
 ## Decision Log
 

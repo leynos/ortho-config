@@ -118,6 +118,30 @@ fn injected_value_parser_failure_emits_a_bounded_failure() {
     assert_bounded_and_redacted(&events);
 }
 
+/// A scalar/object collision is categorised as invalid nesting, and neither the
+/// conflicting key nor its value reaches an event.
+#[test]
+fn injected_nesting_collision_emits_a_bounded_failure() {
+    let events = capture(|| {
+        let result = CsvEnv::prefixed("MERGE_TELEMETRY_")
+            .split("__")
+            .with_source(Arc::new(
+                MapEnv::new()
+                    .with_var("MERGE_TELEMETRY_DATABASE", PARSER_VALUE_SENTINEL)
+                    .with_var("MERGE_TELEMETRY_DATABASE__URL", PARSER_VALUE_SENTINEL),
+            ))
+            .data();
+        assert!(
+            result.is_err(),
+            "a parent scalar and a child object must fail the provider"
+        );
+    });
+
+    let failure = find_event(&events, "csv_env", "injected", "failure");
+    assert_eq!(failure.field("category"), "invalid_nesting");
+    assert_bounded_and_redacted(&events);
+}
+
 #[test]
 fn opaque_injected_transform_emits_a_bounded_failure() {
     let events = capture(|| {

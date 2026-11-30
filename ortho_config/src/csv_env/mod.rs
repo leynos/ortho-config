@@ -252,9 +252,8 @@ impl CsvEnv {
                     "environment key `{k}` produced a non-object value"
                 )));
             };
-            dict = merge_dicts(dict, nested).map_err(|error| {
-                CollectError::new(CsvEnvFailure::InvalidNesting, *error)
-            })?;
+            dict = merge_dicts(dict, nested)
+                .map_err(|error| CollectError::new(CsvEnvFailure::InvalidNesting, *error))?;
         }
         Ok(self.inner.profile.collect(dict))
     }
