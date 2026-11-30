@@ -89,9 +89,13 @@ Observable success:
 - [x] (2026-11-30) Branch renamed, Lody session titled, issue comment posted.
 - [x] (2026-11-30) Reconnaissance of parse, build, docs IR, tests, and docs.
 - [x] (2026-11-30) ExecPlan drafted.
-- [ ] Task 1: parsing contract and both-disabled normalization.
-- [ ] Task 2: optional spellings through the builder and docs metadata.
-- [ ] Task 3: tests, trybuild fixtures, and documentation.
+- [x] (2026-11-30) Task 1: parsing contract and both-disabled normalization.
+- [x] (2026-11-30) Task 2: optional spellings through the builder and docs
+      metadata.
+- [x] (2026-11-30) Task 3: tests, trybuild fixtures, and documentation.
+- [x] (2026-11-30) `make check-fmt`, `make lint` green. Four clippy rounds
+      produced the `Spelling` enum, a test-only accessor, and two
+      `needless_raw_string_hashes`/`useless_conversion` fixes.
 
 ## Surprises & discoveries
 
@@ -136,4 +140,18 @@ Obligations and their discharge:
 
 ## Outcomes & retrospective
 
-Filled in on completion.
+Delivered the three requested items plus the strict nested `cli(…)`
+namespace. The parsed spelling is a named `Spelling<T>` enum rather than the
+`Option<Option<T>>` the plan named: clippy's `option_option` is denied in this
+repository, and the enum states the three meanings more plainly than the
+nested option did.
+
+Some existing tests and two trybuild `.stderr` files changed because the
+`project_root_from` diagnostic now names the spelling opt-out as well as
+`skip_cli`. That is a deliberate message change, not a behavioural one.
+
+## Revision note
+
+Revised during implementation: the `Spelling<T>` enum replaced the planned
+`Option<Option<T>>`, and the progress list records the gate rounds. The
+remaining work is the full `make test` gate, publication, and review.
