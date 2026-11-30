@@ -734,13 +734,14 @@ workarounds consumers can remove. See RFC 0005 C1 and its acceptance matrix.
   - Requires 11.1.1.
   - See cli-localization-design.md §6.1 and §6.2.
   - Unchecked pending publication verification. The implementation, its
-    documentation and the publication gate are complete; the whole-plan
-    assessment reports no in-scope implementation defect, and the final
-    candidate has passed every ordinary gate: `make check-fmt`, `make
-    typecheck`, `make lint`, `make markdownlint`, `make nixie`, `make
-    test-workflow-contracts`, `make test` (135 binaries and 128 Python tests,
-    no failures) and standalone `make boundary` (72 passed, 0 failed), with
-    every pull-request CI job green. Only `Publish dry run` is outstanding: the
+    documentation and the publication gate are complete, and the whole-plan
+    assessment reports no in-scope implementation defect. The ordinary gates
+    pass on the final candidate — `make check-fmt`, `make typecheck`,
+    `make lint`, `make markdownlint`, `make nixie`, `make test` and standalone
+    `make boundary` — except when the timed nested-build suites lose their own
+    child-build deadlines to this host's saturated compile-admission queue; the
+    hosted runs pass those same suites and the final candidate's pull-request
+    CI run is their certificate. Only `Publish dry run` is outstanding: the
     packaged 0.11.0 library is verified against the published 0.11.0 macro
     crate while the tree carries the unpublished derive from #589, and #761
     records both that mismatch and a verification-workflow change that could

@@ -9,7 +9,7 @@
 //! unless their shape provably carries only names this walk already reads.
 
 use anyhow::{Context, Result, bail};
-use camino::Utf8Path;
+use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::ambient_authority;
 use cap_std::fs_utf8::Dir;
 use cargo_metadata::Package;
@@ -28,6 +28,36 @@ use super::tokens::identifier_name;
 /// cannot supply an inventory the walk never counts. Taking the spelling on
 /// trust is what earlier rounds kept finding holes in, so the property is
 /// checked: resolve the reviewed crate from the same graph and refuse the gate
+/// Build the crate scope from the parsed crate root, which must be present.
+///
+/// `cargo metadata` reports the crate root as an absolute path while `parsed`
+/// is keyed by paths relative to the source root, so the two are compared
+/// through the strip. A root that is not among the parsed sources is a walk
+/// this audit cannot bound, and it fails closed rather than leaving the scope
+/// empty and trusting a crate-root alias.
+fn crate_root_scope(
+    parsed: &[(Utf8PathBuf, syn::File)],
+    crate_root: &Utf8Path,
+    source_root: &Utf8Path,
+    package: &str,
+) -> Result<CrateScope> {
+    let relative_root = crate_root.strip_prefix(source_root).with_context(|| {
+        format!("the crate root {crate_root} of {package} should sit below {source_root}")
+    })?;
+    let Some((_, root)) = parsed
+        .iter()
+        .find(|(relative, _)| relative.as_path() == relative_root)
+    else {
+        bail!(
+            "the crate root {relative_root} of {package} was not among the parsed sources, so the \
+             crate-root aliases this audit must respect are unknown and it fails closed",
+        );
+    };
+    let mut scope = CrateScope::default();
+    scope.set_root_modules(root);
+    Ok(scope)
+}
+
 /// if any of its names is `ErrorKind`, at any depth.
 pub(crate) fn reviewed_glob_supplies_no_inventory(package: &Package) -> Result<()> {
     let crate_root = library_crate_root(package)?;
@@ -38,13 +68,7 @@ pub(crate) fn reviewed_glob_supplies_no_inventory(package: &Package) -> Result<(
         .with_context(|| format!("open {source_root} to audit {} exports", package.name))?;
     let sources = rust_sources(&directory, Utf8Path::new(""))?;
     let parsed = parse_sources(&directory, source_root, &sources)?;
-    let mut root_scope = CrateScope::default();
-    if let Some((_, root)) = parsed
-        .iter()
-        .find(|(relative, _)| relative.as_str() == crate_root.as_str())
-    {
-        root_scope.set_root_modules(root);
-    }
+    let root_scope = crate_root_scope(&parsed, &crate_root, source_root, &package.name)?;
     for (relative, file) in &parsed {
         // A procedural attribute or derive can add an `ErrorKind` the parse
         // does not show, so the shared attribute audit runs over every file
@@ -246,5 +270,65 @@ fn written_use_binds_error_kind(tree: &syn::UseTree) -> bool {
         syn::UseTree::Path(path) => written_use_binds_error_kind(&path.tree),
         syn::UseTree::Group(group) => group.items.iter().any(written_use_binds_error_kind),
         syn::UseTree::Glob(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Pins the crate-root scope the reviewed-glob audit builds.
+
+    use super::crate_root_scope;
+    use camino::{Utf8Path, Utf8PathBuf};
+    use syn::parse_file;
+
+    fn parsed(files: &[(&str, &str)]) -> Vec<(Utf8PathBuf, syn::File)> {
+        files
+            .iter()
+            .map(|(relative, source)| {
+                let file = parse_file(source).expect("test source should parse");
+                (Utf8PathBuf::from(*relative), file)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn crate_root_alias_is_found_through_the_relative_path() {
+        let files = parsed(&[
+            (
+                "lib.rs",
+                "extern crate inventory_macros as alloc; mod error;",
+            ),
+            ("error.rs", "use alloc::Inject as Debug;"),
+        ]);
+        let scope = crate_root_scope(
+            &files,
+            Utf8Path::new("/crate/src/lib.rs"),
+            Utf8Path::new("/crate/src"),
+            "fixture",
+        )
+        .expect("the crate root is present");
+        assert!(
+            scope.crate_root_locals().contains("alloc"),
+            "the crate-root alias must reach the scope, found {:?}",
+            scope.crate_root_locals(),
+        );
+    }
+
+    #[test]
+    fn missing_crate_root_fails_closed() {
+        let files = parsed(&[("error.rs", "use alloc::Inject as Debug;")]);
+        let error = crate_root_scope(
+            &files,
+            Utf8Path::new("/crate/src/lib.rs"),
+            Utf8Path::new("/crate/src"),
+            "fixture",
+        )
+        .expect_err("a missing crate root must be refused");
+        assert!(
+            error
+                .to_string()
+                .contains("was not among the parsed sources"),
+            "the refusal should name the missing root, got {error}",
+        );
     }
 }
