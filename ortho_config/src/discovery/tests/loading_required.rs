@@ -152,6 +152,43 @@ fn load_first_fails_when_a_required_path_is_empty(config_temp_dir: Result<TempDi
     }
 }
 
+/// A missing selector fails closed before a later **automatic** candidate.
+///
+/// The public builder's fail-closed cases elsewhere pair a failing selector
+/// with an `add_explicit_path` fallback, and explicit paths are generated
+/// *before* the selector. This case puts the fallback where the issue's
+/// scenario puts it: an automatic platform candidate generated after the
+/// selector. A first-success walk would return the automatic file and never
+/// look at the selector again, so only the required-after-success rule makes
+/// this fail.
+#[rstest]
+fn load_first_fails_for_a_missing_selector_before_an_automatic_candidate(
+    sample_config_file: Result<(TempDir, Utf8PathBuf)>,
+) -> Result<()> {
+    let (temp_dir, _config_path) = sample_config_file?;
+    let missing = temp_dir.path().join("missing.toml");
+    let env = MapEnv::new()
+        .with_var("XDG_CONFIG_HOME", temp_dir.path())
+        .with_var("XDG_CONFIG_DIRS", temp_dir.path().join("no-xdg-dirs"))
+        .with_var("HELLO_WORLD_CONFIG_PATH", &missing);
+    let discovery = ConfigDiscovery::builder("hello_world")
+        .env_var("HELLO_WORLD_CONFIG_PATH")
+        .env_source(Arc::new(env))
+        .build();
+
+    let outcome = discovery.load_first_partitioned();
+    ensure!(
+        outcome.figment.is_some(),
+        "expected the automatic platform candidate to load"
+    );
+    ensure!(
+        outcome.required_errors.len() == 1,
+        "the missing selector should be one required error, got {}",
+        outcome.required_errors.len()
+    );
+    expect_file_error(discovery.load_first(), "missing.toml")
+}
+
 /// Assert that a malformed later required selector of a deferred format fails.
 ///
 /// JSON5 and YAML providers defer parse errors until the Figment is queried.

@@ -101,7 +101,11 @@ propagates to derived consumers without a macro change.
   than a silent drop, so a fallback cannot satisfy it. Verified by
   `load_first_fails_when_a_required_path_is_empty` in `loading_required.rs`.
 - Non-empty selector failure with a valid fallback: the same, for missing,
-  malformed, and `extends` failures. Verified by unit and derive tests.
+  malformed, and `extends` failures. Verified by unit and derive tests. The
+  public builder's missing-selector case is exercised with a later
+  **automatic** platform candidate, not only with an explicit path that
+  precedes the selector, by
+  `load_first_fails_for_a_missing_selector_before_an_automatic_candidate`.
 - Selector unset and empty: automatic discovery still loads. Verified by unit
   tests. This is deliberately distinct from the empty *required path* rule.
 - Non-Unicode selected path: the file is read as spelled, never through a
