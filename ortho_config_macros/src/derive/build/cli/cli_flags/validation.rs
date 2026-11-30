@@ -8,7 +8,7 @@ use std::collections::HashSet;
 
 use syn::Ident;
 
-use crate::derive::parse::FieldAttrs;
+use crate::derive::parse::{FieldAttrs, Spelling};
 
 /// Short flags owned by clap's generated global help and version arguments.
 pub(super) const RESERVED_SHORTS: &[char] = &['h', 'V'];
@@ -146,13 +146,13 @@ pub(in crate::derive::build::cli) fn resolve_short_flag(
     used_shorts: &mut HashSet<char>,
 ) -> syn::Result<Option<char>> {
     match attrs.cli_short {
-        Some(None) => return Ok(None),
-        Some(Some(user)) => {
+        Spelling::Disabled => return Ok(None),
+        Spelling::Explicit(user) => {
             let ch = validate_user_cli_short(name, user, used_shorts)?;
             used_shorts.insert(ch);
             return Ok(Some(ch));
         }
-        None => {}
+        Spelling::Derive => {}
     }
 
     let derived = name

@@ -266,11 +266,12 @@ fn parse_cli_meta(meta: &ParseNestedMeta, out: &mut FieldAttrs) -> syn::Result<(
 /// Applies one nested key of a `cli(...)` declaration.
 fn apply_cli_key(nested: &ParseNestedMeta, out: &mut FieldAttrs) -> syn::Result<()> {
     if nested.path.is_ident("long") {
-        out.cli_long = Some(lit_str_or_false(nested, "long")?);
+        out.cli_long.set_from_opt(lit_str_or_false(nested, "long")?);
         return Ok(());
     }
     if nested.path.is_ident("short") {
-        out.cli_short = Some(lit_char_or_false(nested, "short")?);
+        out.cli_short
+            .set_from_opt(lit_char_or_false(nested, "short")?);
         return Ok(());
     }
     if nested.path.is_ident("value_name") {

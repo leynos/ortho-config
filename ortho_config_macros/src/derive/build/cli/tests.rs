@@ -2,7 +2,7 @@
 
 use super::cli_flags::resolve_short_flag;
 use super::{build_cli_struct_fields, validate_cli_long, validate_user_cli_short};
-use crate::derive::parse::FieldAttrs;
+use crate::derive::parse::{FieldAttrs, Spelling};
 use anyhow::{Result, anyhow, ensure};
 use rstest::rstest;
 use std::collections::HashSet;
@@ -203,7 +203,7 @@ fn rejects_invalid_short_flags(
 ) -> Result<()> {
     let name: Ident = syn::parse_quote!(field);
     let attrs = FieldAttrs {
-        cli_short: Some(Some(cli_short)),
+        cli_short: Spelling::Explicit(cli_short),
         ..FieldAttrs::default()
     };
     match resolve_short_flag(&name, &attrs, &mut used) {
@@ -257,7 +257,7 @@ fn rejects_mismatched_field_metadata_lengths() -> Result<()> {
     attrs
         .first_mut()
         .ok_or_else(|| anyhow!("expected at least one attribute entry"))?
-        .cli_long = Some(Some("alpha".into()));
+        .cli_long = Spelling::Explicit("alpha".into());
     match build_cli_struct_fields(&fields, &attrs) {
         Ok(_) => Err(anyhow!("expected CLI field metadata mismatch")),
         Err(err) => {

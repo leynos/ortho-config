@@ -49,12 +49,12 @@ fn parse_error(input: &DeriveInput) -> Result<String> {
 fn disables_the_long_spelling(#[case] input: DeriveInput) -> Result<()> {
     let attrs = parse_one(&input)?;
     ensure!(
-        attrs.cli_long == Some(None),
+        attrs.cli_long == Spelling::Disabled,
         "`false` must record the disabled long spelling, got {:?}",
         attrs.cli_long
     );
     ensure!(
-        attrs.cli_short.is_none(),
+        attrs.cli_short == Spelling::Derive,
         "an untouched short must still derive, got {:?}",
         attrs.cli_short
     );
@@ -81,12 +81,12 @@ fn disables_the_long_spelling(#[case] input: DeriveInput) -> Result<()> {
 fn disables_the_short_spelling(#[case] input: DeriveInput) -> Result<()> {
     let attrs = parse_one(&input)?;
     ensure!(
-        attrs.cli_short == Some(None),
+        attrs.cli_short == Spelling::Disabled,
         "`false` must record the disabled short spelling, got {:?}",
         attrs.cli_short
     );
     ensure!(
-        attrs.cli_long.is_none(),
+        attrs.cli_long == Spelling::Derive,
         "an untouched long must still derive, got {:?}",
         attrs.cli_long
     );
@@ -185,8 +185,8 @@ fn reports_the_expected_literal_type(
             field: String,
         }
     },
-    Some(Some(String::from("second"))),
-    None
+    Spelling::Explicit(String::from("second")),
+    Spelling::Derive
 )]
 #[case::later_flat_wins(
     parse_quote! {
@@ -195,8 +195,8 @@ fn reports_the_expected_literal_type(
             field: String,
         }
     },
-    Some(Some(String::from("second"))),
-    None
+    Spelling::Explicit(String::from("second")),
+    Spelling::Derive
 )]
 #[case::later_disable_wins(
     parse_quote! {
@@ -205,8 +205,8 @@ fn reports_the_expected_literal_type(
             field: String,
         }
     },
-    Some(None),
-    None
+    Spelling::Disabled,
+    Spelling::Derive
 )]
 #[case::later_enable_wins_after_disable(
     parse_quote! {
@@ -215,8 +215,8 @@ fn reports_the_expected_literal_type(
             field: String,
         }
     },
-    Some(Some(String::from("second"))),
-    None
+    Spelling::Explicit(String::from("second")),
+    Spelling::Derive
 )]
 #[case::short_last_write_wins(
     parse_quote! {
@@ -225,13 +225,13 @@ fn reports_the_expected_literal_type(
             field: String,
         }
     },
-    None,
-    Some(None)
+    Spelling::Derive,
+    Spelling::Disabled
 )]
 fn keeps_the_last_write_across_mixed_forms(
     #[case] input: DeriveInput,
-    #[case] expected_long: Option<Option<String>>,
-    #[case] expected_short: Option<Option<char>>,
+    #[case] expected_long: Spelling<String>,
+    #[case] expected_short: Spelling<char>,
 ) -> Result<()> {
     let attrs = parse_one(&input)?;
     ensure!(
@@ -274,7 +274,7 @@ fn both_disabled_normalizes_to_skip_cli(#[case] input: DeriveInput) -> Result<()
         attrs.cli
     );
     ensure!(
-        attrs.cli_long == Some(None) && attrs.cli_short == Some(None),
+        attrs.cli_long == Spelling::Disabled && attrs.cli_short == Spelling::Disabled,
         "the disabled values must survive normalization, got {:?}/{:?}",
         attrs.cli_long,
         attrs.cli_short

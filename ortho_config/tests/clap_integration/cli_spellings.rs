@@ -65,7 +65,7 @@ fn a_long_only_field_accepts_its_long_flag(
 
 #[test]
 fn a_long_only_field_rejects_its_withheld_short_flag() -> Result<()> {
-    let result = LongOnlyConfig::load_from_iter(["prog", "-e", "db.example"].into_iter())
+    let result = LongOnlyConfig::load_from_iter(["prog", "-e", "db.example"])
         .to_anyhow()
         .map(|config| config.endpoint);
     ensure!(
@@ -96,7 +96,7 @@ fn a_short_only_boolean_field_accepts_its_short_flag(
 
 #[test]
 fn a_short_only_field_rejects_its_withheld_long_flag() -> Result<()> {
-    let result = ShortOnlyConfig::load_from_iter(["prog", "--quiet=false"].into_iter())
+    let result = ShortOnlyConfig::load_from_iter(["prog", "--quiet=false"])
         .to_anyhow()
         .map(|config| config.quiet);
     ensure!(

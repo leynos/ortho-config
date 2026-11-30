@@ -210,7 +210,8 @@ fn apply_field_attr(
 /// later repetition still wins and the field is distinguishable from one that
 /// never mentioned the key.
 fn set_cli_long(meta: &syn::meta::ParseNestedMeta, out: &mut FieldAttrs) -> Result<(), syn::Error> {
-    out.cli_long = Some(lit_str_or_false(meta, "cli_long")?);
+    out.cli_long
+        .set_from_opt(lit_str_or_false(meta, "cli_long")?);
     Ok(())
 }
 
@@ -221,7 +222,8 @@ fn set_cli_short(
     meta: &syn::meta::ParseNestedMeta,
     out: &mut FieldAttrs,
 ) -> Result<(), syn::Error> {
-    out.cli_short = Some(lit_char_or_false(meta, "cli_short")?);
+    out.cli_short
+        .set_from_opt(lit_char_or_false(meta, "cli_short")?);
     Ok(())
 }
 

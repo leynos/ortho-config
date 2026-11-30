@@ -10,7 +10,7 @@ use quote::{quote, quote_spanned};
 use syn::ext::IdentExt;
 use syn::{Ident, Type};
 
-use crate::derive::parse::{FieldAttrs, option_inner};
+use crate::derive::parse::{FieldAttrs, Spelling, option_inner};
 
 mod replay;
 
@@ -158,9 +158,9 @@ fn resolve_long_flag(
     used_longs: &mut HashSet<String>,
 ) -> syn::Result<Option<String>> {
     let long = match &attrs.cli_long {
-        Some(None) => return Ok(None),
-        Some(Some(explicit)) => explicit.clone(),
-        None => name.unraw().to_string().to_kebab_case(),
+        Spelling::Disabled => return Ok(None),
+        Spelling::Explicit(explicit) => explicit.clone(),
+        Spelling::Derive => name.unraw().to_string().to_kebab_case(),
     };
     validate_cli_long(name, &long)?;
 

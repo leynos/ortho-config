@@ -7,7 +7,7 @@
 
 use super::build_cli_struct_fields;
 use super::cli_flags::resolve_short_flag;
-use crate::derive::parse::FieldAttrs;
+use crate::derive::parse::{FieldAttrs, Spelling};
 use anyhow::{Result, anyhow, ensure};
 use std::collections::HashSet;
 
@@ -15,7 +15,7 @@ use std::collections::HashSet;
 fn a_disabled_short_resolves_to_none() -> Result<()> {
     let name: syn::Ident = syn::parse_quote!(field);
     let attrs = FieldAttrs {
-        cli_short: Some(None),
+        cli_short: Spelling::Disabled,
         ..FieldAttrs::default()
     };
     let mut used = HashSet::new();
@@ -46,7 +46,7 @@ fn generated_fields(source: &str) -> Result<Vec<String>> {
 #[test]
 fn a_disabled_short_emits_no_short_fragment() -> Result<()> {
     let fields =
-        generated_fields(r#"struct Demo { #[ortho_config(cli_short = false)] endpoint: String }"#)?;
+        generated_fields("struct Demo { #[ortho_config(cli_short = false)] endpoint: String }")?;
     let rendered = fields
         .first()
         .ok_or_else(|| anyhow!("expected one generated field"))?;
@@ -63,8 +63,7 @@ fn a_disabled_short_emits_no_short_fragment() -> Result<()> {
 
 #[test]
 fn a_disabled_long_emits_no_long_fragment() -> Result<()> {
-    let fields =
-        generated_fields(r#"struct Demo { #[ortho_config(cli_long = false)] quiet: bool }"#)?;
+    let fields = generated_fields("struct Demo { #[ortho_config(cli_long = false)] quiet: bool }")?;
     let rendered = fields
         .first()
         .ok_or_else(|| anyhow!("expected one generated field"))?;
