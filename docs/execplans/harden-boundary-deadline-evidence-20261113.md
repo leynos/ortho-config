@@ -911,12 +911,12 @@ mutation check is the thing to re-run if that ever happens.
 ## Risks
 
 - **The lease did not make the suite green on its own, and nothing on the
-  branch did.** Neither the higher pass column nor the eight shared tests it
-  recovered is a fix. On a contended host ten contracts still failed, because
-  the shared 900 s allowance was smaller than the measured 1,144 s cold fill of
-  `cargo package --verify` and smaller than the contention the suite ran under.
-  That measurement is why the branch was not merged as-is; #772 moved the fill
-  outside every contract's allowance.
+  branch did.** Neither the higher pass column nor the net increase of eight
+  shared passes is a fix. On a contended host ten contracts still failed,
+  because the shared 900 s allowance was smaller than the measured 1,144 s cold
+  fill of `cargo package --verify` and smaller than the contention the suite
+  ran under. That measurement is why the branch was not merged as-is; #772
+  moved the fill outside every contract's allowance.
 - The lease was new code on a filesystem boundary. It was mitigated by
   exempting only that module in `dylint.toml` and by regressions that pinned
   each property separately, but it is not in the merged tree: the exemption and
