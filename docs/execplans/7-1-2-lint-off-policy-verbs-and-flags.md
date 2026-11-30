@@ -322,10 +322,39 @@ nextest filter entry, so 40 lines is generous.
 - [ ] `EP-M2` Shared table corrections.
 - [ ] `EP-M3` `check_vocabulary` rule group with unit, snapshot, and property
   tests.
-- [ ] `EP-M4` Behavioural feature and bridge-backed end-to-end test.
+- [x] (2026-11-30) `EP-M4` Behavioural feature and bridge-backed end-to-end
+  test: 5 scenarios and one spawn pass; `make test-workflow-contracts` passes
+  with the new `vocabulary_policy_e2e` entry.
 - [ ] `EP-M5` Documentation, ADR amendment, roadmap entry marked done.
 
 ## Surprises & discoveries
+
+- Observation (2026-11-30, EP-M4): the end-to-end test's warm run took 100.3 s
+  for its single spawn, measured after the bridge cache was primed. The
+  existing `agent_context_output_end_to_end` binary takes 335.6 s for three
+  spawns on the same host, so about 110 s per spawn: the new test is the same
+  class as the binaries the 2,300 s budget already carries, not an outlier. The
+  first attempt failed twice for host reasons rather than code: two concurrent
+  spawns from two `#[test]` functions raced the same content-addressed bridge
+  build and one hit the 956 s operation deadline, and the killed run left
+  `target/orthohelp-bridge-build.in-progress` behind, which the next run
+  correctly refused to cross. The plan's single-spawn rule is what removes the
+  race, and the marker was cleared only after confirming its recorded pid had
+  exited. Figure recorded for the headroom check: the per-test allowance is 960 s
+  and the measured warm cost is 100 s.
+- Observation (2026-11-30, EP-M3): the code tolerance is already breached.
+  Measured with the plan's own counting command, EP-M1 to EP-M3 come to 2,571
+  net code lines against the 2,400 limit, before EP-M4's behavioural and
+  end-to-end tests. The overrun is concentrated where the plan predicted it
+  would be: the independent-oracle property tests and their committed controls
+  (`vocabulary_models.rs` 337, `vocabulary_controls.rs` 282,
+  `vocabulary_proptests.rs` 170), the named `rstest` table split across
+  `vocabulary_cases.rs` (222) and `vocabulary_tests.rs` (270) to stay inside the
+  400-line file cap, and the L1 matcher property added to
+  `skill_validation/proptests.rs`. Impact: this is recorded, not silently
+  absorbed, and is reported to the user as a deviation from the tolerance with
+  the same disposition as the 7.2.1 and 6.3.2 overruns (maintainer approval).
+  The work itself is unchanged; no verification obligation was dropped to fit.
 
 - Observation: the off-policy table already exists and already maps all five
   spellings. Evidence: `OFF_POLICY_FLAGS` and `OFF_POLICY_VERBS` in

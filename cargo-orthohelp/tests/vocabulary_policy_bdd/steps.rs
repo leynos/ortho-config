@@ -1,0 +1,271 @@
+//! Step definitions for the off-policy vocabulary scenarios.
+//!
+//! `rstest-bdd` publishes every compiled step through `inventory`, so a step
+//! defined here is discoverable by the scenarios declared in the parent module
+//! even though it lives in a separate file. Keeping the steps apart from the
+//! scenario state and fixture builders keeps both files below the repository's
+//! module-size cap.
+//!
+//! The `When` step runs the public rule once per scenario and stores its single
+//! report; every `Then` step reads only that report, so a scenario states an
+//! outcome rather than re-deriving one.
+
+use cargo_orthohelp::policy::rules::vocabulary::check_vocabulary;
+use cargo_orthohelp::policy::{PolicyMode, PolicyReport, PolicySeverity};
+use ortho_config::AgentContext;
+use ortho_config::agent_context::PolicyException;
+use rstest_bdd_macros::{StepArgs, given, then, when};
+
+use super::{StepResult, VocabularyPolicyContext, build_command, option, path_option, segments};
+
+/// The four replacement spellings one scenario names.
+#[derive(Debug, StepArgs)]
+struct Replacements {
+    /// First replacement.
+    first: String,
+    /// Second replacement.
+    second: String,
+    /// Third replacement.
+    third: String,
+    /// Fourth replacement.
+    fourth: String,
+}
+
+/// One expected finding, as the feature file states it.
+#[derive(Debug, StepArgs)]
+struct FindingRow {
+    /// Severity name.
+    severity: String,
+    /// Machine-readable code.
+    code: String,
+    /// Command path the finding must name.
+    path: String,
+    /// Canonical replacement the finding must carry.
+    replacement: String,
+}
+
+#[given("a command surface with leaf commands \"{first}\" and \"{second}\"")]
+fn declare_leaf_commands(context: &VocabularyPolicyContext, first: String, second: String) {
+    ensure_command(context, &first);
+    ensure_command(context, &second);
+}
+
+#[given("the command \"{path}\" declaring \"{flag}\" with values \"{values}\"")]
+fn declare_valued_option(
+    context: &VocabularyPolicyContext,
+    path: String,
+    flag: String,
+    values: String,
+) {
+    let declared = values.split(',').collect::<Vec<_>>();
+    push_input(context, &path, option(&flag, &declared));
+}
+
+#[given("the command \"{path}\" declaring flag \"{flag}\"")]
+fn declare_flag(context: &VocabularyPolicyContext, path: String, flag: String) {
+    push_input(context, &path, option(&flag, &[]));
+}
+
+#[given("the command \"{path}\" declaring option \"{flag}\" without values")]
+fn declare_path_option(context: &VocabularyPolicyContext, path: String, flag: String) {
+    push_input(context, &path, path_option(&flag));
+}
+
+#[given("the agent context declares a \"{kind}\" exception for \"{name}\" scoped to \"{scope}\"")]
+fn declare_exception(context: &VocabularyPolicyContext, kind: String, name: String, scope: String) {
+    let mut exceptions = context.exceptions.get_or_insert_with(Vec::new);
+    exceptions.push(PolicyException {
+        kind,
+        name,
+        command_path: Some(scope),
+    });
+}
+
+#[when("the vocabulary rules check the command surface in \"{mode}\" mode")]
+fn check_in_mode(context: &VocabularyPolicyContext, mode: String) -> StepResult<()> {
+    let mode = policy_mode(&mode)?;
+    let mut policy_context = AgentContext::new("vocabulary-scenario");
+    if let Some(commands) = context.commands.with_ref(Clone::clone) {
+        policy_context.commands = commands;
+    }
+    if let Some(exceptions) = context.exceptions.with_ref(Clone::clone) {
+        policy_context.policy.exceptions = exceptions;
+    }
+    context.report.set(check_vocabulary(&policy_context, mode));
+    Ok(())
+}
+
+#[then("every finding has severity \"{severity}\"")]
+fn every_finding_has_severity(
+    context: &VocabularyPolicyContext,
+    severity: String,
+) -> StepResult<()> {
+    let expected = severity_named(&severity)?;
+    let report = report(context)?;
+    assert!(
+        !report.results.is_empty(),
+        "the scenario must produce at least one finding to assert a severity"
+    );
+    for finding in &report.results {
+        assert_eq!(
+            finding.severity, expected,
+            "every finding must carry `{severity}`: {finding:?}"
+        );
+    }
+    Ok(())
+}
+
+#[then("the replacements are \"{first}\", \"{second}\", \"{third}\", and \"{fourth}\"")]
+fn replacements_are(
+    context: &VocabularyPolicyContext,
+    #[step_args] names: Replacements,
+) -> StepResult<()> {
+    let mut actual = replacements(context)?;
+    actual.sort();
+    let mut expected = vec![names.first, names.second, names.third, names.fourth];
+    expected.sort();
+    assert_eq!(
+        actual, expected,
+        "the replacement set must match the feature"
+    );
+    Ok(())
+}
+
+#[then("the report summary counts {count:usize} deny findings")]
+fn summary_counts_deny(context: &VocabularyPolicyContext, count: usize) -> StepResult<()> {
+    let report = report(context)?;
+    assert_eq!(
+        report.summary.deny, count,
+        "deny findings in the summary must equal the scenario's expectation"
+    );
+    assert_eq!(
+        report.summary.total,
+        report.results.len(),
+        "the summary total must equal the number of results"
+    );
+    Ok(())
+}
+
+#[then(
+    "the report has a \"{severity}\" finding \"{code}\" for \"{path}\" replaced by \"{replacement}\""
+)]
+fn report_has_finding(
+    context: &VocabularyPolicyContext,
+    #[step_args] row: FindingRow,
+) -> StepResult<()> {
+    let expected_severity = severity_named(&row.severity)?;
+    let report = report(context)?;
+    let matching = report.results.iter().find(|finding| {
+        finding.code == row.code
+            && path_of(&finding.message) == row.path
+            && finding.replacement.as_deref() == Some(row.replacement.as_str())
+    });
+    let Some(finding) = matching else {
+        return Err(format!(
+            "expected a {} finding `{}` for `{}` replaced by `{}`, got {:#?}",
+            row.severity, row.code, row.path, row.replacement, report.results
+        )
+        .into());
+    };
+    assert_eq!(
+        finding.severity, expected_severity,
+        "the finding must carry the severity the scenario names"
+    );
+    Ok(())
+}
+
+#[then("the report has no finding for \"{path}\"")]
+fn report_has_no_finding_for(context: &VocabularyPolicyContext, path: String) -> StepResult<()> {
+    let report = report(context)?;
+    let matching = report
+        .results
+        .iter()
+        .filter(|finding| path_of(&finding.message) == path)
+        .collect::<Vec<_>>();
+    assert!(
+        matching.is_empty(),
+        "`{path}` must have no finding, got {matching:#?}"
+    );
+    Ok(())
+}
+
+#[then("the report has no findings")]
+fn report_has_no_findings(context: &VocabularyPolicyContext) -> StepResult<()> {
+    let report = report(context)?;
+    assert!(
+        report.results.is_empty(),
+        "the report must be empty, got {:#?}",
+        report.results
+    );
+    Ok(())
+}
+
+/// Declares the command with the supplied path when the scenario has not.
+fn ensure_command(context: &VocabularyPolicyContext, path: &str) {
+    let wanted = segments(path);
+    let mut commands = context.commands.get_or_insert_with(Vec::new);
+    if !commands.iter().any(|command| command.path == wanted) {
+        commands.push(build_command(path));
+    }
+}
+
+/// Appends one input to the command with the supplied path, declaring it first
+/// when the scenario named no command surface.
+fn push_input(context: &VocabularyPolicyContext, path: &str, input: ortho_config::AgentInput) {
+    let wanted = segments(path);
+    let mut commands = context.commands.get_or_insert_with(Vec::new);
+    match commands.iter_mut().find(|command| command.path == wanted) {
+        Some(command) => command.inputs.push(input),
+        None => {
+            let mut command = build_command(path);
+            command.inputs.push(input);
+            commands.push(command);
+        }
+    }
+}
+
+/// Returns the report the `When` step produced.
+fn report(context: &VocabularyPolicyContext) -> StepResult<PolicyReport> {
+    context
+        .report
+        .with_ref(Clone::clone)
+        .ok_or_else(|| "the vocabulary rules must be run before the outcome is read".into())
+}
+
+/// Returns the replacements the report names, in report order.
+fn replacements(context: &VocabularyPolicyContext) -> StepResult<Vec<String>> {
+    let report = report(context)?;
+    Ok(report
+        .results
+        .iter()
+        .filter_map(|finding| finding.replacement.clone())
+        .collect())
+}
+
+/// Returns the command path a message names, or the empty string.
+///
+/// Every vocabulary message opens with the word `command` followed by the path
+/// in backticks, so the first backtick-delimited field is that path.
+fn path_of(message: &str) -> String {
+    message.split('`').nth(1).unwrap_or_default().to_owned()
+}
+
+/// Maps a feature-file mode name onto the enforcement mode.
+fn policy_mode(name: &str) -> StepResult<PolicyMode> {
+    match name {
+        "off" => Ok(PolicyMode::Off),
+        "warn" => Ok(PolicyMode::Warn),
+        "deny" => Ok(PolicyMode::Deny),
+        other => Err(format!("`{other}` is not an enforcement mode").into()),
+    }
+}
+
+/// Maps a feature-file severity name onto the report severity.
+fn severity_named(name: &str) -> StepResult<PolicySeverity> {
+    match name {
+        "off" => Ok(PolicySeverity::Off),
+        "warn" => Ok(PolicySeverity::Warn),
+        "deny" => Ok(PolicySeverity::Deny),
+        other => Err(format!("`{other}` is not a policy severity").into()),
+    }
+}
