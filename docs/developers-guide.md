@@ -5489,8 +5489,11 @@ configured in `lading.toml`, any crate README adopted through
 `package.readme.workspace`, and the tracked `Cargo.lock`, which Cargo
 regenerates and therefore needs registry access unless the dependency set is
 already available offline. The write set is the root manifest and every member
-declared by `[workspace].members`, the documentation globs configured in
-`lading.toml`, and the tracked `Cargo.lock`; no other file is a bump target.
+declared by `[workspace].members`, every documentation glob configured in
+`lading.toml`, any crate README adopted through `package.readme.workspace`, and
+each planned `Cargo.lock`: the workspace root's lockfile, which is written even
+when it is absent or untracked, plus configured and Git-discovered nested
+lockfile destinations. No other file is a bump target.
 
 Once writing starts there is no rollback. A Cargo failure after the manifests
 change leaves the tree partially bumped, and the confinement checks do not

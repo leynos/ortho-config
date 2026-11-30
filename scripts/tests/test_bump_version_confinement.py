@@ -22,12 +22,14 @@ from pathlib import Path
 import pytest
 from bump_confinement_support import (
     TARGET_VERSION,
+    lockfile_versions,
     make_symlink,
     outside_entries,
     read_version,
     run_bump,
     snapshot,
     write_documentation,
+    write_lockfile,
     write_member,
     write_outside,
     write_root,
@@ -54,6 +56,7 @@ def workspace_fixture(tmp_path: Path, lading_integration: None) -> Path:
     write_member(root, "alpha", dependency="beta")
     write_member(root, "beta")
     write_documentation(root)
+    write_lockfile(root, ("alpha", "beta"))
     write_outside(tmp_path)
     return root
 
@@ -224,6 +227,11 @@ def test_live_bump_updates_the_workspace_and_not_the_outside_tree(
     assert f'version = "{TARGET_VERSION}"' in readme, "README fence must be bumped"
     guide = (workspace / "docs" / "users-guide.md").read_text(encoding="utf-8")
     assert f'alpha = "{TARGET_VERSION}"' in guide, "guide fence must be bumped"
+    locked = lockfile_versions(workspace)
+    for member in ("alpha", "beta"):
+        assert locked[member] == TARGET_VERSION, (
+            f"Cargo.lock must be regenerated for {member}"
+        )
     assert outside_entries(snapshot(tmp_path)) == before, (
         "a valid bump must not touch the outside sentinel"
     )
@@ -249,6 +257,7 @@ def test_workspace_root_under_a_symlinked_ancestor_is_accepted(
     write_member(real, "alpha", dependency="beta")
     write_member(real, "beta")
     write_documentation(real)
+    write_lockfile(real, ("alpha", "beta"))
     write_outside(tmp_path)
     linked = tmp_path / "linked-root"
     make_symlink(linked, real, directory=True)
