@@ -112,13 +112,12 @@ impl Rule {
 
 /// Records a finding in the results vector.
 fn finding(rule: &Rule, severity: RuleSeverity, message: String, out: &mut Vec<PolicyResult>) {
-    out.push(PolicyResult {
-        rule_id: rule.rule_id.to_owned(),
-        code: rule.code.to_owned(),
-        severity: severity.as_policy(),
+    out.push(PolicyResult::new(
+        rule.rule_id,
+        rule.code,
+        severity.as_policy(),
         message,
-        location: None,
-    });
+    ));
 }
 
 /// `destructive_bypass_missing`: a destructive command must declare a bypass.

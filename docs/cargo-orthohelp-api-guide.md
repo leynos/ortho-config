@@ -41,11 +41,24 @@ Keep `results` and `summary` synchronized. `with_results` calls
 mutate them independently. Construct a replacement report with `with_results`
 after changing results rather than editing counters by hand.
 
-Build each `PolicyResult` as a struct literal. Set `location` to `None` when no
-source is available. For a file without a precise range, use
-`Some(SourceLocation { file, range: None })`; otherwise, populate the nested
+Build each `PolicyResult` with `PolicyResult::new(rule_id, code, severity,
+message)`. The struct is `#[non_exhaustive]`, so a struct literal does not
+compile outside `cargo_orthohelp`; the constructors are the supported surface
+and leave the type free to gain fields without a breaking release. `new` leaves
+`location` and `replacement` absent.
+
+Attach a source location with `.with_location(SourceLocation { .. })`. For a
+file without a precise range, use
+`SourceLocation { file, range: None }`; otherwise, populate the nested
 `SourceLocation`, `SourceRange`, and `SourcePosition` literals. Both `line` and
 `column` are one-based.
+
+Attach the canonical spelling a rule recommends with
+`.with_replacement("--json")`. The field is canonical *usage*: its first
+whitespace-delimited token is the canonical spelling and any remainder
+describes the value, so an external reader can use it without knowing which
+rule group produced the finding. An absent replacement is omitted from the
+wire, which keeps reports written before the field existed byte-identical.
 
 `PolicySummary::from_results` increments `off`, `warn`, and `deny` for the
 matching `PolicySeverity`. Its `total` is always the number of results, not the
@@ -70,12 +83,14 @@ use cargo_orthohelp::policy::{
 };
 
 fn main() -> Result<(), serde_json::Error> {
-    let results = vec![PolicyResult {
-        rule_id: "agent-context-command-summary".to_owned(),
-        code: "missing_summary".to_owned(),
-        severity: PolicySeverity::Deny,
-        message: "Declare a concise command summary.".to_owned(),
-        location: Some(SourceLocation {
+    let results = vec![
+        PolicyResult::new(
+            "agent-context-command-summary",
+            "missing_summary",
+            PolicySeverity::Deny,
+            "Declare a concise command summary.",
+        )
+        .with_location(SourceLocation {
             file: "src/cli.rs".to_owned(),
             range: Some(SourceRange {
                 start: SourcePosition {
@@ -87,8 +102,9 @@ fn main() -> Result<(), serde_json::Error> {
                     column: 18,
                 },
             }),
-        }),
-    }];
+        })
+        .with_replacement("summary"),
+    ];
     let report = PolicyReport::with_results(PolicyMode::Deny, results);
 
     println!("{}", serde_json::to_string_pretty(&report)?);
