@@ -5520,7 +5520,10 @@ ancestor, then the same files under `$CARGO_HOME`, then
 `.cargo/config.toml` exist in one directory, the legacy `.cargo/config` wins.
 Any of those can replace the registry or set `credential-process` and
 `cargo:token-from-stdout`, which run arbitrary commands as the maintainer, so a
-configuration file the maintainer did not write defeats the path preflight.
+configuration file the maintainer did not write defeats the path preflight. An
+`include` key in any of those files is loaded too: it takes a list of paths
+relative to the including file, and the values it loads rank below the file
+that names it. Verified against the pinned nightly, Cargo 1.101.0-nightly.
 
 Before a live bump, review every effective source, not only this checkout's:
 
@@ -5529,13 +5532,15 @@ Before a live bump, review every effective source, not only this checkout's:
   which in CI may lie outside the checkout;
 - `$CARGO_HOME/config.toml` and `$CARGO_HOME/config`, in the same precedence;
 - `/etc/cargo/config.toml` on Unix;
+- every file named by an `include` key in any of the above;
 - ambient `CARGO_*`, `RUSTC_WRAPPER`, and `RUSTDOC` variables, which also
   propagate to the child. `build-limits-rustc` admission is inherited the same
   way.
 
-`cargo config get` reports the merged values for the current directory and is
-the quickest check. Run the helper the way any other `cargo` command is run:
-only in a checkout and environment whose configuration you trust.
+`cargo -Z unstable-options config get` reports the merged values for the
+current directory and is the quickest check; on the pinned nightly the `-Z`
+flag is required. Run the helper the way any other `cargo` command is run: only
+in a checkout and environment whose configuration you trust.
 
 `make test-bump-confinement` runs the real pinned Lading revision against
 temporary workspaces and asserts that absolute patterns, parent traversal,
