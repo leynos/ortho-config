@@ -1908,8 +1908,10 @@ these properties:
 - a registered parser receives the raw, untrimmed value, so it can reject
   surrounding whitespace that the default rule would trim; and
 - for its own path a registered parser replaces both CSV parsing and the
-  default scalar rule, so `APP_VALUES=one,two` stays one string there while an
-  unregistered path keeps its list handling.
+  default scalar rule: it receives the whole comma-containing value rather than
+  a split list, and whatever `Value` it returns is what the layer carries, so
+  `APP_VALUES=one,two` stays one string only when the parser returns the input
+  as a string, while an unregistered path keeps its list handling.
 
 A parser failure fails the load and reports the offending key path. Registering
 the same path again replaces the earlier parser.
