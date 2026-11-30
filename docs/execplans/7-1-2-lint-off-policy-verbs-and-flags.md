@@ -5,8 +5,9 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: APPROVED (2026-11-30) and in progress. EP-M0 found no shared foundation
-on `main` and PR #740 still a draft, so 7.1.2 delivers EP-M1.
+Status: IMPLEMENTED (2026-12-01). All milestones complete; commit gates and
+delivery are in progress through `pr-babysitting`. EP-M0 found no shared
+foundation on `main` and PR #740 still a draft, so 7.1.2 delivered EP-M1.
 
 Branch: `7-1-2-lint-off-policy-verbs-and-flags`
 
@@ -325,7 +326,9 @@ nextest filter entry, so 40 lines is generous.
 - [x] (2026-11-30) `EP-M4` Behavioural feature and bridge-backed end-to-end
   test: 5 scenarios and one spawn pass; `make test-workflow-contracts` passes
   with the new `vocabulary_policy_e2e` entry.
-- [ ] `EP-M5` Documentation, ADR amendment, roadmap entry marked done.
+- [x] (2026-12-01) `EP-M5` Documentation, ADR amendment, roadmap entry marked
+  done. `make check-fmt`, `make markdownlint` (including `make spellcheck`),
+  `make nixie`, and the `guide-check-vocabulary` documentation flow pass.
 
 ## Surprises & discoveries
 
@@ -572,7 +575,31 @@ nextest filter entry, so 40 lines is generous.
 
 ## Outcomes & retrospective
 
-Not started.
+Delivered. The shared foundation (`ExceptionScope`, the `#[non_exhaustive]`
+`PolicyResult` with `replacement`), the three table corrections, the
+`check_vocabulary` rule group with its named table, oracle property tests,
+committed controls and snapshots, the behavioural feature, the single-spawn
+end-to-end proof over a real derived command surface, and the documentation
+including the ADR-0008 amendment are all in place.
+
+What the plan got right: writing PR #740's foundation contract out verbatim
+meant the delivery needed no reconciliation; making candidates independent of
+mode and exceptions made the monotonicity, locality, and determinism properties
+structural rather than something to test around; and the four named silent
+classes (root binary name, group, undeclared values, `text`) kept the rule from
+drifting wider than the roadmap asked.
+
+What it got wrong: the code budget. The verification obligations were close to
+double the estimate, concentrated in the independent oracle, its controls, and
+the split named table. The tolerance breach is recorded in
+`Surprises & discoveries` and was reported rather than absorbed.
+
+What surprised: two `#[test]` functions spawning the same bridge raced the
+content-addressed build and one timed out, which is exactly the risk the
+single-spawn decision anticipated; the fix was to follow the plan rather than
+work around it. A killed build also leaves a recovery marker in both the bridge
+and documentation caches, and clearing it is only safe after confirming the
+recorded owner has exited.
 
 ## Conformance basis
 
