@@ -121,7 +121,6 @@
   review the ordered summary-locale preference, the resource-and-build
   acceptance rule, the same-language fallback, and the decision to report the
   choice through tracing rather than a schema field.
-<<<<<<< HEAD
 - [ADR-0028: Reject scalar–object collisions when merging environment keys](adrs/adr-0028-reject-scalar-object-collisions-when-merging-environment-keys.md):
   review the recursive environment-key merge, the order-independent collision
   diagnostic, and the decision to keep the helper private to `CsvEnv`.
@@ -142,18 +141,9 @@
 - [ADR-0020: Pre-publication clap coverage gate](adrs/adr-0020-pre-publication-clap-coverage-gate.md):
 - [ADR-0022: Pre-publication clap coverage gate](adrs/adr-0022-pre-publication-clap-coverage-gate.md):
 <<<<<<< HEAD
-||||||| parent of 2d10055b (Re-version the clap notes and renumber the gate ADR)
+- [ADR-0030: Pre-publication clap coverage gate](adrs/adr-0030-pre-publication-clap-coverage-gate.md):
   review the test-only workspace gate for `ErrorKind` growth, the build-time
   identity mechanism it supersedes, and the limits of the guarantee.
-=======
-||||||| parent of fadccb6f (Re-version the clap notes and renumber the gate ADR)
-- [ADR-0022: Pre-publication clap coverage gate](adrs/adr-0022-pre-publication-clap-coverage-gate.md):
-=======
-- [ADR-0028: Pre-publication clap coverage gate](adrs/adr-0028-pre-publication-clap-coverage-gate.md):
->>>>>>> fadccb6f (Re-version the clap notes and renumber the gate ADR)
-  review the test-only workspace gate for `ErrorKind` growth, the build-time
-  identity mechanism it supersedes, and the limits of the guarantee.
->>>>>>> 2d10055b (Re-version the clap notes and renumber the gate ADR)
 - [Archived v0.8.0 roadmap](archive/v0-8-0-roadmap.md): review completed
   phases, steps, and tasks from the roadmap that preceded the active
   agent-native plan.
@@ -212,6 +202,7 @@
   optionally declare how a command renders, collect bridge-cache metrics from
   the CLI, and adopt the shared test subprocess helpers.
 <<<<<<< HEAD
+<<<<<<< HEAD
 - [v0.12.0 migration guide](v0-12-0-migration-guide.md): review nested
   environment keys, missing-value errors, subcommand bounds, and generated
   documentation when upgrading from v0.11.0.
@@ -226,6 +217,17 @@
   override; and enumerate `CLAP_ERROR_IDS` rather than hard-coding the
   translated error kinds.
 >>>>>>> d2169a3df (Re-version the clap notes and renumber the gate ADR)
+||||||| parent of 4b3106262 (Renumber the gate ADR to 0030)
+- [v0.12.0 migration guide](v0-12-0-migration-guide.md): optionally call
+  `with_use_isolating(false)` to remove the Unicode isolation marks `Fluent`
+  writes around interpolated values; re-check a `clap-error-missing-subcommand`
+  override; and enumerate `CLAP_ERROR_IDS` rather than hard-coding the
+  translated error kinds.
+=======
+- [v0.12.0 migration guide](v0-12-0-migration-guide.md): no required code
+  changes; optionally call `with_use_isolating(false)` to remove the Unicode
+  isolation marks `Fluent` writes around interpolated values.
+>>>>>>> 4b3106262 (Renumber the gate ADR to 0030)
 
 ## Testing and documentation references
 
@@ -271,6 +273,7 @@
 
 ## Execution plans
 
+<<<<<<< HEAD
 - [Phase 11 Netsuke reference model](execplans/phase-11-netsuke-reference-model.md):
   review the evidence, scope, and validation plan for the localization RFC,
   design, and roadmap documentation change.
@@ -278,6 +281,13 @@
   approval-gated plan for roadmap task 11.2.1, exhaustive translation coverage,
   and the mechanical clap variant-count gate.
 
+||||||| parent of 52c944d95 (Renumber the gate ADR to 0030)
+- [Ship the en-US clap error matrix](execplans/11-2-1-ship-en-us-translations-for-clap-stable-error-matrix.md):
+  approval-gated plan for roadmap task 11.2.1, exhaustive translation coverage,
+  and the mechanical clap variant-count gate.
+
+=======
+>>>>>>> 52c944d95 (Renumber the gate ADR to 0030)
 - [Import Kani and Verus tooling](execplans/import-prover-tools.md): review
   the proposed pinned prover integration and its feature-adoption boundary.
 
