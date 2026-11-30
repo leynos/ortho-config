@@ -9,6 +9,45 @@ use super::CsvEnv;
 use crate::merge_telemetry::CsvEnvFailure;
 use figment::{error::Error, value::Value};
 
+/// A configuration value exactly as its source supplied it.
+///
+/// The raw and trimmed forms are deliberately distinct: the default rule trims
+/// before parsing, while a registered per-path parser must see the bytes the
+/// source produced so it can reject surrounding whitespace itself.
+#[derive(Clone, Copy)]
+pub(super) struct RawValue<'a>(&'a str);
+
+impl<'a> RawValue<'a> {
+    /// Borrow one collected value without interpreting it.
+    pub(super) const fn new(text: &'a str) -> Self {
+        Self(text)
+    }
+
+    /// Borrow the value with surrounding whitespace removed.
+    fn trimmed(self) -> &'a str {
+        self.0.trim()
+    }
+}
+
+/// The already-normalized dotted path of one collected entry.
+///
+/// The provider applies its prefix, case, and split transforms before parsing,
+/// so a `ConfigKey` is the key Figment will emit, not a raw variable name.
+#[derive(Clone, Copy)]
+pub(super) struct ConfigKey<'a>(&'a str);
+
+impl<'a> ConfigKey<'a> {
+    /// Borrow one transformed key as its dotted path.
+    pub(super) const fn new(path: &'a str) -> Self {
+        Self(path)
+    }
+
+    /// Borrow the dotted path text.
+    const fn as_str(self) -> &'a str {
+        self.0
+    }
+}
+
 /// A collection failure paired with its bounded telemetry category.
 #[derive(Debug)]
 pub(super) struct CollectError {
@@ -45,15 +84,14 @@ impl CsvEnv {
     /// The value is treated as CSV when it contains a comma and does not start
     /// with `[` , `{`, `"` or `'`. This avoids misinterpreting JSON or quoted
     /// strings as lists.
-    fn should_parse_as_csv(value: &str) -> bool {
-        let trimmed = value.trim();
+    fn should_parse_as_csv(trimmed: &str) -> bool {
         trimmed.contains(',') && !matches!(trimmed.chars().next(), Some('[' | '{' | '"' | '\''))
     }
 
-    /// Parse a scalar (non-CSV) string into a [`Value`].
+    /// Parse an already-trimmed scalar into a [`Value`].
     ///
     /// Handles boolean literals case-insensitively, then falls back to
-    /// `serde_json` parsing, and finally treats the input as a plain string.
+    /// `serde_json` parsing, and finally treats the text as a plain string.
     pub(super) fn parse_scalar(trimmed: &str) -> Value {
         if trimmed.eq_ignore_ascii_case("true") {
             return true.into();
@@ -70,8 +108,8 @@ impl CsvEnv {
     ///
     /// CSV parsing intentionally happens after key transforms, so turning it
     /// off for subcommands changes values only and never key nesting.
-    pub(super) fn parse_value(raw: &str, csv: bool) -> Value {
-        let trimmed = raw.trim();
+    pub(super) fn parse_value(raw: RawValue<'_>, csv: bool) -> Value {
+        let trimmed = raw.trimmed();
         if csv && Self::should_parse_as_csv(trimmed) {
             trimmed
                 .split(',')
@@ -85,19 +123,23 @@ impl CsvEnv {
 
     /// Parse one collected entry, preferring a registered parser for its path.
     ///
-    /// The parser receives `raw` exactly as the source supplied it, so a strict
-    /// parser can reject whitespace the default rule would trim. A parser
-    /// failure is attributed to the full dotted key, which Figment would
-    /// otherwise report only relative to the leaf.
-    pub(super) fn parse_entry_value(&self, key: &str, raw: &str) -> Result<Value, CollectError> {
+    /// The parser receives the raw value exactly as the source supplied it, so
+    /// a strict parser can reject whitespace the default rule would trim. A
+    /// parser failure is attributed to the full dotted key, which Figment
+    /// would otherwise report only relative to the leaf.
+    pub(super) fn parse_entry_value(
+        &self,
+        key: ConfigKey<'_>,
+        raw: RawValue<'_>,
+    ) -> Result<Value, CollectError> {
         let csv = self.options.csv.is_enabled();
         if self.options.value_parsers.is_empty() {
             return Ok(Self::parse_value(raw, csv));
         }
-        self.options.value_parsers.get(key).map_or_else(
+        self.options.value_parsers.get(key.as_str()).map_or_else(
             || Ok(Self::parse_value(raw, csv)),
             |parser| {
-                parser(raw).map_err(|error| {
+                parser(raw.0).map_err(|error| {
                     CollectError::new(CsvEnvFailure::ValueParser, prefix_path(error, key))
                 })
             },
@@ -111,8 +153,9 @@ impl CsvEnv {
 /// this the error would name only the leaf the parser itself chose. The
 /// error's own relative suffix is preserved, and a chained error's later
 /// entries keep their own paths because only the head is attributed.
-fn prefix_path(mut error: Error, key: &str) -> Error {
+fn prefix_path(mut error: Error, key: ConfigKey<'_>) -> Error {
     let mut path: Vec<String> = key
+        .as_str()
         .split('.')
         .filter(|component| !component.is_empty())
         .map(str::to_owned)
@@ -127,7 +170,6 @@ mod tests {
     //! Unit tests for CSV, scalar, and registered-parser value parsing.
 
     use super::*;
-    use crate::CsvEnv;
     use figment::value::Tag;
     use rstest::rstest;
 
@@ -137,7 +179,7 @@ mod tests {
         let provider =
             CsvEnv::raw().value_parser("values", |raw: &str| Ok(Value::from(raw.to_owned())));
         let parsed = provider
-            .parse_entry_value("values", "one,two")
+            .parse_entry_value(ConfigKey::new("values"), RawValue::new("one,two"))
             .expect("the registered parser must succeed");
 
         assert_eq!(
@@ -154,7 +196,7 @@ mod tests {
     fn unregistered_paths_keep_the_default_rule(#[case] raw: &str, #[case] expected: Value) {
         let provider = CsvEnv::raw().value_parser("flag", |_: &str| Ok(Value::from("unused")));
         let parsed = provider
-            .parse_entry_value("other", raw)
+            .parse_entry_value(ConfigKey::new("other"), RawValue::new(raw))
             .expect("the default rule must not fail");
 
         assert_eq!(
@@ -170,7 +212,7 @@ mod tests {
             Err(Error::from(format!("rejected `{raw}`")))
         });
         let failure = provider
-            .parse_entry_value("database.enabled", " 1")
+            .parse_entry_value(ConfigKey::new("database.enabled"), RawValue::new(" 1"))
             .expect_err("a strict parser must reject the value");
 
         assert!(
@@ -189,7 +231,7 @@ mod tests {
     fn parser_error_keeps_its_relative_suffix() {
         let error = prefix_path(
             Error::from("bad").with_path("inner.leaf"),
-            "database.enabled",
+            ConfigKey::new("database.enabled"),
         );
 
         assert_eq!(
@@ -205,7 +247,7 @@ mod tests {
         let provider =
             CsvEnv::raw().value_parser("flag", |raw: &str| Ok(Value::from(raw.len().to_string())));
         let parsed = provider
-            .parse_entry_value("flag", " 1 ")
+            .parse_entry_value(ConfigKey::new("flag"), RawValue::new(" 1 "))
             .expect("the parser counts characters and cannot fail");
 
         assert_eq!(

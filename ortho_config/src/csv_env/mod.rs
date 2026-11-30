@@ -28,7 +28,7 @@ mod value_parser;
 use crate::merge_telemetry::{self, CsvEnvFailure};
 use merge::merge_dicts;
 use options::{Csv, KeyMapping, KeyTransform, Lowercase, Options, Uppercase};
-use parse::CollectError;
+use parse::{CollectError, ConfigKey, RawValue};
 
 /// Environment provider with CSV list support.
 ///
