@@ -8,7 +8,7 @@ all in place; M3 is delivered and delivery continues through review and merge.
 The branch was first replayed onto `origin/main` at `0dbd7bd7`, after main
 released v0.11.0 and published its own ADR-0023, so this branch's notes were
 re-versioned to v0.12.0 and its gate ADR was renumbered then to 0024. It now
-sits on `origin/main` at `0fa57cc2`, and the gate ADR is **ADR-0028**: main has
+sits on `origin/main` at `6b435941`, and the gate ADR is **ADR-0028**: main has
 since published ADR-0024 through ADR-0027, so the renumbers at each replay
 followed. Candidate `a0ba5f1b` passed the full nine-gate certificate; its two
 documentation successors `6d421d5f` and `5ab1e7e9` are green in hosted CI and
@@ -1851,6 +1851,25 @@ stopping and reporting.
       full target passes 110 tests on the replayed head, Clippy is clean, and
       the PR reports `MERGEABLE` again.
 
+- [x] (2026-11-30) Round-52 replay onto `origin/main` `6b435941`. Main landed
+      #779 (exclude hidden subcommands from localized diagnostics), which
+      touches the same localizer code this branch rewrites, and the PR became
+      conflicted. The 103-commit series was replayed with the Weave bypass.
+      Two commits conflicted: the matrix commit, where `docs/design.md` kept
+      main's hidden-subcommand precedence rules alongside this branch's
+      display-only wording and `steps/mod.rs` kept both new step modules; and
+      "Keep the detail clap supplies", where `clap_error.rs` kept main's
+      `visible_subcommand_names` beside this branch's parser-reason and
+      conflict-kind helpers. `git range-diff` differs only at those two
+      commits and no commit is missing. Two repair commits follow: one removes
+      a duplicated closing brace the second resolution left (the shared line
+      after the conflict markers), and one moves main's two end-to-end
+      hidden-subcommand tests and their helpers into `tests_hidden.rs`
+      because the merged `localizer/tests.rs` exceeded Whitaker's 400-line
+      module cap. Gates on the replayed tree: `make check-fmt`,
+      `make typecheck`, `make lint`, `make markdownlint` and `make test`
+      (135 binaries and 128 Python tests, no failures) all pass. The branch
+      is force-pushed as `278ac399`.
 - [x] (2026-11-29) Round-51 replay onto `origin/main` `0fa57cc2`. Main advanced
       four commits that deliver the nested-build warmup work: #771 warms the
       workspace test targets before `make test` runs them, #772 prepares the
