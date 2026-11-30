@@ -134,6 +134,8 @@ fn take_leave_command_context() -> AgentCommand {
                 enum_values: Vec::new(),
                 positional: None,
                 value_name: None,
+                short: None,
+                last: false,
             },
             string_input("gift", "gift", None, Vec::new()),
             AgentInput {
@@ -145,6 +147,8 @@ fn take_leave_command_context() -> AgentCommand {
                 enum_values: Vec::new(),
                 positional: None,
                 value_name: None,
+                short: None,
+                last: false,
             },
         ],
         output_modes: vec!["text".to_owned()],
@@ -183,5 +187,7 @@ fn string_input(
         enum_values: enum_values.into_iter().map(str::to_owned).collect(),
         positional: None,
         value_name: None,
+        short: None,
+        last: false,
     }
 }

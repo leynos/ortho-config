@@ -208,8 +208,9 @@ additive.
   configuration-only type. Its fields keep the generated long flags even though
   clap parses them positionally. Declaring any one argument, a flattened
   container, a subcommand selector, or an explicit `#[arg(skip)]` makes the
-  whole surface readable; the standalone derive in roadmap 12.3.1 removes the
-  ambiguity.
+  surface readable, although an implicit index after a flattened container
+  stays suppressed because the child's operand count is unknown. The standalone
+  derive in roadmap 12.3.1 removes the ambiguity.
 - A bare `bool` field without a declaration is left on the generated surface:
   clap derives a value-less switch for it and rejects a positional switch, so
   the struct cannot be a valid clap command.

@@ -6,16 +6,22 @@
 //! expressions, and the `OrthoConfig` derive must not reject a valid clap
 //! attribute it cannot interpret.
 
+use syn::Expr;
 use syn::meta::ParseNestedMeta;
 use syn::spanned::Spanned;
-use syn::{Expr, Lit, Type};
 
-use super::super::clap_attrs::{clap_arg_id, clap_field_name};
-use super::super::{ClapRenameAll, discard_unknown};
-use super::resolvers::{self, NameChoice, RepetitionFlags, ShortChoice};
+use self::keys::{is_none_reset, some_inner, spelled_char, spelled_str};
+use super::super::discard_unknown;
+
+#[path = "builder_finish.rs"]
+mod finish;
+
+#[path = "builder_keys.rs"]
+mod keys;
+use super::resolvers::{NameChoice, ShortChoice};
 use super::value_syntax::{
-    ValueRange, action_name, argument, is_bare_bool, is_default_value_key, is_vec_field,
-    parse_bool, parse_lit_str, parse_usize, parse_value_range, single_char,
+    ValueRange, action_name, argument, is_default_value_key, parse_bool, parse_lit_str,
+    parse_usize, parse_value_range,
 };
 use super::{ClapArgDecl, ClapPositionalDecl};
 
@@ -40,6 +46,8 @@ pub(super) struct ClapArgBuilder {
     index_declared: bool,
     /// Whether a `long` or `short` key was declared, readable or not.
     named_declared: bool,
+    /// Whether a `long` or `short` expression leaves the shape unknown.
+    unknown_shape: bool,
     /// Explicit value-count range.
     num_args: Option<ValueRange>,
     /// Whether a clap default value was declared.
@@ -71,6 +79,33 @@ pub(super) struct ClapArgBuilder {
     /// Whether a clap key could not be understood.
     unparsed: bool,
 }
+
+/// A readable `long` or `short` spelling declaration.
+#[derive(Debug)]
+enum Spelling<T> {
+    /// A bare key: clap derives the spelling from the field name.
+    Derived,
+    /// An explicit literal spelling.
+    Explicit(T),
+}
+
+/// One clap argument key and the setter that records it.
+type ArgumentKey = (
+    &'static str,
+    fn(&mut ClapArgBuilder, &ParseNestedMeta) -> syn::Result<()>,
+);
+
+/// Keys that shape how clap parses the argument, in no particular order.
+const ARGUMENT_KEYS: [ArgumentKey; 8] = [
+    ("long", ClapArgBuilder::set_long),
+    ("short", ClapArgBuilder::set_short),
+    ("value_name", ClapArgBuilder::set_value_name),
+    ("value_names", ClapArgBuilder::set_value_names),
+    ("index", ClapArgBuilder::set_index),
+    ("num_args", ClapArgBuilder::set_num_args),
+    ("action", ClapArgBuilder::set_action),
+    ("raw", ClapArgBuilder::set_raw),
+];
 
 impl ClapArgBuilder {
     /// Reports whether the attributes declare no field-local argument.
@@ -105,21 +140,16 @@ impl ClapArgBuilder {
 
     /// Records a key that shapes how clap parses the argument.
     fn consume_argument_key(&mut self, meta: &ParseNestedMeta) -> syn::Result<bool> {
-        if meta.path.is_ident("long") {
-            self.set_long(meta)?;
-        } else if meta.path.is_ident("short") {
-            self.set_short(meta)?;
-        } else if meta.path.is_ident("value_name") {
-            self.set_value_name(meta)?;
-        } else if meta.path.is_ident("index") {
-            self.set_index(meta)?;
-        } else if meta.path.is_ident("num_args") {
-            self.set_num_args(meta)?;
-        } else if meta.path.is_ident("action") {
-            self.set_action(meta)?;
-        } else {
+        let Some(key) = meta.path.get_ident() else {
             return Ok(false);
-        }
+        };
+        let Some(record) = ARGUMENT_KEYS
+            .iter()
+            .find_map(|&(name, record)| (key == name).then_some(record))
+        else {
+            return Ok(false);
+        };
+        record(self, meta)?;
         Ok(true)
     }
 
@@ -169,35 +199,59 @@ impl ClapArgBuilder {
         Ok(true)
     }
 
-    /// Records the `long` key and its optional literal spelling.
-    fn set_long(&mut self, meta: &ParseNestedMeta) -> syn::Result<()> {
-        self.named_declared = true;
-        match argument(meta)? {
-            None => self.long = Some(NameChoice::Derived),
-            Some(Expr::Lit(lit)) => match lit.lit {
-                Lit::Str(value) => self.long = Some(NameChoice::Explicit(value.value())),
-                _ => self.unparsed = true,
-            },
-            Some(_) => self.unparsed = true,
+    /// Classifies a `long`/`short` expression and records what both spellings
+    /// share.
+    ///
+    /// A bare key derives the spelling from the field name. `= None` resets
+    /// it, so the caller assigns none. A `Some(...)` spelling or a bare path
+    /// still names the argument even when its literal value cannot be read;
+    /// any other expression also leaves the argument's shape unknown, and
+    /// later implicit indices are suppressed rather than guessed.
+    fn classify_spelling<T>(
+        &mut self,
+        meta: &ParseNestedMeta,
+        spelled: impl Fn(&Expr) -> Option<T>,
+    ) -> syn::Result<Option<Spelling<T>>> {
+        let Some(expr) = argument(meta)? else {
+            self.named_declared = true;
+            return Ok(Some(Spelling::Derived));
+        };
+        if is_none_reset(&expr) {
+            return Ok(None);
         }
+        self.named_declared = true;
+        if let Some(value) = spelled(&expr) {
+            return Ok(Some(Spelling::Explicit(value)));
+        }
+        self.unparsed = true;
+        if !(some_inner(&expr).is_some() || matches!(expr, Expr::Path(_))) {
+            self.unknown_shape = true;
+        }
+        Ok(None)
+    }
+
+    /// Records the `long` key and its optional literal spelling.
+    ///
+    /// `long = None` resets the spelling, so the argument is positional again
+    /// unless `short` names it.
+    fn set_long(&mut self, meta: &ParseNestedMeta) -> syn::Result<()> {
+        self.long = self
+            .classify_spelling(meta, spelled_str)?
+            .map(|spelling| match spelling {
+                Spelling::Derived => NameChoice::Derived,
+                Spelling::Explicit(value) => NameChoice::Explicit(value),
+            });
         Ok(())
     }
 
     /// Records the `short` key and its optional literal character.
     fn set_short(&mut self, meta: &ParseNestedMeta) -> syn::Result<()> {
-        self.named_declared = true;
-        match argument(meta)? {
-            None => self.short = Some(ShortChoice::Derived),
-            Some(Expr::Lit(lit)) => match lit.lit {
-                Lit::Char(value) => self.short = Some(ShortChoice::Explicit(value.value())),
-                Lit::Str(value) => match single_char(&value.value()) {
-                    Some(character) => self.short = Some(ShortChoice::Explicit(character)),
-                    None => self.unparsed = true,
-                },
-                _ => self.unparsed = true,
-            },
-            Some(_) => self.unparsed = true,
-        }
+        self.short = self
+            .classify_spelling(meta, spelled_char)?
+            .map(|spelling| match spelling {
+                Spelling::Derived => ShortChoice::Derived,
+                Spelling::Explicit(character) => ShortChoice::Explicit(character),
+            });
         Ok(())
     }
 
@@ -301,99 +355,5 @@ impl ClapArgBuilder {
             _ => self.unparsed = true,
         }
         Ok(())
-    }
-
-    /// Resolves the declaration against the field's type and clap argument id.
-    pub(super) fn finish(
-        self,
-        field: &syn::Field,
-        rename_all: ClapRenameAll,
-        id_unreadable: bool,
-    ) -> syn::Result<ClapArgDecl> {
-        let explicit_id = if id_unreadable {
-            None
-        } else {
-            clap_arg_id(field)?
-        };
-        let raw_field = clap_field_name(field)?;
-        let (long, short) = resolvers::spellings(resolvers::SpellingInputs {
-            long: self.long.as_ref(),
-            short: self.short.as_ref(),
-            explicit_id: explicit_id.as_deref(),
-            raw_field: &raw_field,
-            rename_all,
-        });
-        let value_name = resolvers::value_name(
-            self.value_name.as_deref(),
-            explicit_id.as_deref(),
-            &raw_field,
-        );
-        let is_positional = long.is_none() && short.is_none() && !self.named_declared;
-        let is_vec = is_vec_field(&field.ty);
-        let num_args = self.num_args;
-        let takes_value = self.resolve_takes_value(is_positional, &field.ty);
-        let value_optional = resolvers::value_optional(takes_value, num_args, &field.ty);
-        let multiple = resolvers::multiple(
-            RepetitionFlags {
-                action_appends: self.action_appends,
-                action_set: self.action_set,
-                action_counts: self.action_counts,
-                is_vec,
-                is_positional,
-            },
-            num_args,
-        );
-        let positional = self.positional(is_positional, is_vec, num_args);
-
-        Ok(ClapArgDecl {
-            long,
-            short,
-            value_name,
-            positional,
-            takes_value,
-            value_optional,
-            multiple,
-            hide_in_help: self.hide,
-            required: resolvers::required(
-                resolvers::RequirednessSignals {
-                    explicit: self.required,
-                    has_default: self.has_default,
-                    action_takes_value: self.action_takes_value,
-                },
-                &field.ty,
-            ),
-            is_skipped: self.skipped,
-            is_unreadable: self.unparsed || id_unreadable,
-            has_explicit_index: self.index.is_some() || self.index_declared,
-        })
-    }
-
-    /// Builds the positional settings when the argument is an operand.
-    fn positional(
-        &self,
-        is_positional: bool,
-        is_vec: bool,
-        num_args: Option<ValueRange>,
-    ) -> Option<ClapPositionalDecl> {
-        is_positional.then(|| ClapPositionalDecl {
-            index: self.index,
-            variadic: resolvers::variadic(is_vec, num_args),
-            var_arg: self.var_arg,
-            last: self.last,
-        })
-    }
-
-    /// Resolves whether the argument consumes a value.
-    fn resolve_takes_value(&self, is_positional: bool, ty: &Type) -> bool {
-        if is_positional {
-            return true;
-        }
-        if let Some(range) = self.num_args {
-            return range.max > 0;
-        }
-        if let Some(value) = self.takes_value {
-            return value;
-        }
-        !is_bare_bool(ty)
     }
 }

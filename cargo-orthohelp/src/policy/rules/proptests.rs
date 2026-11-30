@@ -100,6 +100,8 @@ fn agent_input(name: &str, long: Option<String>) -> AgentInput {
         enum_values: Vec::new(),
         positional: None,
         value_name: None,
+        short: None,
+        last: false,
     }
 }
 

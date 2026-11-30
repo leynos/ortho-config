@@ -36,6 +36,8 @@ fn agent_input(long: &str) -> AgentInput {
         enum_values: Vec::new(),
         positional: None,
         value_name: None,
+        short: None,
+        last: false,
     }
 }
 

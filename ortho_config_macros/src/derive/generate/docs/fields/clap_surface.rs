@@ -86,27 +86,29 @@ pub(super) fn resolve_clap_args(
     let mut next_index: u16 = 1;
     let mut resolved = HashMap::new();
     let declares_arguments = has_clap_container || declares_clap_arguments(fields)?;
-    // A flattened container contributes operands the derive cannot count, so
-    // an implicit index assigned after it would be a guess.
-    let mut after_flatten = false;
+    // A flattened container contributes operands the derive cannot count, and
+    // an unreadable spelling can leave an earlier argument's shape unknown, so
+    // an implicit index assigned after either would be a guess.
+    let mut indices_unknown = false;
 
     for (field, field_attrs) in fields.iter().zip(attrs) {
         let Some(name) = field.ident.as_ref() else {
             continue;
         };
         if clap_field_is_flattened(field)? {
-            after_flatten = true;
+            indices_unknown = true;
             continue;
         }
         if let Some(decl) = &field_attrs.clap_arg {
             if decl.is_unreadable {
+                indices_unknown |= decl.suppresses_indices;
                 advance_unreadable_operand(field, decl, &mut next_index)?;
                 continue;
             }
             let argument = resolve_declared_argument(field, decl, &mut next_index)?;
             resolved.insert(
                 name.to_string(),
-                suppress_if_index_unknown(argument, after_flatten),
+                suppress_if_index_unknown(argument, indices_unknown),
             );
             continue;
         }
@@ -115,7 +117,7 @@ pub(super) fn resolve_clap_args(
         {
             resolved.insert(
                 name.to_string(),
-                suppress_if_index_unknown(argument, after_flatten),
+                suppress_if_index_unknown(argument, indices_unknown),
             );
         }
     }
@@ -125,14 +127,15 @@ pub(super) fn resolve_clap_args(
 
 /// Marks an argument unpublished when its absolute index is unknown.
 ///
-/// A flattened container's own operands are invisible to the parent derive, so
-/// any later implicit index may be short by the child's operand count. Named
-/// options and explicitly indexed operands keep their documented surface.
+/// A flattened container's own operands are invisible to the parent derive,
+/// and an unreadable spelling can hide whether an earlier argument consumed an
+/// index, so a later implicit index may be wrong. Named options and explicitly
+/// indexed operands keep their documented surface.
 fn suppress_if_index_unknown(
     mut argument: ResolvedClapArg,
-    after_flatten: bool,
+    indices_unknown: bool,
 ) -> ResolvedClapArg {
-    let index_unknown = after_flatten
+    let index_unknown = indices_unknown
         && argument
             .positional
             .as_ref()
@@ -298,6 +301,14 @@ fn advance_index(field: &syn::Field, next_index: &mut u16) -> syn::Result<u16> {
     })?;
     Ok(index)
 }
+
+#[cfg(test)]
+#[path = "clap_surface_key_tests.rs"]
+mod key_tests;
+
+#[cfg(test)]
+#[path = "clap_surface_proptests.rs"]
+mod proptests;
 
 #[cfg(test)]
 #[path = "clap_surface_tests.rs"]

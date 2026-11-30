@@ -244,6 +244,24 @@ pub struct AgentInput {
     /// switches and for inputs with no declared placeholder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value_name: Option<String>,
+    /// Short CLI flag when the input is available as an option.
+    ///
+    /// Carried separately from [`Self::long`] so a short-only option stays
+    /// invocable for a consumer that never sees the documentation IR.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short: Option<char>,
+    /// Whether a positional operand must be introduced by `--`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub last: bool,
+}
+
+/// Reports whether a boolean is false, so an absent flag is omitted.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if requires a reference argument"
+)]
+const fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// Compact example command line and optional expected output mode.

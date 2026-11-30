@@ -3,7 +3,9 @@
 use super::*;
 
 /// Parses clap declarations for a field list.
-fn declarations(fields: &proc_macro2::TokenStream) -> (Vec<syn::Field>, Vec<FieldAttrs>) {
+pub(super) fn declarations(
+    fields: &proc_macro2::TokenStream,
+) -> (Vec<syn::Field>, Vec<FieldAttrs>) {
     let input: syn::DeriveInput = syn::parse2(quote::quote! {
         struct Fixture { #fields }
     })

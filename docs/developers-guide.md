@@ -946,10 +946,13 @@ field actually exposes. A field with an explicit clap `#[arg(...)]` or
 operands carry `CliMetadata.positional`, use clap's value name, and omit long
 and short flags; a clap boolean flag is a switch; bare `long` and `short`
 spellings follow `#[command(rename_all = "...")]`; and requiredness follows
-clap, so a Serde default does not relax it. A field without a clap declaration
-keeps the generated parser's long and short flags. The
-`OrthoConfigSubcommandDocs` selector must not rebuild identifiers itself; it
-calls `OrthoConfigDocs::get_doc_metadata_for_subcommand`, which owns the
+clap, so a Serde default does not relax it. A struct with no clap helper
+attribute keeps the generated parser's flags for its fields; in a struct
+carrying any clap helper, a field without its own declaration is documented as
+the positional operand clap derives, with a suppressed index after a flattened
+container. The `OrthoConfigSubcommandDocs` selector must not rebuild
+identifiers itself; it calls
+`OrthoConfigDocs::get_doc_metadata_for_subcommand`, which owns the
 declaration-specific identifier path and the `<PREFIX>_CMDS_<NAME>_` /
 `cmds.<name>` projection. See
 [ADR-0028](adrs/adr-0028-clap-declarations-drive-documented-cli-surface.md).

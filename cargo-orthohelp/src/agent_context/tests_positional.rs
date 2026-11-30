@@ -8,44 +8,44 @@ use super::bridge_ir_to_agent_context;
 use super::support::*;
 use crate::schema::{CliMetadata, FieldMetadata, PositionalMetadata, ValueType};
 
-/// A positional field with the given one-based index.
-fn positional(name: &str, index: u16) -> FieldMetadata {
-    field(FieldParts {
-        name,
-        value: Some(ValueType::String),
-        default: None,
-        required: true,
-        cli: Some(CliMetadata {
-            long: None,
-            short: None,
-            value_name: Some(name.to_uppercase()),
-            multiple: false,
-            takes_value: true,
-            value_optional: false,
-            possible_values: Vec::new(),
-            hide_in_help: false,
-            positional: Some(PositionalMetadata::new(index)),
-        }),
-    })
+/// How a fixture's CLI metadata names its argument.
+#[derive(Clone, Copy)]
+enum CliSpec {
+    /// A flag with only a long spelling derived from the field name.
+    Long,
+    /// A flag whose only spelling is the given short character.
+    Short(char),
+    /// A positional operand at the given one-based index.
+    Positional { index: u16, last: bool },
 }
 
-/// A named flag field.
-fn named(name: &str) -> FieldMetadata {
+/// A string-valued field whose CLI metadata follows `spec`.
+fn cli_field(name: &str, spec: CliSpec) -> FieldMetadata {
+    let is_positional = matches!(spec, CliSpec::Positional { .. });
+    let (long, short, positional) = match spec {
+        CliSpec::Long => (Some(name.to_owned()), None, None),
+        CliSpec::Short(short) => (None, Some(short), None),
+        CliSpec::Positional { index, last } => (
+            None,
+            None,
+            Some(PositionalMetadata::new(index).with_last(last)),
+        ),
+    };
     field(FieldParts {
         name,
         value: Some(ValueType::String),
         default: None,
-        required: false,
+        required: is_positional,
         cli: Some(CliMetadata {
-            long: Some(name.to_owned()),
-            short: None,
+            long,
+            short,
             value_name: Some(name.to_uppercase()),
             multiple: false,
             takes_value: true,
             value_optional: false,
             possible_values: Vec::new(),
             hide_in_help: false,
-            positional: None,
+            positional,
         }),
     })
 }
@@ -57,9 +57,21 @@ fn positional_inputs_are_ordered_by_index_and_carry_the_index() {
         bin_name: Some("demo-bin"),
         about_id: "root.about",
         fields: vec![
-            named("mode"),
-            positional("second", 2),
-            positional("first", 1),
+            cli_field("mode", CliSpec::Long),
+            cli_field(
+                "second",
+                CliSpec::Positional {
+                    index: 2,
+                    last: false,
+                },
+            ),
+            cli_field(
+                "first",
+                CliSpec::Positional {
+                    index: 1,
+                    last: false,
+                },
+            ),
         ],
         subcommands: Vec::new(),
         behaviour: None,
@@ -95,4 +107,55 @@ fn positional_inputs_are_ordered_by_index_and_carry_the_index() {
         flag.positional, None,
         "a named flag should not carry a positional index"
     );
+}
+
+#[test]
+fn a_short_only_flag_carries_its_short_spelling() {
+    let metadata = doc(DocSpec {
+        app_name: "demo",
+        bin_name: Some("demo-bin"),
+        about_id: "root.about",
+        fields: vec![cli_field("output", CliSpec::Short('o'))],
+        subcommands: Vec::new(),
+        behaviour: None,
+    });
+
+    let context = bridge_ir_to_agent_context(&metadata, "demo_pkg", None).expect("bridge succeeds");
+    let input = context
+        .commands
+        .first()
+        .and_then(|command| command.inputs.first())
+        .expect("the flag should be projected");
+    assert_eq!(input.long, None, "a short-only flag has no long spelling");
+    assert_eq!(
+        input.short,
+        Some('o'),
+        "the short spelling must reach the agent"
+    );
+}
+
+#[test]
+fn a_last_operand_carries_the_delimiter_requirement() {
+    let metadata = doc(DocSpec {
+        app_name: "demo",
+        bin_name: Some("demo-bin"),
+        about_id: "root.about",
+        fields: vec![cli_field(
+            "tail",
+            CliSpec::Positional {
+                index: 1,
+                last: true,
+            },
+        )],
+        subcommands: Vec::new(),
+        behaviour: None,
+    });
+
+    let context = bridge_ir_to_agent_context(&metadata, "demo_pkg", None).expect("bridge succeeds");
+    let input = context
+        .commands
+        .first()
+        .and_then(|command| command.inputs.first())
+        .expect("the operand should be projected");
+    assert!(input.last, "a last operand must require the -- delimiter");
 }

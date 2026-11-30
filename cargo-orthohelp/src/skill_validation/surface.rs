@@ -82,6 +82,8 @@ impl EffectiveCommandSurface {
     ///             enum_values: Vec::new(),
     ///             positional: None,
     ///             value_name: None,
+    ///             short: None,
+    ///             last: false,
     ///         }],
     ///         output_modes: Vec::new(),
     ///         interaction_mode: ortho_config::InteractionMode::default(),

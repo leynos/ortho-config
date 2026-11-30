@@ -40,10 +40,16 @@ All notable changes to this project will be documented in this file.
   than a Serde default. `OrthoConfigSubcommandDocs` now scopes environment
   variables to `<PREFIX>_CMDS_<NAME>_` and file keys to `cmds.<name>`, and its
   `about_id` follows the struct's declared `localization_base` (or the mounted
-  command path) so it agrees with `ABOUT_ID` and `ARG_IDS`. Roff synopses place
-  named flags before operands that consume the rest of the command line, with a
-  `--` delimiter before a `last` operand. The documentation IR gains optional
-  positional metadata and reports version `2.1`
+  command path); it agrees with `ABOUT_ID` and `ARG_IDS` for the standalone
+  base, and follows the mounted path otherwise. Roff synopses place named flags
+  before operands that consume the rest of the command line, with a `--`
+  delimiter before a `last` operand. `value_names` lists and `raw` declarations
+  are honoured, and `long = None`/`short = None` resets restore an operand. An
+  unreadable spelling suppresses later implicit indices rather than guessing
+  them. The documentation IR gains optional positional metadata and reports
+  version `2.1`. Agent context additionally carries `positional`, `value_name`,
+  `short`, and `last` so a consumer can invoke operands and short-only options
+  without reading the IR
   ([#717](https://github.com/leynos/ortho-config/issues/717)).
 
 ### Fixed (root type validation)

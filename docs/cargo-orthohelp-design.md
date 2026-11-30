@@ -698,11 +698,14 @@ Deterministic IDs when omitted:
   `Vec<T>` are non-required, while a value-taking scalar with no optional
   wrapper and no clap default is required by default even when Serde supplies a
   `#[serde(default)]` for configuration loading. An explicit `required` setting
-  overrides the inference. Fields without a clap declaration retain the
-  generated `long` and `short` flags, because those are the surface the
-  OrthoConfig loader itself parses. A configuration root that also declares
-  clap arguments documents the declared command line while
-  `OrthoConfig::load_from_iter` keeps the generated flag form.
+  overrides the inference. A struct with no clap helper attribute at all keeps
+  the generated `long` and `short` flags for its fields, because those are the
+  surface the OrthoConfig loader itself parses. In a struct carrying any clap
+  helper, a field without its own declaration is documented as the positional
+  operand clap derives, except that an implicit index after a flattened
+  container is suppressed. A configuration root that carries a clap helper
+  documents the clap command line while `OrthoConfig::load_from_iter` keeps the
+  generated flag form.
 - Subcommand metadata uses the names the subcommand merge reads:
   `<PREFIX>_CMDS_<NAME>_` for environment variables and `cmds.<name>` for file
   keys. `<NAME>` is the payload's clap command name when it implements
@@ -1071,13 +1074,14 @@ does not emit Fluent identifiers, long help text, roff fragments, or PowerShell
 help structures. The adapter emits a positional input only when
 `CliMetadata.positional` is `Some`, ordering operands ahead of named flags by
 `CliMetadata.positional.index` and leaving `AgentInput.long` absent while
-carrying `AgentInput.positional` and `AgentInput.value_name`. A field with CLI
-metadata but no flag spelling or `positional` metadata is non-invocable
-configuration surface and is not emitted. The output is written as exactly one
-file at `<out>/agent-context.json` and is also emitted as one compact JSON
-document to stdout, followed by a newline. `--format all` includes the same
-agent-context document beside IR, man pages, and PowerShell artefacts and emits
-that JSON to stdout.
+carrying `AgentInput.positional`, `AgentInput.value_name`, `AgentInput.short`,
+and `AgentInput.last`. A field with CLI metadata but no flag spelling or
+`positional` metadata is non-invocable configuration surface and is not
+emitted. The output is written as exactly one file at
+`<out>/agent-context.json` and is also emitted as one compact JSON document to
+stdout, followed by a newline. `--format all` includes the same agent-context
+document beside IR, man pages, and PowerShell artefacts and emits that JSON to
+stdout.
 
 #### 6.3.1.1 Summary locale selection
 

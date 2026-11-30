@@ -45,6 +45,11 @@ pub(super) fn build_input(field: &FieldMetadata) -> Option<ortho_config::AgentIn
         } else {
             None
         },
+        short: cli.short,
+        last: cli
+            .positional
+            .as_ref()
+            .is_some_and(|positional| positional.last),
     })
 }
 

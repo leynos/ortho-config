@@ -320,6 +320,8 @@ fn sample_agent_inputs() -> Vec<AgentInput> {
             enum_values: vec!["json".to_owned()],
             positional: None,
             value_name: None,
+            short: Some('f'),
+            last: false,
         },
         AgentInput {
             name: "target".to_owned(),
@@ -330,6 +332,8 @@ fn sample_agent_inputs() -> Vec<AgentInput> {
             enum_values: Vec::new(),
             positional: Some(1),
             value_name: Some("TARGET".to_owned()),
+            short: None,
+            last: true,
         },
     ]
 }

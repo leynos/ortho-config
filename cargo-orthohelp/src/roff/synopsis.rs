@@ -94,6 +94,10 @@ fn is_last_operand(cli: &CliMetadata) -> bool {
     cli.positional.as_ref().is_some_and(|value| value.last)
 }
 
+#[cfg(test)]
+#[path = "synopsis_proptests.rs"]
+mod proptests;
+
 /// Emits the `--` delimiter together with the `last` operands it introduces.
 ///
 /// A required operand makes the delimiter mandatory. When every operand can be

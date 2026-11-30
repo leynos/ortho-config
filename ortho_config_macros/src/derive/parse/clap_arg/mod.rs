@@ -67,6 +67,9 @@ pub(crate) struct ClapArgDecl {
     /// an unreadable `index` expression still stops later operands from
     /// counting this field.
     pub(crate) has_explicit_index: bool,
+    /// Whether the argument's shape is unknown, so later implicit indices
+    /// cannot be assigned safely.
+    pub(crate) suppresses_indices: bool,
 }
 
 /// Positional settings declared for one clap argument.

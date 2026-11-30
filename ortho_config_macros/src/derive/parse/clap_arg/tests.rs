@@ -259,3 +259,6 @@ fn explicit_index_and_trailing_settings_are_recorded() {
 
 #[path = "tests_surface.rs"]
 mod surface;
+
+#[path = "tests_keys.rs"]
+mod keys;

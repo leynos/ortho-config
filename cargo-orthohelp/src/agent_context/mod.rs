@@ -256,6 +256,8 @@ fn profile_selector_input(flag: SelectorFlag<'_>) -> AgentInput {
         enum_values: Vec::new(),
         positional: None,
         value_name: None,
+        short: None,
+        last: false,
     }
 }
 

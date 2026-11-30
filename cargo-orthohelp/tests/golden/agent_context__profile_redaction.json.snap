@@ -97,7 +97,8 @@ expression: snapshot
           "required": false,
           "default": "false",
           "enum_values": [],
-          "value_name": "BOOL"
+          "value_name": "BOOL",
+          "short": "i"
         },
         {
           "name": "profile",
@@ -149,7 +150,8 @@ expression: snapshot
           "value_type": "string",
           "required": false,
           "default": "String::from(\"summary\")",
-          "enum_values": []
+          "enum_values": [],
+          "short": "d"
         },
         {
           "name": "profile",

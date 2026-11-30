@@ -19,7 +19,8 @@
           "default": "json",
           "enum_values": [
             "json"
-          ]
+          ],
+          "short": "f"
         },
         {
           "name": "target",
@@ -29,7 +30,8 @@
           "default": null,
           "enum_values": [],
           "positional": 1,
-          "value_name": "TARGET"
+          "value_name": "TARGET",
+          "last": true
         }
       ],
       "output_modes": [

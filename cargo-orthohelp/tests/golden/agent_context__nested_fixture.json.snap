@@ -96,7 +96,8 @@ expression: snapshot
           "required": false,
           "default": "false",
           "enum_values": [],
-          "value_name": "BOOL"
+          "value_name": "BOOL",
+          "short": "i"
         }
       ],
       "output_modes": [],
@@ -136,7 +137,8 @@ expression: snapshot
           "value_type": "string",
           "required": false,
           "default": null,
-          "enum_values": []
+          "enum_values": [],
+          "short": "p"
         }
       ],
       "output_modes": [],
@@ -171,7 +173,8 @@ expression: snapshot
           "value_type": "integer",
           "required": false,
           "default": "30",
-          "enum_values": []
+          "enum_values": [],
+          "short": "o"
         }
       ],
       "output_modes": [],
@@ -252,7 +255,8 @@ expression: snapshot
           "required": false,
           "default": "false",
           "enum_values": [],
-          "value_name": "BOOL"
+          "value_name": "BOOL",
+          "short": "i"
         },
         {
           "name": "recipient",
@@ -260,7 +264,8 @@ expression: snapshot
           "value_type": "string",
           "required": false,
           "default": "String::from(\"World\")",
-          "enum_values": []
+          "enum_values": [],
+          "short": "r"
         }
       ],
       "output_modes": [],
