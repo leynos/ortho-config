@@ -170,10 +170,11 @@ ExtendsDepthExceeded {
 The variant is implemented in `ortho_config/src/error/types.rs` and documented
 in the
 [users' guide](users-guide.md#handle-errors-at-the-application-boundary). It
-follows the same principle as `MissingRequiredValues`: the payload carries
-structured facts — the limit and the ordered chain — so a caller can render or
-inspect the diagnosis without parsing prose. Unlike a missing value, it offers
-no supply route; the remedy is to shorten the chain.
+follows the same principle as `MissingRequiredValues`: the payload carries the
+limit as a number and the ordered chain as a formatted string, so a caller can
+render the diagnosis directly and knows that inspecting individual paths
+requires parsing that string. Unlike a missing value, it offers no supply
+route; the remedy is to shorten the chain.
 
 ## 3. Implementation design
 

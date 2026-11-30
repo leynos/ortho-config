@@ -1061,10 +1061,12 @@ ______________________________________________________________________
   `OrthoError::ExtendsDepthExceeded { limit, chain }` before the extra file is
   read.
 - **The resolution invariants are unchanged.** Layers remain ancestor-first
-  with one layer per file; canonical-path de-duplication still covers the whole
-  composition, not just repeats across scopes; and a genuine loop, including
-  one that closes at the depth limit, is still reported as `CyclicExtends`
-  rather than as a depth violation.
+  with one layer per file, and canonical-path de-duplication still covers the
+  whole composition, not just repeats across scopes. A repeat among the files
+  the walk has already admitted, including one detected at the depth limit, is
+  still reported as `CyclicExtends`. A loop whose closing edge would only be
+  reachable through more files than the limit permits is reported as the depth
+  error, because the extra file is rejected before its `extends` value is read.
 
 ### 2026-09-28 — the delivery plan annotated; a false attribute name corrected
 

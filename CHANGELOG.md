@@ -38,11 +38,13 @@ All notable changes to this project will be documented in this file.
   limit and the chain resolved so far, instead of reading a potentially
   unbounded number of files. The bound is a file count, not a byte budget. Both
   the plain and the layered loaders walk the chain in a loop, so a long acyclic
-  chain no longer risks the embedding process's stack. Cycle detection,
-  ancestor-first layer ordering, and the existing `CyclicExtends` diagnostic
-  are unchanged, and a cycle whose repeat is detected at the depth limit is
-  still reported as a cycle
-  ([#439](https://github.com/leynos/ortho-config/issues/439)).
+  chain no longer risks the embedding process's stack. Cycle detection and
+  ancestor-first layer ordering are unchanged: a repeat among the files the
+  walk has already admitted, including one detected at the depth limit, is
+  still reported as `CyclicExtends`. A loop whose closing edge would only be
+  reachable through more files than the limit permits is reported as the depth
+  error instead, because the extra file is rejected before its `extends` value
+  is read ([#439](https://github.com/leynos/ortho-config/issues/439)).
 
 ### Fixed (root type validation)
 
