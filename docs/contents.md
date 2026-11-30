@@ -184,8 +184,8 @@
   `renderer` field when building documentation IR or `AgentCommand` literals,
   optionally declare how a command renders, collect bridge-cache metrics from
   the CLI, and adopt the shared test subprocess helpers.
-- [v0.12.0 migration guide](v0-12-0-migration-guide.md): review missing-value
-  errors, typed subcommand bounds, metadata construction and generated
+- [v0.12.0 migration guide](v0-12-0-migration-guide.md): review nested
+  environment keys, missing-value errors, subcommand bounds, and generated
   documentation when upgrading from v0.11.0.
 
 ## Testing and documentation references

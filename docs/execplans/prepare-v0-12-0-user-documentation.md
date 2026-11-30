@@ -235,3 +235,10 @@ after restoring the published guide. Formal review identified an outdated test
 registry inventory in the developer's guide. The review repair adds that file
 to the delivery scope and describes the registry, migration checks and runtime
 flows for contributors.
+
+Revision note (2026-11-30). Rebased the release branch onto `de5da700`. The
+release notes and migration guide carry forward upstream changes to nested
+environment keys, localized subcommand diagnostics and the roff escaping API.
+The existing upstream example identifiers are preserved. Validate the new
+candidate before merging, then tag the squash commit and publish the workspace
+crates and GitHub release from that tag.

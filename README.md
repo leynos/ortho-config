@@ -157,13 +157,16 @@ ______________________________________________________________________
 ## What’s new in v0.12.0
 
 Derived loaders can report several missing settings together and show where to
-supply each one. If you publish command documentation, you can describe
-structured output, protect profile field values in generated artefacts, and
-validate a skill manifest against your commands. Agent-context summaries now
-follow the requested locale when a matching catalogue is available.
+supply each one. Nested environment variables can set sibling keys under the
+same configuration object. If you publish command documentation, you can
+describe structured output, protect profile field values in generated
+artefacts, and validate a skill manifest against your commands. Agent-context
+summaries now follow the requested locale when a matching catalogue is
+available.
 
 [Upgrading from v0.11.0][migration-guide-v0-12]? Check the migration guide for
-changes that affect error handling and metadata built by hand.
+changes that affect environment keys, error handling, and generated
+documentation.
 
 ______________________________________________________________________
 

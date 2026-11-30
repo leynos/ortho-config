@@ -3368,8 +3368,8 @@ Each release with compatibility notes has a migration guide that separates
 required changes from improvements that can be adopted later:
 
 - [v0.12.0 migration guide](v0-12-0-migration-guide.md) — from v0.11.0.
-  Review required-value diagnostics, metadata construction, and generated
-  documentation.
+  Review nested environment keys, required-value diagnostics, metadata
+  construction, and generated documentation.
 - [v0.11.0 migration guide](v0-11-0-migration-guide.md) — from v0.10.0.
   Review renderer metadata, test helpers, and environment injection.
 - [v0.10.0 migration guide](v0-10-0-migration-guide.md) — from v0.9.0. Most
