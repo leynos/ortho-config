@@ -129,7 +129,7 @@ impl Candidate {
 /// [`check_output`](super::output::check_output).
 ///
 /// Exceptions come from `context.policy.exceptions`, which
-/// [`apply_policy_to_context`](crate::agent_context::policy) fills from the
+/// [`apply_policy_to_context`](crate::agent_context::apply_policy_to_context) fills from the
 /// configured policy, so what the rule suppresses is exactly what agents are
 /// told.
 ///

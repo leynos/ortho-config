@@ -22,7 +22,7 @@ use super::report::codes;
 ///
 /// This feature honours the mode and the explicit exception list, which 7.1.1
 /// provides. Exceptions are matched through the shared
-/// [`ExceptionScope`](crate::policy::ExceptionScope); per-rule levels remain
+/// [`ExceptionScope`]; per-rule levels remain
 /// reserved for a later roadmap item.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ResolvedAgentPolicy {
