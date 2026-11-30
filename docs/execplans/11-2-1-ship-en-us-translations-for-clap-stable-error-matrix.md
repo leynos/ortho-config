@@ -1851,6 +1851,21 @@ stopping and reporting.
       full target passes 110 tests on the replayed head, Clippy is clean, and
       the PR reports `MERGEABLE` again.
 
+- [x] (2026-11-30) Round-53 review repairs on the Round-52 replay. The formal
+      review on `e20c14fa` returned seven further findings across three rounds
+      of whole-plan assessment: qualified macro calls lost their path, a
+      combining-mark identifier was dropped, transcription attributes and
+      transcription-emitted `use`/`extern` bindings were unaudited, the path
+      scan joined a keyword to the following identifier, and CodeScene failed
+      `tokens.rs` for string-heavy arguments. All are repaired with a
+      decoy-backed refusal fixture per shape and a unit test per rule; the
+      keyword-collision fixture was proved non-vacuous by reinstating the
+      flagged scan in a throwaway copy and watching it fail. `tokens.rs` now
+      takes a `Rendered` newtype and scores 10.00. The final certificate on
+      `a796108c` is `make check-fmt`, `make typecheck`, `make lint`,
+      `make markdownlint`, `make nixie`, `make test` (140 binaries, 128 Python
+      tests) and standalone `make boundary` (72 passed, 0 failed, 11 ignored),
+      with the focused target at 133 tests.
 - [x] (2026-11-30) Round-52 replay onto `origin/main` `6b435941`. Main landed
       #779 (exclude hidden subcommands from localized diagnostics), which
       touches the same localizer code this branch rewrites, and the PR became
