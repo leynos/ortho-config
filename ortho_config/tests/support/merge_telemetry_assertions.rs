@@ -24,6 +24,8 @@ const SENSITIVE_INPUTS: &[&str] = &[
     super::PROCESS_INPUT_SENTINEL,
     super::PARSER_KEY_SENTINEL,
     super::PARSER_VALUE_SENTINEL,
+    super::COLLISION_PARENT_SENTINEL,
+    super::COLLISION_CHILD_SENTINEL,
     "secret-injected-value",
     "/secret/injected/path",
 ];

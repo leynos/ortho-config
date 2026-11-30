@@ -18,6 +18,10 @@ const PROCESS_INPUT_SENTINEL: &str = "27183";
 const PARSER_KEY_SENTINEL: &str = "MERGE_TELEMETRY_PARSER_FLAG";
 /// Injected value used by the registered-parser failure case.
 const PARSER_VALUE_SENTINEL: &str = "parser-secret-value";
+/// Parent key of the scalar/object collision case.
+const COLLISION_PARENT_SENTINEL: &str = "MERGE_TELEMETRY_DATABASE";
+/// Child key of the scalar/object collision case.
+const COLLISION_CHILD_SENTINEL: &str = "MERGE_TELEMETRY_DATABASE__URL";
 
 #[path = "support/tracing_capture.rs"]
 #[expect(
@@ -127,8 +131,8 @@ fn injected_nesting_collision_emits_a_bounded_failure() {
             .split("__")
             .with_source(Arc::new(
                 MapEnv::new()
-                    .with_var("MERGE_TELEMETRY_DATABASE", PARSER_VALUE_SENTINEL)
-                    .with_var("MERGE_TELEMETRY_DATABASE__URL", PARSER_VALUE_SENTINEL),
+                    .with_var(COLLISION_PARENT_SENTINEL, PARSER_VALUE_SENTINEL)
+                    .with_var(COLLISION_CHILD_SENTINEL, PARSER_VALUE_SENTINEL),
             ))
             .data();
         assert!(
