@@ -309,32 +309,41 @@ Two tests cover the current boundary:
 ### Scoped use of `googletest` and `pretty_assertions`
 
 The `googletest` and `pretty_assertions` dev dependencies (decision D9 of
-[execplan 9-1-1](execplans/9-1-1-profile-metadata.md)) are scoped to the
-profile test modules and the profile-layer tests only. New tests elsewhere
-should keep using the existing `assert_eq!`/`ensure!` conventions; do not
-migrate existing tests to these crates. When a new assertion needs richer
-matcher output, prefer `googletest::assert_that!` with matchers for shape
-inspection and `pretty_assertions::assert_eq!` for scalar equality, and keep
-the use local to the module that needs it.
+[execplan 9-1-1](execplans/9-1-1-profile-metadata.md)) are used by the profile
+test modules, the profile-layer tests, and the global-option rule tests
+(`global_options_tests`, `global_options_edge_tests`) added by roadmap 7.1.3.
+New tests elsewhere should keep using the existing `assert_eq!`/`ensure!`
+conventions; do not migrate existing tests to these crates. When a new
+assertion needs richer matcher output, prefer `googletest::assert_that!` with
+matchers for shape inspection and `pretty_assertions::assert_eq!` for scalar
+equality, and keep the use local to the module that needs it.
 
 ### Nextest test-group serialization
 
-`.config/nextest.toml` places twelve documentation and cache users in the
+`.config/nextest.toml` places thirteen documentation and cache users in the
 single-threaded `orthohelp_cache` group: `rstest_bdd`, `powershell_windows`,
 `nested_subcommand_end_to_end`, `documented_command`,
 `documentation_examples_rust_tests`, `agent_context_contract`,
 `policy_report_contract`, `golden_tests`, `identifier_artefact_e2e`,
-`cli_dispatch`, `agent_context_renderer_end_to_end` and
-`agent_context_output_end_to_end`. These binaries can clear the shared BDD
-cache or build documented examples against Cargo's shared target. A named
-process-local `Mutex` serializes scenarios within one test process, including
-direct `cargo test`. It cannot coordinate independent test processes, so
-filesystem leases also protect cache ownership across them.
+`cli_dispatch`, `agent_context_renderer_end_to_end`,
+`agent_context_output_end_to_end` and `global_option_policy_e2e`. These
+binaries can clear the shared BDD cache or build documented examples against
+Cargo's shared target. A named process-local `Mutex` serializes scenarios
+within one test process, including direct `cargo test`. It cannot coordinate
+independent test processes, so filesystem leases also protect cache ownership
+across them.
 
-`agent_context_output_end_to_end` runs the shipped `cargo-orthohelp` binary
-through `cargo_orthohelp_exe`, the same loader the renderer end-to-end target
-uses, so its nested build writes into the shared Cargo target and sits on the
-raised allowance as well as in this group.
+`agent_context_output_end_to_end` and `global_option_policy_e2e` run the shipped
+`cargo-orthohelp` binary through `cargo_orthohelp_exe`, the same loader the
+renderer end-to-end target uses, so their nested builds write into the shared
+Cargo target and sit on the raised allowance as well as in this group.
+`global_option_policy_e2e` is the only member that is not warmed by its own
+Makefile entry: it builds the `GlobalOptionsFixtureConfig` bridge inside the
+binary's 960 s allowance, and the warm-up's `golden_tests` run fills the shared
+dependency compile in `target/orthohelp` first. It is named in both the
+`orthohelp_cache` override and the `nested-cargo-builds` script filter, as a
+new bridge binary must be. `global_option_policy_bdd` is deliberately absent
+from both lists: it builds its context in process and never spawns Cargo.
 
 The membership is not a hand-maintained list, and
 `tests/workflow_contracts/child_cargo_tier_test.py` is what keeps it from
@@ -2287,7 +2296,12 @@ Four conventions are easy to break and expensive to debug:
 3. **Global-option classification is supplied, never inferred.** Only
    `EffectiveOption::is_global` opens the glossary rules; a matching name on a
    domain command must stay silent in value advice. `from_agent_context` marks
-   an option global only because the caller listed it in `GlobalOption`.
+   an option global only because the caller listed it in `GlobalOption`. The
+   agent-context lint in `policy::rules::global_options` differs on purpose: it
+   has no supplied classification, so it judges a spelling by the command's
+   placement and by the declared form, and it never calls an option global. The
+   two consumers share the glossary and `ExceptionScope`, not their scoping
+   rule.
 4. **One finding per offending claim.** A reference's flag and an example's
    option each produce at most one finding. The option checks chain —
    ownership, then reality — so an undeclared option is reported once and not
@@ -2598,19 +2612,36 @@ existing fixture families rather than duplicate them.
 Agent-native policy configuration (roadmap 7.1.1) follows the same layout. The
 canonical vocabulary is a single source of truth in
 `cargo-orthohelp/src/policy/vocabulary/mod.rs` (Decision D2); the agent-context
-verb mapper currently imports its constants, so that consumer cannot drift. The
-unimplemented 7.1.2 lint rules do not import them yet. Assertions in new policy
-tests split by crate: `assert!`-style boolean checks in `cargo-orthohelp`, and
-matcher- or collection-shaped checks in `ortho_config` agent-context tests
-(Decision D8).
+verb mapper and the rule groups import its constants, so those consumers cannot
+drift. Assertions in new policy tests split by crate: `assert!`-style boolean
+checks in `cargo-orthohelp` configuration tests, and, in the rule groups added
+by roadmap 7.1.3, `googletest` matchers for finding lists with
+`pretty_assertions` for scalar equality. The rule-group assertion choice
+supersedes the original D8 sentence for new modules; existing modules are not
+migrated.
 
 The human-facing global-option glossary is a second table with one owner,
 `cargo-orthohelp/src/policy/vocabulary/global_options.rs`. Each entry pairs a
-concept with its canonical long name, the values it accepts, and the legacy
-spellings that should be reported. `skill_validation::policy_check` is its
-current consumer: it turns a resolved flag or option use into advice naming the
-canonical spelling. Add a new canonical option, accepted value, or near miss in
-that table only; consumers look concepts up rather than restating them.
+concept with its canonical long name, the values it accepts or the placeholder
+a free value takes, and the legacy spellings that should be reported. It has
+two consumers: `skill_validation::policy_check`, which turns a resolved flag or
+option use into advice naming the canonical usage, and
+`policy::rules::global_options::check_global_options`, which lints a compiled
+agent context. Add a new canonical option, accepted value, placeholder, or near
+miss in that table only; consumers look concepts up rather than restating them.
+Lint *scoping* — where a spelling is judged, and what declared evidence a
+nested command owes — stays in the rule module, so the skill validator's
+behaviour cannot change by editing shared data. The table's own
+well-formedness, usage text, and spellings are pinned by
+`global_options_table_tests`, which also fails when this guide's glossary table
+drifts.
+
+`cargo-orthohelp/src/policy/config/scope.rs` owns `ExceptionScope`, the only
+implementation of "does this exception cover this finding". Every rule group
+and the skill validator converts its exception to that type and calls `covers`;
+do not restate a kind, name, or command-scope comparison, and do not add a
+second matcher. `PolicyResult` is likewise the only finding type, and its
+`replacement` field always holds canonical usage.
 
 Fixtures: `tests/fixtures/orthohelp_policy_warn_fixture/` (mode `warn`, one
 redundant exception, one scoped exception) and
@@ -2650,8 +2681,8 @@ retained and emitted, before any generator artefacts are created.
 
 ### Policy rule API testing
 
-The behaviour and structured-output rules are library APIs over a compiled
-agent context, so they are tested at three levels rather than through
+The behaviour, structured-output, and global-option rules are library APIs over
+a compiled agent context, so they are tested at three levels rather than through
 `--check-agent-native`.
 
 - Finite tables. `cargo-orthohelp/src/policy/rules/output_tests.rs` enumerates
@@ -2660,6 +2691,16 @@ agent context, so they are tested at three levels rather than through
   production predicate. Additional cases vary `stderr_diagnostics` and
   `exit_classes` to show unrelated declarations cannot change the verdict. Keep
   that expected column independent when adding cases.
+- The global-option group splits the same layers across
+  `global_options_tests.rs` (the classifier: a 35-name by two-place by 129-form
+  enumeration compared with a literal oracle, plus the named roadmap and domain
+  tables), `global_options_edge_tests.rs` (projection edges, ordering,
+  exceptions, and the serialized report), `global_options_oracle.rs` (the
+  independent model the properties compare with), `global_options_proptests.rs`
+  (omission, mode, locality, order, no-echo, and non-mutation), and
+  `global_options_controls.rs` (one committed mutant per property, each shown
+  to agree on a neighbour before it is rejected). The exhaustive totals are
+  pinned; a table change must re-derive them rather than re-baseline the number.
 - Sampled properties. `output_proptests.rs` generates command vectors of length
   0–64 and checks additivity, permutation invariance for distinct paths, stable
   ties for equal paths, and an unchanged input context.

@@ -14,10 +14,9 @@ use crate::policy::vocabulary::{
     },
     is_canonical_flag,
 };
-use crate::policy::{PolicyMode, PolicySeverity};
+use crate::policy::{ExceptionScope, PolicyMode, PolicySeverity};
 
 use super::report::codes;
-use super::resolve::{CommandPath, join_path};
 
 /// Policy configuration resolved for one validation call.
 ///
@@ -61,12 +60,13 @@ impl ResolvedAgentPolicy {
     }
 
     /// Returns whether an exception excuses `name` on `path`.
+    ///
+    /// Matching belongs to [`ExceptionScope`], which the agent-context rule
+    /// groups also use, so the validator cannot drift from them.
     fn allows(&self, kind: ExceptionKind, name: &str, path: &[String]) -> bool {
-        self.exceptions.iter().any(|exception| {
-            exception.kind == kind
-                && names_match(kind, &exception.name, name)
-                && scope_matches(exception, path)
-        })
+        self.exceptions
+            .iter()
+            .any(|exception| ExceptionScope::from(exception).covers(kind, name, path))
     }
 }
 
@@ -272,22 +272,4 @@ fn value_advice(concept: &GlobalOptionConcept, value: Option<&str>) -> Option<Po
         option: Some(concept.canonical.trim_start_matches('-').to_owned()),
         message: format!("option '{}' must be used as '{hint}'", concept.canonical),
     })
-}
-
-/// Returns whether an exception name matches the observed name.
-fn names_match(kind: ExceptionKind, exception_name: &str, observed: &str) -> bool {
-    match kind {
-        ExceptionKind::Flag => {
-            exception_name.trim_start_matches('-') == observed.trim_start_matches('-')
-        }
-        ExceptionKind::Verb => exception_name == observed,
-    }
-}
-
-/// Returns whether an exception's scope covers the observed command path.
-fn scope_matches(exception: &PolicyException, path: &[String]) -> bool {
-    exception
-        .command_path
-        .as_deref()
-        .is_none_or(|scope| scope == join_path(CommandPath::new(path)).as_str())
 }

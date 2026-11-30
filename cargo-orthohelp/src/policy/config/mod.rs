@@ -13,6 +13,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+pub mod scope;
+
 use crate::policy::PolicyMode;
 
 /// Resolved policy configuration for one evaluation.
@@ -155,6 +157,10 @@ pub struct PolicyInputs {}
 const fn default_policy_mode() -> PolicyMode {
     PolicyMode::Off
 }
+
+#[cfg(test)]
+#[path = "scope_tests.rs"]
+mod scope_tests;
 
 #[cfg(test)]
 mod tests;

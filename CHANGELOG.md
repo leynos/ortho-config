@@ -63,6 +63,37 @@ All notable changes to this project will be documented in this file.
   `clap-error-invalid-subcommand` message. See:
   - [unreleased migration notes](docs/unreleased-migration-notes.md)
 
+### Added (agent-native policy)
+
+- **Global option glossary lint.**
+  `cargo_orthohelp::policy::rules::global_options` adds
+  `check_global_options(context, mode)`, which holds a compiled agent context
+  to the human-facing global option glossary in design §5. It reports
+  `agent-native.global-options.near-miss` / `global_option_near_miss` for a
+  declared legacy or improvised spelling such as `--no-emoji` or
+  `--colour-policy`, and `agent-native.global-options.value` /
+  `global_option_value` for a three-valued policy option declared as a plain
+  boolean. Each finding carries the canonical usage in its new `replacement`
+  field. An absent concept is never a finding, a `flag` exception suppresses
+  one by name and scope, and a compound near miss on a subcommand is reported
+  so a domain command's own `--color` stays unjudged (roadmap 7.1.3,
+  [ADR-0035](docs/adrs/adr-0035-global-option-glossary-lint-scope.md)).
+- **`ExceptionScope`.** `cargo_orthohelp::policy::ExceptionScope` is the single
+  implementation of exception matching, shared by the skill-manifest validator
+  and the rule groups.
+
+### Changed (policy report)
+
+- **`PolicyResult` gains `replacement` and becomes `#[non_exhaustive]`.**
+  Construction outside the crate now uses `PolicyResult::new` with
+  `with_replacement` and `with_location`. `replacement` holds the canonical
+  usage for every rule group and is omitted from the wire when absent, so the
+  policy-report schema stays version `1`.
+- **The width and locale usage text gains its placeholder.** A skill
+  validation finding for a global `--columns`, `--terminal-width`, `--lang`, or
+  `--language` now advises `--width <columns>` or `--locale <locale>`, as
+  design §5 writes it. No finding appears or disappears.
+
 ## [0.12.0] - 2026-11-30
 
 _Applications upgrading from v0.11.0 can follow the
@@ -98,6 +129,7 @@ _Applications upgrading from v0.11.0 can follow the
   [the discovery contract](docs/users-guide.md#handle-every-load_first-outcome).
 
 ### Changed (configuration and metadata)
+
 
 - **Breaking:** Add `output` to Rust documentation and agent command metadata,
   and require `profile_field` in documentation field literals. Use the

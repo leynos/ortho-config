@@ -1,0 +1,66 @@
+---
+source: cargo-orthohelp/src/policy/rules/global_options_report_tests.rs
+assertion_line: 49
+expression: json
+---
+{
+  "version": "1",
+  "tool": "cargo-orthohelp",
+  "mode": "warn",
+  "results": [
+    {
+      "rule_id": "agent-native.global-options.near-miss",
+      "code": "global_option_near_miss",
+      "severity": "warn",
+      "message": "command `demo` declares `--no-emoji`, a near miss for the emoji option; use `--emoji auto|always|never`",
+      "location": null,
+      "replacement": "--emoji auto|always|never"
+    },
+    {
+      "rule_id": "agent-native.global-options.value",
+      "code": "global_option_value",
+      "severity": "warn",
+      "message": "command `demo` declares `--progress` as a boolean; use `--progress auto|always|never`",
+      "location": null,
+      "replacement": "--progress auto|always|never"
+    },
+    {
+      "rule_id": "agent-native.global-options.near-miss",
+      "code": "global_option_near_miss",
+      "severity": "warn",
+      "message": "command `demo report` declares `--output-format`, a near miss for the structured-output option; expose `--json` (other `--output-format` values may remain if declared)",
+      "location": null,
+      "replacement": "--json"
+    }
+  ],
+  "summary": {
+    "off": 0,
+    "warn": 3,
+    "deny": 0,
+    "total": 3
+  },
+  "exceptions": [],
+  "vocabulary": {
+    "verbs": [
+      "get",
+      "list",
+      "create",
+      "update",
+      "delete",
+      "jobs",
+      "profile",
+      "feedback"
+    ],
+    "flags": [
+      "--json",
+      "--no-input",
+      "--force",
+      "--dry-run",
+      "--limit",
+      "--cursor",
+      "--wait",
+      "--profile",
+      "--deliver"
+    ]
+  }
+}
