@@ -31,7 +31,12 @@ All notable changes to this project will be documented in this file.
   All three encoders also drop the control characters groff deletes while
   reading, which would otherwise hide a leading `.` or `'` and let the request
   run. The public `roff::escape::escape_macro_arg` helper is renamed to
-  `escape_quoted_arg`, and `escape_unquoted_arg` is added for bare macro tokens
+  `escape_quoted_arg`, and `escape_unquoted_arg` is added for bare macro
+  tokens. Those two encoders, `escape_text`, `bold` and `italic` now take
+  `impl Into<RawText<'_>>` instead of `&str`: `&str` and `&String` call sites
+  are unchanged, but a reborrow that relied on deref coercion, such as
+  `&Box<str>`, `&Arc<str>` or `&Cow<'_, str>`, must be dereferenced first
+  (`value.as_ref()`). `RawText` names the untrusted input boundary
   ([#435](https://github.com/leynos/ortho-config/issues/435)).
 
 ## [0.11.0] - 2026-11-15
