@@ -27,7 +27,7 @@ All notable changes to this project will be documented in this file.
   ([#699](https://github.com/leynos/ortho-config/issues/699)). See
   [ADR-0029](docs/adrs/adr-0029-windows-path-shapes-in-injected-working-directories.md)
   and the
-  [v0.12.0 migration guide](docs/v0-12-0-migration-guide.md#3-review-windows-path-shapes-in-an-injected-working-directory).
+  [v0.12.0 migration guide](docs/v0-12-0-migration-guide.md#4-review-windows-path-shapes-on-an-injected-working-directory).
 
 ### Fixed (root type validation)
 

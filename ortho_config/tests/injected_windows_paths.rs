@@ -51,12 +51,20 @@ const DOTFILE: &str = ".demo.toml";
 fn base_group(directory: &str) -> Vec<PathBuf> {
     let base = PathBuf::from(directory);
     let nested = base.join(APP);
-    let mut group = vec![nested.join("config.toml"), base.join(DOTFILE)];
-    #[cfg(feature = "json5")]
-    group.extend([nested.join("config.json"), nested.join("config.json5")]);
-    #[cfg(feature = "yaml")]
-    group.extend([nested.join("config.yaml"), nested.join("config.yml")]);
-    group
+
+    // Built from cfg-gated element groups rather than extended onto a `mut`
+    // vector: with both format features disabled the extensions vanish and an
+    // unused `mut` fails a gate that denies warnings.
+    [
+        vec![nested.join("config.toml"), base.join(DOTFILE)],
+        #[cfg(feature = "json5")]
+        vec![nested.join("config.json"), nested.join("config.json5")],
+        #[cfg(feature = "yaml")]
+        vec![nested.join("config.yaml"), nested.join("config.yml")],
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// The home candidates: the `.config` group, then the dotfile beside the home.
@@ -256,15 +264,18 @@ fn a_drive_less_rooted_selector_loads_the_fixture() -> Result<()> {
         ))
         .build();
 
+    // Anchoring restores the prefix `drop_prefix` removed, so the reported
+    // candidate is the original fully qualified path, not the drive-less
+    // spelling that named it. Path equality does not infer a missing drive.
     ensure!(
-        discovery.candidates().first() == Some(&drive_less),
-        "the drive-less selector must be reported as read: {:?}",
+        discovery.candidates().first() == Some(&path),
+        "the drive-less selector must resolve back to the fixture: {:?}",
         discovery.candidates()
     );
     let loaded = discovery
         .load_first()
         .context("discovery should not error")?
-        .ok_or_else(|| anyhow!("the drive-less selector must load {drive_less:?}"))?;
+        .ok_or_else(|| anyhow!("the drive-less selector {drive_less:?} must load {path:?}"))?;
     ensure!(
         loaded.contains("recipient"),
         "the loaded figment must carry the fixture value"

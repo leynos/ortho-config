@@ -103,8 +103,8 @@ pub trait EnvSource: fmt::Debug + Send + Sync {
     /// drive, UNC share, or verbatim prefix, and a drive-relative path such as
     /// `C:config.toml` is dropped.
     ///
-    /// The default reads the process working directory, so existing callers
-    /// behave exactly as before. [`MapEnv::with_current_dir`] pins it.
+    /// The default directory lookup is unchanged: it reads the process working
+    /// directory. [`MapEnv::with_current_dir`] pins it instead.
     ///
     /// # Errors
     ///

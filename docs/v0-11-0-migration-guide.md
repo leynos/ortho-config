@@ -356,7 +356,7 @@ now use one `MapEnv` behind both layers:
   v0.12.0: a drive-less rooted path such as `\config.toml` is kept as written,
   so it lands on the process's current drive, and a drive-relative path such as
   `C:config.toml` is left to `Path::join`. See the
-  [v0.12.0 migration guide](v0-12-0-migration-guide.md#3-review-windows-path-shapes-on-an-injected-working-directory).
+  [v0.12.0 migration guide](v0-12-0-migration-guide.md#4-review-windows-path-shapes-on-an-injected-working-directory).
 
 See the
 [user's guide](users-guide.md#use-one-environment-and-inject-the-working-directory).

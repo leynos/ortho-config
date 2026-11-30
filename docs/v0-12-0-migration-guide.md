@@ -11,13 +11,13 @@ section 3.
 
 ## Impact at a glance
 
-| Priority     | Area                      | What to do                                                               |
-| ------------ | ------------------------- | ------------------------------------------------------------------------ |
-| **Required** | Dependency versions       | Update every OrthoConfig crate requirement to v0.12.0 together.          |
-| **Required** | Nested environment keys   | Read section 3 if one key is both a scalar and an object.                |
-| **Check**    | Windows injected paths    | Read section 4 if an injected source names, or pins, a Windows path.     |
-| **Optional** | `Fluent` isolation marks  | Call `with_use_isolating(false)` in terminals that must not show them.   |
-| **Optional** | Prebuilt consumer bundles | Passing an explicit `true` or `false` now overrides the bundle's choice. |
+| Priority     | Area                      | What to do                                                                             |
+| ------------ | ------------------------- | -------------------------------------------------------------------------------------- |
+| **Required** | Dependency versions       | Update every OrthoConfig crate requirement to v0.12.0 together.                        |
+| **Required** | Nested environment keys   | Read section 3 if one key is both a scalar and an object.                              |
+| **Check**    | Windows path shapes       | Read section 4 if any source names or pins a Windows path, injected or process-backed. |
+| **Optional** | `Fluent` isolation marks  | Call `with_use_isolating(false)` in terminals that must not show them.                 |
+| **Optional** | Prebuilt consumer bundles | Passing an explicit `true` or `false` now overrides the bundle's choice.               |
 
 _Table 1: Application-facing work when moving from v0.11.0 to v0.12.0._
 

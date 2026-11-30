@@ -101,7 +101,7 @@ something untrue: the path has no drive, so it is not complete.
 ### The completeness rule
 
 A path is complete only when `Path::is_absolute()` returns true. On Windows
-that means a [`Component::Prefix`] followed by a root, so it covers drive, UNC,
+that means a `Component::Prefix` followed by a root, so it covers drive, UNC,
 and verbatim prefixes. On Unix-likes it is the ordinary absolute test, and the
 two extra shapes do not arise.
 
@@ -109,7 +109,7 @@ two extra shapes do not arise.
 
 `ConfigDiscovery::anchored` returns a path unchanged only when it is absolute.
 It detects a drive-relative path with a portable private predicate — a first
-[`Component::Prefix`] with no root — and returns `None` before asking for the
+`Component::Prefix` with no root — and returns `None` before asking for the
 working directory, so no drive-relative value can be anchored by accident.
 Every other incomplete path is joined to the source's working directory.
 
