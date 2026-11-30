@@ -116,11 +116,19 @@ def outside_entries(tree: dict[str, Entry]) -> dict[str, Entry]:
 
 
 def make_symlink(link: Path, target: Path, *, directory: bool) -> None:
-    """Create a symlink, or skip the case when the platform refuses."""
+    """Create a symlink the case needs, failing when the host refuses.
+
+    Windows is skipped because an unprivileged account cannot create a
+    symlink there without Developer Mode. Everywhere else a refusal means the
+    confinement case cannot run, and skipping it would let the target exit
+    successfully with the symlink checks unproven.
+    """
     try:
         link.symlink_to(target, target_is_directory=directory)
     except (OSError, NotImplementedError) as exc:
-        pytest.skip(f"symbolic links are unavailable: {exc}")
+        if os.name == "nt":
+            pytest.skip(f"symbolic links are unavailable: {exc}")
+        pytest.fail(f"symbolic links are unavailable: {exc}", pytrace=False)
 
 
 def write_root(root: Path, members: Sequence[str]) -> None:

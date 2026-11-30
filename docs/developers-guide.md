@@ -5508,6 +5508,17 @@ its own manifest path; running only the root command would leave its lockfile
 stale. A rejected plan is different: every check and every content transform
 run before the first write.
 
+The confinement policy governs which paths a bump may write. It does not govern
+Cargo, which the lockfile step runs from the helper's working directory. Cargo
+layers `.cargo/config.toml` and its environment from that directory and from
+`$CARGO_HOME`, so a checked-out configuration can replace the registry or set
+`credential-process` and `cargo:token-from-stdout`, which run arbitrary
+commands as the maintainer. Run the helper the way any other `cargo` command is
+run: only in a checkout whose working tree you trust, after reviewing
+`.cargo/config.toml` and any ambient `CARGO_*` variables. `build-limits` and
+other wrappers are inherited in the same way. The helper does not create a
+sandbox around them.
+
 `make test-bump-confinement` runs the real pinned Lading revision against
 temporary workspaces and asserts that absolute patterns, parent traversal,
 symlinked members and ancestors, symlinked or special manifests, symlinked
