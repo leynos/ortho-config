@@ -1,168 +1,341 @@
 //! Unit tests for roff escaping.
+//!
+//! Each encoder is pinned in three directions: ordinary text keeps its
+//! meaning, metacharacters are neutralized, and adversarial payloads cannot
+//! start a request line or leave a raw line break behind.
 
 use super::*;
 use rstest::rstest;
 
+/// Reports whether any line would be read by roff as a request.
+///
+/// A line is a request when its first character is `.` or `'`. Encoded text
+/// may still contain newlines, so every line is checked rather than only the
+/// first.
+pub(super) fn starts_a_request_line<'a>(rendered: impl Into<RawText<'a>>) -> bool {
+    rendered
+        .into()
+        .as_str()
+        .lines()
+        .any(|line| line.starts_with(['.', '\'']))
+}
+
+/// Payloads that try to introduce a roff request line.
+const INJECTION_PAYLOADS: &[&str] = &[
+    "\n.so /etc/passwd",
+    "\n.tm injected",
+    "\r.tm injected",
+    "\r\n.tm injected",
+    "value\n.so /etc/passwd\n.tm injected",
+    "'tm injected",
+    ".so /etc/passwd",
+    // groff discards these bytes while reading, so a leading one would hide
+    // the `.` or `'` behind it and let the request run.
+    "\0.tm injected",
+    "\u{0b}.so /etc/passwd",
+    "\u{1f}'tm injected",
+];
+
 #[rstest]
-#[case("hello", "hello")]
-#[case("path\\to\\file", "path\\\\to\\\\file")]
-#[case("-flag", "\\-flag")]
-#[case(".macro", "\\&.macro")]
-#[case("'quote", "\\&'quote")]
-#[case("normal-dash", "normal-dash")]
-#[case("a.period", "a.period")]
-fn escape_text_handles_special_chars(#[case] input: &str, #[case] expected: &str) {
-    assert_eq!(escape_text(input), expected);
+// Text: ordinary escaping, line breaks, trailing breaks, and controls groff
+// discards. groff 1.23 does not treat a lone CR as a line break: it warns
+// about an invalid input character and drops it, so treating a CR as a break
+// keeps the encoded bytes valid for every processor and stops a CR-separated
+// request from reappearing as text.
+#[case(EncodedSlot::Text, RawText::new("hello"), RawText::new("hello"))]
+#[case(
+    EncodedSlot::Text,
+    RawText::new("path\\to\\file"),
+    RawText::new("path\\\\to\\\\file")
+)]
+#[case(EncodedSlot::Text, RawText::new("-flag"), RawText::new("\\-flag"))]
+#[case(EncodedSlot::Text, RawText::new(".macro"), RawText::new("\\&.macro"))]
+#[case(EncodedSlot::Text, RawText::new("'quote"), RawText::new("\\&'quote"))]
+#[case(
+    EncodedSlot::Text,
+    RawText::new("normal-dash"),
+    RawText::new("normal-dash")
+)]
+#[case(EncodedSlot::Text, RawText::new("a.period"), RawText::new("a.period"))]
+#[case(EncodedSlot::Text, RawText::new("hello\n"), RawText::new("hello\n"))]
+#[case(EncodedSlot::Text, RawText::new("hello\r"), RawText::new("hello\n"))]
+#[case(
+    EncodedSlot::Text,
+    RawText::new("first\rsecond"),
+    RawText::new("first\nsecond")
+)]
+#[case(
+    EncodedSlot::Text,
+    RawText::new("first\r\nsecond"),
+    RawText::new("first\nsecond")
+)]
+#[case(
+    EncodedSlot::Text,
+    RawText::new("first\nsecond"),
+    RawText::new("first\nsecond")
+)]
+#[case(
+    EncodedSlot::Text,
+    RawText::new("first\r.tm injected"),
+    RawText::new("first\n\\&.tm injected")
+)]
+#[case(
+    EncodedSlot::Text,
+    RawText::new("first\r'tm injected"),
+    RawText::new("first\n\\&'tm injected")
+)]
+#[case(EncodedSlot::Text, RawText::new("a\n\nb"), RawText::new("a\n\nb"))]
+#[case(
+    EncodedSlot::Text,
+    RawText::new("\0.so /etc/passwd"),
+    RawText::new("\\&.so /etc/passwd")
+)]
+#[case(
+    EncodedSlot::Text,
+    RawText::new("\u{0b}.tm injected"),
+    RawText::new("\\&.tm injected")
+)]
+#[case(
+    EncodedSlot::Text,
+    RawText::new("\u{1f}'tm injected"),
+    RawText::new("\\&'tm injected")
+)]
+#[case(EncodedSlot::Text, RawText::new("a\u{0}b"), RawText::new("ab"))]
+// Quoted argument: spaces survive, and the extra interpretation layer a macro
+// argument receives is what the `\(rs` and `\(dq` glyphs answer.
+#[case(EncodedSlot::Quoted, RawText::new("hello"), RawText::new("hello"))]
+#[case(
+    EncodedSlot::Quoted,
+    RawText::new("path\\to\\file"),
+    RawText::new("path\\(rsto\\(rsfile")
+)]
+#[case(
+    EncodedSlot::Quoted,
+    RawText::new("with \"quotes\""),
+    RawText::new("with \\(dqquotes\\(dq")
+)]
+#[case(
+    EncodedSlot::Quoted,
+    RawText::new("mixed\\and\"both"),
+    RawText::new("mixed\\(rsand\\(dqboth")
+)]
+#[case(
+    EncodedSlot::Quoted,
+    RawText::new("2026-01-31\n.tm injected"),
+    RawText::new("2026-01-31 .tm injected")
+)]
+#[case(
+    EncodedSlot::Quoted,
+    RawText::new("line\r.so /etc/passwd"),
+    RawText::new("line .so /etc/passwd")
+)]
+#[case(
+    EncodedSlot::Quoted,
+    RawText::new(".leading"),
+    RawText::new(".leading")
+)]
+#[case(EncodedSlot::Quoted, RawText::new("a\0b"), RawText::new("ab"))]
+// Unquoted argument: one bare token, so whitespace is encoded and a leading
+// `.` or `'` is guarded.
+#[case(EncodedSlot::Unquoted, RawText::new("plain"), RawText::new("plain"))]
+#[case(
+    EncodedSlot::Unquoted,
+    RawText::new("two words"),
+    RawText::new("two\\ words")
+)]
+#[case(
+    EncodedSlot::Unquoted,
+    RawText::new("tab\there"),
+    RawText::new("tab\\ here")
+)]
+#[case(
+    EncodedSlot::Unquoted,
+    RawText::new("line\nbreak"),
+    RawText::new("line\\ break")
+)]
+#[case(
+    EncodedSlot::Unquoted,
+    RawText::new("line\rbreak"),
+    RawText::new("line\\ break")
+)]
+#[case(
+    EncodedSlot::Unquoted,
+    RawText::new(".hidden"),
+    RawText::new("\\&.hidden")
+)]
+#[case(
+    EncodedSlot::Unquoted,
+    RawText::new("'quote"),
+    RawText::new("\\&'quote")
+)]
+#[case(
+    EncodedSlot::Unquoted,
+    RawText::new("back\\slash"),
+    RawText::new("back\\(rsslash")
+)]
+#[case(
+    EncodedSlot::Unquoted,
+    RawText::new("say \"hi\""),
+    RawText::new("say\\ \\(dqhi\\(dq")
+)]
+#[case(
+    EncodedSlot::Unquoted,
+    RawText::new("\"quoted"),
+    RawText::new("\\(dqquoted")
+)]
+#[case(
+    EncodedSlot::Unquoted,
+    RawText::new("\0.hidden"),
+    RawText::new("\\&.hidden")
+)]
+#[case(
+    EncodedSlot::Unquoted,
+    RawText::new("\u{0b}'quote"),
+    RawText::new("\\&'quote")
+)]
+#[case(EncodedSlot::Unquoted, RawText::new("a.b"), RawText::new("a.b"))]
+#[case(EncodedSlot::Unquoted, RawText::new("a'b"), RawText::new("a'b"))]
+fn encoders_produce_the_documented_encodings(
+    #[case] slot: EncodedSlot,
+    #[case] input: RawText<'static>,
+    #[case] expected: RawText<'static>,
+) {
+    assert_eq!(
+        slot.encode(input),
+        expected.as_str(),
+        "the {slot:?} slot should encode {input:?} as {expected:?}"
+    );
 }
 
 #[rstest]
 fn escape_text_handles_multiline() {
     let input = "-first\n.second\n'third";
     let expected = "\\-first\n\\&.second\n\\&'third";
-    assert_eq!(escape_text(input), expected);
-}
-
-#[rstest]
-fn escape_text_preserves_trailing_newline() {
-    assert_eq!(escape_text("hello\n"), "hello\n");
-    assert_eq!(escape_text("hello"), "hello");
-}
-
-#[rstest]
-#[case("hello", "hello")]
-#[case("path\\to\\file", "path\\\\to\\\\file")]
-#[case("with \"quotes\"", "with \\(dqquotes\\(dq")]
-#[case("mixed\\and\"both", "mixed\\\\and\\(dqboth")]
-fn escape_macro_arg_handles_special_chars(#[case] input: &str, #[case] expected: &str) {
-    assert_eq!(escape_macro_arg(input), expected);
-}
-
-#[rstest]
-fn bold_wraps_and_escapes_text() {
-    assert_eq!(bold("text"), "\\fBtext\\fR");
-    assert_eq!(bold("path\\to"), "\\fBpath\\\\to\\fR");
-}
-
-#[rstest]
-fn italic_wraps_and_escapes_text() {
-    assert_eq!(italic("text"), "\\fItext\\fR");
-    assert_eq!(italic("path\\to"), "\\fIpath\\\\to\\fR");
-}
-
-#[rstest]
-#[case(Some("verbose"), Some('v'), "\\fB\\-\\-verbose\\fR, \\fB\\-v\\fR")]
-#[case(Some("help"), None, "\\fB\\-\\-help\\fR")]
-#[case(None, Some('h'), "\\fB\\-h\\fR")]
-#[case(None, None, "")]
-fn format_flag_combinations(
-    #[case] long: Option<&str>,
-    #[case] short: Option<char>,
-    #[case] expected: &str,
-) {
-    assert_eq!(format_flag(long, short), expected);
-}
-
-#[rstest]
-#[case(
-    Some("port"),
-    Some('p'),
-    "\\fB\\-\\-port\\fR \\fINUM\\fR, \\fB\\-p\\fR \\fINUM\\fR"
-)]
-#[case(Some("port"), None, "\\fB\\-\\-port\\fR \\fINUM\\fR")]
-#[case(None, Some('p'), "\\fB\\-p\\fR \\fINUM\\fR")]
-#[case(None, None, "\\fINUM\\fR")]
-fn required_value_placeholder_follows_the_flag(
-    #[case] long: Option<&str>,
-    #[case] short: Option<char>,
-    #[case] expected: &str,
-) {
-    // The required form separates the flag from its placeholder with a space,
-    // which is what distinguishes it from the optional form below. When neither
-    // flag is present the separator has no flag to follow, so the bare
-    // placeholder is returned alone.
-    assert_eq!(format_flag_with_value(long, short, "NUM"), expected);
-}
-
-#[rstest]
-#[case(
-    Some("is-excited"),
-    Some('i'),
-    "\\fB\\-\\-is-excited\\fR\\fI[=BOOL]\\fR, \\fB\\-i\\fR\\fI[=BOOL]\\fR"
-)]
-#[case(Some("is-excited"), None, "\\fB\\-\\-is-excited\\fR\\fI[=BOOL]\\fR")]
-#[case(None, Some('E'), "\\fB\\-E\\fR\\fI[=BOOL]\\fR")]
-#[case(None, None, "\\fI[=BOOL]\\fR")]
-fn optional_value_placeholder_joins_the_flag(
-    #[case] long: Option<&str>,
-    #[case] short: Option<char>,
-    #[case] expected: &str,
-) {
-    // A space between the flag and the placeholder would document the
-    // invalid `--flag =BOOL` spelling, which `require_equals` rejects.
     assert_eq!(
-        format_flag_with_optional_value(long, short, "BOOL"),
-        expected
+        escape_text(input),
+        expected,
+        "each line should neutralize its own leading character"
     );
 }
 
 #[rstest]
-#[case(ValueType::String, "STRING")]
-#[case(ValueType::Integer { bits: 32, signed: true }, "INT")]
-#[case(ValueType::Float { bits: 64 }, "FLOAT")]
-#[case(ValueType::Bool, "")]
-#[case(ValueType::Duration, "DURATION")]
-#[case(ValueType::Path, "PATH")]
-#[case(ValueType::IpAddr, "IP")]
-#[case(ValueType::Hostname, "HOST")]
-#[case(ValueType::Url, "URL")]
-#[case(ValueType::Enum { variants: vec![] }, "CHOICE")]
-#[case(ValueType::List { of: Box::new(ValueType::String) }, "LIST")]
-#[case(ValueType::Map { of: Box::new(ValueType::String) }, "MAP")]
-#[case(ValueType::Custom { name: "MyType".to_owned() }, "MYTYPE")]
-fn value_type_placeholder_mapping(#[case] vt: ValueType, #[case] expected: &str) {
-    assert_eq!(value_type_placeholder(&vt).as_ref(), expected);
+#[case(RawText::new("single line"))]
+#[case(RawText::new("a\nb"))]
+#[case(RawText::new("a\rb"))]
+#[case(RawText::new("a\r\nb"))]
+fn escape_quoted_arg_collapses_line_breaks(#[case] payload: RawText<'static>) {
+    let escaped = escape_quoted_arg(payload);
+    assert!(
+        !escaped.contains(['\n', '\r']),
+        "a quoted argument must stay on one line: {escaped:?}"
+    );
 }
 
-fn bool_flag(value_name: Option<&str>) -> CliMetadata {
-    CliMetadata {
-        long: Some("excited".to_owned()),
-        short: None,
-        value_name: value_name.map(str::to_owned),
-        multiple: false,
-        takes_value: true,
-        value_optional: true,
-        possible_values: vec!["true".to_owned(), "false".to_owned()],
-        hide_in_help: false,
+/// A syntactic slot the injection payloads are encoded for.
+#[derive(Clone, Copy, Debug)]
+enum EncodedSlot {
+    Quoted,
+    Unquoted,
+    Text,
+}
+
+impl EncodedSlot {
+    /// Encodes `text` with this slot's encoder.
+    fn encode<'a>(self, text: impl Into<RawText<'a>>) -> String {
+        let untrusted = text.into();
+        match self {
+            Self::Quoted => escape_quoted_arg(untrusted),
+            Self::Unquoted => escape_unquoted_arg(untrusted),
+            Self::Text => escape_text(untrusted),
+        }
+    }
+
+    /// Reports whether the value must stay on one line.
+    ///
+    /// A quoted slot ends at its delimiter and an unquoted slot ends at
+    /// whitespace, so a line break inside either would split the argument.
+    const fn is_single_line(self) -> bool {
+        matches!(self, Self::Quoted | Self::Unquoted)
+    }
+
+    /// Reports whether the encoded value can begin a request line.
+    ///
+    /// A quoted slot cannot, because its delimiters keep the value inside the
+    /// macro invocation; the other two slots can, so they must be neutralized.
+    const fn can_begin_a_line(self) -> bool {
+        matches!(self, Self::Unquoted | Self::Text)
     }
 }
 
-#[test]
-fn bool_flag_without_a_value_name_renders_the_fallback_placeholder() {
-    // The roff call sites derive the placeholder from `ValueType::Bool`,
-    // which yields `""`; passing that through unfiltered rendered the
-    // malformed `--flag[=]` rather than a usable synopsis.
-    let placeholder = value_type_placeholder(&ValueType::Bool);
-    assert_eq!(placeholder.as_ref(), "");
-    assert_eq!(
-        format_option(&bool_flag(None), Some(&placeholder), "VALUE"),
-        "\\fB\\-\\-excited\\fR\\fI[=VALUE]\\fR"
-    );
+#[rstest]
+#[case(EncodedSlot::Quoted)]
+#[case(EncodedSlot::Unquoted)]
+#[case(EncodedSlot::Text)]
+fn every_encoder_neutralizes_every_payload(#[case] slot: EncodedSlot) {
+    for payload in INJECTION_PAYLOADS {
+        let escaped = slot.encode(*payload);
+        assert!(
+            !escaped.contains('\r'),
+            "the {slot:?} slot kept a raw CR for {payload:?}: {escaped:?}"
+        );
+        if slot.is_single_line() {
+            assert!(
+                !escaped.contains('\n'),
+                "the {slot:?} slot spanned lines for {payload:?}: {escaped:?}"
+            );
+        }
+        if slot.can_begin_a_line() {
+            assert!(
+                !starts_a_request_line(&escaped),
+                "the {slot:?} slot became a request line for {payload:?}: {escaped:?}"
+            );
+        }
+        assert!(
+            !escaped.chars().any(|ch| ch.is_control() && ch != '\n'),
+            "the {slot:?} slot kept a control character for {payload:?}: {escaped:?}"
+        );
+    }
 }
 
-#[test]
-fn explicit_empty_value_name_renders_the_fallback_placeholder() {
-    let placeholder = value_type_placeholder(&ValueType::Bool);
-    assert_eq!(
-        format_option(&bool_flag(Some("")), Some(&placeholder), "VALUE"),
-        "\\fB\\-\\-excited\\fR\\fI[=VALUE]\\fR"
-    );
+/// A font wrapper around [`escape_text`].
+#[derive(Clone, Copy, Debug)]
+enum FontWrapper {
+    Bold,
+    Italic,
 }
 
-#[test]
-fn non_empty_value_name_still_wins_over_the_fallback() {
-    // Negative control: the filter must not discard a real placeholder.
+impl FontWrapper {
+    /// Wraps `text` in this font.
+    fn wrap<'a>(self, text: impl Into<RawText<'a>>) -> String {
+        let untrusted = text.into();
+        match self {
+            Self::Bold => bold(untrusted),
+            Self::Italic => italic(untrusted),
+        }
+    }
+
+    /// Returns the escape sequence that selects this font.
+    const fn escape(self) -> &'static str {
+        match self {
+            Self::Bold => "\\fB",
+            Self::Italic => "\\fI",
+        }
+    }
+}
+
+#[rstest]
+#[case(FontWrapper::Bold)]
+#[case(FontWrapper::Italic)]
+fn font_wrappers_escape_text(#[case] font: FontWrapper) {
+    let escape = font.escape();
     assert_eq!(
-        format_option(&bool_flag(Some("BOOL")), Some("VALUE"), "FALLBACK"),
-        "\\fB\\-\\-excited\\fR\\fI[=BOOL]\\fR"
+        font.wrap("text"),
+        format!("{escape}text\\fR"),
+        "the {font:?} wrapper should wrap plain text"
+    );
+    assert_eq!(
+        font.wrap("path\\to"),
+        format!("{escape}path\\\\to\\fR"),
+        "the {font:?} wrapper should escape backslashes"
     );
 }
