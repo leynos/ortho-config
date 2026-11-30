@@ -84,6 +84,14 @@ fn adversarial_page() -> String {
         // must still show the literal name.
         subcommand.bin_name = Some(r"tool\fBtail".to_owned());
     }
+    if let Some(subcommand) = metadata.subcommands.get_mut(1) {
+        // A hostile subcommand name reaches the inline `.SS` sink (and, in a
+        // split page, the `.BR` cross-reference); the processor must not
+        // execute it.
+        let hostile = format!("sub\r\u{0}.tm {INJECTED_TM_MARKER}");
+        subcommand.app_name.clone_from(&hostile);
+        subcommand.bin_name = Some(hostile);
+    }
     metadata.sections.links = vec![LocalizedLink {
         text: Some(payload.clone()),
         uri: format!("https://example.invalid/{payload}"),

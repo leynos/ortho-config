@@ -1,6 +1,6 @@
 ---
 source: cargo-orthohelp/tests/golden/roff_adversarial_tests.rs
-expression: rendered
+expression: adversarial_page(&injection_payload())
 ---
 .TH "VALUE .TM ROFF-INJECTION-MARKER .SO /NONEXISTENT-ROFF-INJECTION-MARKER" "1" "value .tm ROFF-INJECTION-MARKER .so /nonexistent-ROFF-INJECTION-MARKER" "value .tm ROFF-INJECTION-MARKER .so /nonexistent-ROFF-INJECTION-MARKER" "value .tm ROFF-INJECTION-MARKER .so /nonexistent-ROFF-INJECTION-MARKER"
 .SH value .tm ROFF-INJECTION-MARKER .so /nonexistent-ROFF-INJECTION-MARKER
@@ -107,3 +107,8 @@ Successful execution.
 .TP
 \fB1\fR
 General errors.
+.SH value .tm ROFF-INJECTION-MARKER .so /nonexistent-ROFF-INJECTION-MARKER
+.SS value .tm ROFF-INJECTION-MARKER .so /nonexistent-ROFF-INJECTION-MARKER
+value
+\&.tm ROFF-INJECTION-MARKER
+\&.so /nonexistent-ROFF-INJECTION-MARKER
