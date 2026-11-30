@@ -1899,7 +1899,12 @@ these properties:
   loaders build their own environment provider and expose no derive attribute
   for it;
 - the path is the normalized dotted key the provider emits after its prefix,
-  case, and split transforms, matched case-insensitively;
+  case, and split transforms, matched case-insensitively; whitespace inside an
+  emitted component is significant, so `database. enabled` never matches a
+  registration for `database.enabled`;
+- a registration whose path has an empty component, such as `a..b` or the
+  empty string, registers nothing rather than failing, so a mistyped path is
+  silently inert rather than an error;
 - a registered parser receives the raw, untrimmed value, so it can reject
   surrounding whitespace that the default rule would trim; and
 - for its own path a registered parser replaces both CSV parsing and the

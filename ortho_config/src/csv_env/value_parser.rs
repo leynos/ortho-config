@@ -12,7 +12,7 @@ use super::CsvEnv;
 use figment::{error::Error, value::Value};
 use std::collections::HashMap;
 use std::sync::Arc;
-use uncased::Uncased;
+use uncased::{Uncased, UncasedStr};
 
 /// Callback invoked with the raw, untrimmed value of one configuration path.
 pub(super) type Parser = dyn Fn(&str) -> Result<Value, Error> + Send + Sync;
@@ -38,26 +38,32 @@ impl ValueParsers {
 
     /// Register `parser` for `path`, replacing an earlier registration.
     ///
-    /// Paths are compared case-insensitively, and every dot component is
-    /// trimmed. A path with an empty dot component, including the empty path,
-    /// can never match a collected key and is ignored rather than registered.
+    /// Registration trims whitespace around each dot component so a caller can
+    /// write `" database.enabled "` naturally. A path with an empty dot
+    /// component, including the empty path, can never match a collected key and
+    /// is ignored rather than registered.
     pub(super) fn insert(&mut self, path: &str, parser: Arc<Parser>) {
-        if let Some(normalized) = normalize(path) {
+        if let Some(normalized) = normalize_registration(path) {
             self.entries.insert(normalized, parser);
         }
     }
 
-    /// Return the parser registered for `path`, if any.
+    /// Return the parser registered for the emitted key `path`, if any.
+    ///
+    /// The key is deliberately not trimmed here. Figment trims the whole key
+    /// but preserves whitespace inside a dot component, so `database. enabled`
+    /// is a distinct path from `database.enabled`; trimming would let a parser
+    /// fire for a key the caller never registered.
     pub(super) fn get(&self, path: &str) -> Option<&Arc<Parser>> {
-        normalize(path).and_then(|key| self.entries.get(&key))
+        self.entries.get(UncasedStr::new(path))
     }
 }
 
-/// Trim every dot component of `path`, rejecting any empty component.
+/// Trim every dot component of a registration path, rejecting empty components.
 ///
 /// A rejected path is deliberately not an error: the builder stays infallible,
 /// and no collected key can contain an empty component for the parser to match.
-fn normalize(path: &str) -> Option<Uncased<'static>> {
+fn normalize_registration(path: &str) -> Option<Uncased<'static>> {
     let mut normalized = String::with_capacity(path.len());
     for (index, component) in path.split('.').enumerate() {
         let trimmed = component.trim();
@@ -77,9 +83,17 @@ impl CsvEnv {
     ///
     /// `path` names a normalized configuration path: the dotted key the
     /// provider emits after its prefix, case, and split transforms, such as
-    /// `"flag"` or `"database.enabled"`. Matching is ASCII case-insensitive and
-    /// ignores whitespace around each dot component. Registering the same path
-    /// again replaces the earlier parser.
+    /// `"flag"` or `"database.enabled"`. Matching is ASCII case-insensitive.
+    /// Registration trims whitespace around each component, but lookup compares
+    /// the emitted key exactly. Figment trims the whole key yet preserves
+    /// whitespace inside a component, so an emitted `"database. enabled"` never
+    /// matches a registration for `"database.enabled"`. Registering the same
+    /// path again replaces the earlier parser.
+    ///
+    /// A `path` with an empty component, such as `""` or `"a..b"`, is ignored.
+    /// That is a deliberate no-op rather than an error, because no emitted key
+    /// can contain an empty component and the builder stays infallible; a typo
+    /// in a path therefore registers nothing.
     ///
     /// The parser receives the raw, untrimmed value, so it can reject
     /// surrounding whitespace that the default scalar rule would trim. When it
@@ -154,11 +168,11 @@ mod tests {
         Arc::new(|raw: &str| Ok(Value::from(raw.to_owned())))
     }
 
-    /// Registration trims whitespace and matches keys case-insensitively.
+    /// Registration trims component padding and matches keys case-insensitively.
     #[test]
     fn registration_normalizes_and_matches_case_insensitively() {
         let mut parsers = ValueParsers::default();
-        parsers.insert("  Database.Enabled  ", infallible_parser());
+        parsers.insert("  Database . Enabled  ", infallible_parser());
 
         assert!(
             parsers.get("database.enabled").is_some(),
@@ -174,12 +188,30 @@ mod tests {
         );
     }
 
+    /// An emitted key that keeps whitespace inside a component is a distinct
+    /// path and must not inherit a registration for its trimmed spelling.
+    #[test]
+    fn lookup_does_not_trim_inside_an_emitted_component() {
+        let mut parsers = ValueParsers::default();
+        parsers.insert("database.enabled", infallible_parser());
+
+        assert!(
+            parsers.get("database. enabled").is_none(),
+            "internal component whitespace must be significant"
+        );
+        assert!(
+            parsers.get(" database.enabled ").is_none(),
+            "lookup must not trim an emitted key Figment would keep distinct"
+        );
+    }
+
     /// A path with an empty dot component is inert rather than an error.
     #[test]
     fn registration_rejects_empty_components() {
         let mut parsers = ValueParsers::default();
         parsers.insert("", infallible_parser());
         parsers.insert("database..enabled", infallible_parser());
+        parsers.insert("   ", infallible_parser());
 
         assert!(
             parsers.is_empty(),
@@ -200,18 +232,6 @@ mod tests {
             parsed,
             Value::from("second"),
             "the later registration must win"
-        );
-    }
-
-    /// Lookup ignores surrounding whitespace on the queried path too.
-    #[test]
-    fn lookup_normalizes_the_queried_path() {
-        let mut parsers = ValueParsers::default();
-        parsers.insert("database.enabled", infallible_parser());
-
-        assert!(
-            parsers.get(" database . enabled ").is_some(),
-            "lookup must apply the same component trimming as registration"
         );
     }
 }
