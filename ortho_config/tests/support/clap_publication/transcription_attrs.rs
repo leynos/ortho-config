@@ -14,6 +14,7 @@ use syn::parse::Parser;
 use syn::punctuated::Punctuated;
 use syn::{Attribute, Meta, MetaList, Path, Token};
 
+use super::audit::path_names;
 use super::expansion::{is_inert_attribute, is_inert_derive};
 use super::tokens::identifier_name;
 
@@ -85,10 +86,10 @@ fn meta_is_inert(meta: &Meta, may_bind: &dyn Fn(&str) -> bool) -> bool {
 
 /// Whether one parenthesised attribute's arguments keep it inert.
 fn list_is_inert(list: &MetaList, may_bind: &dyn Fn(&str) -> bool) -> bool {
-    if list.path.is_ident("derive") {
+    if path_names(&list.path, "derive") {
         return derives_are_inert(list, may_bind);
     }
-    if list.path.is_ident("cfg_attr") {
+    if path_names(&list.path, "cfg_attr") {
         return applied_attributes_are_inert(list, may_bind);
     }
     is_inert_attribute(&list.path)
@@ -172,6 +173,32 @@ mod tests {
                 &|_: &str| false,
             ),
             "cfg_attr applies its payload attributes when the condition holds",
+        );
+    }
+}
+
+#[cfg(test)]
+mod raw_tests {
+    //! Raw-spelled attribute names must reach the same payload audit.
+
+    use super::attributes_are_inert;
+
+    #[test]
+    fn raw_derive_spelling_is_audited() {
+        assert!(
+            !attributes_are_inert("# [r#derive (Inject)] struct Marker ;", &|_: &str| false,),
+            "`#[r#derive]` is `#[derive]`, so its payload must still be audited",
+        );
+    }
+
+    #[test]
+    fn raw_cfg_attr_spelling_is_audited() {
+        assert!(
+            !attributes_are_inert(
+                "# [r#cfg_attr (all (), inventory_macros :: inject)] struct Marker ;",
+                &|_: &str| false,
+            ),
+            "`#[r#cfg_attr]` applies its payload attributes, so they must be audited",
         );
     }
 }

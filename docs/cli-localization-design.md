@@ -663,12 +663,14 @@ single message blaming "another argument" would misdescribe a flag supplied
 twice.
 
 A Fluent pattern that references a variable the caller does not supply does not
-format, so such an override resolves to no message and takes the §6.3 fallback
-to `clap`'s own text. Supplying arguments a pattern does not reference is
-harmless, so an override written against the earlier argument list, which uses
-only `$argument`, keeps formatting. The fallback exists for the former case: a
-catalogue that needs a variable this runtime does not provide degrades to a
-usable stock diagnostic rather than printing a half-formed sentence.
+format, so the consumer catalogue yields no message. The lookup then tries the
+embedded catalogue, and only when no bundle produces a formatted message does
+the caller take the §6.3 fallback to `clap`'s own text. Supplying arguments a
+pattern does not reference is harmless, so an override written against the
+earlier argument list, which uses only `$argument`, keeps formatting. The
+fallback exists for the former case: a catalogue that needs a variable this
+runtime does not provide degrades to a usable stock diagnostic rather than
+printing a half-formed sentence.
 
 ### 6.3 Observable fallback
 

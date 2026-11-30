@@ -32,12 +32,11 @@ pub(super) fn mentions_inventory(tokens: &str) -> bool {
 /// The macros a rendered transcription invokes.
 ///
 /// A call is a name followed by `!` and a delimiter group, so `!=` and prefix
-/// negation are not mistaken for invocations. The whole path is kept: a
-/// qualified call such as `crate::provider::assert!` is not the prelude macro
-/// of that name, and returning only its last segment would let the audit trust
-/// a name the compiler resolves through another module. A word the audit
-/// cannot read is returned as it stands, so resolving it finds nothing and the
-/// audit fails closed.
+/// negation are not mistaken for invocations. A qualified call keeps its full
+/// path, with the rendering's spaces removed: `crate::provider::assert!` is
+/// not the prelude macro of its last segment, so the path resolves to no scope
+/// entry or inert name and the audit fails closed. A word the audit cannot
+/// read becomes a `::`-prefixed marker for the same reason.
 pub(super) fn invoked_macro_names(tokens: &str) -> Vec<String> {
     let mut names = Vec::new();
     let mut rest = tokens;
@@ -59,19 +58,20 @@ fn starts_delimiter(after: &str) -> bool {
 ///
 /// `syn` renders a path with spaces around `::`, so a qualified call reaches
 /// here as `crate :: provider :: assert`. Qualification is detected from
-/// either rendering, and the path is returned intact so it cannot match a bare
-/// name in the macro scope or the inert list. A word that is not an identifier
-/// becomes `::<word>` for the same reason: it must resolve to nothing.
+/// either rendering, and the path is returned with its whitespace removed so
+/// it cannot match a bare name in the macro scope or the inert list. A word
+/// that is not an identifier becomes a `::<word>` marker for the same reason:
+/// it must resolve to nothing.
 fn invoked_name(before: &str) -> String {
     let trimmed = before.trim_end();
     let (head, last) = trimmed
         .rsplit_once(char::is_whitespace)
         .unwrap_or(("", trimmed));
     let is_qualified = last.contains("::") || head.trim_end().ends_with("::");
-    match macro_name(last) {
-        Some(name) if !is_qualified => name.to_owned(),
-        _ => format!("::{last}"),
+    if is_qualified {
+        return format!("{head}{last}").replace(char::is_whitespace, "");
     }
+    macro_name(last).map_or_else(|| format!("::{last}"), str::to_owned)
 }
 
 /// The name an identifier denotes, with a raw identifier normalized.
@@ -144,8 +144,8 @@ mod tests {
         let names = invoked_macro_names("crate :: helper :: compile_error ! ()");
         assert_eq!(
             names,
-            vec!["::compile_error".to_owned()],
-            "a qualified call must not reduce to the bare name it ends with, found {names:?}",
+            vec!["crate::helper::compile_error".to_owned()],
+            "a qualified call must keep its path rather than reduce to its last segment, found {names:?}",
         );
     }
 
