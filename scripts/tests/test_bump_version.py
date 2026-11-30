@@ -132,6 +132,7 @@ def test_valid_semver_reaches_the_child(
         "1.2.3+",
         "1.2.3_beta",
         "1.2.3-01",
+        "1.2.3-\u0661a",
     ],
 )
 def test_invalid_semver_is_rejected_without_a_subprocess(
