@@ -31,11 +31,20 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 @pytest.fixture(name="lading_integration")
 def lading_integration_fixture(request: pytest.FixtureRequest) -> None:
-    """Skip unless the integration flag is set and both tools are on PATH."""
+    """Skip unless opted in; fail an opted-in run with a missing tool.
+
+    Skipping the whole suite for a missing tool would let
+    `make test-bump-confinement` exit successfully without running a single
+    confinement case, so a requested run fails closed instead.
+    """
     if not request.config.getoption("--run-lading-integration"):
         pytest.skip(
             "pass --run-lading-integration to run the Lading integration tests"
         )
     missing = [tool for tool in REQUIRED_TOOLS if shutil.which(tool) is None]
     if missing:
-        pytest.skip(f"required tools are not on PATH: {', '.join(missing)}")
+        pytest.fail(
+            "the Lading integration suite requires these tools on PATH: "
+            + ", ".join(missing),
+            pytrace=False,
+        )

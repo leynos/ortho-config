@@ -5495,9 +5495,12 @@ eleven members, `README.md`, `ortho_l10n/README.md`, `docs/users-guide.md`, and
 Once writing starts there is no rollback. A Cargo failure after the manifests
 change leaves the tree partially bumped, and the confinement checks do not
 protect against another process replacing a path between validation and the
-write. Re-run the helper, or restore the release commit, after inspecting the
-tree. A rejected plan is different: every check and every content transform run
-before the first write.
+write. Restore the pre-bump tree before retrying: a same-version retry sees no
+manifest change and therefore skips lockfile regeneration, so it can report
+success while `Cargo.lock` is stale. If the manifests are already correct,
+regenerate the lockfile explicitly with `cargo update --workspace`. A rejected
+plan is different: every check and every content transform run before the first
+write.
 
 `make test-bump-confinement` runs the real pinned Lading revision against
 temporary workspaces and asserts that absolute patterns, parent traversal,
