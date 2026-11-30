@@ -262,19 +262,34 @@ metadata is then the only description of that parser. When the two disagree,
 the man page advertises flags the binary rejects.
 
 Disable an unwanted spelling by assigning `false`. Both the flat keys and the
-nested `cli(...)` group accept it:
+nested `cli(...)` group accept it.
 
+<!-- tested-example: guide-cli-spelling-opt-out -->
 ```rust
-/// Default build targets used when none are specified on the CLI.
-#[ortho_config(cli_long = "default-target", cli_short = false)]
-default_targets: Vec<String>,
+use ortho_config::{OrthoConfig, OrthoResult};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Deserialize, Serialize, OrthoConfig)]
+#[ortho_config(prefix = "BUILD_")]
+struct Config {
+    /// Default build target used when none is specified on the command line.
+    #[ortho_config(cli_long = "default-target", cli_short = false)]
+    default_target: Option<String>,
+}
+
+fn main() -> OrthoResult<()> {
+    let config = Config::load()?;
+    println!("target={:?}", config.default_target);
+    Ok(())
+}
 ```
 
-The generated parser now accepts `--default-target` and rejects both
-`--default-targets` and `-d`. The documentation metadata reports
-`long: Some("default-target")` with `short: None`, so a renderer prints only
-the flag that exists. `cli_long = false` does the same for the long spelling,
-leaving the derived short.
+The generated parser accepts `--default-target`, and rejects both the
+kebab-cased plural it would otherwise derive and the `-d` it would take from
+the first letter of the field name. The documentation metadata
+reports `long: Some("default-target")` with `short: None`, so a renderer prints
+only the flag that exists. `cli_long = false` does the same for the long
+spelling, leaving the derived short.
 
 These three states are distinct:
 
