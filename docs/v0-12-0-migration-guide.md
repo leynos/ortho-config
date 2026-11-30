@@ -213,7 +213,13 @@ A chain within the limit loads exactly as before. A longer chain now returns
 `OrthoError::ExtendsDepthExceeded`, whose payload names the limit and the chain
 resolved so far, before the file that would exceed the limit is read. The
 loader walks chains iteratively, so a long chain no longer risks the process
-stack. Cycle detection and ancestor-first layer ordering are unchanged.
+stack.
+
+A repeat among admitted files is still reported as `OrthoError::CyclicExtends`,
+including at the limit. A loop whose closing edge would only be reachable
+beyond the limit is reported as the depth error instead, because the extra file
+is rejected before its `extends` value is read. Ancestor-first layer ordering
+is unchanged.
 
 Most applications need no action. If you maintain a generated or unusually deep
 configuration chain, confirm it stays within the limit, or flatten it so that
