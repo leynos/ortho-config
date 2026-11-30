@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::schema::{CliMetadata, ValueType};
-use rstest::rstest;
+use rstest::{fixture, rstest};
 
 use super::super::tests::starts_a_request_line;
 
@@ -121,11 +121,13 @@ fn value_type_placeholder_mapping(#[case] vt: ValueType, #[case] expected: &str)
     );
 }
 
-fn bool_flag(value_name: Option<&str>) -> CliMetadata {
+/// The boolean option every placeholder-precedence case shares.
+#[fixture]
+fn excited_flag() -> CliMetadata {
     CliMetadata {
         long: Some("excited".to_owned()),
         short: None,
-        value_name: value_name.map(str::to_owned),
+        value_name: None,
         multiple: false,
         takes_value: true,
         value_optional: true,
@@ -134,11 +136,30 @@ fn bool_flag(value_name: Option<&str>) -> CliMetadata {
     }
 }
 
-#[test]
-fn bool_flag_without_a_value_name_renders_the_fallback_placeholder() {
+/// Renders `format_option` for the shared flag with the case's value name.
+fn render_optional(
+    mut flag: CliMetadata,
+    value_name: Option<&str>,
+    placeholder: &str,
+    fallback: &str,
+) -> String {
+    flag.value_name = value_name.map(str::to_owned);
+    format_option(&flag, Some(placeholder), fallback)
+}
+
+#[rstest]
+#[case::absent(None, "VALUE")]
+#[case::empty(Some(""), "VALUE")]
+#[case::controls_only(Some("\u{0}\u{0b}"), "VALUE")]
+#[case::explicit_name(Some("BOOL"), "BOOL")]
+fn placeholder_precedence(
+    excited_flag: CliMetadata,
+    #[case] value_name: Option<&str>,
+    #[case] expected: &str,
+) {
     // The roff call sites derive the placeholder from `ValueType::Bool`,
-    // which yields `""`; passing that through unfiltered rendered the
-    // malformed `--flag[=]` rather than a usable synopsis.
+    // which yields `""`; a candidate that encodes to nothing therefore has to
+    // fall through to the same final fallback as an absent one.
     let placeholder = value_type_placeholder(&ValueType::Bool);
     assert_eq!(
         placeholder.as_ref(),
@@ -146,28 +167,20 @@ fn bool_flag_without_a_value_name_renders_the_fallback_placeholder() {
         "a boolean has no natural placeholder"
     );
     assert_eq!(
-        format_option(&bool_flag(None), Some(&placeholder), "VALUE"),
-        "\\fB\\-\\-excited\\fR\\fI[=VALUE]\\fR",
-        "an absent placeholder should fall back to VALUE"
+        render_optional(excited_flag, value_name, &placeholder, "VALUE"),
+        format!("\\fB\\-\\-excited\\fR\\fI[={expected}]\\fR"),
+        "value name {value_name:?} should render the {expected} placeholder"
     );
 }
 
 #[test]
-fn explicit_empty_value_name_renders_the_fallback_placeholder() {
-    let placeholder = value_type_placeholder(&ValueType::Bool);
+fn unusable_explicit_name_falls_through_to_the_type_placeholder() {
+    // The type placeholder is consulted before the final fallback, so a usable
+    // one wins even when the explicit name encodes to nothing.
+    let flag = excited_flag();
     assert_eq!(
-        format_option(&bool_flag(Some("")), Some(&placeholder), "VALUE"),
-        "\\fB\\-\\-excited\\fR\\fI[=VALUE]\\fR",
-        "an empty value name should fall back to VALUE"
-    );
-}
-
-#[test]
-fn non_empty_value_name_still_wins_over_the_fallback() {
-    // Negative control: the filter must not discard a real placeholder.
-    assert_eq!(
-        format_option(&bool_flag(Some("BOOL")), Some("VALUE"), "FALLBACK"),
-        "\\fB\\-\\-excited\\fR\\fI[=BOOL]\\fR",
-        "a real value name should beat the fallback"
+        render_optional(flag, Some("\u{0}"), "PLACEHOLDER", "VALUE"),
+        "\\fB\\-\\-excited\\fR\\fI[=PLACEHOLDER]\\fR",
+        "an unusable explicit name should fall through to the type placeholder"
     );
 }

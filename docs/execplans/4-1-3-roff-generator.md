@@ -288,59 +288,10 @@ log capture. Fix any issues and re-run until all pass.
 
 ### Roff Escaping Rules
 
-> Revised by [#435](https://github.com/leynos/ortho-config/issues/435). The
-> original sketch recorded four rules for one helper; the delivered renderer
-> needs one encoder per syntactic slot, because a value inside a quoted macro
-> argument, a value that must stay a single bare token, and a body line each
-> have different failure modes.
-
-Roff reads a page line by line, and a line whose first character is `.` or `'`
-is a request. Every untrusted value must therefore be unable to start a line,
-and each slot is encoded by the matching helper in `roff::escape`:
-
-- `escape_quoted_arg` (macro argument that may contain spaces): `\` -> `\(rs`,
-  `"` -> `\(dq`, each CR or LF -> one space, and other control characters
-  dropped. Used by the `.TH` fields and the `.SH`/`.SS` headings.
-- `escape_unquoted_arg` (single bare token): `\` -> `\(rs`, `"` -> `\(dq`, CR,
-  LF, spaces and tabs -> an escaped space (a backslash followed by a space),
-  other control characters dropped, and a leading `.` or `'` -> `\&.` or `\&'`.
-  Used by the NAME and SYNOPSIS command names, `.BR` cross-references and `.UR`
-  targets.
-- `escape_text` (body lines): `\` -> `\\`; a leading `-`, `.` or `'` becomes
-  `\-`, `\&.` or `\&'` on every line; control characters groff discards are
-  dropped; LF, CRLF and a lone CR each start a new output line, and one
-  trailing break is preserved.
-
-Both argument encoders use the `\(rs` glyph rather than `\\` because a macro
-argument is interpreted once more than body text; `escape_text` keeps `\\`.
-
-Dropping control characters is load-bearing: groff removes an invalid input
-byte before deciding whether the line starts a request, so `\0.so /etc/passwd`
-would otherwise execute once the NUL was discarded.
-
-**Rebase record (2026-11-29).** The branch was rebased twice onto
-`origin/main`, settling on `0fa57cc2`. The first hop covered the
-`bumpy_road_function` policy and the bounded IR-cache reads in
-`bridge/ir_cache.rs`; the second covered the 23 commits that landed during the
-following week. Three of those are pertinent and are recorded here rather than
-adopted as code:
-
-- The nested-Cargo warm-up commits (`e16a364f`, `cfc2212e`, `b62f8be2`,
-  `0fa57cc2`) move the cold builds that previously ran inside timed tests into
-  setup scripts. This branch had been losing the `compile_time` and boundary
-  deadlines to host saturation; the warm-up is the systemic fix, so the branch
-  relies on it and does not widen any test envelope.
-- `d4a84186` gates cognitive complexity with the macro-aware lint at 9. The
-  encoders added here are small named functions with no nested clusters, and
-  `make lint` verifies them under the new gate.
-- The documentation style-guide adoption changes (`a92b22b3`, `c1167e19`) and
-  the remaining commits (dependency bumps, CI concurrency, agent-context locale
-  resolution, profile redaction) touch no roff path. `Cargo.lock` needed no
-  regeneration because neither side changed a manifest version.
-
-Both replays were clean single-commit rebases; Weave merged the one textual
-overlap in `tests/golden/mod.rs` semantically, keeping both new module
-declarations, and `range-diff` shows only that contextual line.
+- `\` -> `\\`
+- Leading `-` -> `\-`
+- Leading `.` -> `\.`
+- Leading `'` -> `\'`
 
 ### ValueType to Placeholder Mapping
 

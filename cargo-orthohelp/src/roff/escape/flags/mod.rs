@@ -15,6 +15,7 @@ use std::borrow::Cow;
 
 use crate::schema::{CliMetadata, ValueType};
 
+use super::encoder::has_kept_text;
 use super::escape_quoted_arg;
 
 /// Formats a CLI option, choosing the optional-value form for boolean flags.
@@ -38,11 +39,14 @@ pub fn format_option(
     if !cli.takes_value {
         return format_flag(cli.long.as_deref(), cli.short);
     }
+    // A name made only of the control characters the encoders drop renders as
+    // nothing, so it is as unusable as an absent one: the flag would otherwise
+    // document `[=]` instead of a value.
     let value_name = cli
         .value_name
         .as_deref()
-        .filter(|name| !name.is_empty())
-        .or_else(|| fallback_placeholder.filter(|name| !name.is_empty()))
+        .filter(|name| !name.is_empty() && has_kept_text(name))
+        .or_else(|| fallback_placeholder.filter(|name| !name.is_empty() && has_kept_text(name)))
         .unwrap_or(fallback);
     if cli.value_optional {
         format_flag_with_optional_value(cli.long.as_deref(), cli.short, value_name)

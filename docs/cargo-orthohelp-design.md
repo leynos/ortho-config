@@ -1523,6 +1523,15 @@ three normal-completion statuses.
   - The argument completer registers with or without `-Native`.
   - Wrapper preserves `$LASTEXITCODE`.
 
+Cold nested builds are warmed before the timed tests run: `make test-warmup`
+fills the trybuild scratch targets and the shared bridge target, and
+`make boundary-prepare` performs the boundary suite's package and consumer
+builds first. A test that starts its own Cargo build inherits those artefacts,
+so a deadline failure means the test's budget or the build is genuinely wrong;
+it is never absorbed by widening the envelope. Tests that start a process also
+run it through `ortho_config_test_helpers::process::run_with_deadline`, which
+bounds the wait and owns the child's process tree.
+
 ## 11. Packaging and MSI guidance
 
 - Install the executable to `C:\Program Files\<Vendor>\<Product>\bin\` and

@@ -21,6 +21,14 @@ pub(super) fn is_dropped_control(ch: char) -> bool {
     ch.is_control() && !matches!(ch, '\t' | '\n' | '\r')
 }
 
+/// Reports whether `text` holds a character the encoders keep.
+///
+/// A value made only of the control characters groff discards encodes to
+/// nothing, so it is as unusable as an absent one.
+pub(super) fn has_kept_text(text: &str) -> bool {
+    text.chars().any(|ch| !is_dropped_control(ch))
+}
+
 /// Accumulates one encoded roff fragment.
 ///
 /// The append helpers are methods so each one names the roff meaning of what
