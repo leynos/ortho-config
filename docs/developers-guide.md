@@ -5509,15 +5509,33 @@ stale. A rejected plan is different: every check and every content transform
 run before the first write.
 
 The confinement policy governs which paths a bump may write. It does not govern
-Cargo, which the lockfile step runs from the helper's working directory. Cargo
-layers `.cargo/config.toml` and its environment from that directory and from
-`$CARGO_HOME`, so a checked-out configuration can replace the registry or set
-`credential-process` and `cargo:token-from-stdout`, which run arbitrary
-commands as the maintainer. Run the helper the way any other `cargo` command is
-run: only in a checkout whose working tree you trust, after reviewing
-`.cargo/config.toml` and any ambient `CARGO_*` variables. `build-limits` and
-other wrappers are inherited in the same way. The helper does not create a
-sandbox around them.
+Cargo, which the lockfile step runs from the helper's working directory, and it
+does not sandbox Cargo.
+
+Cargo merges every configuration source it can see, highest precedence first:
+environment variables, then the `[env]` and configuration tables of the nearest
+`.cargo/config.toml` walking up from the working directory through every
+ancestor, then the same files under `$CARGO_HOME`, then
+`/etc/cargo/config.toml` on Unix. Where both `.cargo/config` and
+`.cargo/config.toml` exist in one directory, the legacy `.cargo/config` wins.
+Any of those can replace the registry or set `credential-process` and
+`cargo:token-from-stdout`, which run arbitrary commands as the maintainer, so a
+configuration file the maintainer did not write defeats the path preflight.
+
+Before a live bump, review every effective source, not only this checkout's:
+
+- the checkout's `.cargo/config.toml` and any `.cargo/config` beside it;
+- every Cargo configuration file in the ancestors of the working directory,
+  which in CI may lie outside the checkout;
+- `$CARGO_HOME/config.toml` and `$CARGO_HOME/config`, in the same precedence;
+- `/etc/cargo/config.toml` on Unix;
+- ambient `CARGO_*`, `RUSTC_WRAPPER`, and `RUSTDOC` variables, which also
+  propagate to the child. `build-limits-rustc` admission is inherited the same
+  way.
+
+`cargo config get` reports the merged values for the current directory and is
+the quickest check. Run the helper the way any other `cargo` command is run:
+only in a checkout and environment whose configuration you trust.
 
 `make test-bump-confinement` runs the real pinned Lading revision against
 temporary workspaces and asserts that absolute patterns, parent traversal,
