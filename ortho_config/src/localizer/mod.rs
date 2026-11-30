@@ -19,5 +19,7 @@ pub use localization_ids::{ArgLocalizationIds, OrthoConfigLocalization};
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_hidden;
+#[cfg(test)]
 #[path = "visible_subcommands_tests.rs"]
 mod visible_subcommands_tests;
