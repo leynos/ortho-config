@@ -352,7 +352,11 @@ now use one `MapEnv` behind both layers:
   `HOME`) now resolves against the source's working directory, which for the
   process source is the process's own, so existing callers see no change. In
   subcommand path discovery a relative `HOME` counts as unset, like an empty
-  one.
+  one. Two Windows shapes are outside this rule in v0.11.0 and are defined in
+  v0.12.0: a drive-less rooted path such as `\config.toml` is kept as written,
+  so it lands on the process's current drive, and a drive-relative path such as
+  `C:config.toml` is left to `Path::join`. See the
+  [v0.12.0 migration guide](v0-12-0-migration-guide.md#3-review-windows-path-shapes-on-an-injected-working-directory).
 
 See the
 [user's guide](users-guide.md#use-one-environment-and-inject-the-working-directory).
