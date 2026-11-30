@@ -150,6 +150,10 @@ an alias-supplied collection is still seen by its append or replace rule.
    and collection values on both compose paths, plus renamed and relabelled
    fields. The renamed-field cases cover a file layer spelling the field under
    its canonical key and under an accepted alias beside the generated default.
+   A property test over every combination of typed and omitted fields states
+   the membership rule itself: the CLI layer exists exactly when some argument
+   was typed, and each typed field keeps the default it restates while each
+   omitted field takes the disagreeing environment value.
 
 Step 2 also satisfies the `bumpy_road_function` policy added to the developers'
 guide: the parse shapes are split into named helpers with one decision each,
