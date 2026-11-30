@@ -15,6 +15,9 @@ The source documents for this roadmap are:
 - [Check and gen command amendment](cargo-orthohelp-check-gen-design.md);
 - [Improved error message design](improved-error-message-design.md);
 - [CLI localization surface design](cli-localization-design.md);
+- [RFC 0004: Localization lifecycle and composition](rfcs/rfc-0004-localization-lifecycle-and-composition.md);
+- [RFC 0005: Localization catalogue and CLI contracts](rfcs/rfc-0005-localization-catalogue-and-cli-contracts.md);
+- [ADR-0032: Phase 11 localization reference model](adrs/adr-0032-phase-11-localization-reference-model.md);
 - [DDLint gap analysis](ddlint-gap-analysis.md);
 - [ADR-0001: Replace `serde_yaml` with `serde-saphyr`](adrs/adr-0001-replace-serde-yaml-with-serde-saphyr.md);
 - [ADR-0002: Replace `cucumber-rs` with `rstest-bdd`](adrs/adr-0002-replace-cucumber-with-rstest-bdd.md);
@@ -599,17 +602,33 @@ are working.
 
 ## 11. Promote and widen the CLI localization surface
 
-This phase promotes the load-bearing localization helpers from the
-`hello_world` example to first-class crate surface, widens clap-error
-translation coverage, names a locale-resolution lifecycle that survives the
-locale-flag chicken-and-egg, bridges OrthoConfig with `i18n-embed`, and extends
-the derive, so localization identifiers are generated rather than
-hand-authored. The design lives in
-[cli-localization-design.md](cli-localization-design.md). Sequencing is
-quality-of-life-first: §11.1 and §11.2 carry no policy risk, while §11.3 and
-later progressively add opinion.
+Idea: if Netsuke's localization and internationalization contracts can become
+composable library primitives, Netsuke and Weaver can remove repeated runtime
+plumbing while retaining their application policies, and Spycatcher, podbot,
+and theoremc can adopt the same contracts across different parser and loader
+boundaries. The consumer canaries in 11.7 test that hypothesis.
+
+Netsuke supplies the reference model for locale negotiation, two-phase startup,
+ordered catalogue fallback, diagnostic fidelity, identifier inventory, and
+catalogue validation. The consumer evidence and proposed requirements live in
+[RFC 0004](rfcs/rfc-0004-localization-lifecycle-and-composition.md) and
+[RFC 0005](rfcs/rfc-0005-localization-catalogue-and-cli-contracts.md); the
+[proposed ownership decision](adrs/adr-0032-phase-11-localization-reference-model.md)
+and [CLI localization design](cli-localization-design.md) define the boundary.
+These proposals do not mark pending work as shipped or change completed task
+history. Application vocabulary, locale policy, configuration discovery, domain
+errors, and process-global state remain application responsibilities.
+
+The core adoption path comprises diagnostic fidelity, locale lifecycle, and
+ordered localizer composition. The optional bridge, embedded defaults, and
+standalone documentation derive can follow independently. Migration guidance
+records the actual API and catalogue contracts available when each slice lands.
 
 ### 11.1. Promote example helpers to crate API
+
+This completed step established reusable command localization and parse
+helpers. Its compatibility record constrains later extensions; RFC 0005 C2 adds
+explicit mappings for consumers whose existing identifiers differ.
 
 - [x] 11.1.1. Promote `LocalizeCmd` to a public extension trait on
   `clap::Command`.
@@ -706,6 +725,10 @@ later progressively add opinion.
 
 ### 11.2. Widen clap-error coverage and preserve clap's rich context
 
+This step tests whether localization can retain the diagnostics and control
+flow of the supported Clap release. The result determines which Netsuke error
+workarounds consumers can remove. See RFC 0005 C1 and its acceptance matrix.
+
 - [ ] 11.2.1. Ship en-US translations for the complete clap stable error
   matrix.
   - Requires 11.1.1.
@@ -730,45 +753,75 @@ later progressively add opinion.
     pairs each variant with either a translated identifier or the
     sentinel.
 
-- [ ] 11.2.2. Switch error localization to clap's mutation surface.
+- [ ] 11.2.2. Preserve Clap diagnostics through supported localization APIs.
   - Requires 11.2.1.
-  - See cli-localization-design.md §6.4.
-  - [ ] Rewrite `localize_clap_error_with_command` to call
-    `clap::error::Error::insert(ContextKind::Custom, ...)` plus
-    `Error::format(cmd)` rather than `Error::raw`, so the usage tail,
-    suggestion list, and styling survive.
-  - [ ] Run the localization eagerly inside `try_parse_localized*` so the
-    error is fully rendered before it escapes the helper's stack frame.
-  - [ ] Add behavioural tests that prove the suggestion list survives
-    localization on at least `UnknownArgument` and `InvalidSubcommand`.
-  - [ ] Deprecate the old `Error::raw` path with a removal note for the
-    next minor release.
+  - See cli-localization-design.md §6.4; RFC 0005 C1.
+  - [ ] Prove a supported mutation or formatter strategy against the pinned
+    Clap implementation before selecting the mechanism. Preserve error kind,
+    usage, suggestions, styles, exit status, output stream, and validator
+    reason; do not assume inserting `ContextKind::Custom` changes stock
+    rendering.
+  - [ ] Localize parsing and matches-conversion failures exactly once before
+    returning them. Preserve explicitly empty values, empty context lists,
+    non-UTF-8 input, and already-localized custom validator diagnostics.
+  - [ ] Success: behavioural tests cover unknown arguments, invalid
+    subcommands, conflicts, repeated arguments, `--flag=`, typed validators,
+    conversion failures, help, and version. Each retains its original
+    control-flow and context contract while using the selected translation.
+  - [ ] Document compatibility for the existing public helpers against the
+    implemented replacement; any deprecation requires a separate verified
+    release decision.
 
 - [ ] 11.2.3. Add observable fallback for missing translations.
   - Requires 11.2.1.
-  - See cli-localization-design.md §6.3 and §9.
-  - [ ] Emit a `tracing` event at `warn` severity when the missing
-    identifier originates from a `ClapError`, and at `debug` severity for
-    application messages.
-  - [ ] Introduce the `MissingTranslationReporter` trait and wire it into
-    `FluentLocalizer`, `FluentEmbedLocalizer` (deferred to 11.4.1), and the
-    clap-error pipeline.
-  - [ ] Add a `ClapErrorCoverage` builder that walks `CLAP_ERROR_IDS`,
-    filters to `ClapErrorTranslation::Translated(id)` entries (skipping
-    the display-only sentinels), and reports identifiers that the supplied
-    `Localizer` fails to resolve.
+  - See cli-localization-design.md §6.3 and §9; RFC 0004 R4 and RFC 0005 C1.
+  - [ ] Introduce the core `MissingTranslationReporter` contract for native
+    Fluent lookup and the Clap error pipeline. Report requested and effective
+    locale, message origin, fallback use, and formatting failure as distinct
+    outcomes; the bridge integrates through 11.4.1.
+  - [ ] Add `ClapErrorCoverage` over translated `CLAP_ERROR_IDS` entries.
+    Distinguish direct catalogue coverage from successful fallback rendering;
+    report unavailable inspection explicitly rather than treating fallback
+    as translated coverage.
+  - [ ] Success: missing keys, malformed formatting arguments, valid empty
+    values, and source-language fallback produce distinct test outcomes.
+    Reporter hooks work without the bridge, install no global subscriber,
+    and never write diagnostics directly to stdout or stderr.
 
 - [ ] 11.2.4. Document and ship the monomorphized `LocalizedFormatter`
   escape hatch.
   - Requires 11.2.2.
-  - See cli-localization-design.md §6.4.1.
+  - See cli-localization-design.md §6.4.1; RFC 0005 C1.
   - [ ] Implement `LocalizedFormatter<L: Localizer + Default + 'static>`
-    that swaps clap's formatter at the type level via `Error::apply`.
-  - [ ] Document the formatter as an advanced opt-in; recommend the eager
-    path for almost every adopter. Explicitly state that the crate does
-    **not** ship a thread-local-backed dynamic formatter.
+    using Clap's supported formatter selection after the 11.2.2 capability
+    proof. Keep the eager path as the default adoption route.
+  - [ ] Success: the formatter preserves the same diagnostic contracts as
+    11.2.2, has no crate-owned thread-local state, and documents the caller's
+    responsibility for any global state used by its `Default` implementation.
+
+- [ ] 11.2.5. Verify the Clap error-matrix dependency and coverage contract.
+  - Requires 11.2.1.
+  - See cli-localization-design.md §6.1 and §6.2; RFC 0005 C1.
+  - [ ] Reconcile the shipped matrix with
+    [PR #588](https://github.com/leynos/ortho-config/pull/588): add any missing
+    translation, and verify the resolved dependency identity and exact variant
+    set in the workspace and release gate. A count alone cannot prove coverage.
+  - [ ] Reclassify `DisplayHelpOnMissingArgumentOrSubcommand` as translated
+    through the existing `clap-error-missing-subcommand` identifier, preserving
+    its error exit status; only `DisplayHelp` and `DisplayVersion` are
+    display-only.
+  - [ ] Document the gate's supported dependency boundary without promising
+    downstream build-time inspection that Cargo does not provide.
+  - [ ] Success: the gate rejects a missing, duplicated, or misclassified
+    variant and a changed dependency identity; each translated entry has a
+    parseable source message and an exercised argument contract.
 
 ### 11.3. Define the locale-resolution lifecycle
+
+This step tests whether applications can choose and finalize their locale
+without duplicating lifecycle plumbing or surrendering policy ownership. The
+result supplies the native adoption path and an independent composition seam
+for other loaders. See RFC 0004 R1-R4.
 
 - [ ] 11.3.1. Add the `LocaleResolver` trait and shipped implementations.
   - Requires 11.1.1.
@@ -784,150 +837,272 @@ later progressively add opinion.
 - [ ] 11.3.2. Add the `BootLocalizer` factory and the `BootHandle`
   typestate.
   - Requires 11.3.1.
-  - See cli-localization-design.md §5.2 and §5.3.
-  - [ ] Implement `BootLocalizer::build` returning `BootHandle<Boot>`.
-  - [ ] Implement `BootHandle::finalize` and `BootHandle::finalize_with`
-    so the merge-phase locale, and optionally a fresh resolver, can be
-    applied without rebuilding the factory.
-  - [ ] Implement `Drop` for `BootHandle<Boot>` that emits a `warn`-level
-    tracing event when finalization was missed.
-  - [ ] Implement `BootHandle::build_failed()` on both `BootHandle<Boot>`
-    and `BootHandle<Final>` (see cli-localization-design.md §5.2) so
-    degraded-mode banners can be surfaced before parsing and again after
-    merge. Re-emit the build-failure event from `finalize` with
-    exponential backoff.
+  - See cli-localization-design.md §5.2 and §5.3; RFC 0004 R2.
+  - [ ] Build a boot snapshot before configuration loading, then finalize
+    from merged settings through a caller-supplied factory. Build each
+    catalogue with its effective locale so regional fallback uses the
+    selected catalogue's plural and number rules.
+  - [ ] Provide explicit terminal completion for help, version, parse
+    failure, and configuration failure. Reserve missed-finalization reporting
+    for an abandoned normal-execution path; terminal outcomes must not trigger
+    false warnings or force configuration discovery.
+  - [ ] Expose construction failure at boot and finalization with a bounded
+    attempt per explicit transition and a documented usable fallback. Do not
+    introduce a retry timer or exponential backoff into this lifecycle.
+  - [ ] Success: tests distinguish finalization, terminal completion, and
+    abandonment, and preserve valid cloned boot snapshots after finalization.
+    Typestate controls handle transitions; it cannot prohibit cloning an
+    exposed `Arc` or guarantee arbitrary localizer immutability.
 
-- [ ] 11.3.3. Document the snapshot-per-parse contract.
+- [ ] 11.3.3. Document and verify the snapshot-per-parse contract.
   - Requires 11.3.2.
-  - See cli-localization-design.md §1.2 and §12.
-  - [ ] Add a users'-guide section naming the snapshot semantics
-    explicitly, recommending `arc_swap::ArcSwap<dyn Localizer>` as the
-    swap primitive for long-lived services, and showing the daemon
-    rebuild pattern.
-  - [ ] Add an integration test that exercises a locale swap and asserts
-    requests started before the swap continue rendering in the original
-    locale.
+  - See cli-localization-design.md §1.2 and §12; RFC 0004 R2 and R4.
+  - [ ] Document how an application publishes a replacement localizer at a
+    request boundary while in-flight requests retain their selected snapshot.
+    Keep global storage, locking, reload policy, and subscriber ownership in
+    the application; state the immutability obligations for custom adapters.
+  - [ ] Success: an integration test swaps the application-owned snapshot
+    between two requests and proves the earlier request still uses its
+    original locale and resources. Neither operation mutates a published
+    bundle or installs crate-owned process state.
+
+- [ ] 11.3.4. Add ordered localizer composition with locale provenance.
+  - Requires 11.2.3 and 11.3.1.
+  - See RFC 0004 R3 and R4; RFC 0005 C4.
+  - [ ] Compose caller-supplied localizers in explicit lookup order, carrying
+    requested locale, effective catalogue locale, and the per-lookup source.
+    Preserve each provider's formatting rules and report fallback separately
+    from a direct hit, a missing key, or a formatting failure.
+  - [ ] Forward typed Fluent arguments and valid empty results unchanged.
+    Keep application, library, and source-language resource precedence
+    explicit; existing consumer translations must retain their priority
+    when the library adds English defaults.
+  - [ ] Success: fixtures cover regional fallback, a missing primary key,
+    a primary formatting failure, and numeric plural selection across a
+    fallback boundary. Non-ASCII text and bidirectional isolation survive
+    composition. A native consumer needs neither `BootLocalizer` nor the
+    optional bridge to use this API.
+
+- [ ] 11.3.5. Preserve full configured locale identity through resolution.
+  - Requires 11.3.1.
+  - See cli-localization-design.md §5.1; RFC 0004 R1.
+  - [ ] Separate strict explicit-tag validation from POSIX environment
+    normalization, including `C`, `POSIX`, encoding suffixes, and modifiers.
+  - [ ] Preserve the configured full locale and its provenance separately from
+    the base language identifier used to select a catalogue, including
+    Weaver's Unicode extension case. Make unsupported modifiers explicit.
+  - [ ] Accept injected environment and system-locale inputs alongside explicit
+    hints, and retain caller-defined precedence and negotiation.
+  - [ ] Success: injected fixtures prove precedence, invalid-candidate
+    fallback, region/script negotiation, alias policy, and full-locale
+    round-tripping without process-environment mutation. Reconcile the
+    [11.3.1 plan in PR #741](https://github.com/leynos/ortho-config/pull/741)
+    with these contracts.
 
 ### 11.4. Bridge with `i18n-embed`
 
-- [ ] 11.4.1. Add the `FluentEmbedLocalizer` adapter behind a cargo
-  feature.
-  - Requires 11.3.2.
-  - See cli-localization-design.md §7.
-  - [ ] Add the `i18n-embed-bridge` cargo feature and gate the optional
-    `i18n-embed` dependency behind it.
-  - [ ] Implement `FluentEmbedLocalizer::new(Arc<FluentLanguageLoader>)`.
-  - [ ] Use `FluentLanguageLoader::has` (the public `i18n-embed` 0.16
-    presence API; it wraps the underlying bundle's `has_message`) for
-    presence detection, not the `loader.get(id) == id` heuristic.
-    Document the three Fluent edge cases (attributes-only messages,
-    self-transform values, empty string values) the heuristic would have
-    got wrong. Add a build-time symbol check so a rename in a future
-    `i18n-embed` release fails compilation rather than degrading
-    silently.
-  - [ ] Wire `MissingTranslationReporter` so the adapter participates in
-    the §11.2.3 reporting pipeline.
+This optional step tests whether an existing application-owned loader can serve
+CLI and library messages through the same contracts. Its capability proof
+determines which reporting and snapshot promises the adapter can make. See RFC
+0004 R3 and R4 and the Spycatcher evidence in §2.
+
+- [ ] 11.4.1. Add the `FluentEmbedLocalizer` adapter behind a Cargo feature.
+  - Requires 11.2.3 and 11.3.4.
+  - See cli-localization-design.md §7; RFC 0004 R3 and R4.
+  - [ ] Gate the optional dependency behind `i18n-embed-bridge` and accept a
+    caller-owned, already-loaded `FluentLanguageLoader`. Keep asset loading,
+    negotiation, and lifecycle construction at the application boundary.
+  - [ ] Verify capabilities against the supported `i18n-embed` 0.16 source.
+    `has(id)` searches loaded bundles and does not prove that the selected
+    catalogue has a renderable value. Distinguish missing values,
+    attributes-only messages, valid empty strings, self-equal text, and
+    formatting failures; declare unsupported inspection explicitly.
+  - [ ] Document that `select_languages` creates separate selection state
+    while sharing mutable bundle configuration. Configure bundles before
+    publishing snapshots and define the obligations on retained loader
+    aliases; `Arc` alone does not freeze the loader.
+  - [ ] Success: capability tests reject false coverage from an unselected
+    locale and exercise the reporting hook without a boot factory. Feature
+    checks prove native consumers can omit `i18n-embed`.
 
 - [ ] 11.4.2. Coordinate parity between `FluentLocalizer` and
   `FluentEmbedLocalizer`.
   - Requires 11.4.1.
-  - See cli-localization-design.md §7.
-  - [ ] Add a parity test suite that asserts the two implementations
-    return identical results for a shared fixture catalogue.
-  - [ ] Document the no-loader-constructor decision: the crate does not
-    build a `FluentLanguageLoader` from `I18nAssets` on the consumer's
-    behalf because that would obscure bundle ownership.
+  - See cli-localization-design.md §7; RFC 0004 R3 and RFC 0005 C4.
+  - [ ] Test both providers against shared catalogue fixtures for ordered
+    fallback, numeric arguments, empty values, formatting failures,
+    non-ASCII text, and bidirectional isolation. Record any adapter capability
+    limits rather than declaring parity from successful lookup alone.
+  - [ ] Success: fixtures establish identical rendering and reporting for
+    supported cases, preserve the selected snapshot across subsequent
+    selection, and demonstrate the documented shared-mutation boundary.
+    The adapter constructs no application loader or global state.
 
-### 11.5. Derive support for per-field embedded defaults
+### 11.5. Deliver catalogue inventory and validation
+
+This step tests whether translator tooling can enumerate the real command
+surface and distinguish translation completeness from runtime fallback.
+Optional embedded defaults remain a separate increment. See RFC 0005 C2-C4.
 
 - [ ] 11.5.1. Add per-field `localized_default` attribute support.
   - Requires 11.1.3.
-  - See cli-localization-design.md §8.2.
+  - See cli-localization-design.md §8.2; RFC 0005 C2.
   - Note: 11.1.3 shipped only the guard rail — the derive recognizes
     `localized_default` and rejects it with a deferral diagnostic, and artefact
     entries always carry `embedded_default: null`. This item delivers the
     embedding behaviour itself.
-  - [ ] Accept values `none`, `help`, `long_help`, `value_name`,
-    `help+long_help`, and `all` on field-level
-    `#[ortho_config(localized_default = "...")]`.
-  - [ ] Accept a struct-level default that fields inherit unless they
-    override.
-  - [ ] When the Fluent catalogue is empty for a given identifier and the
-    field opted in, return the embedded default rather than the bare clap
-    string.
+  - [ ] Accept `none`, `help`, `long_help`, `value_name`, `help+long_help`,
+    and `all` on `#[ortho_config(localized_default = "...")]`, with a
+    struct-level default that fields can override.
+  - [ ] Success: an opted-in field uses its embedded default when a
+    translation is absent; a valid empty translation remains an intentional
+    result. Native lifecycle adoption and catalogue tooling work without
+    enabling this attribute.
 
-- [ ] 11.5.2. Surface the build-time identifier artefact through
-  `cargo-orthohelp`.
-  - Requires 11.1.3 and step 6.2.
-  - See cli-localization-design.md §11.
+- [ ] 11.5.2. Surface identifier inventory and direct catalogue coverage
+  through `cargo-orthohelp`.
+  - Requires 11.1.3, 11.6.3, and step 6.2.
+  - See cli-localization-design.md §11; RFC 0005 C2 and C3.
   - [ ] Add `cargo orthohelp i18n list-ids` with human, JSON, and Fluent
-    stub output formats. The Fluent stub seeds a translator-ready
-    catalogue.
-  - [ ] Add `cargo orthohelp i18n coverage --locale <tag>` that walks the
-    consumer's `Localizer` and reports identifiers the locale fails to
-    resolve. Exit non-zero when coverage is below a configurable
-    threshold.
-  - [ ] Honour the agent-context output contracts from
-    agent-native-cli-design.md §6.2.
+    stub output. Distinguish compiled mounted-command identifiers from
+    standalone declarations, and include explicit custom identifiers and
+    required interpolation contracts from caller-supplied mappings.
+  - [ ] Add `cargo orthohelp i18n coverage --locale <tag>` with a
+    configurable threshold. Inspect the named catalogue directly and
+    report fallback coverage separately; ordinary `Localizer::lookup`
+    success cannot prove translation completeness.
+  - [ ] Success: a missing non-English message fails its direct-coverage
+    threshold even when English fallback renders it. Inventory matches
+    runtime lookups for nested and parser-only commands; generated stubs
+    parse, retain required variables, and remain explicitly incomplete.
+    Outputs honour agent-native-cli-design.md §6.2.
 
-### 11.6. Translator diagnostics
+- [ ] 11.5.3. Add strict catalogue audits against declared message contracts.
+  - Requires 11.5.2.
+  - See RFC 0005 C3 and C4 and the Netsuke evidence in §2.
+  - [ ] Validate Fluent syntax, duplicate declarations, normalization
+    collisions, required and undeclared variables, missing messages,
+    orphaned messages, and the declared locale registry against packaged
+    catalogues. Include application message contracts alongside CLI metadata.
+  - [ ] Aggregate all catalogue findings with deterministic locale, source,
+    and message locations; distinguish an unreadable input from a valid
+    empty audit. Track incomplete stubs separately from translated entries.
+  - [ ] Success: negative fixtures independently expose each audit failure,
+    including stale registry entries and fallback-masked omissions. Numeric
+    plural fixtures exercise representative counts in the selected
+    catalogue's locale, and mixed-direction fixtures preserve Fluent
+    isolation marks. The audit returns non-zero for declared contract errors.
 
-- [ ] 11.6.1. Ship the `MissingTranslationReporter` trait and aggregation
-  pipeline.
-  - Requires 11.2.3, 11.4.1, and 11.5.2.
-  - See cli-localization-design.md §9.
-  - [ ] Define `MissingTranslationReporter`, `MissingTranslationEvent`,
-    and `TranslationOrigin`.
-  - [ ] Provide a `cargo-orthohelp` reporter implementation that
-    aggregates events into
-    `target/orthohelp/missing-translations/<locale>.json`.
-  - [ ] Document the reporter API in the developers' guide alongside the
-    existing `FormattingIssueReporter`.
+### 11.6. Complete identifier and translator diagnostics contracts
+
+This step tests whether reusable and parser-only command structures can share
+an accurate identifier inventory and useful translation reports. The outcome
+removes the remaining derive-only assumptions from tooling and migrations. See
+RFC 0005 C2 and RFC 0004 R4.
+
+- [ ] 11.6.1. Complete the missing-translation aggregation pipeline.
+  - Requires 11.2.3 and 11.5.2.
+  - See cli-localization-design.md §9; RFC 0004 R4 and RFC 0005 C3.
+  - [ ] Reuse the reporter contract introduced by 11.2.3 and provide a
+    `cargo-orthohelp` implementation that aggregates deterministic events
+    into `target/orthohelp/missing-translations/<locale>.json`.
+  - [ ] Document the reporter alongside `FormattingIssueReporter`, including
+    origin, selected locale, fallback provenance, and bounds for retained
+    events. Applications own diagnostic sinks and machine-output policy.
+  - [ ] Success: a native-only fixture writes the expected report with the
+    bridge disabled, preserves distinct missing and formatting outcomes, and
+    demonstrates bounded aggregation without contaminating command output.
 
 - [ ] 11.6.2. Derive localization constants for flattened argument groups.
-  - Requires 11.1.3.
-  - See cli-localization-design.md §8.1 and §8.2.
+  - Requires 11.1.3 and 11.6.3.
+  - See cli-localization-design.md §8.1 and §8.2; RFC 0005 C2.
   - Follow-up to 11.1.3, which excludes `#[clap(flatten)]` /
     `#[command(flatten)]` fields from `ARG_IDS` because a deriving struct
     cannot enumerate another type's fields.
-  - [ ] Surface the flattened type's `OrthoConfigLocalization::ARG_IDS` under
-    the parent command so flattened arguments stop being a documented gap in
-    the constants-equal-coverage contract.
-  - [ ] Extend the `localized_parse.rs` subset-with-remainder fixture so the
-    flattened group's ids are asserted rather than listed as an exception.
+  - [ ] Mount flattened identifiers under the parent command path and check
+    collisions after mounting. Cover `clap::Args`-only groups through the
+    shared mounted-command inventory without requiring their domain models
+    to derive `OrthoConfig`.
+  - [ ] Success: the `localized_parse.rs` subset-with-remainder fixture
+    asserts flattened identifiers instead of listing an exception, and
+    nested, renamed, and reused groups match actual runtime lookups.
+
+- [ ] 11.6.3. Support explicit identifier and interpolation mappings for
+  mounted CLI metadata.
+  - Requires 11.1.3.
+  - See RFC 0005 C2; cli-localization-design.md §4 and §8.
+  - [ ] Accept mounted `clap::Command` metadata and caller-supplied message
+    mappings for standalone parsers, custom identifier namespaces, and
+    command-specific variables. Reuse the field-metadata pipeline shared
+    with 12.3.1; runtime adoption must not require that derive to be complete.
+  - [ ] Validate required variable bindings and identifier collisions while
+    preserving actual flag spellings, parser-only options, declaration
+    order, nested paths, and accepted enum tokens. Preserve the distinction
+    between configuration fields and the public CLI surface.
+  - [ ] Success: Netsuke- and Weaver-shaped fixtures match runtime help and
+    generated documentation; Spycatcher's established `cli.<command>` keys
+    receive the correct child `$binary` and optional `$version`. Localization
+    changes prose and placeholders without changing accepted command tokens,
+    JSON field names, protocol values, or forwarded arguments.
 
 ### 11.7. Migrate the example and downstream guidance
 
-- [ ] 11.7.1. Collapse the `hello_world` example onto the promoted
-  surface.
-  - Requires 11.1.1 through 11.5.1.
-  - See cli-localization-design.md §10.
-  - [ ] Replace the example's `LocalizeCmd` impl and
-    `try_parse_localized*` helpers with re-exports of the crate types.
-  - [ ] Replace `DemoLocalizer` with a thin wrapper that composes
-    `EnvLocaleResolver`, `BootLocalizer`, and `FluentLocalizer`.
-  - [ ] Add documentation pointing users at §1.3 of the design as the
-    adopter quick-start.
+This step tests incremental adoption against the recorded consumer baselines.
+Each migration distinguishes replaced plumbing from retained application
+policy, and records remaining compatibility adapters. See RFC 0004 §5 and RFC
+0005 §5; neither RFC promises a release date or downstream implementation.
+
+- [ ] 11.7.1. Collapse the `hello_world` example onto the promoted surface.
+  - Requires 11.2.2, 11.3.2, and 11.3.4.
+  - See cli-localization-design.md §10; RFC 0004 R2 and R3.
+  - [ ] Retain the helper promotions completed in 11.1 and replace remaining
+    `DemoLocalizer` plumbing with resolver, factory, and composition APIs.
+    Point the example at the adopter quick-start in design §1.3.
+  - [ ] Success: the example demonstrates boot, merged, and terminal
+    outcomes with translated errors and observable fallback. Its core path
+    works without embedded defaults, the bridge, or the standalone docs
+    derive.
 
 - [ ] 11.7.2. Update Weaver and Netsuke migration guidance.
-  - Requires 11.7.1.
-  - See cli-localization-design.md §3, §6.4, and §10.
-  - [ ] Document the migration from local `LocalizeCmd`-style helpers and
-    `LayeredLocalizer` wrappers to the promoted crate surface.
-  - [ ] Note that `localize_clap_error_with_command` is deprecated in 0.9
-    and removed in 0.10; consumers move to `LocalizedParse` for parse-time
-    localization.
-  - [ ] Spell out the `BootHandle` two-phase flow with a worked example, so
-    consumers cannot accidentally skip finalization.
+  - Requires 11.2.2, 11.3.2, and 11.3.4.
+  - See cli-localization-design.md §3, §6.4, and §10; RFC 0004 §5 and
+    RFC 0005 §5.
+  - [ ] Document incremental replacement of localizer composition, lifecycle
+    plumbing, and diagnostic workarounds. Retain application negotiation,
+    global snapshot ownership, domain messages, and custom CLI mappings
+    until their equivalent contracts pass the consumer canary.
+  - [ ] Use the actual supported API and release state. Preserve non-English
+    consumer overrides when library English coverage grows; do not repeat
+    the obsolete proposed 0.9 deprecation or 0.10 removal claims.
+  - [ ] Success: each guide has an executable boot-to-final or terminal flow
+    and a before/after contract table showing which wrappers can be removed.
+    Guidance can land without waiting for all of 11.7.1 or optional features.
 
 - [ ] 11.7.3. Add a migration note for `spycatcher-harness`.
-  - Requires 11.4.1.
-  - See cli-localization-design.md §3 and §7.
-  - [ ] Document how to migrate from a hand-rolled
-    `localize_harness_error` plus `FluentLanguageLoader` to
-    `FluentEmbedLocalizer`.
-  - [ ] Confirm that the bridge eliminates the duplicate FTL parse pass
-    and the duplicate locale-negotiation block.
+  - Requires 11.4.2 and 11.6.3.
+  - See cli-localization-design.md §3 and §7; RFC 0004 §5 and RFC 0005 §5.
+  - [ ] Start from Spycatcher's existing use of upstream parsing helpers and
+    its compatibility adapter. Preserve established IDs, per-command
+    interpolation, application-owned locale planning, and domain-error
+    mapping while sharing the caller's loaded catalogue through the bridge.
+  - [ ] Success: compatibility fixtures retain help, version, parse-error,
+    and domain-error behaviour, and demonstrate the eliminated duplicate
+    catalogue work. The guide distinguishes remaining application policy
+    from infrastructure that the bridge demonstrably replaces.
+
+- [ ] 11.7.4. Add podbot and theoremc adoption canaries.
+  - Requires 11.2.2, 11.3.4, and 11.6.3.
+  - See the consumer evidence in RFC 0004 §2 and RFC 0005 §2 and their
+    acceptance matrices in §4.
+  - [ ] Add version-pinned fixtures or reproducible downstream checks for
+    podbot's separate CLI/configuration models and theoremc's documented
+    runtime boundary. Label each exercised capability as already adopted
+    or prospective; a consumer citation does not establish implementation.
+  - [ ] Success: canaries exercise standalone parser metadata, stable machine
+    tokens, typed arguments, and native localizer composition as applicable.
+    podbot's public CLI feature boundary remains intact, and native consumers
+    need neither `i18n-embed` nor application configuration loading to use
+    the reusable localization runtime.
 
 ## 12. Document any ordinary clap CLI
 
@@ -1080,6 +1255,9 @@ cargo-orthohelp-design.md §3.1.
   - See cargo-orthohelp-design.md §3.1.
   - [ ] Export `#[derive(OrthoConfigDocs)]` from `ortho_config_macros`, sharing
     the existing field-metadata pipeline rather than forking it.
+  - [ ] Share explicit identifier and variable-contract metadata with 11.6.3
+    and RFC 0005 C2. The mounted-command runtime path remains independently
+    usable while this optional derive supplies compile-time declarations.
   - [ ] Add a docs-only mode to that pipeline which reads clap's declared
     argument attributes — `long`, `short`, `index`, `value_name`, and the
     positional settings — rather than synthesizing a kebab-cased long flag from
