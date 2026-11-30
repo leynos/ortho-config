@@ -9,6 +9,9 @@ use ortho_config::{CsvEnv, MapEnv};
 use proptest::prelude::*;
 use std::{io::Write, process::Command, sync::Arc};
 
+#[path = "csv_env_parity/value_parser.rs"]
+mod value_parser_parity;
+
 const PROCESS_DATA_MARKER: &str = "ORTHO_CSV_PROCESS_DATA:";
 const PROCESS_PROBE_MARKER: &str = "ORTHO_CSV_PROCESS_PROBE";
 /// Keep process probes scoped to supplied keys, including under coverage.

@@ -3166,9 +3166,9 @@ only these bounded fields:
 - `operation`: `csv_env`, `derived_load`, `profile_load`, or `subcommand_load`;
 - `source`: `process` or `injected`;
 - `outcome`: `attempt`, `success`, or `failure`; and
-- `category`: `none`, `opaque_key_transform`, `invalid_nesting`, `cli`,
-  `default_value_conversion`, `file`, `cyclic_extends`, `gathering`, `merge`,
-  `validation`, `profile`, or `aggregate`.
+- `category`: `none`, `opaque_key_transform`, `invalid_nesting`,
+  `value_parser`, `cli`, `default_value_conversion`, `file`, `cyclic_extends`,
+  `gathering`, `merge`, `validation`, `profile`, or `aggregate`.
 
 `CsvEnv` emits process-backed events, or injected events when `with_source`
 supplies a scanning source. The source label tracks the environment the entry
@@ -3190,6 +3190,13 @@ contain environment values, keys, paths, configuration data, caller-supplied
 prefixes, or raw error text. Error categories are reduced to the closed
 vocabulary before emission so subscribers can aggregate failures without
 receiving sensitive input.
+
+A `CsvEnv` provider whose registered per-path parser rejects a value fails the
+collection on the first such error, so a later field's parser never runs for
+that layer. The failure is categorised `value_parser` whether the value came
+from the process or an injected source, and the key path it reports lives only
+in the returned error, never in the event. Test the hook through a `MapEnv`
+source rather than by mutating the process environment.
 
 Capture tests must cover successful and failing paths for each emitting
 operation. They assert the operation, source, outcome, and category fields, and
@@ -3980,6 +3987,11 @@ variables for tests.
   names. The check is order-independent because `ScanEnvSource` adapters may
   enumerate in any order; see
   [ADR-0028](adrs/adr-0028-reject-scalar-object-collisions-when-merging-environment-keys.md).
+- **Value parsers are values, not key transforms.** A `CsvEnv::value_parser`
+  registration is a callable held in the provider, like a `map` closure, but it
+  never changes a key. Both source paths therefore apply it to the same
+  transformed key, and the registry is part of the cloneable provider state so
+  a cloned provider keeps its parsers.
 - **Owned returns, deliberately.** An `impl Iterator` return would be
   return-position `impl Trait` in traits (RPITIT) and make the trait unusable
   behind a trait object, forcing `ConfigDiscovery<S>` generics to leak through

@@ -22,6 +22,8 @@ const SENSITIVE_INPUTS: &[&str] = &[
     "MERGE_CMDS_TELEMETRY_JOBS",
     "UNRELATED_SECRET_KEY",
     super::PROCESS_INPUT_SENTINEL,
+    super::PARSER_KEY_SENTINEL,
+    super::PARSER_VALUE_SENTINEL,
     "secret-injected-value",
     "/secret/injected/path",
 ];

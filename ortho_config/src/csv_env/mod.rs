@@ -11,17 +11,24 @@ use figment::{
     Profile, Provider,
     error::Error,
     util::nest,
-    value::{Dict, Map, Value},
+    value::{Dict, Map},
 };
 use std::ops::Deref;
 use uncased::{Uncased, UncasedStr};
 
 mod injected;
+
 mod merge;
+
 mod options;
-use crate::merge_telemetry;
+
+mod parse;
+
+mod value_parser;
+use crate::merge_telemetry::{self, CsvEnvFailure};
 use merge::merge_dicts;
 use options::{Csv, KeyMapping, KeyTransform, Lowercase, Options, Uppercase};
+use parse::CollectError;
 
 /// Environment provider with CSV list support.
 ///
@@ -224,55 +231,11 @@ impl CsvEnv {
         }
     }
 
-    /// Determine if a value should be parsed as comma-separated rather than
-    /// structured data.
-    ///
-    /// The value is treated as CSV when it contains a comma and does not start
-    /// with `[` , `{`, `"` or `'`. This avoids misinterpreting JSON or quoted
-    /// strings as lists.
-    fn should_parse_as_csv(value: &str) -> bool {
-        let trimmed = value.trim();
-        trimmed.contains(',') && !matches!(trimmed.chars().next(), Some('[' | '{' | '"' | '\''))
-    }
-
-    /// Parse a scalar (non-CSV) string into a [`Value`].
-    ///
-    /// Handles boolean literals case-insensitively, then falls back to
-    /// `serde_json` parsing, and finally treats the input as a plain string.
-    fn parse_scalar(trimmed: &str) -> Value {
-        if trimmed.eq_ignore_ascii_case("true") {
-            return true.into();
-        }
-        if trimmed.eq_ignore_ascii_case("false") {
-            return false.into();
-        }
-        trimmed
-            .parse()
-            .unwrap_or_else(|_| Value::from(trimmed.to_owned()))
-    }
-
-    /// Parse a raw value according to the provider's CSV policy.
-    ///
-    /// CSV parsing intentionally happens after key transforms, so turning it
-    /// off for subcommands changes values only and never key nesting.
-    fn parse_value(raw: &str, csv: bool) -> Value {
-        let trimmed = raw.trim();
-        if csv && Self::should_parse_as_csv(trimmed) {
-            trimmed
-                .split(',')
-                .map(|s| Value::from(s.trim().to_owned()))
-                .collect::<Vec<_>>()
-                .into()
-        } else {
-            Self::parse_scalar(trimmed)
-        }
-    }
-
     /// Build the provider data after the caller has recorded its source choice.
     ///
     /// Keeping collection separate from telemetry guarantees exactly one
     /// terminal event for either source path, including early provider errors.
-    fn collect_data(&self) -> Result<Map<Profile, Dict>, Box<Error>> {
+    fn collect_data(&self) -> Result<Map<Profile, Dict>, CollectError> {
         let mut dict = Dict::new();
         let injected_entries = self
             .options
@@ -280,16 +243,18 @@ impl CsvEnv {
             .is_some()
             .then(|| self.injected_entries())
             .transpose()
-            .map_err(|error| *error)?;
+            .map_err(|error| CollectError::new(CsvEnvFailure::OpaqueKeyTransform, *error))?;
         let entries = injected_entries.unwrap_or_else(|| self.iter().collect());
         for (k, v) in entries {
-            let value = Self::parse_value(&v, self.options.csv.is_enabled());
+            let value = self.parse_entry_value(ConfigKey::new(k.as_str()), RawValue::new(&v))?;
             let Some(nested) = nest(k.as_str(), value).into_dict() else {
-                return Err(Box::new(Error::from(format!(
+                return Err(CollectError::from_message(format!(
                     "environment key `{k}` produced a non-object value"
-                ))));
+                )));
             };
-            dict = merge_dicts(dict, nested)?;
+            dict = merge_dicts(dict, nested).map_err(|error| {
+                CollectError::new(CsvEnvFailure::InvalidNesting, *error)
+            })?;
         }
         Ok(self.inner.profile.collect(dict))
     }
@@ -318,16 +283,20 @@ impl Provider for CsvEnv {
             merge_telemetry::csv_env_process_started();
         }
 
-        let result = self.collect_data().map_err(|error| *error);
-        match &result {
-            Ok(_) if is_injected => merge_telemetry::csv_env_injected_succeeded(),
-            Ok(_) => merge_telemetry::csv_env_process_succeeded(),
-            Err(_) => merge_telemetry::csv_env_failed(
-                is_injected,
-                matches!(self.options.key_transform, KeyTransform::Opaque),
-            ),
+        match self.collect_data() {
+            Ok(data) => {
+                if is_injected {
+                    merge_telemetry::csv_env_injected_succeeded();
+                } else {
+                    merge_telemetry::csv_env_process_succeeded();
+                }
+                Ok(data)
+            }
+            Err(failure) => {
+                merge_telemetry::csv_env_failed(is_injected, failure.kind);
+                Err(failure.into_error())
+            }
         }
-        result
     }
 }
 
@@ -361,7 +330,7 @@ mod tests {
     //! Unit tests for CSV environment-variable parsing.
 
     use super::*;
-    use figment::value::Tag;
+    use figment::value::{Tag, Value};
     use rstest::rstest;
 
     #[rstest]

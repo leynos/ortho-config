@@ -43,6 +43,7 @@ const EXPECTED_EXAMPLE_IDS: &[&str] = &[
     "guide-csv-env-collision",
     "guide-csv-env-siblings",
     "guide-csv-env-with-source",
+    "guide-csv-env-value-parser",
     "guide-discovery",
     "guide-errors",
     "guide-file",
