@@ -4005,6 +4005,55 @@ variables for tests.
   native-path behaviour; `MapEnv` stays closed, and custom sources may supply
   an explicit native configuration root for deterministic tests.
 
+### Value parser dispatch
+
+`CsvEnv::value_parser` is the public builder for the per-path hook described in
+[the design document](design.md#49-comma-separated-environment-lists),
+and the registry behind it is deliberately private. `ValueParsers` in
+`csv_env/value_parser.rs` is a map from case-insensitive `Uncased` paths to
+`Arc`-shared callbacks of type `Parser`, whose signature is
+`Fn(&str) -> Result<Value, Error> + Send + Sync`. It offers only `insert`,
+`get`, and `is_empty`. The `Options` struct in `csv_env/options.rs` owns the
+registry as its `value_parsers` field, so the parsers are part of the cloneable
+provider state: cloning a `CsvEnv` shares the callbacks through the `Arc` and
+keeps exactly the parsers it had when it was cloned.
+
+Dispatch is shared between the two environment sources. `collect_data` in
+`csv_env/mod.rs` gathers entries either from Figment's process iterator or from
+an injected `ScanEnvSource`, and then calls `parse_entry_value` for every entry
+before nesting it. Both paths therefore reach the same hook, and a provider
+with no registrations pays nothing: `parse_entry_value` consults `is_empty`
+first and otherwise falls back to the default `parse_value` and `parse_scalar`
+rule whenever no parser matches the key.
+
+Two newtypes make that contract explicit. `RawValue` keeps the raw, untrimmed
+text a registered parser receives distinct from the trimmed text the default
+rule parses, so a strict parser can reject whitespace the default accepts.
+`ConfigKey` is the already-emitted, normalized dotted path used to attribute a
+parser failure. Both are `Copy` borrows, so dispatch allocates nothing.
+
+Registration and lookup differ on purpose. `insert` trims whitespace around
+each dot component so a caller can write `" database.enabled "`, but `get`
+compares the emitted key exactly. Figment trims the whole key while preserving
+whitespace inside a component, so an emitted `database. enabled` is a distinct
+path and must not inherit the parser registered for `database.enabled`. A path
+containing an empty component, including the empty path, registers nothing;
+that is a silent no-op rather than an error, because the builder stays
+infallible and no emitted key can contain an empty component. Registering the
+same path twice keeps the later parser.
+
+A parser failure becomes a `CollectError`, which pairs a `CsvEnvFailure`
+category with the boxed provider error. `prefix_path` prepends the non-empty
+components of the `ConfigKey` to the error's path and preserves the parser's
+own relative suffix; only the head of a chained error is attributed, so later
+entries keep their own paths. `Provider::data` then reduces the category through
+`merge_telemetry::csv_env_failed`, which also selects the `process` or
+`injected` source label. `CsvEnvFailure` is the closed set of collection
+failures: `OpaqueKeyTransform` maps to `opaque_key_transform`, `InvalidNesting`
+to `invalid_nesting`, and `ValueParser` to `value_parser`. Adding a variant is
+the only way to introduce a category, so keep the enum and the vocabulary in
+[environment merge telemetry](#environment-merge-telemetry) in step.
+
 ### Process-backed environment test probes
 
 Tests that compare `CsvEnv` process behaviour with an injected `MapEnv` must

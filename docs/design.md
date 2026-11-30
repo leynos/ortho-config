@@ -912,6 +912,15 @@ telemetry category. The hook applies only to manual `CsvEnv` composition: no
 derive attribute exposes it to the generated loaders, so a derived loader
 cannot select a different parser per field.
 
+Registry lookup compares the emitted normalized key exactly, folding only ASCII
+case. Registration trims whitespace around each dot component, so a caller may
+write `" database.enabled "`, but an emitted key is never trimmed: Figment
+trims the whole key yet preserves whitespace inside a component, so
+`database. enabled` is a distinct path that does not inherit a registration for
+`database.enabled`. A path containing an empty component, including the empty
+path, registers nothing; that is a silent no-op rather than an error, because
+the builder stays infallible and no emitted key can contain an empty component.
+
 ### 4.10. Configuration Inheritance
 
 Some projects require a base configuration that can be extended by other files.

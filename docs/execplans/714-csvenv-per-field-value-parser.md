@@ -83,6 +83,12 @@ Out of scope (deliberate exclusions):
   from an injected `MapEnv` in tests. Recorded in `docs/design.md` §4.9.
 - **Case-insensitive registry keyed by `Uncased`.** Matches the provider's own
   key comparison, so `lowercase(false)` cannot silently defeat a registration.
+- **Exact emitted-key lookup.** Registration trims padding around each dot
+  component, but lookup does not trim the emitted key. Figment trims the whole
+  key while preserving whitespace inside a component, so an emitted
+  `database. enabled` is a distinct path and must not inherit the parser
+  registered for `database.enabled`. The regression test is non-vacuous:
+  reinstating the trim makes it fail.
 - **Empty dot components are inert, not an error.** The builder stays
   infallible, and no collected key can contain an empty component.
 - **Parser failure prepends the key path.** Figment resolves provider errors
@@ -93,4 +99,23 @@ Out of scope (deliberate exclusions):
 
 ## Outcomes & Retrospective
 
-(To be completed after the gates and review.)
+Delivered `CsvEnv::value_parser(path, parser)` with the four behaviours the
+issue requires: unregistered paths keep `parse_scalar`, a registered parser
+receives the raw untrimmed value, both environment sources share the dispatch,
+and parser failures name the offending key. The acceptance criteria are proven
+through `Figment::extract`, a process/injected parity case, a telemetry
+redaction case, and an exact-stdout user-guide example.
+
+Two review rounds changed the implementation rather than only its wording. The
+original-issue assessment found that trimming components during lookup let an
+emitted `database. enabled` invoke a parser registered for `database.enabled`;
+the fix separates registration normalization from lookup and carries a
+regression test that fails when the trim returns. CodeScene then flagged the
+new parsing module for its share of string arguments, which two newtypes
+resolved without splitting functions.
+
+What worked: giving the raw value and the emitted key their own types, which
+made both the metric and the raw-versus-trimmed contract explicit. What to
+carry forward: a `#[path]` test submodule must live in a subdirectory of
+`tests/`, and a repository gate that measures a module percentage is answered
+by modelling the domain, not by relocating code.
