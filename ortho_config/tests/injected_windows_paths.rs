@@ -248,6 +248,7 @@ fn a_drive_less_rooted_selector_loads_the_fixture() -> Result<()> {
     let discovery = ConfigDiscovery::builder(APP)
         .env_var(SELECTOR)
         .clear_project_roots()
+        .add_project_root(std::path::Path::new(PROJECT_ROOT))
         .env_source(Arc::new(
             MapEnv::new()
                 .with_var(SELECTOR, &drive_less)
@@ -273,6 +274,12 @@ fn a_drive_less_rooted_selector_loads_the_fixture() -> Result<()> {
 
 /// A drive-relative selector falls back to the defaults instead of loading a
 /// file relative to the process's per-drive directory.
+///
+/// `clear_project_roots` alone is not enough to empty the list: an empty root
+/// list makes `build()` resolve the implicit project root from the source's
+/// working directory, which would add `<dir>/.demo.toml`. The assertions below
+/// would then be satisfied by that candidate rather than by the selector, so
+/// the builder names an explicit root and no process directory is consulted.
 #[test]
 fn a_drive_relative_selector_falls_back_to_the_defaults() -> Result<()> {
     let dir = tempfile::tempdir().context("create the temporary directory")?;
@@ -282,6 +289,7 @@ fn a_drive_relative_selector_falls_back_to_the_defaults() -> Result<()> {
     let discovery = ConfigDiscovery::builder(APP)
         .env_var(SELECTOR)
         .clear_project_roots()
+        .add_project_root(std::path::Path::new(PROJECT_ROOT))
         .env_source(Arc::new(
             MapEnv::new()
                 .with_var(SELECTOR, &drive_relative)
@@ -289,10 +297,12 @@ fn a_drive_relative_selector_falls_back_to_the_defaults() -> Result<()> {
         ))
         .build();
 
+    // The selector contributes nothing: the only candidate is the project
+    // root's dotfile, and that path holds no file, so nothing loads.
+    let candidates = discovery.candidates();
     ensure!(
-        discovery.candidates().is_empty(),
-        "a drive-relative selector leaves no candidate, got {:?}",
-        discovery.candidates()
+        candidates == vec![PathBuf::from(PROJECT_ROOT).join(DOTFILE)],
+        "a drive-relative selector leaves only the project candidate, got {candidates:?}",
     );
     ensure!(
         discovery
@@ -306,8 +316,8 @@ fn a_drive_relative_selector_falls_back_to_the_defaults() -> Result<()> {
 
 /// Write `name` into `dir`, returning its full path.
 ///
-/// The full path is the temporary directory's own spelling, so the drive-less
-/// rewrite below shares that spelling and the load compares like with like.
+/// The path is the temporary directory's own spelling, so a drive-less or
+/// drive-relative rewrite of it names the same file on the same drive.
 fn write_fixture(dir: &Path, name: &str) -> Result<PathBuf> {
     let cap =
         Dir::open_ambient_dir(dir, ambient_authority()).context("open the temporary directory")?;
