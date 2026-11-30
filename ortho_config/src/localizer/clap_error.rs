@@ -272,7 +272,6 @@ fn insert_conflict_kind(args: &mut LocalizationArgs<'static>, error: &ClapError)
         if is_repeated { "repeated" } else { "conflict" }.into(),
     );
 }
-}
 
 /// Adds one non-empty context value, leaving absent and unsupported values out of the map.
 fn insert_context(
