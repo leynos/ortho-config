@@ -316,8 +316,8 @@ nextest filter entry, so 40 lines is generous.
   type; never recommend `--plain` for `--format text`. Rebased onto `bacb1a10`.
 - [x] (2026-11-30) Plan approved by the user.
 - [x] (2026-11-30) `EP-M0` Entry check: merged base is `bacb1a10`; neither
-  `ExceptionScope` nor `PolicyResult::replacement` exists on `main`, and PR #740
-  is still a draft, so this item delivers the shared foundation.
+  `ExceptionScope` nor `PolicyResult::replacement` exists on `main`, and PR
+  #740 is still a draft, so this item delivers the shared foundation.
 - [ ] `EP-M1` Shared foundation (required on this base).
 - [ ] `EP-M2` Shared table corrections.
 - [ ] `EP-M3` `check_vocabulary` rule group with unit, snapshot, and property
@@ -330,18 +330,18 @@ nextest filter entry, so 40 lines is generous.
 ## Surprises & discoveries
 
 - Observation (2026-11-30, EP-M4): the end-to-end test's warm run took 100.3 s
-  for its single spawn, measured after the bridge cache was primed. The
-  existing `agent_context_output_end_to_end` binary takes 335.6 s for three
-  spawns on the same host, so about 110 s per spawn: the new test is the same
-  class as the binaries the 2,300 s budget already carries, not an outlier. The
-  first attempt failed twice for host reasons rather than code: two concurrent
-  spawns from two `#[test]` functions raced the same content-addressed bridge
-  build and one hit the 956 s operation deadline, and the killed run left
+  for its single spawn, measured after the bridge cache was primed. The existing
+  `agent_context_output_end_to_end` binary takes 335.6 s for three spawns on
+  the same host, so about 110 s per spawn: the new test is the same class as
+  the binaries the 2,300 s budget already carries, not an outlier. The first
+  attempt failed twice for host reasons rather than code: two concurrent spawns
+  from two `#[test]` functions raced the same content-addressed bridge build
+  and one hit the 956 s operation deadline, and the killed run left
   `target/orthohelp-bridge-build.in-progress` behind, which the next run
   correctly refused to cross. The plan's single-spawn rule is what removes the
   race, and the marker was cleared only after confirming its recorded pid had
-  exited. Figure recorded for the headroom check: the per-test allowance is 960 s
-  and the measured warm cost is 100 s.
+  exited. Figure recorded for the headroom check: the per-test allowance is 960
+  s and the measured warm cost is 100 s.
 - Observation (2026-11-30, EP-M3): the code tolerance is already breached.
   Measured with the plan's own counting command, EP-M1 to EP-M3 come to 2,571
   net code lines against the 2,400 limit, before EP-M4's behavioural and
@@ -349,8 +349,8 @@ nextest filter entry, so 40 lines is generous.
   would be: the independent-oracle property tests and their committed controls
   (`vocabulary_models.rs` 337, `vocabulary_controls.rs` 282,
   `vocabulary_proptests.rs` 170), the named `rstest` table split across
-  `vocabulary_cases.rs` (222) and `vocabulary_tests.rs` (270) to stay inside the
-  400-line file cap, and the L1 matcher property added to
+  `vocabulary_cases.rs` (222) and `vocabulary_tests.rs` (270) to stay inside
+  the 400-line file cap, and the L1 matcher property added to
   `skill_validation/proptests.rs`. Impact: this is recorded, not silently
   absorbed, and is reported to the user as a deviation from the tolerance with
   the same disposition as the 7.2.1 and 6.3.2 overruns (maintainer approval).

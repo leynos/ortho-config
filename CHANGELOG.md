@@ -63,10 +63,33 @@ All notable changes to this project will be documented in this file.
   `clap-error-invalid-subcommand` message. See:
   - [unreleased migration notes](docs/unreleased-migration-notes.md)
 
-## [0.12.0] - 2026-11-30
+### Added (agent-native vocabulary policy)
 
-_Applications upgrading from v0.11.0 can follow the
-[v0.12.0 migration guide](docs/v0-12-0-migration-guide.md)._
+- **Off-policy verbs and flags are linted over agent context.**
+  `cargo_orthohelp::policy::rules::vocabulary::check_vocabulary(context, mode)`
+  reports `agent-native.vocabulary.noncanonical-verb` for a leaf command named
+  `info` or `ls`, and `agent-native.vocabulary.noncanonical-flag` for
+  `--skip-confirmations`, and for `--format` or `--output` declaring the value
+  `json`. Every finding names its canonical replacement in the message and in
+  the new machine-readable `replacement` field. `off` reports nothing, `warn`
+  labels findings as warnings, and `deny` labels them as failures.
+- **One shared exception matcher.** `cargo_orthohelp::policy::ExceptionScope`
+  is now the only implementation of "does this exception cover this finding";
+  the skill-manifest validator delegates to it and the rule groups call it.
+
+### Changed (agent-native policy)
+
+- **`PolicyResult` is `#[non_exhaustive]`.** Build findings with
+  `PolicyResult::new` and the `with_replacement` and `with_location` builders.
+  The additive `replacement` field is skipped when absent, so existing reports
+  and golden snapshots are byte-identical and the report schema version stays
+  `"1"`.
+- **The shared off-policy table is corrected.** `--skip-confirmations` maps to
+  `--force` instead of `--no-input`, `json` values compare ignoring ASCII case,
+  and `--format text` no longer maps to `--plain`. The skill-manifest
+  validator's advice changes accordingly.
+
+## [0.12.0] - 2026-11-30
 
 ### Changed (configuration discovery)
 

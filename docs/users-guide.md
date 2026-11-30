@@ -3252,12 +3252,13 @@ canonical vocabulary in `vocabulary.verbs` and `vocabulary.flags`.
 The enforcement default is `off`: a package with no policy table checks
 nothing. In `warn` mode, findings are reported without failing the command; in
 `deny` mode, deny-level findings cause a non-zero exit after the report has
-been written. Today the check validates the policy configuration itself, such
-as malformed, redundant, or duplicated exceptions, and reports the canonical
-vocabulary; linting command verbs and flags against that vocabulary is planned
-for a later release. Exception reasons appear in `policy-report.json` but not
-in agent context, which carries only the exception kind, name, and optional
-command scope.
+been written. The check itself validates the policy configuration — malformed,
+redundant, or duplicated exceptions — and reports the canonical vocabulary.
+Linting command verbs and flags against that vocabulary is a separate library
+rule group over agent context; see
+[Lint off-policy verbs and flags](#lint-off-policy-verbs-and-flags). Exception
+reasons appear in `policy-report.json` but not in agent context, which carries
+only the exception kind, name, and optional command scope.
 
 `--policy-mode <off|warn|deny>` overrides the configured mode for the report
 and requires `--check-agent-native`. It never changes the generated agent
@@ -3458,7 +3459,10 @@ The keys to reading the report are:
   every policy mode, and an exception can never excuse them.
 - **Policy findings** carry vocabulary or global-option advice from the
   7.1 rules. They follow `off`, `warn`, and `deny`, and configured exceptions
-  suppress them. Vocabulary advice covers a command verb as the reference
+  suppress them, matched through the same `ExceptionScope` the rule groups use.
+  `--skip-confirmations` is advised towards `--force`, a declared `json` value
+  is advised towards `--json` whatever its ASCII case, and `--format text`
+  earns no advice. Vocabulary advice covers a command verb as the reference
   spells it, as well as any canonical verb the surface declares, so an alias
   such as `info` is advised even though a bridge only classifies canonical
   segments. A one-segment path names the executable rather than a verb, so its
@@ -3513,6 +3517,99 @@ Like `check_behaviour`, the rule consumes a compiled agent context, so it is a
 library API rather than part of `--check-agent-native`; see the
 [cargo-orthohelp API guide](cargo-orthohelp-api-guide.md#structured-output-rule)
 for a runnable example that calls both checkers.
+
+## Lint off-policy verbs and flags
+
+The vocabulary rules are exported as
+`cargo_orthohelp::policy::rules::vocabulary::check_vocabulary(context, mode)`.
+They read the command surface recorded in agent context and report the spellings
+[agent-native-cli-design.md](agent-native-cli-design.md) §5 disallows, naming
+the canonical replacement in the message and in the machine-readable
+`replacement` field.
+
+- `agent-native.vocabulary.noncanonical-verb` (`noncanonical_verb`) fires for a
+  _leaf_ command with at least two path segments whose final segment is `info`
+  or `ls`, and names `get` or `list`. The first segment is the binary name, so
+  a program called `info` is not a verb; a group such as `system info status`
+  uses `info` as a noun, so only a leaf counts.
+- `agent-native.vocabulary.noncanonical-flag` (`noncanonical_flag`) fires once
+  per offending input. `--skip-confirmations` names `--force`. `--format` and
+  `--output` are value-sensitive and are reported only when the input declares
+  the value `json`, naming `--json`. A bare `--format` or `--output` is a
+  legitimate domain option — `--output` is conventionally a destination path —
+  so other values, including `text`, are left to the project. Nothing recommends
+  `--plain` for `--format text`.
+
+The `--format` and `--output` rules see declared values only. OrthoConfig
+records them when the field carries the value-type override:
+
+<!-- tested-example: guide-check-vocabulary-derive -->
+```text
+#[derive(clap::Args, ortho_config::OrthoConfig /* , … */)]
+struct ExportArgs {
+    /// Output encoding.
+    #[ortho_config(value(type = "enum(Json, Yaml)"))]
+    format: Format,
+}
+```
+
+A clap `ValueEnum` without that override reaches agent context as a custom type
+with no declared values, so the rule stays silent rather than guessing. The
+same limit applies to clap subcommand and flag aliases, short-only flags, and
+hidden fields: agent context does not carry them. Recording clap's own possible
+values is a follow-up roadmap item.
+
+Exceptions are matched exactly. Copy the command's `path` from
+`agent-context.json` — its segments joined by single spaces, starting with the
+binary name — into the exception's `command_path`:
+
+<!-- tested-example: guide-check-vocabulary-exception -->
+```toml
+[package.metadata.ortho_config.policy]
+mode = "deny"
+
+[[package.metadata.ortho_config.policy.exceptions]]
+kind = "verb"
+name = "info"
+command_path = "my-cli system info"
+reason = "`info` is this product's noun for a diagnostic report."
+```
+
+A `command_path` that merely prefixes a command does not match, and an
+exception whose `kind` is neither `verb` nor `flag` covers nothing, so a
+misspelt scope or kind suppresses no finding. The rules read
+`policy.exceptions` from the agent context itself, so what they suppress is
+exactly what the context advertises.
+
+The program below reads the generated context and reports every finding:
+
+<!-- tested-example: guide-check-vocabulary -->
+```rust
+use cargo_orthohelp::policy::PolicyMode;
+use cargo_orthohelp::policy::rules::vocabulary::check_vocabulary;
+use ortho_config::{AgentContext, serde_json};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let json = std::fs::read_to_string("agent-context.json")?;
+    let agent_context: AgentContext = serde_json::from_str(&json)?;
+
+    let report = check_vocabulary(&agent_context, PolicyMode::Warn);
+    for finding in &report.results {
+        println!(
+            "{} {:?} {}",
+            finding.code,
+            finding.replacement,
+            finding.message
+        );
+    }
+    Ok(())
+}
+```
+
+Like the behaviour and output rules, this is a library API rather than part of
+`--check-agent-native`, which evaluates configuration only and builds no bridge.
+`cargo orthohelp check` (roadmap 7.2.8) composes the three groups into one
+report and records which groups it evaluated.
 
 ## Rely on process exit status
 

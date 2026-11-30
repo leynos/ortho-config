@@ -4,7 +4,7 @@
 //! and deliberately silent in the way the design leaves to the project:
 //!
 //! - the leaf commands are named `info` and `ls`;
-//! - `export` declares `--format` with the capitalised `enum(Json, Yaml)`
+//! - `export` declares `--format` with the capitalized `enum(Json, Yaml)`
 //!   override, which exercises the case-insensitive value comparison through
 //!   the real derive rather than a hand-built context;
 //! - `export` declares `--skip-confirmations`;

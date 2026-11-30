@@ -41,17 +41,17 @@ Keep `results` and `summary` synchronized. `with_results` calls
 mutate them independently. Construct a replacement report with `with_results`
 after changing results rather than editing counters by hand.
 
-Build each `PolicyResult` with `PolicyResult::new(rule_id, code, severity,
-message)`. The struct is `#[non_exhaustive]`, so a struct literal does not
-compile outside `cargo_orthohelp`; the constructors are the supported surface
-and leave the type free to gain fields without a breaking release. `new` leaves
-`location` and `replacement` absent.
+Build each `PolicyResult` with
+`PolicyResult::new(rule_id, code, severity, message)`. The struct is
+`#[non_exhaustive]`, so a struct literal does not compile outside
+`cargo_orthohelp`; the constructors are the supported surface and leave the
+type free to gain fields without a breaking release. `new` leaves `location` and
+`replacement` absent.
 
 Attach a source location with `.with_location(SourceLocation { .. })`. For a
-file without a precise range, use
-`SourceLocation { file, range: None }`; otherwise, populate the nested
-`SourceLocation`, `SourceRange`, and `SourcePosition` literals. Both `line` and
-`column` are one-based.
+file without a precise range, use `SourceLocation { file, range: None }`;
+otherwise, populate the nested `SourceLocation`, `SourceRange`, and
+`SourcePosition` literals. Both `line` and `column` are one-based.
 
 Attach the canonical spelling a rule recommends with
 `.with_replacement("--json")`. The field is canonical *usage*: its first

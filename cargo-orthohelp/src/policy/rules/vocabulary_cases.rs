@@ -17,7 +17,7 @@ pub(super) enum Situation {
     VerbLs,
     /// A `--format` declaring `json` beside a domain value.
     FormatJson,
-    /// A `--format` declaring the capitalised `Json`.
+    /// A `--format` declaring the capitalized `Json`.
     FormatJsonTitle,
     /// A `--format` declaring the upper-case `JSON`.
     FormatJsonUpper,

@@ -14,7 +14,7 @@
 //! bridge user.
 //!
 //! The fixture declares the off-policy spellings deliberately, including the
-//! capitalised `enum(Json, Yaml)` override, so the case-insensitive value
+//! capitalized `enum(Json, Yaml)` override, so the case-insensitive value
 //! comparison is proved through the derive rather than in a hand-built fixture.
 
 mod fixtures;
@@ -161,7 +161,7 @@ fn assert_text_values_are_left_alone(context: &AgentContext) -> Result<(), TestE
             .enum_values
             .iter()
             .any(|value| value.eq_ignore_ascii_case("json")),
-        "the fixture must declare the capitalised `Json` value, got {:?}",
+        "the fixture must declare the capitalized `Json` value, got {:?}",
         format.enum_values
     );
     let report = check_vocabulary(context, PolicyMode::Deny);
