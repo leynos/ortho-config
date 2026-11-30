@@ -78,18 +78,24 @@ def _helper_tree() -> ast.Module:
     return ast.parse(HELPER_PATH.read_text(encoding="utf-8"))
 
 
+def _is_named_target(target: ast.expr, name: str) -> bool:
+    """Return whether *target* binds the module-level *name*."""
+    return isinstance(target, ast.Name) and target.id == name
+
+
+def _assigns_name(node: ast.Assign | ast.AnnAssign, name: str) -> bool:
+    """Return whether *node* assigns the module-level *name*."""
+    targets = node.targets if isinstance(node, ast.Assign) else (node.target,)
+    return any(_is_named_target(target, name) for target in targets)
+
+
 def _assigned_value(tree: ast.Module, name: str) -> ast.expr | None:
     """Return the value assigned to the module-level *name*, if any."""
     for node in tree.body:
-        if isinstance(node, ast.Assign) and any(
-            isinstance(target, ast.Name) and target.id == name
-            for target in node.targets
+        if isinstance(node, ast.Assign | ast.AnnAssign) and _assigns_name(
+            node, name
         ):
             return node.value
-        if isinstance(node, ast.AnnAssign):
-            target = node.target
-            if isinstance(target, ast.Name) and target.id == name:
-                return node.value
     return None
 
 
