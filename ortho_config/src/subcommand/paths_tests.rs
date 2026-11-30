@@ -1,48 +1,29 @@
-//! Unit tests for injected subcommand configuration path resolution.
+//! Unit tests for injected subcommand configuration path resolution on Unix.
 //!
-//! Covers end-to-end candidate ordering and the injected home/platform
-//! fallbacks. Cases that assert XDG base resolution and first-existing selection
-//! in isolation live in the sibling `xdg_tests` module.
+//! Covers the end-to-end candidate ordering and the injected home fallback.
+//! Non-Unix home and platform-fallback cases live in the sibling
+//! `paths_platform_tests` module; XDG base resolution and first-existing
+//! selection in isolation live in the sibling `xdg_tests` module.
 
-#[cfg(any(unix, target_os = "redox"))]
 use super::*;
-#[cfg(any(unix, target_os = "redox"))]
 use crate::{EnvSource, MapEnv};
-#[cfg(any(unix, target_os = "redox"))]
 use anyhow::{Context, Result, ensure};
-#[cfg(any(unix, target_os = "redox"))]
 use std::ffi::OsString;
-#[cfg(any(unix, target_os = "redox"))]
 use std::fs;
-#[cfg(any(unix, target_os = "redox"))]
 use std::path::PathBuf;
-#[cfg(any(unix, target_os = "redox"))]
 use tempfile::TempDir;
-
-#[cfg(not(any(unix, target_os = "redox")))]
-use super::*;
-#[cfg(not(any(unix, target_os = "redox")))]
-use crate::{EnvSource, MapEnv};
-#[cfg(not(any(unix, target_os = "redox")))]
-use anyhow::{Result, ensure};
-#[cfg(not(any(unix, target_os = "redox")))]
-use std::ffi::OsString;
-#[cfg(not(any(unix, target_os = "redox")))]
-use std::path::PathBuf;
 
 /// A named source that also supplies an injected home fallback.
 ///
 /// The fallback is what the XDG resolution would otherwise take from the host
 /// user database, so tests using this type never depend on the machine they
 /// run on.
-#[cfg(any(unix, target_os = "redox"))]
 #[derive(Debug)]
 struct FallbackEnv {
     vars: MapEnv,
     home: PathBuf,
 }
 
-#[cfg(any(unix, target_os = "redox"))]
 impl EnvSource for FallbackEnv {
     /// Resolve `key` from the captured map.
     fn get(&self, key: &str) -> Option<OsString> {
@@ -55,75 +36,7 @@ impl EnvSource for FallbackEnv {
     }
 }
 
-/// A named source that also supplies an injected platform configuration root.
-///
-/// Used by the non-Unix cases, where discovery consults
-/// `config_dir_fallback` after the named home variables.
-#[cfg(not(any(unix, target_os = "redox")))]
-#[derive(Debug)]
-struct PlatformFallbackEnv {
-    vars: MapEnv,
-    config_dir: Option<PathBuf>,
-}
-
-#[cfg(not(any(unix, target_os = "redox")))]
-impl EnvSource for PlatformFallbackEnv {
-    /// Resolve `key` from the captured map.
-    fn get(&self, key: &str) -> Option<OsString> {
-        self.vars.get(key)
-    }
-
-    /// Return the injected platform root, or `None` to model an unavailable one.
-    fn config_dir_fallback(&self) -> Option<PathBuf> {
-        self.config_dir.clone()
-    }
-}
-
-/// Expand one stem into the candidate list `push_stem_candidates` would build.
-#[cfg(not(any(unix, target_os = "redox")))]
-fn extension_paths(dir: &std::path::Path, stem: &str) -> Vec<PathBuf> {
-    EXT_GROUPS
-        .iter()
-        .flat_map(|group| *group)
-        .map(|extension| dir.join(format!("{stem}.{extension}")))
-        .collect()
-}
-
-/// An injected platform root follows home candidates and precedes the local base.
-#[cfg(not(any(unix, target_os = "redox")))]
-#[test]
-fn injected_platform_config_root_preserves_candidate_order() -> Result<()> {
-    let home = PathBuf::from("C:/injected/home");
-    let config_root = PathBuf::from("C:/injected/config");
-    let base = PathBuf::from("C:/injected/base");
-    let source = PlatformFallbackEnv {
-        vars: MapEnv::new().with_var("HOME", &home),
-        config_dir: Some(config_root.clone()),
-    };
-    let prefix = Prefix::new("app");
-    let paths = candidate_paths_at(&prefix, &base, &source)?;
-    let mut expected = extension_paths(&home, ".app");
-    expected.extend(extension_paths(&config_root.join("app"), "config"));
-    expected.extend(extension_paths(&base, ".app"));
-    ensure!(
-        paths == expected,
-        "platform candidate order differs: {paths:?}"
-    );
-    Ok(())
-}
-
-/// A closed map source never reads the host platform configuration directory.
-#[cfg(not(any(unix, target_os = "redox")))]
-#[test]
-fn map_env_omits_ambient_platform_config_root() {
-    let base = PathBuf::from("C:/injected/base");
-    let paths = candidate_paths_at(&Prefix::new("app"), &base, &MapEnv::new())
-        .expect("closed map candidates resolve");
-    assert_eq!(paths, extension_paths(&base, ".app"));
-}
-
 /// Home candidates lead, the XDG hit follows, and the local base comes last.
-#[cfg(any(unix, target_os = "redox"))]
 #[test]
 fn injected_candidates_preserve_home_xdg_and_base_order() -> Result<()> {
     let root = TempDir::new().context("create root")?;
@@ -183,27 +96,7 @@ fn injected_candidates_preserve_home_xdg_and_base_order() -> Result<()> {
     Ok(())
 }
 
-/// A relative platform configuration directory is refused.
-#[cfg(not(any(unix, target_os = "redox")))]
-#[test]
-fn relative_platform_config_root_yields_no_process_relative_candidate() -> Result<()> {
-    let base = PathBuf::from("C:/injected/base");
-    let source = PlatformFallbackEnv {
-        vars: MapEnv::new(),
-        config_dir: Some(PathBuf::from("relative-config")),
-    };
-
-    let paths = candidate_paths_at(&Prefix::new("app"), &base, &source)?;
-
-    ensure!(
-        paths.iter().all(|path| path.is_absolute()),
-        "a process-relative candidate leaked: {paths:?}"
-    );
-    Ok(())
-}
-
 /// A relative `XDG_CONFIG_HOME` is unusable, so the injected home supplies the base.
-#[cfg(any(unix, target_os = "redox"))]
 #[test]
 fn relative_xdg_home_uses_injected_fallback() -> Result<()> {
     let root = TempDir::new().context("create root")?;
@@ -223,7 +116,6 @@ fn relative_xdg_home_uses_injected_fallback() -> Result<()> {
 }
 
 /// With `XDG_CONFIG_HOME` unset or relative, `$HOME/.config` is used instead.
-#[cfg(any(unix, target_os = "redox"))]
 #[rstest::rstest]
 #[case::unset(None)]
 #[case::relative(Some("relative"))]
@@ -247,7 +139,6 @@ fn xdg_home_uses_injected_home_when_value_is_unusable(
 }
 
 /// Within one extension, the first base holding the file wins.
-#[cfg(any(unix, target_os = "redox"))]
 #[test]
 fn xdg_extension_search_uses_first_existing_path() -> Result<()> {
     let root = TempDir::new().context("create root")?;
@@ -277,9 +168,7 @@ fn xdg_extension_search_uses_first_existing_path() -> Result<()> {
     Ok(())
 }
 
-#[cfg(any(unix, target_os = "redox"))]
 const XDG_ORACLE_ARG: &str = "--ortho-config-xdg-oracle";
-#[cfg(any(unix, target_os = "redox"))]
 const XDG_ORACLE_RECORD: &str = "ortho-config-xdg3:";
 
 /// Child-process half of the `xdg` 3 parity check.
@@ -288,7 +177,6 @@ const XDG_ORACLE_RECORD: &str = "ortho-config-xdg3:";
 /// ([`injected_xdg_resolution_matches_xdg_3_child_oracle`]) re-runs this test
 /// binary with that argument and a scrubbed environment, then compares the
 /// records this emits against the injected resolution.
-#[cfg(any(unix, target_os = "redox"))]
 #[test]
 fn xdg_3_oracle_child() -> Result<()> {
     use std::io::Write;
@@ -311,7 +199,6 @@ fn xdg_3_oracle_child() -> Result<()> {
 }
 
 /// Injected resolution must agree with `xdg` 3 on the same environment.
-#[cfg(any(unix, target_os = "redox"))]
 #[test]
 fn injected_xdg_resolution_matches_xdg_3_child_oracle() -> Result<()> {
     use std::process::Command;

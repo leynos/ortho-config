@@ -91,12 +91,25 @@ pub trait EnvSource: fmt::Debug + Send + Sync {
         None
     }
 
-    /// Return the working directory that anchors implicit project discovery.
+    /// Return the working directory that anchors implicit project discovery
+    /// and environment-named paths.
     ///
     /// The name covers ambient process context, not just variables: the
     /// derived loaders search the working directory for project configuration
     /// files, so a test that wants a hermetic load must be able to name that
-    /// directory without changing the process's own.
+    /// directory without changing the process's own. A path the source names —
+    /// a config-path selector, `XDG_CONFIG_HOME`, or `HOME` — resolves against
+    /// the same directory when it is not already absolute.
+    ///
+    /// Only [`std::path::Path::is_absolute`] counts as complete. On Windows a
+    /// drive-less rooted path such as `\config.toml` is joined to this
+    /// directory and inherits its drive, UNC share, or verbatim prefix; a
+    /// drive-relative path such as `C:config.toml` is dropped, because Windows
+    /// would resolve it against that drive's current directory. Pin a fully
+    /// qualified directory such as `C:\workspace`, not `\workspace`, so a
+    /// drive-less path does not depend on the process's current drive. On
+    /// Unix-likes a rooted path is absolute, so only plain relative paths are
+    /// anchored.
     ///
     /// The default reads the process working directory, so existing sources
     /// and callers behave exactly as before. [`MapEnv::with_current_dir`] pins
@@ -283,9 +296,16 @@ impl MapEnv {
     /// Derived loaders search this directory for project configuration, so a
     /// test names a temporary directory here instead of changing the process's
     /// own. Without it the map keeps reporting the process working directory,
-    /// which preserves the behaviour of callers that never set one. Pin an
-    /// absolute path: a relative one is used as given and so resolves against
-    /// the process working directory when files are opened.
+    /// which preserves the behaviour of callers that never set one.
+    ///
+    /// Pin a fully qualified path. A relative one is used as given, so it
+    /// resolves against the process working directory when files are opened,
+    /// and a Windows drive-less rooted path such as `\workspace` inherits
+    /// whichever drive the process has current. That matters for both uses of
+    /// this directory: paths the environment names are anchored to it, and on
+    /// Windows they inherit its drive, UNC share, or verbatim prefix. Pin
+    /// `C:\workspace` rather than `\workspace` so the drive is the caller's
+    /// choice.
     ///
     /// # Examples
     ///

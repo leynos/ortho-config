@@ -543,6 +543,27 @@ event with `state = "cwd_unavailable"`. Configuring one or more explicit
 project roots suppresses the resolver entirely, since a caller who names roots
 has taken responsibility for them.
 
+A path the source names resolves against that same working directory unless it
+is already complete. Completeness is `Path::is_absolute()` and nothing weaker,
+which on Windows admits only a prefix followed by a root. The two shapes
+between absolute and relative therefore follow the resolver's relative rule
+rather than escaping to process state
+([ADR-0029](adrs/adr-0029-windows-path-shapes-in-injected-working-directories.md)):
+
+- In derived discovery a drive-less rooted path (`\config.toml`) is joined to
+  the source's working directory, and the join keeps that directory's prefix —
+  drive, UNC share, or verbatim prefix — so the candidate names the injected
+  drive. A drive-relative path (`C:config.toml`) is dropped, because Windows
+  would resolve it against that drive's own current directory, and the selector
+  telemetry reports the existing `dropped` state.
+- In subcommand path discovery both shapes count as unusable, like a plain
+  relative value, and the `HOME` → `USERPROFILE` → `home_fallback()` ladder
+  moves on. That resolver has no working directory to anchor against, so
+  refusing is its only consistent rule.
+
+On Unix-likes a rooted path is absolute, so neither shape arises and only plain
+relative paths are anchored.
+
 ### Discovery telemetry and metrics
 
 Configuration discovery emits structured `tracing` events drawn from a closed

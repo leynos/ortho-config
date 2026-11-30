@@ -13,7 +13,7 @@
 use ortho_config::MapEnv;
 use proptest::collection::vec;
 use proptest::prelude::*;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[path = "support/discovery_builder.rs"]
 mod discovery_builder;
@@ -22,8 +22,8 @@ mod expect;
 
 use discovery_builder::{PROJECT_ROOT, SELECTOR, discovery_with};
 use expect::{
-    DOTFILE, assert_contains_run, assert_precedes, base_group, default_xdg_group, home_group,
-    project_group, sequence,
+    DOTFILE, anchored, assert_contains_run, assert_precedes, base_group, default_xdg_group,
+    home_group, project_group, sequence,
 };
 
 /// Every variable discovery consults. A generated key must avoid all of them,
@@ -197,7 +197,7 @@ fn the_expectation_helpers_describe_the_documented_ladder() {
     assert_contains_run(&candidates, &home_group("/home/injected"));
     assert_precedes(
         &candidates,
-        Path::new("/etc/selected.toml"),
+        &anchored("/etc/selected.toml"),
         &PathBuf::from(PROJECT_ROOT).join(DOTFILE),
     );
 }

@@ -15,6 +15,7 @@ section 3.
 | ------------ | ------------------------- | ------------------------------------------------------------------------ |
 | **Required** | Dependency versions       | Update every OrthoConfig crate requirement to v0.12.0 together.          |
 | **Required** | Nested environment keys   | Read section 3 if one key is both a scalar and an object.                |
+| **Check**    | Windows injected paths    | Read section 4 if an injected source names, or pins, a Windows path.     |
 | **Optional** | `Fluent` isolation marks  | Call `with_use_isolating(false)` in terminals that must not show them.   |
 | **Optional** | Prebuilt consumer bundles | Passing an explicit `true` or `false` now overrides the bundle's choice. |
 
@@ -93,3 +94,102 @@ variable, or rename one side so the parent and the leaf no longer overlap.
 See "Merge nested environment variables" in the
 [user's guide](users-guide.md#merge-nested-environment-variables) for the merge
 rules, the diagnostic, and a worked example.
+
+## 4. Review Windows path shapes on an injected working directory
+
+An injected `EnvSource` can pin a working directory, and a path the environment
+names — a config-path selector, `XDG_CONFIG_HOME`, `HOME`, `USERPROFILE`,
+`APPDATA`, or `LOCALAPPDATA` — resolves against it unless the path is already
+complete. v0.12.0 defines _complete_ as `Path::is_absolute()` and nothing
+weaker, which changes two Windows shapes. Unix-likes are unaffected: `/x` is
+absolute there.
+
+### Drive-less rooted paths
+
+A value such as `\config.toml` or `/users/x` has a root but no drive. It names
+a location on whichever drive the process has current, not on the injected
+directory's drive.
+
+Before: derived discovery kept the value as written, so the candidate landed on
+the process's drive.
+
+After: it is joined to the injected directory, and the join keeps that
+directory's drive, UNC share, or verbatim prefix. Pin a fully qualified
+directory, so the drive is the caller's choice rather than the runner's:
+
+```rust
+use ortho_config::MapEnv;
+
+let env = MapEnv::new()
+    .with_current_dir(r"C:\workspace")
+    .with_var("DEMO_CONFIG", r"\config.toml");
+```
+
+A selector of `\config.toml` now resolves to `C:\config.toml`. On a UNC
+(`\\server\share\workspace`) or verbatim (`\\?\C:\workspace`) directory it
+resolves under that same prefix.
+
+### Drive-relative paths
+
+A value such as `C:config.toml` has a drive but no root. Windows resolves it
+against that drive's own current directory, which is process state no injected
+value can name, and `Path::join` replaces the base with it rather than
+anchoring it.
+
+Before: derived discovery passed it to `Path::join`, which discarded the
+injected directory.
+
+After: it is dropped. A selector naming one is reported through the existing
+`discovery.selector` event with `state = "dropped"`, and a home or base
+directory naming one contributes no candidate. There is no way to anchor it
+against the injected directory, so the only alternatives to dropping it are
+reading process state or failing the load; neither is acceptable for a source
+whose purpose is to close the load.
+
+Derived discovery does not retry its home choice: a drive-relative `HOME`
+leaves the home rung empty even when a fully qualified `USERPROFILE` is also
+set. That matches the rule it already applied to a relative `HOME`, which was
+resolved before anchoring and not revisited. Subcommand path discovery does
+retry, because it tests each named value for usability before choosing.
+
+### Subcommand path discovery
+
+Subcommand path discovery has no working directory to anchor against, so it
+requires `Path::is_absolute()` for a named `HOME` or `USERPROFILE` and for a
+source's home or platform fallback. Both shapes are now unusable, exactly as a
+plain relative value already was, and the ladder moves on to its next rung:
+
+- `HOME` → `USERPROFILE` → `home_fallback()` keeps its order, and the first
+  complete value wins. An incomplete `HOME` no longer blocks a complete
+  `USERPROFILE`.
+- `config_dir_fallback()` is still evaluated independently.
+
+This applies only to the named and fallback values. On Unix-likes nothing
+changes.
+
+### What is not changed
+
+- `ConfigPathSelector` values keep their meaning: the selector is resolved by
+  the caller's chosen policy, and a path it supplies is anchored like any other
+  named path.
+- Explicit and required explicit paths keep their spelling. They are supplied
+  by the caller, who decides what they mean.
+- Project roots are not reinterpreted.
+- `XDG_CONFIG_DIRS` default selection is unchanged.
+- On the process source, `current_dir()` is the process's own directory, so a
+  drive-less rooted value resolves to the same location as before.
+
+### Testing the change
+
+A test that injects a working directory on Windows should pin a fully qualified
+path. The shared injected-discovery fixture reports `C:\workspace` there; a bare
+`\workspace` would leave the drive to the runner. A drive-less rooted
+expectation is the fixture value joined to that directory, which is what
+`ortho_config/tests/support/discovery_expect.rs::anchored` states.
+
+See
+[ADR-0029](adrs/adr-0029-windows-path-shapes-in-injected-working-directories.md)
+for the decision and its rejected alternatives, and "Use one environment and
+inject the working directory" in the
+[user's guide](users-guide.md#use-one-environment-and-inject-the-working-directory)
+for the interface.

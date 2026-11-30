@@ -1692,6 +1692,24 @@ process working directory, so a hermetic test sets one explicitly, along with
 `XDG_CONFIG_HOME`, `XDG_CONFIG_DIRS` and `HOME` when it must exclude host
 configuration directories.
 
+Every path the environment names resolves against that directory unless it is
+already absolute. On Windows, two shapes are neither absolute nor plainly
+relative, and neither consults the process:
+
+- A drive-less rooted path such as `\config.toml` or `/users/x` takes the
+  injected directory's drive, UNC share, or verbatim prefix. Pin a fully
+  qualified directory — `C:\workspace`, not `\workspace` — so the drive is the
+  test's own choice.
+- A drive-relative path such as `C:config.toml` is ignored, because Windows
+  would resolve it against that drive's current directory, which is process
+  state the injected directory cannot name. A config-path selector naming one
+  is reported as dropped.
+
+Subcommand path discovery has no working directory to anchor against, so it
+treats both shapes as unusable and moves on to the next location in its home
+ladder. On Unix-likes `/x` is absolute, so neither shape arises. See
+[ADR-0029](adrs/adr-0029-windows-path-shapes-in-injected-working-directories.md).
+
 ### Compose layers without deserializing
 
 When layer composition is needed without deserializing a configuration,

@@ -2866,6 +2866,48 @@ resolves against that same directory rather than the process's, and is dropped
 when the source cannot report one. In subcommand path discovery a relative
 `HOME` counts as unset, as the XDG variables there already do.
 
+### Windows path shapes in an injected working directory
+
+Windows has two path shapes between fully qualified and plainly relative, and
+both would otherwise reach process state. A *drive-less rooted* path such as
+`\config.toml` or `/users/x` has a root but no prefix: it names a location on
+whichever drive is current, which is the process's. A *drive-relative* path
+such as `C:config.toml` has a prefix but no root: Windows resolves it against
+that drive's own current directory, which no injected value names. Only
+`Path::is_absolute()` means complete on Windows.
+
+The two resolvers apply the same completeness rule with their own relative
+behaviour:
+
+- Derived discovery joins a drive-less rooted path to the source's working
+  directory, and `Path::join` keeps the base's prefix — drive, UNC share, or
+  verbatim prefix — so the result names the injected drive. A drive-relative
+  path is dropped, and the selector telemetry reports `dropped`.
+- Subcommand path discovery requires `Path::is_absolute()` for a named home and
+  for a source fallback, so both shapes are unusable and the ladder falls
+  through to its next rung. That resolver has no working directory to anchor
+  against.
+
+The policy is recorded in
+[ADR-0029](adrs/adr-0029-windows-path-shapes-in-injected-working-directories.md).
+Its consequences for tests:
+
+- **Pin a fully qualified working directory on Windows.** The shared injected
+  discovery fixture reports `C:\workspace` there and `/workspace` elsewhere
+  (`WORKING_DIR` in `support/discovery_builder.rs`). A bare `/workspace` would
+  leave a drive-less rooted expectation's drive to the runner.
+- **Route a drive-less rooted expectation through `expect::anchored`.** It joins
+  the fixture value to `WORKING_DIR`, which is the same rule discovery applies,
+  so one helper states the expectation for both platforms.
+- **State a Windows-only case as a literal.** The matrix in
+  `ortho_config/tests/injected_windows_paths.rs` repeats its expected candidate
+  groups rather than sharing the Unix helpers, so the Windows rule has an
+  independent witness. That file is `#![cfg(windows)]`, so the Linux host
+  compiles it only under the cross-target check; state expectations exactly,
+  and rely on the Windows CI leg for execution.
+- **Do not expect a drive-relative path to be anchored.** There is nothing in
+  the injected directory to anchor it to; the test asserts absence.
+
 The common behavioural-step helper module owns `set_scalar_once`,
 `set_nonblank_scalar_once`, and the `SlotTakeOrExt` extension trait's
 `take_or`. The first two centralize the repeated "guard, validate, and populate
