@@ -46,6 +46,13 @@ Out of scope (deliberate exclusions):
 - [x] Milestone 3: users-guide example registered for exact-stdout testing,
       design and developer-guide notes.
 - [ ] Milestone 4: full gate set, CodeRabbit rounds, PR to merge.
+  - [x] All local gates green on `186814fe`.
+  - [x] Local `coderabbit review --agent --base main`: 0 findings, twice.
+  - [x] Original-issue assessment: verdict `clear` on `186814fe`.
+  - [ ] Hosted CI: Linux build-test, CodeScene, and Gecko green; both Clippy
+        legs, three packaging dry runs, Windows build-test and MSRV still
+        queued on GitHub-hosted capacity.
+  - [ ] Mark ready and merge once every check reports.
 
 ## Surprises & Discoveries
 
@@ -60,6 +67,14 @@ Out of scope (deliberate exclusions):
 - Whitaker's `module-max-lines` counts the module root, so the parsing helpers
   had to move from `csv_env/mod.rs` into `csv_env/parse.rs`, and the public
   builder into `csv_env/value_parser.rs`.
+- CodeRabbit's assessment found that trimming components during registry
+  lookup let an emitted `database. enabled` invoke a parser registered for
+  `database.enabled`. Figment trims the whole key but preserves whitespace
+  inside a component, so registration trims and lookup must not. The regression
+  test is non-vacuous: reinstating the trim makes it fail.
+- CodeScene's String Heavy Function Arguments rule is a module percentage. It
+  flagged `parse.rs` at 53.8% against a 39% threshold; two newtypes (`RawValue`,
+  `ConfigKey`) restored 10.00 without splitting functions.
 
 ## Decision Log
 
