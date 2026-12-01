@@ -7,11 +7,11 @@
 //! which fails if the trait loses object safety.
 
 use ortho_config::localizer::{
-    ConfigLocaleResolver as ConfigViaModule, FixedLocaleResolver as FixedViaModule,
-    LocaleResolver as ResolverViaModule,
+    ConfigLocaleResolver as ConfigViaModule, EnvLocaleResolver as EnvViaModule,
+    FixedLocaleResolver as FixedViaModule, LocaleResolver as ResolverViaModule,
 };
 use ortho_config::{
-    ConfigLocaleResolver, FixedLocaleResolver, LocaleResolver, langid,
+    ConfigLocaleResolver, EnvLocaleResolver, FixedLocaleResolver, LocaleResolver, langid,
 };
 use std::sync::Arc;
 
@@ -38,4 +38,9 @@ fn main() {
     // A module-path trait object is the same trait the root exposes.
     let primary: Arc<dyn ResolverViaModule> = Arc::new(FixedViaModule::new(langid!("en-GB")));
     let _ = ConfigLocaleResolver::new(primary, None);
+
+    // The environment resolver is one type at both paths, and object-safe.
+    let environment: EnvLocaleResolver = EnvViaModule::from_process_env();
+    let environment: Arc<dyn ResolverViaModule> = Arc::new(environment);
+    let _ = environment.boot_locale();
 }

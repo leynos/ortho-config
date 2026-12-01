@@ -6,9 +6,11 @@
 //! set: one warning for an unparsable override, nothing for a valid or blank
 //! one, and no capture that echoes the offered text.
 
-use super::capture::{assert_no_input_leaked, capture_during};
+use super::capture::{Captured, EventLabel, assert_no_input_leaked, capture_during};
 use googletest::prelude::{assert_that, eq};
-use ortho_config::{ConfigLocaleResolver, FixedLocaleResolver, LocaleResolver, langid};
+use ortho_config::{
+    ConfigLocaleResolver, EnvLocaleResolver, FixedLocaleResolver, LocaleResolver, MapEnv, langid,
+};
 use pretty_assertions::assert_eq;
 use std::sync::Arc;
 use tracing::Level;
@@ -131,5 +133,147 @@ fn a_configured_resolver_warns_once_and_keeps_the_configured_locale() {
         "the warning must be the documented rejected-override event"
     );
     assert_closed_field_vocabulary(&events);
+    assert_no_input_leaked(&captured, SENTINEL);
+}
+
+/// Variables an event may name, including the no-variable fallback label.
+const EVENT_VARIABLES: &[&str] = &["LC_ALL", "LC_MESSAGES", "LANG", "none"];
+
+/// Detail labels an event may carry as a form or a reason.
+const EVENT_DETAILS: &[&str] = &["tag", "portable", "fallback", "non_unicode", "unrecognized"];
+
+/// Build an environment resolver over the given named values.
+fn environment_resolver(variables: &[(&str, &str)]) -> EnvLocaleResolver {
+    let mut env = MapEnv::new();
+    for (name, value) in variables {
+        env.insert(*name, value);
+    }
+    EnvLocaleResolver::new(Arc::new(env))
+}
+
+/// Assert the capture holds exactly the expected event sequence and no spans.
+fn assert_events(captured: &Captured, expected: &[EventLabel]) {
+    let actual = captured.labels();
+    assert_eq!(
+        actual,
+        expected.to_vec(),
+        "the event sequence must match the contract"
+    );
+    for label in &actual {
+        assert!(
+            EVENT_VARIABLES.contains(&label.variable.as_str()),
+            "the event named a variable outside the closed vocabulary: {:?}",
+            label.variable
+        );
+        assert!(
+            EVENT_DETAILS.contains(&label.detail.as_str()),
+            "the event carried a detail outside the closed vocabulary: {:?}",
+            label.detail
+        );
+    }
+    assert!(
+        captured.spans().is_empty(),
+        "resolvers must not open spans, which would record arguments"
+    );
+}
+
+/// The boot event names the deciding variable and the form it took.
+#[test]
+fn the_boot_event_names_the_deciding_variable_and_form() {
+    let (locale, captured) =
+        capture_during(|| environment_resolver(&[("LANG", "ja_JP.UTF-8")]).boot_locale());
+
+    assert_eq!(locale, langid!("ja-JP"), "the tag must be normalized");
+    assert_events(&captured, &[EventLabel::boot("LANG", "tag")]);
+}
+
+/// A portable variable decides, and the event says which form it held.
+#[test]
+fn a_portable_variable_decides_and_is_reported_as_portable() {
+    let (locale, captured) = capture_during(|| {
+        environment_resolver(&[("LC_ALL", "C.UTF-8"), ("LANG", "ja_JP.UTF-8")]).boot_locale()
+    });
+
+    assert_eq!(
+        locale,
+        langid!("en-US"),
+        "the portable name must shadow every later variable"
+    );
+    assert_events(&captured, &[EventLabel::boot("LC_ALL", "portable")]);
+}
+
+/// An empty or blank variable asked for nothing, so it is not reported.
+#[test]
+fn an_empty_or_blank_variable_is_not_reported() {
+    let (locale, captured) = capture_during(|| {
+        environment_resolver(&[("LC_ALL", ""), ("LC_MESSAGES", "   "), ("LANG", "ja")])
+            .boot_locale()
+    });
+
+    assert_eq!(locale, langid!("ja"), "LANG must still decide");
+    assert_events(&captured, &[EventLabel::boot("LANG", "tag")]);
+}
+
+/// The fallback event names no variable and reports the fallback form.
+#[test]
+fn the_fallback_event_names_no_variable() {
+    let (locale, captured) = capture_during(|| environment_resolver(&[]).boot_locale());
+
+    assert_eq!(locale, langid!("en-US"), "the fallback locale is English");
+    assert_events(&captured, &[EventLabel::boot("none", "fallback")]);
+}
+
+/// An unrecognized variable is reported, then the next variable decides.
+#[test]
+fn an_unrecognized_variable_is_reported_then_the_next_decides() {
+    let (locale, captured) = capture_during(|| {
+        environment_resolver(&[("LC_ALL", "12345"), ("LANG", "ja-JP")]).boot_locale()
+    });
+
+    assert_eq!(locale, langid!("ja-JP"), "LANG must decide after LC_ALL");
+    assert_events(
+        &captured,
+        &[
+            EventLabel::ignored("LC_ALL", "unrecognized"),
+            EventLabel::boot("LANG", "tag"),
+        ],
+    );
+}
+
+/// A non-Unicode value is reported as such, never decoded lossily.
+#[cfg(any(unix, windows))]
+#[test]
+fn a_non_unicode_variable_is_reported_as_non_unicode() {
+    let (locale, captured) = capture_during(|| {
+        let mut env = MapEnv::new().with_var("LANG", "ja-JP");
+        env.insert("LC_MESSAGES", super::non_unicode_value());
+        EnvLocaleResolver::new(Arc::new(env)).boot_locale()
+    });
+
+    assert_eq!(locale, langid!("ja-JP"), "LANG must decide");
+    assert_events(
+        &captured,
+        &[
+            EventLabel::ignored("LC_MESSAGES", "non_unicode"),
+            EventLabel::boot("LANG", "tag"),
+        ],
+    );
+}
+
+/// A variable that names no locale never records the value it held.
+#[test]
+fn an_unrecognized_variable_never_records_its_value() {
+    let (locale, captured) = capture_during(|| {
+        environment_resolver(&[("LC_ALL", SENTINEL), ("LANG", "ja-JP")]).boot_locale()
+    });
+
+    assert_eq!(locale, langid!("ja-JP"), "the next variable must decide");
+    assert_events(
+        &captured,
+        &[
+            EventLabel::ignored("LC_ALL", "unrecognized"),
+            EventLabel::boot("LANG", "tag"),
+        ],
+    );
     assert_no_input_leaked(&captured, SENTINEL);
 }

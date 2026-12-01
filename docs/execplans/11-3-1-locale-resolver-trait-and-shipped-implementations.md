@@ -198,7 +198,10 @@ When a limit is reached, stop, record options in `Decision log`, and ask.
   integration tests, the trybuild pass fixture, three behavioural scenarios,
   and eight doctests pass; four negative controls each failed the named tests
   before being reverted (`Artefacts and notes`).
-- [ ] `EP-M2` `EnvLocaleResolver` and POSIX interpretation.
+- [x] (2026-12-01) `EP-M2` `EnvLocaleResolver` and POSIX interpretation
+  implemented and validated. Focused evidence: 26 library tests, 37 integration
+  tests, six behavioural scenarios, and 11 doctests pass; ten negative controls
+  each failed the named tests (`Artefacts and notes`).
 - [ ] `EP-M3` the example's end-to-end route.
 - [ ] `EP-M4` ADR, guides, changelog, roadmap, and closure.
 
@@ -251,6 +254,23 @@ When a limit is reached, stop, record options in `Decision log`, and ask.
   Evidence: ADR-0028 in #588, "Decision", steps 5 and 6.
 - Observation: the requested reference `docs/rtest-bdd-users-guide.md` does not
   exist. The file is `docs/rstest-bdd-users-guide.md`.
+- Observation (2026-12-01, `EP-M2`): the parser's four-character variant bug is
+  reachable through the environment path even with the `.` and `@` cut. The
+  enumeration's INV-clean check failed on `POSIX_1 aa`, which the parser reads
+  as language `posix` plus the variant `1 aa`, because a four-byte variant
+  beginning with a digit is never checked for the bytes after it. The plan's
+  named cases (`en-1.ab`, `en-@abc`, an escape sequence) each contain a byte
+  the cut removes or a subtag the parser rejects, so they do not by themselves
+  discriminate the byte check. Two named cases that do were added: `POSIX_1 aa`
+  and `en-1!ab`. Impact: D13's byte check now has named-case and enumeration
+  evidence, not enumeration evidence alone.
+- Observation (2026-12-01, `EP-M2`): `LanguageIdentifier::from_parts` is not
+  reachable from `ortho_config`, because `ortho_l10n` re-exports only
+  `LanguageIdentifier` and `langid!` and this plan may add no dependency. The
+  spelling property instead generates the canonical display text from the
+  generated subtags and compares it with the parsed value's display, so its
+  oracle still never parses text, which was the point of the `from_parts`
+  oracle.
 
 ## Decision log
 
@@ -467,6 +487,27 @@ default trait method and the configured resolver could not drift. What needed a
 correction: the initial test steps named their fixture parameter `context`
 while registering `locale_resolver_context`; rstest-bdd matches by name, so the
 scenarios failed until the fixture and parameter agreed.
+
+### `EP-M2` retrospective (2026-12-01)
+
+Delivered `EnvLocaleResolver` over an injected `EnvSource`, the POSIX
+interpreter, the live-read behaviour, closed-vocabulary telemetry, and both
+public export paths. The 37,449-string enumeration reproduced the planning
+run's counts exactly on its first green run, which is the strongest sign that
+the implemented rules match the model the review checked.
+
+The named cases were weaker than the plan assumed. Removing the byte check
+alone did not fail `en-1.ab`, `en-@abc`, or the escape sequence, because the
+`.` and `@` cut removes the first two and the parser rejects the third
+regardless. The enumeration caught the removal on `POSIX_1 aa`; two named cases
+that discriminate the byte check directly were added so the table, not just the
+enumeration, guards D13.
+
+The measured cost was infrastructure, not code: the worktree's `target/`
+directory was deleted by another process mid-milestone, so the library, test,
+and trybuild builds were repeated cold under a queue that reached 372 waiting
+compilations. The milestone's code needed two compile fixes: `EventLabel` needed
+`Clone`, and clippy required `const fn` on two test helpers.
 
 ## Context and orientation
 
@@ -1152,3 +1193,74 @@ configuration scenarios. The capture harness gained its own module (D20), so
 the test-file budget is 33 rather than 32. Focused evidence and the four
 negative-control transcripts are recorded under `Artefacts and notes`.
 Remaining work: `EP-M2` to `EP-M4`.
+
+2026-12-01, `EP-M2` complete: `EnvLocaleResolver`, the POSIX interpreter, the
+512-state precedence suite, both properties, the environment telemetry, the
+third trybuild type, and the environment scenarios landed. Two named cases were
+added to make the byte check's evidence direct (`Surprises & discoveries`).
+Remaining work: `EP-M3` and `EP-M4`.
+
+### `EP-M2` (2026-12-01)
+
+Green evidence, all against the unmodified implementation:
+
+- `cargo test -p ortho_config --lib localizer::locale_resolver`: 26 passed.
+  This includes the 37,449-string enumeration, which pins the planning run's
+  counts exactly: 2,740 accepted by the former example parser, 4,236 newly
+  accepted, and 3,078 portable.
+- `cargo test -p ortho_config --test locale_resolver`: 37 passed, including
+  all 512 precedence states with their lookup sequences, the live-source test,
+  the environment telemetry sequence, and the both-paths export test.
+- `cargo test -p ortho_config --test rstest_bdd locale`: 6 scenarios passed.
+- `cargo test -p ortho_config --doc locale_resolver`: 11 doctests passed.
+
+Negative controls, each applied once and reverted:
+
+1. Swap `LC_ALL` and `LC_MESSAGES`. Failed
+   `precedence::every_class_combination_resolves_by_posix_order`.
+2. Stop at an unrecognized value instead of consulting the next variable.
+   Failed the same precedence test.
+3. Treat `C` and `POSIX` as unset. Failed the same precedence test.
+4. Decode a non-Unicode value lossily. Failed the same precedence test,
+   because the lossy replacement follows the `.` and the prefix becomes a
+   usable tag.
+5. Read all three variables before deciding. Failed the same precedence test,
+   on the recorded lookup sequence.
+6. Change the fallback to `en-GB`. Failed the same precedence test.
+7. Cut only at `.`. Failed the `modifier` and `portable_posix_modifier` named
+   cases, the spelling property, and the enumeration.
+8. Compare the portable names before stripping the suffix. Failed four
+   portable named cases and the enumeration.
+9. Trim only before the cut. Failed the `space_before_codeset` named case and
+   the enumeration.
+10. Remove the byte check. Failed the `POSIX_1 aa` and `en-1!ab` named cases
+    and the enumeration, which reports `POSIX_1 aa` producing `posix-1 aa`.
+
+Logs: `/tmp/lib-tests-ortho_config-11-3-1-epm2.out`,
+`/tmp/locale-resolver-integration-epm2.out`, `/tmp/rstest-bdd-epm2.out`,
+`/tmp/doc-epm2.out`.
+
+Negative-control hygiene: the seeded faults made proptest persist one
+regression seed under `ortho_config/proptest-regressions/`. That seed records a
+case only a deliberately broken build failed, so it was deleted rather than
+committed; a committed seed is reserved for a real property failure.
+
+Gate evidence at the `EP-M2` tip (`22b6d2cc`, code unchanged by this
+documentation append):
+
+- `make check-fmt`, `make markdownlint`, and `make nixie` pass.
+- `make lint` passes: rustdoc, Clippy, Whitaker, and 100% docstring coverage.
+- `make test` passes end to end (warmup, workspace tests, and pytest: 128
+  passed, 5 skipped). Logs: `/tmp/lint-tip-epm2.out`,
+  `/tmp/test-gate-epm2-rerun.out`, `/tmp/markdownlint-tip.out`,
+  `/tmp/nixie-tip.out`.
+
+Two `cargo-orthohelp` suites failed on their first cold run, and both were
+infrastructure, not code. `compile_time` exceeded its 900-second child budget
+once under a 372-entry compiler queue and passed at 464 seconds when warmth
+returned. The golden agent-context suite exceeded its 480-second budget; run
+directly without that budget, the same bridge build completed in 519 seconds
+and produced correct output (`/tmp/orthohelp-bridge-proof.out`), and the suite
+then passed 41/41 in 207 seconds. Recovery followed the stale-marker
+instruction: the marker's pid was confirmed dead, the marker deleted, and the
+suite rerun.

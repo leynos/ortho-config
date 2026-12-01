@@ -65,6 +65,41 @@ impl CapturedSpan {
     }
 }
 
+/// One event reduced to the closed labels the language suites compare.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct EventLabel {
+    /// Level the event was emitted at.
+    pub(super) level: Level,
+    /// Value of the `event` field.
+    pub(super) event: String,
+    /// Value of the `variable` field, or empty when absent.
+    pub(super) variable: String,
+    /// Value of the `form` or `reason` field, or empty when absent.
+    pub(super) detail: String,
+}
+
+impl EventLabel {
+    /// Describe a boot-decision event, which is always emitted at debug.
+    pub(super) fn boot(variable: &str, form: &str) -> Self {
+        Self::debug("locale.boot_resolved", variable, form)
+    }
+
+    /// Describe an ignored-variable event, which is always emitted at debug.
+    pub(super) fn ignored(variable: &str, reason: &str) -> Self {
+        Self::debug("locale.variable_ignored", variable, reason)
+    }
+
+    /// Build a debug-level label from its three vocabulary members.
+    fn debug(event: &str, variable: &str, detail: &str) -> Self {
+        Self {
+            level: Level::DEBUG,
+            event: event.to_owned(),
+            variable: variable.to_owned(),
+            detail: detail.to_owned(),
+        }
+    }
+}
+
 /// Everything one capture run observed.
 #[derive(Default)]
 pub(super) struct Captured {
@@ -83,6 +118,27 @@ impl Captured {
     /// Return a copy of the spans seen so far.
     pub(super) fn spans(&self) -> Vec<CapturedSpan> {
         lock(&self.spans).clone()
+    }
+
+    /// Reduce the events to the labels the language suites compare.
+    pub(super) fn labels(&self) -> Vec<EventLabel> {
+        self.events()
+            .into_iter()
+            .map(|event| {
+                let form = event.field("form");
+                let detail = if form.is_empty() {
+                    event.field("reason").to_owned()
+                } else {
+                    form.to_owned()
+                };
+                EventLabel {
+                    level: event.level,
+                    event: event.field("event").to_owned(),
+                    variable: event.field("variable").to_owned(),
+                    detail,
+                }
+            })
+            .collect()
     }
 }
 

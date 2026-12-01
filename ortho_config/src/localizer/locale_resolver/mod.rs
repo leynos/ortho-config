@@ -5,10 +5,10 @@
 //! flag or configuration value can take effect. [`LocaleResolver`] names both
 //! moments, and the shipped implementations cover the common sources.
 //!
-//! Environment detection is opt-in; nothing in this crate constructs an
-//! environment-backed resolver on a caller's behalf. Applications that embed a
-//! long-running process with its own notion of the user's locale may implement
-//! the trait instead.
+//! Environment detection is opt-in and lives in [`EnvLocaleResolver`]; nothing
+//! in this crate constructs one on a caller's behalf. Applications that embed
+//! a long-running process with its own notion of the user's locale may
+//! implement the trait instead.
 //!
 //! # Examples
 //!
@@ -21,9 +21,12 @@
 //! ```
 
 mod configured;
+mod environment;
 mod fixed;
+mod posix;
 
 pub use configured::ConfigLocaleResolver;
+pub use environment::EnvLocaleResolver;
 pub use fixed::FixedLocaleResolver;
 
 use crate::LanguageIdentifier;
@@ -175,3 +178,7 @@ fn warn_override_rejected() {
 const fn is_tag_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_'
 }
+
+#[cfg(test)]
+#[path = "posix_tests.rs"]
+mod tests;

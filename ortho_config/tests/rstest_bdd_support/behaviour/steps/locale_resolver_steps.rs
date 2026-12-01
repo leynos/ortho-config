@@ -5,7 +5,10 @@
 //! isolated and the shared module stays within the repository's size limit.
 
 use anyhow::{Result, anyhow, ensure};
-use ortho_config::{ConfigLocaleResolver, FixedLocaleResolver, LanguageIdentifier, LocaleResolver};
+use ortho_config::{
+    ConfigLocaleResolver, EnvLocaleResolver, FixedLocaleResolver, LanguageIdentifier,
+    LocaleResolver, MapEnv,
+};
 use rstest::fixture;
 use rstest_bdd::Slot;
 use rstest_bdd_macros::{ScenarioState, given, then, when};
@@ -18,6 +21,8 @@ pub struct LocaleResolverContext {
     primary: Slot<LanguageIdentifier>,
     /// Locale the application read from merged configuration.
     configured: Slot<LanguageIdentifier>,
+    /// Locale variables arranged for an environment scenario, in given order.
+    variables: Slot<Vec<(String, String)>>,
     /// The last locale the scenario resolved.
     resolved: Slot<LanguageIdentifier>,
 }
@@ -100,5 +105,24 @@ fn resolved_locale(resolver_context: &LocaleResolverContext, locale: String) -> 
         resolved == expected,
         "expected the resolved locale to be {expected}, got {resolved}"
     );
+    Ok(())
+}
+
+#[given("the locale variable {name} is {value}")]
+fn locale_variable(resolver_context: &LocaleResolverContext, name: String, value: String) {
+    let mut variables = resolver_context.variables.get().unwrap_or_default();
+    variables.push((name, value));
+    resolver_context.variables.set(variables);
+}
+
+#[when("the boot locale is resolved from the environment")]
+fn resolve_from_environment(resolver_context: &LocaleResolverContext) -> Result<()> {
+    let variables = resolver_context.variables.get().unwrap_or_default();
+    let mut env = MapEnv::new();
+    for (name, value) in &variables {
+        env.insert(name.as_str(), value.as_str());
+    }
+    let resolved = EnvLocaleResolver::new(Arc::new(env)).boot_locale();
+    resolver_context.resolved.set(resolved);
     Ok(())
 }

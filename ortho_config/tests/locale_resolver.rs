@@ -7,15 +7,48 @@
 
 #[path = "locale_resolver_cases/capture.rs"]
 mod capture;
+#[path = "locale_resolver_cases/precedence.rs"]
+mod precedence;
 #[path = "locale_resolver_cases/telemetry.rs"]
 mod telemetry;
 
 use ortho_config::{
-    ConfigLocaleResolver, FixedLocaleResolver, LanguageIdentifier, LocaleResolver, langid,
+    ConfigLocaleResolver, EnvLocaleResolver, FixedLocaleResolver, LanguageIdentifier,
+    LocaleResolver, langid,
 };
 use pretty_assertions::assert_eq;
 use rstest::rstest;
+use std::ffi::OsString;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+/// A non-Unicode environment value for the skip-path cases.
+///
+/// Unix and Windows expose a documented way to build a native string that is
+/// not valid Unicode. Elsewhere an empty value takes the same skip path, so
+/// the precedence oracle still holds, though only the platform-gated tests
+/// assert the `non_unicode` reason.
+#[cfg(unix)]
+fn non_unicode_value() -> OsString {
+    use std::os::unix::ffi::OsStringExt as _;
+
+    // A valid POSIX prefix with an invalid trailing byte, so a lossy decode
+    // would turn it into a usable locale and hide the bug.
+    OsString::from_vec(vec![b'j', b'a', b'_', b'J', b'P', b'.', 0xFF])
+}
+
+/// Build the Windows non-Unicode value: an unpaired surrogate.
+#[cfg(windows)]
+fn non_unicode_value() -> OsString {
+    use std::os::windows::ffi::OsStringExt as _;
+
+    OsString::from_wide(&[0xD800])
+}
+
+/// Fall back to an empty value where no non-Unicode string can be built.
+#[cfg(not(any(unix, windows)))]
+fn non_unicode_value() -> OsString {
+    OsString::new()
+}
 
 /// One recorded call into a test resolver.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -233,5 +266,37 @@ fn shipped_resolvers_can_be_held_as_trait_objects() {
         shared.merged_locale(None),
         langid!("ja"),
         "the trait object must keep applying the configured locale"
+    );
+}
+
+/// Every resolver is reachable through the crate root and the public module.
+///
+/// Both paths must name one type, in both directions, and the module-path
+/// trait object must be the same trait the root exposes. Dropping a name from
+/// either re-export list makes this fail to compile.
+#[test]
+fn resolvers_are_exported_through_both_public_paths() {
+    use ortho_config::localizer::{
+        ConfigLocaleResolver as ConfigViaModule, EnvLocaleResolver as EnvViaModule,
+        FixedLocaleResolver as FixedViaModule, LocaleResolver as ResolverViaModule,
+    };
+
+    // Build through one path, use where the other path is expected.
+    let fixed: FixedLocaleResolver = FixedViaModule::new(langid!("en-GB"));
+    let fixed_via_module: FixedViaModule = fixed.clone();
+    let primary: Arc<dyn ResolverViaModule> = Arc::new(fixed_via_module);
+    let configured: ConfigLocaleResolver = ConfigViaModule::new(primary, Some(langid!("ja")));
+    let environment: EnvViaModule = EnvLocaleResolver::from_process_env();
+    let environment_via_root: EnvLocaleResolver = environment;
+
+    assert_eq!(
+        configured.boot_locale(),
+        langid!("en-GB"),
+        "a configured resolver built through the module path must boot normally"
+    );
+    assert_eq!(
+        environment_via_root.merged_locale(Some("fr-CA")),
+        langid!("fr-CA"),
+        "an environment resolver from the module path must share the root rules"
     );
 }
