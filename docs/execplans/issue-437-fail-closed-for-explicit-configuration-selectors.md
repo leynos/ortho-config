@@ -199,6 +199,9 @@ propagates to derived consumers without a macro change.
   `injected_env_source_properties`. The disabled-format regression passes under
   default features:
   `cargo test -p ortho_config --lib load_first_fails_when_selector_format_is_disabled`.
+- Round-10 repair gates, head `4c050d99`: `make check-fmt`, `make lint` (cargo
+  doc 1m02s, Clippy 42s, Whitaker 32s, interrogate 100% of 1055 items), and the
+  telemetry suite pass.
 - Round-9 repair gates, head `8704bc17`: `make check-fmt`, `make lint` (cargo
   doc 1m08s, Clippy 1m25s, Whitaker 54s, interrogate 100% of 1055 items),
   `make markdownlint` (including spelling), and `make nixie` pass. A
