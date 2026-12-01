@@ -238,6 +238,31 @@ fn selected_symlinks_outside_their_directory_are_followed() -> Result<()> {
             "expected the target's value through {}, got {value}",
             link.display()
         );
+
+        // Composition takes the same existence check, then reads the chain.
+        let outcome = crate::ConfigDiscovery::builder("demo")
+            .clear_project_roots()
+            .add_required_path(link)
+            .env_source(Arc::new(crate::MapEnv::new()))
+            .build()
+            .compose_layers();
+        anyhow::ensure!(
+            outcome.required_errors.is_empty() && outcome.value.len() == 1,
+            "composition should follow {} to one layer, got {} layer(s): {:?}",
+            link.display(),
+            outcome.value.len(),
+            outcome.required_errors
+        );
+        let layer = outcome
+            .value
+            .first()
+            .ok_or_else(|| anyhow!("expected a composed layer for {}", link.display()))?;
+        anyhow::ensure!(
+            layer.value().get("value") == Some(&serde_json::json!(1)),
+            "expected the target's value through composition of {}, got {}",
+            link.display(),
+            layer.value()
+        );
     }
     Ok(())
 }

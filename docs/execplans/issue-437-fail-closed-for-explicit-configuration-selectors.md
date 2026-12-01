@@ -199,6 +199,11 @@ propagates to derived consumers without a macro change.
   `injected_env_source_properties`. The disabled-format regression passes under
   default features:
   `cargo test -p ortho_config --lib load_first_fails_when_selector_format_is_disabled`.
+- Symlink coverage and complexity, head `667f36d7`: the symlink regression now
+  also composes the link through `ConfigDiscovery::compose_layers`, and
+  `file_exists_and_is_regular` is split into canonicalization, parent-open, and
+  entry-classification helpers after CodeScene flagged its cyclomatic
+  complexity. Local `cs delta` reports 10.00.
 - Symlink repair, head `9e108c7d`+merge: the cap-std metadata check is
   confined to the opened directory, so an outward-pointing symlink would be
   rejected. The loader now canonicalizes the selected path first, then checks

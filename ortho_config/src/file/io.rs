@@ -39,10 +39,55 @@ fn is_not_found(error: &OrthoError) -> bool {
     }
 }
 
+/// Canonicalise `path`, reporting an absent file as `Ok(None)`.
+fn canonical_config_path(path: &Path) -> OrthoResult<Option<std::path::PathBuf>> {
+    match canonicalise(path) {
+        Ok(canonical) => Ok(Some(canonical)),
+        Err(error) if is_not_found(error.as_ref()) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Open the parent directory of `operate_on`, reporting it as `report_as`.
+///
+/// An absent parent means the candidate is absent, which is `Ok(None)`.
+fn open_parent(
+    operate_on: &Path,
+    report_as: &Path,
+) -> OrthoResult<Option<(Dir, std::ffi::OsString)>> {
+    let (parent, name) = match parent_dir_and_name(operate_on) {
+        Ok(pair) => pair,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(file_error(report_as, error)),
+    };
+    match Dir::open_ambient_dir(parent, ambient_authority()) {
+        Ok(dir) => Ok(Some((dir, name.to_os_string()))),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(file_error(report_as, error)),
+    }
+}
+
+/// Classify a directory entry as a regular file, absence, or invalid input.
+fn regular_file_state(
+    dir: &Dir,
+    name: &std::ffi::OsStr,
+    report_as: &Path,
+) -> OrthoResult<Option<()>> {
+    match dir.metadata(name) {
+        Ok(metadata) if metadata.is_file() => Ok(Some(())),
+        Ok(_) => Err(invalid_input(
+            report_as,
+            "configuration path is not a regular file",
+        )),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(file_error(report_as, error)),
+    }
+}
+
 /// Distinguishes an absent candidate from a present regular file and rejects
 /// directories or other non-file entries as invalid input.
 ///
-/// The path is canonicalised first, so a symlink is resolved before the
+/// The path is canonicalized first, so a symlink is resolved before the
 /// capability handle is opened. `cap_std::fs::Dir` confines lookups to the
 /// directory it names: checking the link itself would reject a symlink that
 /// points outside its own directory — an absolute target, or one reached
@@ -54,33 +99,13 @@ fn is_not_found(error: &OrthoError) -> bool {
 /// check a different name — every invalid byte becomes U+FFFD — so a selection
 /// could be answered by a file the caller never named.
 pub(super) fn file_exists_and_is_regular(path: &Path) -> OrthoResult<Option<()>> {
-    let canonical = match canonicalise(path) {
-        Ok(canonical) => canonical,
-        Err(error) if is_not_found(error.as_ref()) => return Ok(None),
-        Err(error) => return Err(error),
+    let Some(canonical) = canonical_config_path(path)? else {
+        return Ok(None);
     };
-    let (parent, name) = match parent_dir_and_name(&canonical) {
-        Ok(pair) => pair,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(file_error(path, error)),
+    let Some((dir, name)) = open_parent(&canonical, path)? else {
+        return Ok(None);
     };
-    let dir = match Dir::open_ambient_dir(parent, ambient_authority()) {
-        Ok(dir) => dir,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(file_error(path, error)),
-    };
-    // `metadata`, not `symlink_metadata`: a candidate that is a symlink to a
-    // regular file has always counted as a file, and only the path
-    // representation is changing here.
-    match dir.metadata(name) {
-        Ok(metadata) if metadata.is_file() => Ok(Some(())),
-        Ok(_) => Err(invalid_input(
-            path,
-            "configuration path is not a regular file",
-        )),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(file_error(path, error)),
-    }
+    regular_file_state(&dir, &name, path)
 }
 
 /// Reads one selected file, retaining the original native path in any error.
