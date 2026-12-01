@@ -10,7 +10,7 @@ use crate::schema::CliMetadata;
 
 use super::escape::{
     escape_quoted_arg, escape_text, escape_unquoted_arg, format_flag_with_value, format_option,
-    value_type_placeholder,
+    has_kept_text, value_type_placeholder,
 };
 
 /// Generates the SYNOPSIS section content.
@@ -136,8 +136,12 @@ fn format_synopsis_flag(field: &LocalizedFieldMetadata, cli: &CliMetadata) -> St
         let value_name = cli
             .value_name
             .as_deref()
-            .filter(|name| !name.is_empty())
-            .or_else(|| placeholder.as_deref().filter(|name| !name.is_empty()))
+            .filter(|name| !name.is_empty() && has_kept_text(name))
+            .or_else(|| {
+                placeholder
+                    .as_deref()
+                    .filter(|name| !name.is_empty() && has_kept_text(name))
+            })
             .unwrap_or("VALUE");
         format_flag_with_value(None, None, value_name)
     } else {

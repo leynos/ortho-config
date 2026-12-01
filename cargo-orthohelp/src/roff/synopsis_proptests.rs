@@ -128,6 +128,33 @@ fn headings() -> LocalizedHeadings {
     }
 }
 
+#[test]
+fn a_control_only_placeholder_falls_back_to_the_value_type() {
+    let mut field = operand_field(
+        0,
+        Operand {
+            index: 1,
+            last: false,
+            var_arg: false,
+            variadic: false,
+            required: true,
+        },
+    );
+    if let Some(cli) = field.cli.as_mut() {
+        cli.value_name = Some(String::from("\u{7}"));
+    }
+
+    let output = synopsis_section(&headings(), "demo", None, &[field]);
+    assert!(
+        output.contains("STRING"),
+        "a control-only placeholder should fall back to the value type: {output}"
+    );
+    assert!(
+        !output.contains("\\fI\\fR"),
+        "the synopsis must not render an empty placeholder: {output}"
+    );
+}
+
 proptest! {
     #[test]
     fn synopsis_orders_operand_groups_and_flags(

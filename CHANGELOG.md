@@ -49,7 +49,10 @@ All notable changes to this project will be documented in this file.
   indices rather than guessing them. The documentation IR gains optional
   positional metadata and reports version `2.1`. Agent context additionally
   carries `positional`, `value_name`, `short`, and `last` so a consumer can
-  invoke operands and short-only options without reading the IR
+  invoke operands and short-only options without reading the IR. `CliMetadata`
+  and `AgentInput` gained public fields, so an existing struct literal must set
+  them; the optional wire encoding does not relax the Rust literals. See the
+  [migration guide](docs/v0-12-0-migration-guide.md#6-set-the-new-documentation-metadata-fields)
   ([#717](https://github.com/leynos/ortho-config/issues/717)).
 
 ### Fixed (root type validation)

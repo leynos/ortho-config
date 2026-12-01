@@ -241,8 +241,11 @@ the generated `OrthoConfig` flag surface.
   value name when the placeholder must appear.
 
 Apart from the documentation metadata types described below, no Rust API
-changes are required. Rendered man pages, PowerShell help, and agent context
-change only where the previous metadata disagreed with clap.
+changes are required. Rendered man pages and PowerShell help change where the
+previous metadata disagreed with clap. Agent-context JSON can also gain the
+additive `positional`, `value_name`, `short`, and `last` keys even when the
+previous metadata already matched clap, because those keys describe the same
+argument more precisely rather than correcting it.
 
 ## 6. Set the new documentation metadata fields
 

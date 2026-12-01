@@ -25,7 +25,7 @@ pub(super) fn is_dropped_control(ch: char) -> bool {
 ///
 /// A value made only of the control characters groff discards encodes to
 /// nothing, so it is as unusable as an absent one.
-pub(super) fn has_kept_text(text: &str) -> bool {
+pub(crate) fn has_kept_text(text: &str) -> bool {
     text.chars().any(|ch| !is_dropped_control(ch))
 }
 
