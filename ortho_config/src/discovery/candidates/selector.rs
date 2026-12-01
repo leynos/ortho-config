@@ -13,6 +13,7 @@ use crate::OrthoError;
 use super::super::ConfigDiscovery;
 use super::super::candidate_set::{AssemblyFailure, CandidateAccumulator, CandidatePolicy};
 use super::super::telemetry;
+use super::anchor::is_drive_relative;
 
 /// A configured selector's value, classified.
 enum SelectorValue {
@@ -100,7 +101,7 @@ impl ConfigDiscovery {
 /// a source with no working directory, or a Windows drive-relative value that
 /// no single source directory could anchor.
 fn selector_anchor_error(raw: PathBuf) -> Arc<OrthoError> {
-    if ConfigDiscovery::is_drive_relative(&raw) {
+    if is_drive_relative(&raw) {
         drive_relative_selector_error(raw)
     } else {
         unanchored_selector_error(raw)

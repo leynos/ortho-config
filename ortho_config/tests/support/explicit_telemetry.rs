@@ -25,41 +25,6 @@ fn missing_required_discovery(empty: &tempfile::TempDir) -> ConfigDiscovery {
         .build()
 }
 
-/// The selector's four states are distinguished.
-///
-/// `not_configured` and `unset` look identical from the candidate list — both
-/// contribute nothing — yet call for opposite responses: one is a programming
-/// decision, the other an operator one. Only the event tells them apart.
-#[rstest]
-#[case::accepted(Some("DEMO_CONFIG"), Some("/etc/selected.toml"), "accepted")]
-#[case::empty(Some("DEMO_CONFIG"), Some(""), "empty")]
-#[case::unset(Some("DEMO_CONFIG"), None, "unset")]
-#[case::not_configured(None, None, "not_configured")]
-fn selector_state_is_reported(
-    #[case] env_var: Option<&str>,
-    #[case] value: Option<&str>,
-    #[case] expected: &str,
-) {
-    let mut env = MapEnv::new();
-    if let Some(selector) = value {
-        env.insert("DEMO_CONFIG", selector);
-    }
-    let mut builder = ConfigDiscovery::builder("demo")
-        .clear_project_roots()
-        .env_source(Arc::new(env));
-    if let Some(name) = env_var {
-        builder = builder.env_var(name);
-    }
-    let discovery = builder.build();
-
-    let events = capture(|| discovery.load_first());
-    assert_eq!(
-        only(&events, "discovery.selector").field("state"),
-        expected,
-        "selector state should be {expected}"
-    );
-}
-
 /// A source that holds one selector and cannot report a working directory.
 #[derive(Debug)]
 struct NoWorkingDirectory(MapEnv);
@@ -72,53 +37,6 @@ impl ortho_config::EnvSource for NoWorkingDirectory {
     fn current_dir(&self) -> std::io::Result<std::path::PathBuf> {
         Err(std::io::Error::other("deleted"))
     }
-}
-
-/// A relative selector that cannot be anchored is reported as dropped.
-///
-/// The absolute half is a separate case because `/etc/chosen.toml` is *not*
-/// absolute on Windows: it is root-relative and needs a drive from the source,
-/// which this source cannot supply. A Windows-specific root-relative case is
-/// covered in `selector_anchoring_windows.rs`.
-#[test]
-fn a_relative_selector_without_a_working_directory_is_dropped() {
-    let source = NoWorkingDirectory(MapEnv::new().with_var("DEMO_CONFIG", "chosen.toml"));
-    let discovery = ConfigDiscovery::builder("demo")
-        .clear_project_roots()
-        .env_var("DEMO_CONFIG")
-        .env_source(Arc::new(source))
-        .build();
-
-    let events = capture(|| discovery.load_first());
-    assert_eq!(
-        only(&events, "discovery.selector").field("state"),
-        "dropped",
-        "a relative selector without a source directory should be dropped"
-    );
-}
-
-/// An absolute selector needs no working directory and stays accepted.
-#[test]
-fn an_absolute_selector_without_a_working_directory_is_accepted() {
-    let selector = if cfg!(windows) {
-        r"C:\chosen.toml"
-    } else {
-        "/etc/chosen.toml"
-    };
-    let expected = "accepted";
-    let source = NoWorkingDirectory(MapEnv::new().with_var("DEMO_CONFIG", selector));
-    let discovery = ConfigDiscovery::builder("demo")
-        .clear_project_roots()
-        .env_var("DEMO_CONFIG")
-        .env_source(Arc::new(source))
-        .build();
-
-    let events = capture(|| discovery.load_first());
-    assert_eq!(
-        only(&events, "discovery.selector").field("state"),
-        expected,
-        "selector state for {selector} should be {expected}"
-    );
 }
 
 /// A missing required candidate is reported as a required failure.

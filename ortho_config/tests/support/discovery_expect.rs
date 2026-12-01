@@ -18,12 +18,34 @@ use std::path::{Path, PathBuf};
 // the two cannot disagree about which application is being discovered.
 // Includers must therefore declare `mod discovery_builder;` alongside this
 // module.
-use super::discovery_builder::{APP, PROJECT_ROOT};
+use super::discovery_builder::{APP, PROJECT_ROOT, WORKING_DIR};
 
 /// The dotfile `ConfigDiscoveryBuilder` derives for [`APP`].
 pub const DOTFILE: &str = ".demo.toml";
 
+/// The path discovery yields for a base directory a fixture names.
+///
+/// The fixtures write Unix-style absolute paths such as `/users/injected`. On
+/// Unix that value is already absolute and is used unchanged. On Windows it is
+/// a *drive-less rooted* path: discovery anchors it to [`WORKING_DIR`], and
+/// joining such a path keeps only that directory's prefix, so the expectation
+/// is `C:\users\injected` — the injected directory's drive, not the directory
+/// itself. Stating the expectation as a join against [`WORKING_DIR`] keeps one
+/// copy of the rule here; the platform literals in the Windows matrix
+/// (`injected_windows_paths.rs`) pin the same rule independently.
+///
+/// A fully qualified value is returned unchanged on every platform, because
+/// joining an absolute path replaces the base.
+#[must_use]
+pub fn anchored(value: impl AsRef<Path>) -> PathBuf {
+    Path::new(WORKING_DIR).join(value)
+}
+
 /// Candidates generated for one base directory, in the order discovery emits.
+///
+/// The directory is routed through [`anchored`] first, so a fixture can name a
+/// base the way an environment variable would and still state the resolved
+/// expectation.
 ///
 /// Mirrors `ConfigDiscovery::candidates_for_base`: the nested canonical file
 /// first, then the dotfile beside it, then one entry per enabled format
@@ -31,7 +53,7 @@ pub const DOTFILE: &str = ".demo.toml";
 /// immediately as a sequence assertion failure rather than as a silent gap.
 #[must_use]
 pub fn base_group(directory: impl AsRef<Path>) -> Vec<PathBuf> {
-    let base = directory.as_ref();
+    let base = anchored(directory);
     let nested = base.join(APP);
 
     // Built from cfg-gated element groups rather than pushed onto a `mut`
@@ -50,9 +72,11 @@ pub fn base_group(directory: impl AsRef<Path>) -> Vec<PathBuf> {
 }
 
 /// The candidates contributed by a home directory: `.config` group, then dotfile.
+///
+/// Like [`base_group`], the directory is routed through [`anchored`] first.
 #[must_use]
 pub fn home_group(directory: impl AsRef<Path>) -> Vec<PathBuf> {
-    let home = directory.as_ref();
+    let home = anchored(directory);
     let mut group = base_group(home.join(".config"));
     group.push(home.join(DOTFILE));
     group

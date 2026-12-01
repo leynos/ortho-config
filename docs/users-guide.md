@@ -1549,9 +1549,18 @@ use ortho_config::{ConfigDiscovery, MapEnv};
 use std::sync::Arc;
 
 fn main() {
+    // A fully qualified selector names one fixed location. A relative one
+    // would also work, anchored to the source's working directory, but on
+    // Windows a drive-less rooted path such as `/srv/acme/server.toml`
+    // would take the drive of whichever directory that is.
+    let selector = if cfg!(windows) {
+        r"C:\srv\acme\server.toml"
+    } else {
+        "/srv/acme/server.toml"
+    };
     let environment = Arc::new(
         MapEnv::new()
-            .with_var("ACME_CONFIG", "/srv/acme/server.toml")
+            .with_var("ACME_CONFIG", selector)
             .with_var("HOME", "/home/tester"),
     );
 
@@ -1563,9 +1572,9 @@ fn main() {
 
     assert_eq!(
         discovery.candidates().first().map(|path| path.as_path()),
-        Some(std::path::Path::new("/srv/acme/server.toml"))
+        Some(std::path::Path::new(selector))
     );
-    println!("candidate=/srv/acme/server.toml");
+    println!("candidate={selector}");
 }
 ```
 
@@ -1711,6 +1720,28 @@ process working directory, so a hermetic test sets one explicitly, along with
 `XDG_CONFIG_HOME`, `XDG_CONFIG_DIRS` and `HOME` when it must exclude host
 configuration directories.
 
+Every path the environment names resolves against that directory unless it is
+already absolute. On Windows, two shapes are neither absolute nor plainly
+relative, and neither consults the process:
+
+- A drive-less rooted path such as `\config.toml` or `/users/x` takes the
+  injected directory's drive, UNC share, or verbatim prefix. Pin a fully
+  qualified directory — `C:\workspace`, not `\workspace` — so the drive is the
+  test's own choice. A directory with no prefix of its own cannot supply one,
+  so a drive-less rooted path is refused rather than left to the process's
+  drive. (`C:workspace` has a prefix even though it is incomplete, so it does
+  supply the drive.)
+- A drive-relative path such as `C:config.toml` is ignored, because Windows
+  would resolve it against that drive's current directory, which is process
+  state the injected directory cannot name. A config-path selector naming one
+  is reported as dropped, and the home directory is left unnamed rather than
+  falling back to `USERPROFILE`.
+
+Subcommand path discovery has no working directory to anchor against, so it
+treats both shapes as unusable and moves on to the next location in its home
+ladder. On Unix-likes `/x` is absolute, so neither shape arises. See
+[ADR-0029](adrs/adr-0029-windows-path-shapes-in-injected-working-directories.md).
+
 ### Compose layers without deserializing
 
 When layer composition is needed without deserializing a configuration,
@@ -1845,6 +1876,95 @@ longer overlap.
 The stable diagnostic covers each object/leaf pair. When several independent
 conflicts exist, the error names the first one encountered, so the reported key
 can vary between runs even though every run fails.
+
+### Give one environment field its own value parser
+
+`CsvEnv` applies one scalar rule to every value by default: `true` and `false`
+(any ASCII case) become Booleans, other text is tried as a number or structured
+value, and anything left is a string. When a field needs a different rule, such
+as a Boolean that also accepts `1` and `0`, register a parser for that field's
+normalized configuration path:
+
+<!-- tested-example: guide-csv-env-value-parser -->
+```rust
+use ortho_config::figment::Figment;
+use ortho_config::figment::error::Error;
+use ortho_config::figment::value::Value;
+use ortho_config::{CsvEnv, MapEnv};
+use serde::Deserialize;
+use std::sync::Arc;
+
+/// Accept only the exact spellings `true`, `false`, `1`, and `0`.
+fn strict_bool(raw: &str) -> Result<Value, Error> {
+    match raw {
+        "true" | "1" => Ok(true.into()),
+        "false" | "0" => Ok(false.into()),
+        other => Err(Error::from(format!(
+            "`{other}` is not an accepted Boolean spelling"
+        ))),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct Settings {
+    flag: bool,
+    jobs: usize,
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let source = Arc::new(
+        MapEnv::new()
+            .with_var("APP_FLAG", "1")
+            .with_var("APP_JOBS", "1"),
+    );
+    let provider = CsvEnv::prefixed("APP_")
+        .split("__")
+        .with_source(source)
+        .value_parser("flag", strict_bool);
+    let settings: Settings = Figment::new().merge(provider).extract()?;
+    println!("flag={} jobs={}", settings.flag, settings.jobs);
+
+    let strict_source = Arc::new(
+        MapEnv::new()
+            .with_var("APP_FLAG", "True")
+            .with_var("APP_JOBS", "1"),
+    );
+    let strict_provider = CsvEnv::prefixed("APP_")
+        .split("__")
+        .with_source(strict_source)
+        .value_parser("flag", strict_bool);
+    let error = Figment::new()
+        .merge(strict_provider)
+        .extract::<Settings>()
+        .expect_err("`True` is not an accepted strict spelling");
+    println!("rejected={}", error.path.join("."));
+    Ok(())
+}
+```
+
+The example prints `flag=true jobs=1` and then `rejected=flag`. The hook has
+these properties:
+
+- it applies to manual `CsvEnv` composition only; the generated `OrthoConfig`
+  loaders build their own environment provider and expose no derive attribute
+  for it;
+- the path is the normalized dotted key the provider emits after its prefix,
+  case, and split transforms, matched case-insensitively; whitespace inside an
+  emitted component is significant, so `database. enabled` never matches a
+  registration for `database.enabled`;
+- a registration whose path has an empty component, such as `a..b` or the
+  empty string, registers nothing rather than failing, so a mistyped path is
+  silently inert rather than an error;
+- a registered parser receives the raw, untrimmed value, so it can reject
+  surrounding whitespace that the default rule would trim; and
+- for its own path a registered parser replaces both CSV parsing and the
+  default scalar rule: it receives the whole comma-containing value rather than
+  a split list, and whatever `Value` it returns is what the layer carries, so
+  `APP_VALUES=one,two` stays one string only when the parser returns the input
+  as a string, while an unregistered path keeps its list handling.
+
+A parser failure fails the load and reports the offending key path. Registering
+the same path again replaces the earlier parser.
 
 ### Inject sources into a subcommand
 

@@ -44,6 +44,9 @@ const CATEGORY_NONE: &str = "none";
 /// A `map` or `filter_map` closure could not be replayed under injection.
 const CATEGORY_OPAQUE_KEY_TRANSFORM: &str = "opaque_key_transform";
 
+/// A registered per-path parser rejected its field's raw environment value.
+const CATEGORY_VALUE_PARSER: &str = "value_parser";
+
 /// A transformed environment key could not form an object layer.
 const CATEGORY_INVALID_NESTING: &str = "invalid_nesting";
 
@@ -100,19 +103,39 @@ pub(super) fn csv_env_injected_succeeded() {
     success(OPERATION_CSV_ENV, SOURCE_INJECTED);
 }
 
+/// Why a direct `CsvEnv` collection failed, in merge telemetry's vocabulary.
+///
+/// The variants are the complete set of collection failures, so a caller
+/// cannot invent an unbounded category label.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum CsvEnvFailure {
+    /// A `map` or `filter_map` closure could not be replayed under injection.
+    OpaqueKeyTransform,
+    /// A transformed environment key could not form an object layer.
+    InvalidNesting,
+    /// A registered per-path parser rejected its field's raw value.
+    ValueParser,
+}
+
+impl CsvEnvFailure {
+    /// Reduce the failure to its stable category label.
+    const fn category(self) -> &'static str {
+        match self {
+            Self::OpaqueKeyTransform => CATEGORY_OPAQUE_KEY_TRANSFORM,
+            Self::InvalidNesting => CATEGORY_INVALID_NESTING,
+            Self::ValueParser => CATEGORY_VALUE_PARSER,
+        }
+    }
+}
+
 /// Record a CSV environment merge failure without exposing provider data.
-pub(super) fn csv_env_failed(is_injected: bool, is_opaque_transform: bool) {
+pub(super) fn csv_env_failed(is_injected: bool, reason: CsvEnvFailure) {
     let source = if is_injected {
         SOURCE_INJECTED
     } else {
         SOURCE_PROCESS
     };
-    let category = if is_opaque_transform {
-        CATEGORY_OPAQUE_KEY_TRANSFORM
-    } else {
-        CATEGORY_INVALID_NESTING
-    };
-    failure(OPERATION_CSV_ENV, source, category);
+    failure(OPERATION_CSV_ENV, source, reason.category());
 }
 
 /// Record the start of a generated load that has both injected sources.

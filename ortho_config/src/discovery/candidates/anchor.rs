@@ -1,4 +1,4 @@
-//! Anchoring of environment-named relative paths.
+//! Anchoring of environment-named paths.
 //!
 //! A path an environment variable names (`XDG_CONFIG_HOME`, `HOME`, a config
 //! path selector) may be relative. Left as it is, it resolves against the
@@ -7,65 +7,187 @@
 //! [`EnvSource::current_dir`](crate::EnvSource::current_dir) instead, so the
 //! source stays the single authority on the ambient directory. For the process
 //! source the two are the same directory, so nothing changes.
+//!
+//! Windows adds two shapes between "absolute" and "relative":
+//!
+//! - A *drive-less rooted* path such as `\config.toml` or `/users/x` names a
+//!   location on whichever drive is current. [`Path::is_absolute`] is false and
+//!   [`Path::has_root`] is true. Joining it to the source's directory keeps
+//!   that directory's prefix — its drive, UNC share, or verbatim prefix — and
+//!   so anchors it to the injected drive rather than the process's.
+//! - A *drive-relative* path such as `C:config.toml` is resolved by Windows
+//!   against that drive's own current directory, which is process state that no
+//!   injected value can name. [`Path::join`](std::path::Path::join) replaces the
+//!   base with such a path instead of anchoring it, so it is dropped.
+//!
+//! On Unix-likes a rooted path is absolute, so the first shape does not arise
+//! there and only plain relative paths are anchored.
 
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 
 use super::ConfigDiscovery;
 
 impl ConfigDiscovery {
-    /// Resolve `path` against the source's working directory when it is relative.
+    /// Resolve `path` against the source's working directory unless it is
+    /// already complete.
     ///
-    /// Returns `None` for a relative path when the source cannot report a
-    /// working directory: such a candidate could only be read relative to the
-    /// process, which is exactly what an injected source must not allow.
+    /// A path is complete only when [`Path::is_absolute`] holds. Everything
+    /// else follows the relative rule: a drive-less rooted Windows path takes
+    /// the injected directory's prefix when joined, and a plain relative path
+    /// is appended to it.
     ///
-    /// On Windows two forms are easy to mistake for anchored paths, and both
-    /// are handled here rather than being left to the filesystem:
-    ///
-    /// * `C:chosen.toml` has a drive prefix but no root. It is *drive-relative*
-    ///   — Windows resolves it against that drive's process working directory —
-    ///   and `PathBuf::join` would return it unchanged rather than combining it
-    ///   with the source directory. The source cannot report another drive's
-    ///   directory, so this fails closed.
-    /// * `\chosen.toml` has a root but no prefix. It is not absolute, but
-    ///   joining it keeps the source directory's prefix and replaces the rest,
-    ///   yielding a location on the source directory's own drive or UNC share.
-    ///   That is deterministic given the source, so it is anchored rather than
-    ///   dropped.
+    /// Returns `None` for a path that cannot honour an injected working
+    /// directory: a drive-relative Windows path, a drive-less rooted path when
+    /// the working directory cannot supply a prefix, or any incomplete path
+    /// when the source cannot report a working directory. Such a candidate
+    /// could only be read relative to the process, which is exactly what an
+    /// injected source must not allow.
     pub(super) fn anchored(&self, path: PathBuf) -> Option<PathBuf> {
         if path.is_absolute() {
             return Some(path);
         }
-        if Self::is_drive_relative(&path) {
+        if is_drive_relative(&path) {
             return None;
         }
-        self.env_source
+        let joined = self
+            .env_source
             .current_dir()
             .ok()
-            .map(|directory| directory.join(path))
+            .map(|directory| directory.join(&path))?;
+        // A drive-less rooted path takes the working directory's prefix, and
+        // joining keeps that prefix only when the directory has one. If the
+        // directory is itself drive-less (say `\workspace`), the result is
+        // still drive-less and would resolve on the process's current drive,
+        // so it is refused rather than silently escaping the injected source.
+        if path.has_root() && !joined.is_absolute() {
+            return None;
+        }
+        Some(joined)
+    }
+}
+
+/// Report whether `path` names a location on a drive without saying where.
+///
+/// Windows parses `C:config.toml` as a [`Component::Prefix`] followed directly
+/// by a normal component, with no root between them. Such a path is resolved
+/// against the process's current directory *on that drive*, and `Path::join`
+/// replaces the base with it rather than anchoring it. Prefixes occur only on
+/// Windows, so the predicate is always false elsewhere.
+pub(super) fn is_drive_relative(path: &Path) -> bool {
+    !path.has_root() && matches!(path.components().next(), Some(Component::Prefix(_)))
+}
+
+#[cfg(test)]
+mod tests {
+    //! Unit tests for the path-shape classification.
+    //!
+    //! The Windows-specific assertions are `cfg(windows)`: `C:` is an ordinary
+    //! directory name on Unix, so the shapes do not exist there. The Windows CI
+    //! leg runs them, and the cross-target check compiles them.
+
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::MapEnv;
+
+    /// A discovery whose source pins `directory` as its working directory.
+    fn discovery_in(directory: &str) -> ConfigDiscovery {
+        ConfigDiscovery::builder("demo")
+            .clear_project_roots()
+            .env_source(Arc::new(
+                MapEnv::new().with_current_dir(PathBuf::from(directory)),
+            ))
+            .build()
     }
 
-    /// Whether `path` is relative to a drive's own process directory.
-    ///
-    /// Only Windows has such paths: `C:chosen.toml` has a prefix but no root,
-    /// so it names a location on `C:` relative to whatever directory the
-    /// process last used there. The source reports a single working directory,
-    /// not one per drive, so this form cannot be anchored.
+    /// A plain relative path has no prefix, so it is never drive-relative.
+    #[test]
+    fn a_plain_relative_path_is_not_drive_relative() {
+        assert!(
+            !is_drive_relative(Path::new("config.toml")),
+            "a plain file name has no prefix component"
+        );
+        assert!(
+            !is_drive_relative(Path::new("a/b/config.toml")),
+            "a nested relative path has no prefix component"
+        );
+    }
+
+    /// Only the drive-relative shape carries a prefix without a root.
     #[cfg(windows)]
-    pub(super) fn is_drive_relative(path: &std::path::Path) -> bool {
-        !path.has_root()
-            && path
-                .components()
-                .next()
-                .is_some_and(|component| matches!(component, std::path::Component::Prefix(_)))
+    #[test]
+    fn windows_shapes_are_classified_by_prefix_and_root() {
+        assert!(
+            is_drive_relative(Path::new(r"C:config.toml")),
+            "a drive-relative path has a prefix and no root"
+        );
+        assert!(
+            !is_drive_relative(Path::new(r"\config.toml")),
+            "a drive-less rooted path has a root, so it is anchorable"
+        );
+        assert!(
+            !is_drive_relative(Path::new(r"C:\config.toml")),
+            "a fully qualified path is complete and never dropped"
+        );
     }
 
-    /// Whether `path` is relative to a drive's own process directory.
+    /// An absolute path is returned unchanged, so no directory is consulted.
+    #[test]
+    fn an_absolute_path_is_returned_unchanged() {
+        let discovery = discovery_in("/workspace");
+
+        #[cfg(windows)]
+        let absolute = PathBuf::from(r"C:\etc\app.toml");
+        #[cfg(not(windows))]
+        let absolute = PathBuf::from("/etc/app.toml");
+
+        assert_eq!(
+            discovery.anchored(absolute.clone()),
+            Some(absolute),
+            "a complete path must be returned as written"
+        );
+    }
+
+    /// A drive-less rooted path is refused when the directory cannot supply a
+    /// prefix.
     ///
-    /// No such form exists off Windows; this keeps the selector's diagnostic
-    /// choice free of platform branches at its call site.
-    #[cfg(not(windows))]
-    pub(super) const fn is_drive_relative(_path: &std::path::Path) -> bool {
-        false
+    /// Joining a rooted path keeps the base's prefix, and a drive-less
+    /// directory has none, so the result would still resolve on the process's
+    /// current drive. The candidate is dropped instead.
+    #[cfg(windows)]
+    #[test]
+    fn a_drive_less_path_is_refused_without_a_directory_prefix() {
+        let discovery = discovery_in(r"\workspace");
+
+        assert_eq!(
+            discovery.anchored(PathBuf::from(r"\config.toml")),
+            None,
+            "a drive-less directory must not leave the candidate drive-less"
+        );
+    }
+
+    /// A drive-less rooted path takes the directory's prefix when it has one.
+    #[cfg(windows)]
+    #[test]
+    fn a_drive_less_path_takes_the_directory_prefix() {
+        let discovery = discovery_in(r"C:\workspace");
+
+        assert_eq!(
+            discovery.anchored(PathBuf::from(r"\config.toml")),
+            Some(PathBuf::from(r"C:\config.toml")),
+            "the candidate must inherit the injected directory's drive"
+        );
+    }
+
+    /// A relative path is appended to the source's working directory.
+    #[test]
+    fn a_relative_path_is_joined_to_the_source_directory() {
+        let discovery = discovery_in("/workspace");
+
+        assert_eq!(
+            discovery.anchored(PathBuf::from("app.toml")),
+            Some(PathBuf::from("/workspace/app.toml")),
+            "a relative path must be anchored to the source directory"
+        );
     }
 }

@@ -22,13 +22,14 @@ use std::path::{Path, PathBuf};
 
 #[path = "support/discovery_builder.rs"]
 mod discovery_builder;
+
 #[path = "support/discovery_expect.rs"]
 mod expect;
 
 use discovery_builder::{APP, PROJECT_ROOT, SELECTOR, discovery_with};
 use expect::{
-    DOTFILE, assert_contains_run, assert_precedes, base_group, default_xdg_group, home_group,
-    project_group, sequence,
+    DOTFILE, anchored, assert_contains_run, assert_precedes, base_group, default_xdg_group,
+    home_group, project_group, sequence,
 };
 
 fn candidates_for(pairs: &[(&str, &str)]) -> Vec<PathBuf> {
@@ -52,12 +53,13 @@ fn write_selector_fixture(dir: &Path, contents: &[u8]) -> anyhow::Result<PathBuf
 /// The selector leads the list, ahead of every platform and project location.
 #[test]
 fn selector_precedes_every_other_candidate() {
-    let selected = PathBuf::from("/etc/selected.toml");
+    let selected = anchored("/etc/selected.toml");
     let actual = candidates_for(&[(SELECTOR, "/etc/selected.toml")]);
 
     assert_eq!(
         actual,
         sequence([vec![selected], default_xdg_group(), project_group(),]),
+        "the selector must lead the injected candidate list"
     );
 }
 
@@ -204,6 +206,15 @@ fn absent_home_does_not_fall_back_to_the_host() {
 /// empty `HOME` would search the process's working directory. It must also not
 /// mask a populated `USERPROFILE`: an operator who exports an empty `HOME` has
 /// said nothing about where the home is, not that there is none.
+///
+/// `empty_home_falls_through` deliberately exercises Windows path policy: a
+/// `USERPROFILE` of `/users/injected` is drive-less rooted there, so discovery
+/// anchors it to the injected working directory and the candidate keeps that
+/// directory's drive. `home_group` states the anchored expectation, and the
+/// pinned [`discovery_builder::WORKING_DIR`] keeps the drive deterministic
+/// across runners. Keeping the value as written is the behaviour this test
+/// replaced; it is not an acceptable fallback, because it names a location on
+/// the process's drive.
 #[rstest]
 #[case::empty_home(&[("HOME", "")], None)]
 #[case::empty_userprofile(&[("USERPROFILE", "")], None)]
@@ -268,7 +279,7 @@ fn the_full_ladder_is_ordered_selector_xdg_windows_home_project() {
     assert_eq!(
         actual,
         sequence([
-            vec![PathBuf::from("/etc/selected.toml")],
+            vec![anchored("/etc/selected.toml")],
             base_group("/xdg-home"),
             base_group("/xdg-dirs-a"),
             base_group("/xdg-dirs-b"),
@@ -277,19 +288,20 @@ fn the_full_ladder_is_ordered_selector_xdg_windows_home_project() {
             home_group("/home/injected"),
             project_group(),
         ]),
+        "the full ladder must keep selector, XDG, Windows, home, project order"
     );
 
     // The same claim stated as pairwise precedence, so a failure names the two
     // locations that swapped rather than dumping the whole list.
     assert_precedes(
         &actual,
-        Path::new("/etc/selected.toml"),
-        &PathBuf::from("/xdg-home").join(APP).join("config.toml"),
+        &anchored("/etc/selected.toml"),
+        &anchored("/xdg-home").join(APP).join("config.toml"),
     );
     assert_precedes(
         &actual,
-        &PathBuf::from("/appdata").join(APP).join("config.toml"),
-        &PathBuf::from("/home/injected")
+        &anchored("/appdata").join(APP).join("config.toml"),
+        &anchored("/home/injected")
             .join(".config")
             .join(APP)
             .join("config.toml"),

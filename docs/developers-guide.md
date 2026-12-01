@@ -2866,6 +2866,51 @@ resolves against that same directory rather than the process's, and is dropped
 when the source cannot report one. In subcommand path discovery a relative
 `HOME` counts as unset, as the XDG variables there already do.
 
+### Windows path shapes in an injected working directory
+
+Windows has two path shapes between fully qualified and plainly relative, and
+both would otherwise reach process state. A *drive-less rooted* path such as
+`\config.toml` or `/users/x` has a root but no prefix: it names a location on
+whichever drive is current, which is the process's. A *drive-relative* path
+such as `C:config.toml` has a prefix but no root: Windows resolves it against
+that drive's own current directory, which no injected value names. Only
+`Path::is_absolute()` means complete on Windows.
+
+The two resolvers apply the same completeness rule with their own relative
+behaviour:
+
+- Derived discovery joins a drive-less rooted path to the source's working
+  directory, and `Path::join` keeps the base's prefix — drive, UNC share, or
+  verbatim prefix — so the result names the injected drive. A drive-relative
+  path is dropped, and the selector telemetry reports `dropped`. Its home
+  ladder does not retry after a drop: a drive-relative `HOME` leaves the home
+  rung empty even when a fully qualified `USERPROFILE` is also set.
+- Subcommand path discovery requires `Path::is_absolute()` for a named home and
+  for a source fallback, so both shapes are unusable and the ladder falls
+  through to its next rung — a drive-less rooted or drive-relative `HOME` there
+  *does* reach `USERPROFILE`. That resolver has no working directory to anchor
+  against.
+
+The policy is recorded in
+[ADR-0029](adrs/adr-0029-windows-path-shapes-in-injected-working-directories.md).
+Its consequences for tests:
+
+- **Pin a fully qualified working directory on Windows.** The shared injected
+  discovery fixture reports `C:\workspace` there and `/workspace` elsewhere
+  (`WORKING_DIR` in `support/discovery_builder.rs`). A bare `/workspace` would
+  leave a drive-less rooted expectation's drive to the runner.
+- **Route a drive-less rooted expectation through `expect::anchored`.** It joins
+  the fixture value to `WORKING_DIR`, which is the same rule discovery applies,
+  so one helper states the expectation for both platforms.
+- **State a Windows-only case as a literal.** The matrix in
+  `ortho_config/tests/injected_windows_paths.rs` repeats its expected candidate
+  groups rather than sharing the Unix helpers, so the Windows rule has an
+  independent witness. That file is `#![cfg(windows)]`, so the Linux host
+  compiles it only under the cross-target check; state expectations exactly,
+  and rely on the Windows CI leg for execution.
+- **Do not expect a drive-relative path to be anchored.** There is nothing in
+  the injected directory to anchor it to; the test asserts absence.
+
 The common behavioural-step helper module owns `set_scalar_once`,
 `set_nonblank_scalar_once`, and the `SlotTakeOrExt` extension trait's
 `take_or`. The first two centralize the repeated "guard, validate, and populate
@@ -3166,9 +3211,9 @@ only these bounded fields:
 - `operation`: `csv_env`, `derived_load`, `profile_load`, or `subcommand_load`;
 - `source`: `process` or `injected`;
 - `outcome`: `attempt`, `success`, or `failure`; and
-- `category`: `none`, `opaque_key_transform`, `invalid_nesting`, `cli`,
-  `default_value_conversion`, `file`, `cyclic_extends`, `gathering`, `merge`,
-  `validation`, `profile`, or `aggregate`.
+- `category`: `none`, `opaque_key_transform`, `invalid_nesting`,
+  `value_parser`, `cli`, `default_value_conversion`, `file`, `cyclic_extends`,
+  `gathering`, `merge`, `validation`, `profile`, or `aggregate`.
 
 `CsvEnv` emits process-backed events, or injected events when `with_source`
 supplies a scanning source. The source label tracks the environment the entry
@@ -3190,6 +3235,13 @@ contain environment values, keys, paths, configuration data, caller-supplied
 prefixes, or raw error text. Error categories are reduced to the closed
 vocabulary before emission so subscribers can aggregate failures without
 receiving sensitive input.
+
+A `CsvEnv` provider whose registered per-path parser rejects a value fails the
+collection on the first such error, so a later field's parser never runs for
+that layer. The failure is categorized `value_parser` whether the value came
+from the process or an injected source, and the key path it reports lives only
+in the returned error, never in the event. Test the hook through a `MapEnv`
+source rather than by mutating the process environment.
 
 Capture tests must cover successful and failing paths for each emitting
 operation. They assert the operation, source, outcome, and category fields, and
@@ -3981,6 +4033,11 @@ variables for tests.
   names. The check is order-independent because `ScanEnvSource` adapters may
   enumerate in any order; see
   [ADR-0028](adrs/adr-0028-reject-scalar-object-collisions-when-merging-environment-keys.md).
+- **Value parsers are values, not key transforms.** A `CsvEnv::value_parser`
+  registration is a callable held in the provider, like a `map` closure, but it
+  never changes a key. Both source paths therefore apply it to the same
+  transformed key, and the registry is part of the cloneable provider state so
+  a cloned provider keeps its parsers.
 - **Owned returns, deliberately.** An `impl Iterator` return would be
   return-position `impl Trait` in traits (RPITIT) and make the trait unusable
   behind a trait object, forcing `ConfigDiscovery<S>` generics to leak through
@@ -3993,6 +4050,57 @@ variables for tests.
   subcommand discovery uses it. `ProcessEnv` retains `directories::BaseDirs`
   native-path behaviour; `MapEnv` stays closed, and custom sources may supply
   an explicit native configuration root for deterministic tests.
+
+### Value parser dispatch
+
+`CsvEnv::value_parser` is the public builder for the per-path hook described in
+[the design document](design.md#49-comma-separated-environment-lists),
+and the registry behind it is deliberately private. `ValueParsers` in
+`csv_env/value_parser.rs` is a map from case-insensitive `Uncased` paths to
+`Arc`-shared callbacks of type `Parser`, whose signature is
+`Fn(&str) -> Result<Value, Error> + Send + Sync`. It offers only `insert`,
+`get`, and `is_empty`. The `Options` struct in `csv_env/options.rs` owns the
+registry as its `value_parsers` field, so the parsers are part of the cloneable
+provider state: cloning a `CsvEnv` shares the callbacks through the `Arc` and
+keeps exactly the parsers it had when it was cloned.
+
+Dispatch is shared between the two environment sources. `collect_data` in
+`csv_env/mod.rs` gathers entries either from Figment's process iterator or from
+an injected `ScanEnvSource`, and then calls `parse_entry_value` for every entry
+before nesting it. Both paths therefore reach the same hook, and a provider
+with no registrations pays nothing: `parse_entry_value` consults `is_empty`
+first and otherwise falls back to the default `parse_value` and `parse_scalar`
+rule whenever no parser matches the key.
+
+Two newtypes make that contract explicit. `RawValue` keeps the raw, untrimmed
+text a registered parser receives distinct from the trimmed text the default
+rule parses, so a strict parser can reject whitespace the default accepts.
+`ConfigKey` is the already-emitted, normalized dotted path used to attribute a
+parser failure. Both are `Copy` borrows, so wrapping a key or a value does not
+itself allocate; the default rule and error attribution still allocate where
+they already had to.
+
+Registration and lookup differ on purpose. `insert` trims whitespace around
+each dot component so a caller can write `" database.enabled "`, but `get`
+compares the emitted key exactly. Figment trims the whole key while preserving
+whitespace inside a component, so an emitted `database. enabled` is a distinct
+path and must not inherit the parser registered for `database.enabled`. A path
+containing an empty component, including the empty path, registers nothing;
+that is a silent no-op rather than an error, because the builder stays
+infallible and no emitted key can contain an empty component. Registering the
+same path twice keeps the later parser.
+
+A parser failure becomes a `CollectError`, which pairs a `CsvEnvFailure`
+category with the boxed provider error. `prefix_path` prepends the non-empty
+components of the `ConfigKey` to the error's path and preserves the parser's
+own relative suffix; only the head of a chained error is attributed, so later
+entries keep their own paths. `Provider::data` then reduces the category through
+`merge_telemetry::csv_env_failed`, which also selects the `process` or
+`injected` source label. `CsvEnvFailure` is the closed set of collection
+failures: `OpaqueKeyTransform` maps to `opaque_key_transform`, `InvalidNesting`
+to `invalid_nesting`, and `ValueParser` to `value_parser`. Adding a variant is
+the only way to introduce a category, so keep the enum and the vocabulary in
+[environment merge telemetry](#environment-merge-telemetry) in step.
 
 ### Process-backed environment test probes
 

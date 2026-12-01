@@ -1,5 +1,6 @@
 //! Declarative transforms replayed by the injected `CsvEnv` path.
 
+use super::value_parser::ValueParsers;
 use crate::SharedScanEnvSource;
 
 /// Declarative state retained so injected loading can replay provider setup.
@@ -17,6 +18,8 @@ pub(super) struct Options {
     pub(super) key_transform: KeyTransform,
     /// Optional source used instead of Figment's process enumeration.
     pub(super) source: Option<SharedScanEnvSource>,
+    /// Per-path parsers that replace CSV and scalar parsing for named fields.
+    pub(super) value_parsers: ValueParsers,
 }
 
 impl Options {
@@ -33,6 +36,7 @@ impl Options {
             csv: Csv::Enabled,
             key_transform: KeyTransform::Declarative,
             source: None,
+            value_parsers: ValueParsers::default(),
         }
     }
 }
