@@ -186,6 +186,13 @@ propagates to derived consumers without a macro change.
   `injected_env_source_properties`. The disabled-format regression passes under
   default features:
   `cargo test -p ortho_config --lib load_first_fails_when_selector_format_is_disabled`.
+- Round-4 repair gates, head `1833e2e3`: `make check-fmt`, `make lint`
+  (cargo doc 4m06s, Clippy 9m50s, Whitaker 6m30s, interrogate 100% of 1055
+  items), `make markdownlint` (including spelling), and `make nixie` pass. The
+  Windows-target `cargo check --tests --all-features` passes with the new
+  diagnostic assertions. Affected suites: 36 discovery unit tests and 46
+  `discovery_telemetry` cases, including the platform-split selector-state
+  cases and both traversals of the unanchorable-selector failure.
 - Round-3 repair gates, head `68ccf721`: `make check-fmt`, `make lint`
   (cargo doc 9m14s, Clippy 7m01s, Whitaker 6m30s, interrogate 100% of 1055
   items), `make markdownlint` (including spelling), and `make nixie` pass. A
