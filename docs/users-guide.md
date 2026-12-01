@@ -142,6 +142,11 @@ that supplies several accepted spellings for one collection keeps the canonical
 spelling's value, or the first declared alias when the canonical key is absent,
 and the other spellings are discarded.
 
+A `#[serde(flatten)]` field has no single configuration key. The derive accepts
+it only when the field is excluded from generated layers (`skip_cli`, no
+declared or inferred default, no merge strategy, and not a `Vec`); other shapes
+are a compile-time error that names the reason and the remedy.
+
 ## See the configuration surface
 
 Different sources suit different moments. Start with durable team settings in

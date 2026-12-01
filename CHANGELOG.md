@@ -13,6 +13,16 @@ All notable changes to this project will be documented in this file.
   both type names; previously the winner depended on enumeration order
   ([#440](https://github.com/leynos/ortho-config/issues/440)).
 
+### Fixed (flatten validation)
+
+- **Reject `#[serde(flatten)]` where a generated layer would need one key.** A
+  flattened field has no key of its own, so a generated CLI option, default, or
+  collection entry would name a member Serde never reads. The derive now
+  rejects those shapes with a diagnostic that names the reason and the remedy,
+  while schema-only composition (`skip_cli`, no declared or inferred default,
+  no merge strategy, and not a `Vec`) keeps compiling
+  ([#436](https://github.com/leynos/ortho-config/issues/436)).
+
 ### Fixed (Windows injected paths)
 
 - **Only `Path::is_absolute()` counts as complete for an injected working
