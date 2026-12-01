@@ -131,6 +131,10 @@
 - [ADR-0030: Derive CLI layer presence from clap value sources](adrs/adr-0030-derive-cli-layer-presence-from-value-sources.md):
   review the sparse per-field layer, the retained command-line and environment
   source policy, and the removal of whole-object default comparisons.
+- [ADR-0031: Cargo configuration trust boundary for the release helper](adrs/adr-0031-cargo-configuration-trust-boundary-for-the-release-helper.md):
+  review the accepted residual risk when the pinned Lading bump runs Cargo, the
+  complete list of configuration sources a maintainer must check, and the
+  upstream lading issue that owns any isolation.
 - [Archived v0.8.0 roadmap](archive/v0-8-0-roadmap.md): review completed
   phases, steps, and tasks from the roadmap that preceded the active
   agent-native plan.

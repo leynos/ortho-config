@@ -2709,13 +2709,14 @@ the layout used in Netsuke:
   as configuration files, JSON documents, and command spellings;
 - `documentation_installation_tests.rs` owns installation and upgrade
   manifests. It sweeps every TOML fence that depends on `ortho_config` and
-  requires the version to equal `CARGO_PKG_VERSION`, so `lading bump`, which
-  rewrites the README and user's guide, keeps the contract and the
-  documentation in step. The `[bump.documentation]` globs in `lading.toml` also
-  name `ortho_l10n/README.md`, so its install line moves with each bump; that
-  README is a doctest target of `ortho_l10n` rather than part of this sweep.
-  Migration guides are excluded from the sweep because their versions describe
-  a fixed upgrade path;
+  requires the version to equal `CARGO_PKG_VERSION`, so
+  `scripts/bump_version.py`, which delegates to `lading bump` and rewrites the
+  README and user's guide, keeps the contract and the documentation in step. The
+  `[bump.documentation]` globs in `lading.toml` also name
+  `ortho_l10n/README.md`, so its install line moves with each bump; that README
+  is a doctest target of `ortho_l10n` rather than part of this sweep. Migration
+  guides are excluded from the sweep because their versions describe a fixed
+  upgrade path;
 - `documentation_examples_rust_tests.rs` compiles every Rust fence into one
   temporary workspace and runs it. Examples whose contract is their output for
   fixed arguments belong in the table in
@@ -2877,7 +2878,7 @@ for modules containing `>>>` and fails when one is neither named by
 names a path that no longer exists, because that ends the whole lane rather
 than quietly collecting less. A third pins the sweep itself: both of the others
 are satisfied by a discovery that returns nothing, so the sweep must find
-`scripts/bump_version.py`, which carries fifty-odd examples.
+`scripts/bump_version.py`, which carries the wrapper's runnable examples.
 
 Three mutations are caught: a module dropped from the list, a named path
 misspelled, and a sweep narrowed to a suffix no file uses.
@@ -5077,9 +5078,9 @@ in place:
 
 On the pinned nightly, Cargo warns `cargo::unused_workspace_package_fields` for
 `version`, `readme`, `keywords` and `categories` in `[workspace.package]`,
-because no member inherits them. They cannot simply be removed:
-`scripts/bump_version.py` and `scripts/release_archive_naming.py` read
-`workspace.package.version`.
+because no member inherits them. They cannot simply be removed: Lading, which
+`scripts/bump_version.py` delegates the bump to, and
+`scripts/release_archive_naming.py` read `workspace.package.version`.
 
 ## Cranelift development backend
 
@@ -5373,13 +5374,16 @@ step's command as tokens, and the Make target's recipe handing lading the
 `publish` subcommand. Either half alone is defeatable.
 
 lading itself is pinned. `LADING_REF` in the Makefile holds the full commit SHA
-of the v0.4.0-beta1 release commit. v0.3.1 was the first release carrying the
-skip. The pin names a SHA rather than the tag because a tag can be repointed.
-Without any pin at all, `uvx --from git+...` tracks lading's default branch and
-would change what the release gate runs with no edit to this repository. lading
-0.4 needs CPython 3.14 or later, so the `uvx` call names
+of the `v0.4.0b1` tag, which is also the merge commit of lading PR #411. That
+revision carries the publish pre-flight skip (v0.3.1 first carried it) and the
+bump confinement preflight, which validates every write target before it
+mutates anything. The pin names a SHA rather than the tag because a tag can be
+repointed. Without any pin at all, `uvx --from git+...` tracks lading's default
+branch and would change what the release gate runs with no edit to this
+repository. lading 0.4 needs CPython 3.14 or later, so the `uvx` call names
 `--python cpython@3.14` rather than relying on whichever interpreter `uv` finds
-first.
+first. `scripts/bump_version.py` names the same revision, and
+`tests/workflow_contracts/bump_helper_pin_test.py` keeps the two pins equal.
 
 ## Releasing `cargo-orthohelp` binaries
 
@@ -5453,16 +5457,98 @@ one, so a tooling-only release is a patch bump of that crate alone. Edit
 `cargo update -p cargo-orthohelp`, and tag `v<version>`. Use
 `scripts/bump_version.py` only when the whole workspace is being released.
 
-That script discovers the internal dependency requirements instead of naming
-them. For each member manifest it bumps every dependency declared with a
-`path`, across the normal, dev, and build tables. A hand-kept list of crates
-went stale as soon as `ortho_l10n` joined the graph: `ortho_config` kept
-requiring a version the release would never publish, and the resulting failure
-would have surfaced only in the publish dry run. External requirements are left
-alone, so a dependency on a third-party crate is never rewritten. Selection
-works on the table and the name together rather than on the name alone, so a
-crate whose name is also an external dependency's is rewritten only in the
-table where it is declared with a `path`.
+`scripts/bump_version.py` delegates a whole-workspace bump to the same pinned
+Lading revision the publish gate uses. It accepts one target version and an
+optional `--dry-run`:
+
+```bash
+./scripts/bump_version.py 0.12.0 --dry-run
+./scripts/bump_version.py 0.12.0
+```
+
+The wrapper needs `uv` and `cargo` on `PATH`; the first run also needs network
+access so `uvx` can fetch the pinned revision. It rejects anything that is not
+strict SemVer 2.0.0, including the leading-zero core component that Lading's
+own validator would accept. Before it writes anything, Lading:
+
+- rejects empty, absolute, drive-qualified, UNC, and parent-traversing member,
+  exclusion, and documentation patterns;
+- expands each pattern one component at a time without following a symlink,
+  rejects a matched symlink or special file, and requires each member to hold a
+  regular `Cargo.toml`;
+- proves every write target stays beneath the canonical workspace root, so a
+  workspace reached through a symlink in its own ancestry is still accepted
+  while a symlink inside it is not;
+- fails closed when a member pattern matches nothing or a declared member has
+  no manifest, and computes every manifest, documentation, README, and lockfile
+  write before committing the first.
+
+A rejected plan exits non-zero with a `Preflight error:` diagnostic and leaves
+the tree untouched. A live bump rewrites the root manifest, every member
+manifest (including each internal `path` requirement), the documentation globs
+configured in `lading.toml`, any crate README adopted through
+`package.readme.workspace`, and the tracked `Cargo.lock`, which Cargo
+regenerates and therefore needs registry access unless the dependency set is
+already available offline. The write set is the root manifest and every member
+declared by `[workspace].members`, every documentation glob configured in
+`lading.toml`, any crate README adopted through `package.readme.workspace`, and
+each planned `Cargo.lock`: the workspace root's lockfile, which is written even
+when it is absent or untracked, plus configured and Git-discovered nested
+lockfile destinations. No other file is a bump target.
+
+Once writing starts there is no rollback. A Cargo failure after the manifests
+change leaves the tree partially bumped, and the confinement checks do not
+protect against another process replacing a path between validation and the
+write. Restore the pre-bump tree before retrying: a same-version retry sees no
+manifest change and therefore skips lockfile regeneration, so it can report
+success while `Cargo.lock` is stale. If the manifests are already correct, run
+the repair command Lading reports for each failed lockfile,
+`cargo update --workspace --manifest-path <manifest>`. A nested workspace needs
+its own manifest path; running only the root command would leave its lockfile
+stale. A rejected plan is different: every check and every content transform
+run before the first write.
+
+The confinement policy governs which paths a bump may write. It does not govern
+Cargo, which the lockfile step runs from the helper's working directory, and it
+does not sandbox Cargo.
+[ADR-0031](adrs/adr-0031-cargo-configuration-trust-boundary-for-the-release-helper.md)
+accepts that boundary and records why the wrapper does not isolate; the
+upstream fix is [lading#438](https://github.com/leynos/lading/issues/438),
+because Lading owns the Cargo invocations.
+
+Cargo merges every configuration source it can see, highest precedence first:
+environment variables, then the nearest `.cargo/config.toml` walking up from
+the working directory through every ancestor, then the same files under
+`$CARGO_HOME`, then `/etc/cargo/config.toml` on Unix. Where both
+`.cargo/config` and `.cargo/config.toml` exist in one directory, the legacy
+`.cargo/config` wins. An `include` key loads a list of paths relative to the
+including file, at lower precedence than the file naming it. A source can
+replace the registry or set `credential-process` and `cargo:token-from-stdout`,
+which run arbitrary commands as the maintainer, so a configuration file the
+maintainer did not write defeats the path preflight.
+
+Before a live bump, review every effective source, not only this checkout's:
+
+- the checkout's `.cargo/config.toml` and any `.cargo/config` beside it;
+- every Cargo configuration file in the ancestors of the working directory,
+  which in CI may lie outside the checkout;
+- `$CARGO_HOME/config.toml` and `$CARGO_HOME/config`, in the same precedence;
+- `/etc/cargo/config.toml` on Unix;
+- every file named by an `include` key in any of the above;
+- ambient `CARGO_*`, `RUSTC_WRAPPER`, and `RUSTDOC` variables, which also
+  propagate to the child. `build-limits-rustc` admission is inherited the same
+  way.
+
+`cargo -Z unstable-options config get` reports the merged values for the
+current directory and is the quickest check; on the pinned nightly the `-Z`
+flag is required. Run the helper the way any other `cargo` command is run: only
+in a checkout and environment whose configuration you trust.
+
+`make test-bump-confinement` runs the real pinned Lading revision against
+temporary workspaces and asserts that absolute patterns, parent traversal,
+symlinked members and ancestors, symlinked or special manifests, symlinked
+documentation, unmatched patterns, and missing manifests all leave every file
+unchanged. CI runs it in the Linux lane.
 
 ### Verifying the packaging locally
 
