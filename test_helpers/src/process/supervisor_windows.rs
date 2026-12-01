@@ -55,10 +55,11 @@ impl fmt::Display for TreeTermination {
 /// A handle that terminates the whole tree of one spawned command.
 ///
 /// [`configure`](super::configure) returns this value before the command is
-/// spawned; the job handle is recorded while the wrapper prepares the spawn.
+/// spawned. It shares the single owned job handle with the child wrapper, so
+/// the job's kill-on-close backstop fires when both are dropped.
 #[derive(Debug, Clone, Default)]
 pub struct Supervisor {
-    /// A duplicate of the outer job handle, shared with the child wrapper.
+    /// The outer job handle, shared with the child wrapper.
     job: Arc<Mutex<Option<OwnedHandle>>>,
 }
 
@@ -68,9 +69,9 @@ impl Supervisor {
         Self::default()
     }
 
-    /// Record a duplicate of the job the wrapper will own.
-    pub(super) fn record_job(&self, job: OwnedHandle) {
-        *lock(&self.job) = Some(job);
+    /// The job handle shared with the wrapper that will spawn the child.
+    pub(super) fn shared_job(&self) -> Arc<Mutex<Option<OwnedHandle>>> {
+        Arc::clone(&self.job)
     }
 
     /// Terminate the owned job and confirm that its whole hierarchy is empty.

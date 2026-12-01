@@ -1,37 +1,69 @@
 //! Live regressions for supervisor-tree teardown on Unix.
 //!
-//! Each case starts a real `sh` that enables job control and leaves a
-//! background `sleep` in its own process group, which is the shape the runner
-//! gives a nested Cargo build. Teardown must reach that nested group without
-//! touching an unrelated process, and the wrapper's own single-group kill must
-//! remain independent of it.
+//! Each case starts this test binary again as an ignored probe, which starts a
+//! `sleep` in its own process group with `process_group(0)` and reports its
+//! PID. That is the shape the runner gives a nested Cargo build, without
+//! relying on shell job control, which a non-interactive `sh` may leave off.
+//! Teardown must reach the nested group without touching an unrelated process,
+//! and the wrapper's own single-group kill must remain independent of it.
 
 use super::super::configure;
 use super::Supervisor;
 #[cfg(not(target_os = "linux"))]
 use nix::errno::Errno;
 use nix::sys::signal::{Signal, kill, killpg};
-use nix::unistd::Pid;
+use nix::unistd::{Pid, getpgid};
 use process_wrap::std::{ChildWrapper, CommandWrap};
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// The bound every case allows a teardown or a liveness wait.
 const BUDGET: Duration = Duration::from_secs(5);
 
-/// A script that leaves `sleep 60` in its own process group and reports its PID.
-///
-/// `set -m` enables job control in the non-interactive shell, so the
-/// background job becomes a process-group leader. The shell then waits,
-/// keeping the supervisor alive until it is killed.
-const NESTED_WRITER_SCRIPT: &str = "set -m; sleep 60 & echo $!; wait";
+/// The qualified name of the ignored probe this suite drives.
+const NESTED_WRITER_PROBE: &str = "process::tree::supervisor::tests::nested_writer_probe";
 
-/// Spawn `script` under the shared Unix tree owner.
-fn spawn_supervised(script: &str) -> std::io::Result<(Box<dyn ChildWrapper>, Supervisor)> {
-    let mut command = Command::new("sh");
+/// The marker the probe prints before the nested writer's PID.
+const WRITER_PID_MARKER: &str = "LEASE_NESTED_WRITER_PID=";
+
+/// Start `sleep` in a process group of its own and report its PID.
+///
+/// Ignored so an ordinary run never starts it; the regressions below select it
+/// by exact name when they re-run this binary as their own child.
+#[test]
+#[ignore = "executed as a supervised root by the supervisor-teardown regressions"]
+fn nested_writer_probe() {
+    let child = Command::new("sleep")
+        .arg("60")
+        .process_group(0)
+        .spawn()
+        .expect("the nested writer should start");
+    let standard_output = std::io::stdout();
+    let mut output = standard_output.lock();
+    writeln!(output, "{WRITER_PID_MARKER}{}", child.id()).expect("report the nested writer PID");
+    output.flush().expect("flush the nested writer PID");
+    // Dropping the handle neither kills nor reaps the writer; the supervisor
+    // tree owns both lifetimes.
+    drop(child);
+    std::thread::sleep(Duration::from_secs(60));
+}
+
+/// Spawn the probe under the shared Unix tree owner.
+fn spawn_supervised() -> std::io::Result<(Box<dyn ChildWrapper>, Supervisor)> {
+    let executable = std::env::current_exe()?;
+    let mut command = Command::new(executable);
     command
-        .args(["-c", script])
+        .args([
+            "--ignored",
+            "--exact",
+            "--quiet",
+            "--nocapture",
+            "--test-threads=1",
+            NESTED_WRITER_PROBE,
+        ])
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     let mut wrapped = CommandWrap::from(command);
@@ -40,18 +72,38 @@ fn spawn_supervised(script: &str) -> std::io::Result<(Box<dyn ChildWrapper>, Sup
     Ok((child, supervisor))
 }
 
-/// Read the nested writer's PID from the script's first output line.
+/// Read the nested writer's PID from the probe's marked output line.
+///
+/// The test harness writes its own header lines, so the reader skips until the
+/// marker rather than assuming the first line carries the PID.
 fn read_writer_pid(child: &mut dyn ChildWrapper) -> std::io::Result<u32> {
     let stdout = child
         .stdout()
         .take()
-        .ok_or_else(|| std::io::Error::other("the supervised script has no captured stdout"))?;
+        .ok_or_else(|| std::io::Error::other("the supervised probe has no captured stdout"))?;
     let mut reader = BufReader::new(stdout);
-    let mut line = String::new();
-    let _read = reader.read_line(&mut line)?;
-    line.trim()
-        .parse()
-        .map_err(|_| std::io::Error::other("the supervised script did not report a PID"))
+    loop {
+        let mut line = String::new();
+        let read = reader.read_line(&mut line)?;
+        if read == 0 {
+            return Err(std::io::Error::other(
+                "the supervised probe exited before reporting its writer PID",
+            ));
+        }
+        if let Some(raw) = line.trim().strip_prefix(WRITER_PID_MARKER) {
+            return raw
+                .parse()
+                .map_err(|_| std::io::Error::other("the probe reported a non-numeric PID"));
+        }
+    }
+}
+
+/// Whether `process_id` leads the process group it names.
+fn writer_leads_its_own_group(process_id: u32) -> std::io::Result<bool> {
+    let raw = i32::try_from(process_id)
+        .map_err(|_| std::io::Error::other("invalid writer process ID"))?;
+    let pid = Pid::from_raw(raw);
+    Ok(getpgid(Some(pid))? == pid)
 }
 
 /// Whether `process_id` is a live, non-zombie process.
@@ -197,7 +249,7 @@ struct WriterGuard {
 }
 
 impl WriterGuard {
-    /// Guard the nested writer reported by the script.
+    /// Guard the nested writer reported by the probe.
     const fn new(process_id: u32) -> Self {
         Self {
             process_id,
@@ -217,7 +269,7 @@ impl Drop for WriterGuard {
             return;
         }
         if let Ok(raw) = i32::try_from(self.process_id) {
-            let _ignored = killpg(Pid::from_raw(raw), Signal::SIGKILL);
+            let _kill_result = killpg(Pid::from_raw(raw), Signal::SIGKILL);
         }
     }
 }
@@ -234,11 +286,14 @@ impl Drop for Sentinel {
 
 #[test]
 fn teardown_kills_a_nested_process_group() {
-    let (mut child, supervisor) =
-        spawn_supervised(NESTED_WRITER_SCRIPT).expect("the supervised script should start");
+    let (mut child, supervisor) = spawn_supervised().expect("the supervised probe should start");
     let root = child.id();
-    let writer = read_writer_pid(child.as_mut()).expect("the script should report its writer");
+    let writer = read_writer_pid(child.as_mut()).expect("the probe should report its writer");
     let mut guard = WriterGuard::new(writer);
+    assert!(
+        writer_leads_its_own_group(writer).expect("the writer's group should be observable"),
+        "the nested writer should lead the group it names",
+    );
     assert!(
         process_is_active(writer).expect("the nested writer should be observable"),
         "the nested writer should be running before teardown",
@@ -268,9 +323,8 @@ fn teardown_kills_a_nested_process_group() {
 
 #[test]
 fn teardown_kills_a_stopped_nested_writer() {
-    let (mut child, supervisor) =
-        spawn_supervised(NESTED_WRITER_SCRIPT).expect("the supervised script should start");
-    let writer = read_writer_pid(child.as_mut()).expect("the script should report its writer");
+    let (mut child, supervisor) = spawn_supervised().expect("the supervised probe should start");
+    let writer = read_writer_pid(child.as_mut()).expect("the probe should report its writer");
     let mut guard = WriterGuard::new(writer);
     let raw = i32::try_from(writer).expect("the writer PID fits a Unix process ID");
     kill(Pid::from_raw(raw), Signal::SIGSTOP).expect("the nested writer should stop");
@@ -296,9 +350,8 @@ fn teardown_leaves_an_unrelated_process_running() {
         .expect("the unrelated sentinel should start");
     let sentinel_guard = Sentinel(sentinel);
     let sentinel_id = sentinel_guard.0.id();
-    let (mut child, supervisor) =
-        spawn_supervised(NESTED_WRITER_SCRIPT).expect("the supervised script should start");
-    let writer = read_writer_pid(child.as_mut()).expect("the script should report its writer");
+    let (mut child, supervisor) = spawn_supervised().expect("the supervised probe should start");
+    let writer = read_writer_pid(child.as_mut()).expect("the probe should report its writer");
     let mut guard = WriterGuard::new(writer);
 
     let _report = supervisor
@@ -315,10 +368,9 @@ fn teardown_leaves_an_unrelated_process_running() {
 
 #[test]
 fn a_per_tree_kill_does_not_reach_a_nested_group() {
-    let (mut child, supervisor) =
-        spawn_supervised(NESTED_WRITER_SCRIPT).expect("the supervised script should start");
+    let (mut child, supervisor) = spawn_supervised().expect("the supervised probe should start");
     let root = child.id();
-    let writer = read_writer_pid(child.as_mut()).expect("the script should report its writer");
+    let writer = read_writer_pid(child.as_mut()).expect("the probe should report its writer");
     let mut guard = WriterGuard::new(writer);
 
     child

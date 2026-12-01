@@ -6,7 +6,14 @@
 //! On Windows an exited process object signals, so a zero-time wait decides.
 //!
 //! The probe is read-only and answers only for a process the caller started.
+//! On Unix targets without `/proc`, the `ps` query runs through the shared
+//! subprocess runner so a wedged `ps` cannot outlive the caller's bound.
 
+/// Whether `process_id` is a live, non-zombie process.
+///
+/// Returns `Ok(true)` while the process can still run and write, `Ok(false)`
+/// once it has exited, become a zombie, or vanished. Returns an error when the
+/// process table cannot be read for a reason other than a vanished entry.
 #[cfg(unix)]
 pub(super) fn process_is_active(process_id: u32) -> std::io::Result<bool> {
     #[cfg(target_os = "linux")]
@@ -39,13 +46,23 @@ pub(super) fn process_is_active(process_id: u32) -> std::io::Result<bool> {
     #[cfg(not(target_os = "linux"))]
     {
         use std::process::Command;
+        use std::time::Duration;
+
+        /// The bound on one `ps` state query.
+        const PS_STATE_BOUND: Duration = Duration::from_secs(5);
 
         let raw_process_id =
             i32::try_from(process_id).map_err(|_| std::io::Error::other("invalid process ID"))?;
-        let output = Command::new("ps")
+        let mut command = Command::new("ps");
+        command
             .args(["-o", "stat=", "-p"])
-            .arg(raw_process_id.to_string())
-            .output()?;
+            .arg(raw_process_id.to_string());
+        let output = test_helpers::process::run_with_deadline(
+            command,
+            PS_STATE_BOUND,
+            "read a process state for liveness",
+        )
+        .map_err(|error| std::io::Error::other(format!("{error:#}")))?;
         if !output.status.success() && output.stdout.is_empty() {
             return Ok(false);
         }
@@ -70,6 +87,11 @@ fn process_state_check_treats_zombies_as_inactive() {
     assert!(!process_state_is_active(""));
 }
 
+/// Whether `process_id` still names a running process.
+///
+/// Returns `Ok(true)` while a zero-time wait reports the process as running,
+/// and `Ok(false)` once the process object is signalled or the identifier is
+/// unknown. Returns an error when the process cannot be opened or waited on.
 #[cfg(windows)]
 pub(super) fn process_is_active(process_id: u32) -> std::io::Result<bool> {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};

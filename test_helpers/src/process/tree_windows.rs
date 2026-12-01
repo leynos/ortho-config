@@ -29,18 +29,17 @@ pub use supervisor::{Supervisor, TreeTermination};
 
 #[derive(Debug, Clone)]
 struct JobObjectOwner {
-    /// The job handed to the child wrapper once the root is spawned.
+    /// The job shared with the supervisor and the child wrapper.
+    ///
+    /// One kernel handle is kept in this `Arc`, not one per owner. The job's
+    /// `KILL_ON_JOB_CLOSE` backstop therefore fires when the child wrapper and
+    /// the supervisor have both been dropped, rather than when either one is.
     job: Arc<Mutex<Option<OwnedHandle>>>,
-    /// Shared with the supervisor handle returned by [`configure`].
-    supervisor: Supervisor,
 }
 
 impl JobObjectOwner {
-    fn new(supervisor: Supervisor) -> Self {
-        Self {
-            job: Arc::new(Mutex::new(None)),
-            supervisor,
-        }
+    const fn new(job: Arc<Mutex<Option<OwnedHandle>>>) -> Self {
+        Self { job }
     }
 }
 
@@ -53,9 +52,7 @@ impl CommandWrapper for JobObjectOwner {
         // On Windows 8 and later the nested assignment succeeds; on older
         // hosts `AssignProcessToJobObject` fails and the spawn fails closed
         // rather than leaving a tree nobody owns.
-        let job = create_kill_on_close_job()?;
-        self.supervisor.record_job(job.try_clone()?);
-        *lock_job(&self.job) = Some(job);
+        *lock_job(&self.job) = Some(create_kill_on_close_job()?);
         command.creation_flags(CREATE_SUSPENDED.0);
         Ok(())
     }
@@ -65,18 +62,27 @@ impl CommandWrapper for JobObjectOwner {
         child: Box<dyn ChildWrapper>,
         _core: &CommandWrap,
     ) -> io::Result<Box<dyn ChildWrapper>> {
-        let job = lock_job(&self.job)
-            .take()
-            .ok_or_else(|| io::Error::other("process-tree Job Object was not created"))?;
         let process_id = child.id();
         let process_handle = HANDLE(child.inner_child().as_raw_handle().cast());
+        let job_guard = lock_job(&self.job);
+        let job = job_guard
+            .as_ref()
+            .ok_or_else(|| io::Error::other("process-tree Job Object was not created"))?;
         // SAFETY: the retained private job and suspended child belong to this spawn.
-        unsafe { AssignProcessToJobObject(as_handle(&job), process_handle) }
+        unsafe { AssignProcessToJobObject(as_handle(job), process_handle) }
             .map_err(|error| windows_api_error(&error))?;
-        resume_root_threads(process_id)?;
+        if let Err(error) = resume_root_threads(process_id) {
+            // The root is suspended inside the job. Returning without ending
+            // the job would leave it suspended until the supervisor is
+            // dropped, so terminate it before reporting the failure.
+            // SAFETY: the retained private job owns only this command's tree.
+            let _terminate = unsafe { TerminateJobObject(as_handle(job), 1) };
+            return Err(error);
+        }
+        drop(job_guard);
         Ok(Box::new(JobObjectChild {
             child,
-            job,
+            job: Arc::clone(&self.job),
             termination_requested: false,
             status: None,
             tree_completed: false,
@@ -86,12 +92,12 @@ impl CommandWrapper for JobObjectOwner {
 
 /// Configure a wrapped command to own a Windows Job Object.
 ///
-/// The returned [`Supervisor`] holds a duplicate of the job handle. It can
-/// later terminate the job and confirm through the job's aggregated
-/// accounting that no process in the hierarchy remains.
+/// The returned [`Supervisor`] shares the single owned job handle with the
+/// child wrapper. It can later terminate the job and confirm through the job's
+/// aggregated accounting that no process in the hierarchy remains.
 pub fn configure(command: &mut CommandWrap) -> Supervisor {
     let supervisor = Supervisor::new();
-    command.wrap(JobObjectOwner::new(supervisor.clone()));
+    command.wrap(JobObjectOwner::new(supervisor.shared_job()));
     supervisor
 }
 
@@ -200,7 +206,8 @@ fn as_handle(handle: &OwnedHandle) -> HANDLE {
 #[derive(Debug)]
 struct JobObjectChild {
     child: Box<dyn ChildWrapper>,
-    job: OwnedHandle,
+    /// The job shared with the supervisor that owns the tree.
+    job: Arc<Mutex<Option<OwnedHandle>>>,
     termination_requested: bool,
     status: Option<ExitStatus>,
     tree_completed: bool,
@@ -230,18 +237,27 @@ fn active_processes(job: &OwnedHandle) -> io::Result<u32> {
 
 impl JobObjectChild {
     fn active_processes(&self) -> io::Result<u32> {
-        active_processes(&self.job)
+        let job_guard = lock_job(&self.job);
+        let job = job_guard
+            .as_ref()
+            .ok_or_else(|| io::Error::other("the owned Job Object handle is unavailable"))?;
+        active_processes(job)
     }
 
     fn terminate_remaining(&mut self) -> io::Result<()> {
         if self.termination_requested {
             return Ok(());
         }
-        if self.active_processes()? > 0 {
+        let job_guard = lock_job(&self.job);
+        let job = job_guard
+            .as_ref()
+            .ok_or_else(|| io::Error::other("the owned Job Object handle is unavailable"))?;
+        if active_processes(job)? > 0 {
             // SAFETY: the retained Job Object handle names only this command's owned tree.
-            unsafe { TerminateJobObject(as_handle(&self.job), 1) }
+            unsafe { TerminateJobObject(as_handle(job), 1) }
                 .map_err(|error| windows_api_error(&error))?;
         }
+        drop(job_guard);
         self.termination_requested = true;
         Ok(())
     }

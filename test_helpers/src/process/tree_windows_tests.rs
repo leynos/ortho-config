@@ -2,8 +2,9 @@
 //!
 //! Closing the last handle to a job created with
 //! `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` must terminate every process in the
-//! job and its nested child jobs. The probe below starts a nested child so the
-//! regression covers the hierarchy, not only the root.
+//! job and its nested child jobs. The probe below starts a nested child, and
+//! that child assigns itself to a private second job, so the regression covers
+//! a process in a nested job rather than only a plain descendant.
 
 use super::super::configure;
 use std::io::{self, BufRead, BufReader, Write};
@@ -27,6 +28,9 @@ const NESTED_PROBE: &str = "process::tree::supervisor::tests::job_sleeper_probe"
 
 /// The qualified name of the supervised root probe.
 const ROOT_PROBE: &str = "process::tree::supervisor::tests::job_root_probe";
+
+/// The marker the root probe prints before its nested PID.
+const NESTED_PID_MARKER: &str = "LEASE_NESTED_JOB_PID=";
 
 /// Whether `process_id` still names a running process.
 fn process_is_active(process_id: u32) -> io::Result<bool> {
@@ -90,7 +94,8 @@ fn job_root_probe() {
         .expect("the nested sleeper should start");
     let standard_output = io::stdout();
     let mut output = standard_output.lock();
-    writeln!(output, "{}", nested.id()).expect("the nested PID should be reported");
+    writeln!(output, "{NESTED_PID_MARKER}{}", nested.id())
+        .expect("the nested PID should be reported");
     output
         .flush()
         .expect("the nested PID should reach the parent");
@@ -98,11 +103,54 @@ fn job_root_probe() {
     std::thread::sleep(Duration::from_secs(60));
 }
 
-/// A nested process that does nothing until its job is terminated.
+/// A nested process that assigns itself to a private child Job Object.
 #[test]
 #[ignore = "executed as a nested job member by the kill-on-close regression"]
 fn job_sleeper_probe() {
+    // The parent's wrapper put this process in the outer job. Assigning it to
+    // a private second job nests that job under the outer one on Windows 8 and
+    // later, so terminating the outer job must terminate this process even
+    // though it now also belongs to the inner job.
+    let _nested_job = create_nested_job().expect("the sleeper should join a nested job");
     std::thread::sleep(Duration::from_secs(60));
+}
+
+/// Read the nested PID from the probe's marked output line.
+///
+/// The test harness writes its own header lines, so the reader skips until the
+/// marker rather than assuming the first line carries the PID.
+fn read_nested_pid(reader: &mut impl BufRead) -> io::Result<u32> {
+    loop {
+        let mut line = String::new();
+        let read = reader.read_line(&mut line)?;
+        if read == 0 {
+            return Err(io::Error::other(
+                "the probe exited before reporting its nested PID",
+            ));
+        }
+        if let Some(raw) = line.trim().strip_prefix(NESTED_PID_MARKER) {
+            return raw
+                .parse::<u32>()
+                .map_err(|error| io::Error::other(error.to_string()));
+        }
+    }
+}
+
+/// Create a private job and assign this process to it.
+fn create_nested_job() -> io::Result<OwnedHandle> {
+    use windows::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW};
+    use windows::Win32::System::Threading::GetCurrentProcess;
+    use windows::core::PCWSTR;
+
+    // SAFETY: a null name requests a private unnamed Job Object.
+    let raw_job = unsafe { CreateJobObjectW(None, PCWSTR::null()) }
+        .map_err(|error| io::Error::other(error.to_string()))?;
+    // SAFETY: CreateJobObjectW returned a valid owned kernel handle.
+    let job = unsafe { OwnedHandle::from_raw_handle(raw_job.0.cast()) };
+    // SAFETY: the private job and this test process belong to this call.
+    unsafe { AssignProcessToJobObject(super::super::as_handle(&job), GetCurrentProcess()) }
+        .map_err(|error| io::Error::other(error.to_string()))?;
+    Ok(job)
 }
 
 /// Closing the last job handle terminates the whole tree, including nested
@@ -126,15 +174,7 @@ fn closing_the_last_job_handle_terminates_the_tree() {
     let (sender, receiver) = mpsc::channel();
     std::thread::spawn(move || {
         let mut reader = BufReader::new(stdout);
-        let mut line = String::new();
-        let reported = reader
-            .read_line(&mut line)
-            .map_err(io::Error::other)
-            .and_then(|_read| {
-                line.trim()
-                    .parse::<u32>()
-                    .map_err(|error| io::Error::other(error.to_string()))
-            });
+        let reported = read_nested_pid(&mut reader);
         let _send_result = sender.send(reported);
     });
     let nested = receiver

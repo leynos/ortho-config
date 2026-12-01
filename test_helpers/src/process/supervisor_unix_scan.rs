@@ -14,6 +14,71 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io;
 #[cfg(not(target_os = "linux"))]
 use std::process::Command;
+use std::time::Instant;
+
+use super::sleep_until;
+
+/// What the freeze step observed about the supervised root.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RootState {
+    /// `SIGSTOP` was delivered; the root can no longer start descendants.
+    Stopped,
+    /// The root exited before the stop took effect; its children are gone from
+    /// the parent links that enumeration depends on.
+    Exited,
+}
+
+/// Wait until `SIGSTOP` has taken effect on `root`, or report its exit.
+///
+/// Confirming the stop closes the window in which the root could exit between
+/// the pre-check and enumeration: once the root is stopped, its children keep
+/// their parent links until the teardown kills them.
+pub(super) fn await_stopped(root: u32, deadline: Instant) -> io::Result<RootState> {
+    loop {
+        match process_state(root)? {
+            Some('T' | 't') => return Ok(RootState::Stopped),
+            Some('Z' | 'X') | None => return Ok(RootState::Exited),
+            Some(_) => {}
+        }
+        if Instant::now() >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "the supervised root did not stop before the teardown budget expired",
+            ));
+        }
+        sleep_until(deadline);
+    }
+}
+
+/// The process state character for `root`, or `None` once it has vanished.
+#[cfg(target_os = "linux")]
+pub(super) fn process_state(process_id: u32) -> io::Result<Option<char>> {
+    let proc_directory = Dir::open_ambient_dir("/proc", ambient_authority())?;
+    let relative_stat = format!("{process_id}/stat");
+    let Some(stat) =
+        super::super::read_proc_stat(|| proc_directory.read_to_string(relative_stat.as_str()))?
+    else {
+        return Ok(None);
+    };
+    let (state, _, _) = super::super::proc_stat_fields(&stat)?;
+    Ok(Some(state))
+}
+
+/// The process state character for `root`, or `None` once it has vanished.
+#[cfg(not(target_os = "linux"))]
+pub(super) fn process_state(process_id: u32) -> io::Result<Option<char>> {
+    let output = Command::new("ps")
+        .args(["-o", "stat=", "-p"])
+        .arg(process_id.to_string())
+        .output()?;
+    if !output.status.success() {
+        return Ok(None);
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .chars()
+        .next())
+}
 
 /// The distinct nested process groups beneath `root`.
 pub(super) fn descendant_groups(root: u32, supervisor_group: Pid) -> io::Result<Vec<u32>> {

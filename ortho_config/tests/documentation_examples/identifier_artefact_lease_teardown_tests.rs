@@ -72,7 +72,18 @@ const DEADLINE_CAP: Duration = Duration::from_secs(30);
 const WARMUP_BOUND: Duration = Duration::from_secs(300);
 
 /// How long the parent waits for a report from a helper it is driving.
-const REPORT_WINDOW: Duration = Duration::from_secs(300);
+///
+/// The helper's own envelope is [`HELPER_WORK_BOUND`] (600 s). Within that it
+/// may spend up to [`WARMUP_BOUND`] on the warm build, [`DEADLINE_CAP`] on the
+/// measured deadline, and [`HELPER_LEASE_WAIT`] on the lease; the parent must
+/// not tear down a helper that is still inside its permitted work.
+const REPORT_WINDOW: Duration = Duration::from_secs(600);
+
+/// The final name a helper publishes its report under.
+const REPORT_FILE: &str = "report.txt";
+
+/// The temporary name a report is written under before it is published.
+const REPORT_PARTIAL: &str = "report.partial";
 
 /// How long a helper holds its report open for the parent's acknowledgement.
 const ACK_WINDOW: Duration = Duration::from_secs(60);
@@ -107,17 +118,15 @@ fn lease_contender() -> Result<()> {
         .write("acquired", lease_wait.as_millis().to_string())
         .context("announce the acquired lease")?;
     let heartbeat_after_window = heartbeat_after(&target_directory, SAMPLE_WINDOW);
-    scratch
-        .write(
-            "report.txt",
-            format!(
-                "lease_wait_ms={}\nwriter_alive_at_acquire={writer_alive_at_acquire}\n\
-                 heartbeat_at_acquire={heartbeat_at_acquire}\n\
-                 heartbeat_after_window={heartbeat_after_window}\n",
-                lease_wait.as_millis(),
-            ),
-        )
-        .context("write the lease-teardown report")?;
+    publish_report(
+        &scratch,
+        &format!(
+            "lease_wait_ms={}\nwriter_alive_at_acquire={writer_alive_at_acquire}\n\
+             heartbeat_at_acquire={heartbeat_at_acquire}\n\
+             heartbeat_after_window={heartbeat_after_window}\n",
+            lease_wait.as_millis(),
+        ),
+    )?;
     wait_for_acknowledgement(&scratch)?;
     Ok(())
 }
@@ -169,24 +178,38 @@ fn deadline_probe_helper() -> Result<()> {
     let writer_alive = process_is_active(writer_pid)?;
     let heartbeat_before = heartbeat_length(&target_directory);
     let heartbeat_after_sample = heartbeat_after(&target_directory, SAMPLE_WINDOW);
-    scratch
-        .write(
-            "report.txt",
-            format!(
-                "writer_alive={writer_alive}\nheartbeat_before={heartbeat_before}\n\
-                 heartbeat_after={heartbeat_after_sample}\n",
-            ),
-        )
-        .context("write the deadline-teardown report")?;
+    publish_report(
+        &scratch,
+        &format!(
+            "writer_alive={writer_alive}\nheartbeat_before={heartbeat_before}\n\
+             heartbeat_after={heartbeat_after_sample}\n",
+        ),
+    )?;
     wait_for_acknowledgement(&scratch)?;
     Ok(())
 }
 
-/// Warm the probe's dedicated target with a build script that exits at once.
+/// Publish a complete report under its final name.
 ///
-/// The measured run then changes only `build.rs`, so Cargo recompiles and
-/// re-runs it without paying a cold dependency compile inside the short
-/// deadline.
+/// `Dir::write` creates the file before writing its contents, so a reader could
+/// observe an empty `report.txt`. Writing under a temporary name and renaming
+/// it publishes the finished report in one step.
+fn publish_report(scratch: &Dir, contents: &str) -> Result<()> {
+    scratch
+        .write(REPORT_PARTIAL, contents)
+        .context("write the helper report")?;
+    scratch
+        .rename(REPORT_PARTIAL, scratch, REPORT_FILE)
+        .context("publish the helper report")?;
+    Ok(())
+}
+
+/// Warm the probe target with the build script in its warm phase.
+///
+/// The script compiles once here and returns at once. The measured run then
+/// changes only the phase environment variable, which the script declared
+/// with `cargo:rerun-if-env-changed`, so Cargo re-runs the already-compiled
+/// script without a compiler invocation inside the short deadline.
 fn warm_probe_target(scratch_path: &Path, target: &Path, deadline: Instant) -> Result<()> {
     let mut command = probe_build_command(scratch_path, target);
     apply_probe_environment(&mut command, scratch_path, target);
@@ -277,6 +300,7 @@ fn tearing_down_a_wedged_helper_stops_the_writer_before_the_lease_is_reacquired(
     let teardown = error
         .downcast_ref::<ConfirmedTeardown>()
         .context("the timeout should carry a confirmed teardown report")?;
+    #[cfg(unix)]
     ensure!(
         teardown.0.survivors().is_empty(),
         "a confirmed teardown reports no survivors: {}",
@@ -299,11 +323,11 @@ fn tearing_down_a_wedged_helper_stops_the_writer_before_the_lease_is_reacquired(
     wait_for_marker(
         &mut contender,
         &scratch_directory,
-        "report.txt",
+        REPORT_FILE,
         REPORT_WINDOW,
     )?;
     let report = scratch_directory
-        .read_to_string("report.txt")
+        .read_to_string(REPORT_FILE)
         .context("read the contender's report")?;
     ensure!(
         report_field(&report, "writer_alive_at_acquire")? == "false",
@@ -346,13 +370,13 @@ fn the_runner_deadline_kill_stops_the_writer_before_the_helper_reports() -> Resu
     let mut helper = Helper::spawn_for(DEADLINE_PROBE_HELPER, scratch.path())?;
     // The helper waits for our acknowledgement after writing the report, so
     // the marker also proves the helper was still running when it appeared.
-    wait_for_marker(&mut helper, &scratch_directory, "report.txt", REPORT_WINDOW)?;
+    wait_for_marker(&mut helper, &scratch_directory, REPORT_FILE, REPORT_WINDOW)?;
     ensure!(
         helper.try_status()?.is_none(),
         "the helper should still be running when its report appears",
     );
     let report = scratch_directory
-        .read_to_string("report.txt")
+        .read_to_string(REPORT_FILE)
         .context("read the deadline helper's report")?;
     ensure!(
         report_field(&report, "writer_alive")? == "false",

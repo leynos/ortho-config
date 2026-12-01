@@ -127,6 +127,25 @@ impl Supervisor {
         let supervisor_group = supervisor_group(root)?;
         ensure_signalable(supervisor_group)?;
         freeze(supervisor_group)?;
+        // Confirm the stop before enumerating. `SIGSTOP` delivery is
+        // asynchronous, and a root that exits in the meantime has already
+        // re-parented its children, so a scan from the root would find
+        // nothing and report a clean teardown it did not achieve.
+        match scan::await_stopped(root, deadline) {
+            Ok(scan::RootState::Stopped) => {}
+            Ok(scan::RootState::Exited) => {
+                signal_group(supervisor_group);
+                let _reap_result = reap_root(child, deadline);
+                return Err(io::Error::other(
+                    "the supervised process exited before its descendant groups could be enumerated",
+                ));
+            }
+            Err(error) => {
+                signal_group(supervisor_group);
+                let _reap_result = reap_root(child, deadline);
+                return Err(error);
+            }
+        }
         let nested_groups = match scan::descendant_groups(root, supervisor_group) {
             Ok(groups) => groups,
             Err(error) => {
