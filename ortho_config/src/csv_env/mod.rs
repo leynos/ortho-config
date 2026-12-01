@@ -11,7 +11,7 @@ use figment::{
     Profile, Provider,
     error::Error,
     util::nest,
-    value::{Dict, Map},
+    value::{Dict, Map, Value},
 };
 use std::ops::Deref;
 use uncased::{Uncased, UncasedStr};
@@ -231,10 +231,26 @@ impl CsvEnv {
         }
     }
 
+    /// Nest one parsed value under its dotted key.
+    ///
+    /// Every key that reaches this helper has already been filtered to a
+    /// non-empty, fully populated path, so a non-object result is a defensive
+    /// failure rather than an expected input shape. Keeping it separate gives
+    /// that branch a direct test seam without exposing it publicly.
+    fn nest_entry(key: &Uncased<'_>, value: Value) -> Result<Dict, CollectError> {
+        nest(key.as_str(), value).into_dict().ok_or_else(|| {
+            CollectError::from_message(format!(
+                "environment key `{key}` produced a non-object value"
+            ))
+        })
+    }
+
     /// Build the provider data after the caller has recorded its source choice.
     ///
     /// Keeping collection separate from telemetry guarantees exactly one
     /// terminal event for either source path, including early provider errors.
+    /// Each failure carries the [`CsvEnvFailure`] cause that produced it, so
+    /// the terminal event never has to inspect provider state.
     fn collect_data(&self) -> Result<Map<Profile, Dict>, CollectError> {
         let mut dict = Dict::new();
         let injected_entries = self
@@ -247,12 +263,7 @@ impl CsvEnv {
         let entries = injected_entries.unwrap_or_else(|| self.iter().collect());
         for (k, v) in entries {
             let value = self.parse_entry_value(ConfigKey::new(k.as_str()), RawValue::new(&v))?;
-            let Some(nested) = nest(k.as_str(), value).into_dict() else {
-                return Err(CollectError::from_message(format!(
-                    "environment key `{k}` produced a non-object value"
-                )));
-            };
-            dict = merge_dicts(dict, nested)
+            dict = merge_dicts(dict, Self::nest_entry(&k, value)?)
                 .map_err(|error| CollectError::new(CsvEnvFailure::InvalidNesting, *error))?;
         }
         Ok(self.inner.profile.collect(dict))
@@ -272,8 +283,39 @@ impl Provider for CsvEnv {
 
     /// Collect process-backed or injected entries and emit bounded telemetry.
     ///
-    /// The event records source selection and the terminal outcome, never an
-    /// environment key, value, prefix, or raw provider error.
+    /// Each normal return emits exactly one `merge.layer` attempt event and
+    /// exactly one terminal event. `source` reports where the layer was read:
+    /// `injected` when [`CsvEnv::with_source`] supplied a scanning source, and
+    /// `process` otherwise. A successful collection emits `success` with the
+    /// fixed `none` category, including an empty layer; later extraction,
+    /// validation, or CLI merging is a different operation and does not
+    /// retroactively change this event.
+    ///
+    /// Failure categories describe the cause carried by the private
+    /// collection failure, not the provider's configuration:
+    /// `opaque_key_transform` means the injected path could not replay the key
+    /// transform, `invalid_nesting` means a key path could not form one
+    /// coherent object layer, and `value_parser` means a registered per-path
+    /// parser rejected its value. The opaque rejection is conservative:
+    /// [`CsvEnv::map`], [`CsvEnv::filter_map`], and a provider built by
+    /// `From<Env>` all hide their transform history, so an injected read
+    /// through any of them is refused. A process-backed provider with the same
+    /// state reads Figment's iterator directly and is not a failure on that
+    /// account.
+    ///
+    /// `invalid_nesting` has two origins. One is reachable: a scalar parent
+    /// and an object child at the same path, such as `APP_DATABASE` and
+    /// `APP_DATABASE__HOST`, cannot form one object layer. The other is
+    /// defensive: a key that produces a non-object value, which builder
+    /// configurations cannot produce because every key is already filtered to
+    /// a populated path. Unparsable scalars fall back to strings and absent
+    /// variables are simply skipped, so neither is a failure.
+    ///
+    /// The event never records an environment key, value, prefix, path, or raw
+    /// provider error. The returned error is the original Figment error,
+    /// unchanged, and it can contain the offending key. A panic raised by a
+    /// caller-supplied `map`, `filter_map`, or value parser unwinds through
+    /// this method without a terminal event, leaving only the attempt event.
     fn data(&self) -> Result<Map<Profile, Dict>, Error> {
         let is_injected = self.options.source.is_some();
         if is_injected {
@@ -325,28 +367,4 @@ impl Deref for CsvEnv {
 }
 
 #[cfg(test)]
-mod tests {
-    //! Unit tests for CSV environment-variable parsing.
-
-    use super::*;
-    use figment::value::{Tag, Value};
-    use rstest::rstest;
-
-    #[rstest]
-    #[case("true", Value::Bool(Tag::Default, true))]
-    #[case("false", Value::Bool(Tag::Default, false))]
-    #[case("TRUE", Value::Bool(Tag::Default, true))]
-    #[case("FALSE", Value::Bool(Tag::Default, false))]
-    #[case("True", Value::Bool(Tag::Default, true))]
-    #[case("False", Value::Bool(Tag::Default, false))]
-    fn parse_scalar_handles_boolean_strings(#[case] input: &str, #[case] expected: Value) {
-        assert_eq!(CsvEnv::parse_scalar(input), expected);
-    }
-
-    #[rstest]
-    #[case("hello")]
-    #[case("some_value")]
-    fn parse_scalar_falls_back_to_string(#[case] input: &str) {
-        assert_eq!(CsvEnv::parse_scalar(input), Value::from(input.to_owned()));
-    }
-}
+mod tests;
