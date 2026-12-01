@@ -1,0 +1,7 @@
+error: `#[serde(flatten)]` is unsupported on field `values` because a Vec field is accumulated under a single collection key; remove `#[serde(flatten)]` or use a non-collection field
+  --> tests/ui/serde_flatten_vec_unsupported.rs:10:5
+   |
+10 | /     #[serde(flatten)]
+11 | |     #[ortho_config(skip_cli)]
+12 | |     values: Vec<String>,
+   | |_______________________^

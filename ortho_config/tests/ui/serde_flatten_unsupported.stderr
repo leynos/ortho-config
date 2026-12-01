@@ -1,4 +1,4 @@
-error: `#[serde(flatten)]` is unsupported on field `extra` because the generated CLI would parse it as a single argument; add `#[ortho_config(skip_cli)]`, or remove the flatten
+error: `#[serde(flatten)]` is unsupported on field `extra` because the generated CLI would parse it as a single argument; add `#[ortho_config(skip_cli)]`
   --> tests/ui/serde_flatten_unsupported.rs:17:5
    |
 17 | /     #[serde(flatten)]
