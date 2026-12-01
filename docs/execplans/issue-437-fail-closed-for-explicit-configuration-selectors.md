@@ -187,6 +187,15 @@ propagates to derived consumers without a macro change.
   `injected_env_source_properties`. The disabled-format regression passes under
   default features:
   `cargo test -p ortho_config --lib load_first_fails_when_selector_format_is_disabled`.
+- Merge of `origin/main` at `1391620c` (which added #777's bounded iterative
+  `extends` walk), head `0703100c`: main's walk is kept, and this branch's
+  native filesystem access, native chain paths, and `File` mapping for
+  deferred-format parse failures are re-applied on top of it. The YAML-only
+  `helpers` module is gated again, which the default-feature doc build requires.
+  `make check-fmt`, `make lint` (cargo doc 2m28s, Clippy 5m37s, Whitaker
+  6m13s, interrogate 100% of 1055 items), `make markdownlint` (including
+  spelling), and `make nixie` pass. The affected suites and the Windows-target
+  check pass, and local `cs delta origin/main` reports no issues.
 - Merge of `origin/main` at `e529b610` (which added #791's Windows path
   policy), head `7c26ee31`: main's `anchor.rs` and restructured
   `discovery_telemetry.rs` were taken as-is; the selector diagnostic
@@ -289,6 +298,9 @@ propagates to derived consumers without a macro change.
 - [x] Post-publication assessments, round 5: plan wording corrected, and the
   branch merged with `main`'s #791 Windows path policy, keeping only the
   selector diagnostic distinction on top of it.
+- [x] Post-publication assessments, round 6: merged `main`'s #777 bounded
+  `extends` walk and re-applied the native-path and deferred-format loader
+  guarantees on its new structure.
 
 ## Surprises & discoveries
 
