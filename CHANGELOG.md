@@ -45,6 +45,7 @@ All notable changes to this project will be documented in this file.
   reachable through more files than the limit permits is reported as the depth
   error instead, because the extra file is rejected before its `extends` value
   is read ([#439](https://github.com/leynos/ortho-config/issues/439)).
+
 ### Added (CLI spelling opt-outs)
 
 - **`cli_long = false` and `cli_short = false` withhold a derived flag.** The
