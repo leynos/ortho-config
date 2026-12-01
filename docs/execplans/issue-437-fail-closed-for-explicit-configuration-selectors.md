@@ -199,7 +199,7 @@ propagates to derived consumers without a macro change.
   `injected_env_source_properties`. The disabled-format regression passes under
   default features:
   `cargo test -p ortho_config --lib load_first_fails_when_selector_format_is_disabled`.
-- Symlink coverage and complexity, head `667f36d7`: the symlink regression now
+- Symlink coverage and complexity, head `8139d416`: the symlink regression now
   also composes the link through `ConfigDiscovery::compose_layers`, and
   `file_exists_and_is_regular` is split into canonicalization, parent-open, and
   entry-classification helpers after CodeScene flagged its cyclomatic
@@ -207,9 +207,10 @@ propagates to derived consumers without a macro change.
 - Symlink repair, head `9e108c7d`+merge: the cap-std metadata check is
   confined to the opened directory, so an outward-pointing symlink would be
   rejected. The loader now canonicalizes the selected path first, then checks
-  and reads the target through its own parent handle. Regression:
-  `selected_symlinks_outside_their_directory_are_followed` (absolute and `..`
-  targets).
+  and reads the target through its own parent handle. The native-I/O helpers
+  moved to `file/io.rs`, keeping `loader.rs` under the 400-line module cap.
+  Regression: `selected_symlinks_outside_their_directory_are_followed`
+  (absolute and `..` targets).
 - Contract repair, head `b0d95fa8`: CI's Windows build-test showed that main's
   Windows-path suite and the v0.12 migration guide still expected a
   drive-relative *selector* to fall back silently. Issue #437 makes a non-empty
