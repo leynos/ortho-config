@@ -29,25 +29,87 @@ use ortho_config::{AgentCommand, AgentContext, AgentInput};
 
 use crate::policy::{PolicyMode, PolicyReport, PolicyResult, PolicySeverity, Vocabulary};
 
-/// Table rows the oracle restates: concept, canonical, accepted values, and
-/// whether the concept takes a free value.
-const CONCEPTS: [(&str, &str, &[&str], bool); 11] = [
-    ("structured-output", "json", &[], false),
-    ("plain-output", "plain", &[], false),
-    ("colour", "color", &["auto", "always", "never"], false),
-    ("emoji", "emoji", &["auto", "always", "never"], false),
-    ("progress", "progress", &["auto", "always", "never"], false),
-    (
-        "accessibility",
-        "accessibility",
-        &["auto", "on", "off"],
-        false,
-    ),
-    ("pager", "no-pager", &[], false),
-    ("width", "width", &[], true),
-    ("locale", "locale", &[], true),
-    ("quiet", "quiet", &[], false),
-    ("verbose", "verbose", &[], false),
+/// One concept the oracle restates from design §5.
+#[derive(Debug, Clone, Copy)]
+struct Concept {
+    /// Stable concept identifier.
+    name: &'static str,
+    /// Canonical long option, without its dashes.
+    canonical: &'static str,
+    /// Closed values the canonical option accepts.
+    accepted: &'static [&'static str],
+    /// Whether the option takes a free value instead of a closed set.
+    takes_free_value: bool,
+}
+
+/// Table rows the oracle restates.
+const CONCEPTS: [Concept; 11] = [
+    Concept {
+        name: "structured-output",
+        canonical: "json",
+        accepted: &[],
+        takes_free_value: false,
+    },
+    Concept {
+        name: "plain-output",
+        canonical: "plain",
+        accepted: &[],
+        takes_free_value: false,
+    },
+    Concept {
+        name: "colour",
+        canonical: "color",
+        accepted: &["auto", "always", "never"],
+        takes_free_value: false,
+    },
+    Concept {
+        name: "emoji",
+        canonical: "emoji",
+        accepted: &["auto", "always", "never"],
+        takes_free_value: false,
+    },
+    Concept {
+        name: "progress",
+        canonical: "progress",
+        accepted: &["auto", "always", "never"],
+        takes_free_value: false,
+    },
+    Concept {
+        name: "accessibility",
+        canonical: "accessibility",
+        accepted: &["auto", "on", "off"],
+        takes_free_value: false,
+    },
+    Concept {
+        name: "pager",
+        canonical: "no-pager",
+        accepted: &[],
+        takes_free_value: false,
+    },
+    Concept {
+        name: "width",
+        canonical: "width",
+        accepted: &[],
+        takes_free_value: true,
+    },
+    Concept {
+        name: "locale",
+        canonical: "locale",
+        accepted: &[],
+        takes_free_value: true,
+    },
+    Concept {
+        name: "quiet",
+        canonical: "quiet",
+        accepted: &[],
+        takes_free_value: false,
+    },
+    Concept {
+        name: "verbose",
+        canonical: "verbose",
+        accepted: &[],
+        takes_free_value: false,
+    },
 ];
 
 /// Near-miss spelling to concept, restated from design §5.
@@ -78,19 +140,15 @@ const NEAR_MISSES: [(&str, &str); 20] = [
 const STRUCTURED_OUTPUT: &str = "structured-output";
 
 /// Returns the row for a concept name.
-fn concept_row(
-    name: &str,
-) -> Option<&'static (&'static str, &'static str, &'static [&'static str], bool)> {
-    CONCEPTS.iter().find(|(concept, ..)| *concept == name)
+fn concept_row(name: &str) -> Option<&'static Concept> {
+    CONCEPTS.iter().find(|concept| concept.name == name)
 }
 
 /// Returns the row whose canonical name is `spelling`, without its dashes.
-fn canonical_row(
-    spelling: &str,
-) -> Option<&'static (&'static str, &'static str, &'static [&'static str], bool)> {
+fn canonical_row(spelling: &str) -> Option<&'static Concept> {
     CONCEPTS
         .iter()
-        .find(|(_, canonical, ..)| *canonical == spelling)
+        .find(|concept| concept.canonical == spelling)
 }
 
 /// Returns the concept a near-miss spelling belongs to.
@@ -102,19 +160,18 @@ fn near_miss_row(spelling: &str) -> Option<&'static str> {
 }
 
 /// Renders the canonical usage text for a concept, from the restated row.
-fn usage(concept: &str) -> Option<String> {
-    let (_, canonical, accepted, placeholder) = concept_row(concept)?;
-    let mut text = (*canonical).to_owned();
-    if !accepted.is_empty() {
+fn usage(concept: &Concept) -> String {
+    let mut text = concept.canonical.to_owned();
+    if !concept.accepted.is_empty() {
         text.push(' ');
-        text.push_str(&accepted.join("|"));
-    } else if *placeholder {
-        text.push_str(match concept {
+        text.push_str(&concept.accepted.join("|"));
+    } else if concept.takes_free_value {
+        text.push_str(match concept.name {
             "width" => " <columns>",
             _ => " <locale>",
         });
     }
-    Some(format!("--{text}"))
+    format!("--{text}")
 }
 
 /// The declared form of one input, as the model sees it.
@@ -160,17 +217,17 @@ pub fn is_root(command: &AgentCommand) -> bool {
 }
 
 /// Returns whether a nested declaration is evidence for a concept.
-fn is_evidence(concept: &str, spelling: &str, declared: &Declared) -> bool {
-    let Some((_, _, accepted, placeholder)) = concept_row(concept) else {
-        return false;
-    };
+fn is_evidence(concept: &Concept, spelling: &str, declared: &Declared) -> bool {
     match declared {
-        Declared::Boolean => !*placeholder && (spelling.contains('-') || spelling == "accessible"),
+        Declared::Boolean => {
+            !concept.takes_free_value && (spelling.contains('-') || spelling == "accessible")
+        }
         Declared::Enumerated(values) => {
-            let identifying: Vec<String> = if concept == STRUCTURED_OUTPUT {
+            let identifying: Vec<String> = if concept.name == STRUCTURED_OUTPUT {
                 vec!["json".to_owned()]
             } else {
-                accepted
+                concept
+                    .accepted
                     .iter()
                     .map(|value| (*value).to_ascii_lowercase())
                     .collect()
@@ -182,8 +239,8 @@ fn is_evidence(concept: &str, spelling: &str, declared: &Declared) -> bool {
 }
 
 /// Returns whether a declaration rules a structured-output spelling out.
-fn is_counter_evidence(concept: &str, declared: &Declared) -> bool {
-    concept == STRUCTURED_OUTPUT
+fn is_counter_evidence(concept: &Concept, declared: &Declared) -> bool {
+    concept.name == STRUCTURED_OUTPUT
         && matches!(declared, Declared::Enumerated(values) if !values.iter().any(|value| value == "json"))
 }
 
@@ -209,7 +266,7 @@ struct FindingRequest<'a> {
     /// Offending spelling, without dashes.
     spelling: &'a str,
     /// Concept the spelling belongs to.
-    concept: &'a str,
+    concept: &'static Concept,
     /// Whether the finding is a near miss rather than a boolean policy option.
     is_near_miss: bool,
     /// Declared form, which selects the structured-output template.
@@ -220,10 +277,10 @@ struct FindingRequest<'a> {
 
 /// Builds one finding, following the decision log's templates.
 fn finding(request: &FindingRequest<'_>) -> PolicyResult {
-    let usage = usage(request.concept).unwrap_or_default();
+    let usage = usage(request.concept);
     let rendered_path = request.path.join(" ");
     let spelling = request.spelling;
-    let concept = request.concept;
+    let concept = request.concept.name;
     if request.is_near_miss {
         let message = if concept == STRUCTURED_OUTPUT && request.declared != Declared::Boolean {
             format!(
@@ -299,7 +356,8 @@ fn request_for<'a>(
         return None;
     }
     let root = is_root(command);
-    if let Some(concept) = near_miss_row(spelling) {
+    if let Some(name) = near_miss_row(spelling) {
+        let concept = concept_row(name)?;
         if is_counter_evidence(concept, &declared) {
             return None;
         }
@@ -312,9 +370,9 @@ fn request_for<'a>(
             severity,
         });
     }
-    let (concept, _, accepted, _) = canonical_row(spelling).copied()?;
-    let is_boolean_policy = declared == Declared::Boolean && !accepted.is_empty();
-    (is_boolean_policy && (root || concept == "progress")).then_some(FindingRequest {
+    let concept = canonical_row(spelling)?;
+    let is_boolean_policy = declared == Declared::Boolean && !concept.accepted.is_empty();
+    (is_boolean_policy && (root || concept.name == "progress")).then_some(FindingRequest {
         path: &command.path,
         spelling,
         concept,

@@ -126,6 +126,14 @@ fn declares_no_emoji(command: &AgentCommand) -> bool {
     })
 }
 
+/// Returns whether a command declares any enumerated value.
+fn declares_enumeration(command: &AgentCommand) -> bool {
+    command
+        .inputs
+        .iter()
+        .any(|input| !input.enum_values.is_empty())
+}
+
 /// Reports only the first finding for each spelling across all commands.
 pub(super) fn deduplicates_across_commands(
     context: &AgentContext,
@@ -244,21 +252,32 @@ pub(super) fn ignores_kind(context: &AgentContext, mode: PolicyMode) -> PolicyRe
     check_global_options(&any_kind, mode)
 }
 
-/// Treats a boolean declaration as evidence for every concept.
-pub(super) fn any_boolean_is_evidence(context: &AgentContext, mode: PolicyMode) -> PolicyReport {
+/// Promotes every nested command for which `should_promote` holds to the root.
+///
+/// Promotion is how both "everything is evidence" mutants express their defect:
+/// a command the real rule judges by its declaration becomes a command the real
+/// rule judges by placement alone.
+fn promote_nested(
+    context: &AgentContext,
+    mode: PolicyMode,
+    should_promote: impl Fn(&AgentCommand) -> bool,
+) -> PolicyReport {
     let mut promoted = context.clone();
     for command in &mut promoted.commands {
-        let is_root = command.path.len() == 1;
-        if is_root {
-            continue;
+        if command.path.len() > 1 && should_promote(command) {
+            command.path = command
+                .path
+                .first()
+                .map(|first| vec![first.clone()])
+                .unwrap_or_default();
         }
-        command.path = command
-            .path
-            .first()
-            .map(|first| vec![first.clone()])
-            .unwrap_or_default();
     }
     check_global_options(&promoted, mode)
+}
+
+/// Treats a boolean declaration as evidence for every concept.
+pub(super) fn any_boolean_is_evidence(context: &AgentContext, mode: PolicyMode) -> PolicyReport {
+    promote_nested(context, mode, |_| true)
 }
 
 /// Treats any enumerated declaration as evidence, whatever it names.
@@ -271,26 +290,7 @@ pub(super) fn any_enumeration_is_evidence(
     context: &AgentContext,
     mode: PolicyMode,
 ) -> PolicyReport {
-    let mut promoted = context.clone();
-    for command in &mut promoted.commands {
-        if command.path.len() == 1 {
-            continue;
-        }
-        let mut command_is_root = false;
-        for input in &command.inputs {
-            if !input.enum_values.is_empty() {
-                command_is_root = true;
-            }
-        }
-        if command_is_root {
-            command.path = command
-                .path
-                .first()
-                .map(|first| vec![first.clone()])
-                .unwrap_or_default();
-        }
-    }
-    check_global_options(&promoted, mode)
+    promote_nested(context, mode, declares_enumeration)
 }
 
 /// Drops the boolean-policy rule, reporting only near-miss spellings.

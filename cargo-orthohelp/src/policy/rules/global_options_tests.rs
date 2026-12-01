@@ -90,6 +90,15 @@ const CANONICALS: [(&str, &[&str]); 4] = [
     ("accessibility", &["auto", "on", "off"]),
 ];
 
+/// One near-miss spelling the oracle restates.
+#[derive(Debug, Clone, Copy)]
+struct NearMiss {
+    /// The spelling itself, without dashes.
+    spelling: &'static str,
+    /// Concept the spelling belongs to.
+    concept: &'static str,
+}
+
 /// Builds the report a case expects, as a literal.
 pub(super) fn expected_results(name: &str, is_root: bool, form: OracleForm<'_>) -> Vec<String> {
     if let Some((canonical, _)) = CANONICALS.iter().find(|(canonical, _)| *canonical == name) {
@@ -100,14 +109,27 @@ pub(super) fn expected_results(name: &str, is_root: bool, form: OracleForm<'_>) 
             Vec::new()
         };
     }
-    let Some((spelling, concept, _)) = NEAR_MISSES
+    if let Some((spelling, concept, _)) = NEAR_MISSES
         .iter()
         .chain(MORE_NEAR_MISSES.iter())
         .find(|(spelling, _, _)| *spelling == name)
-    else {
+    {
+        let row = NearMiss { spelling, concept };
+        return near_miss_result(&row, is_root, form);
+    }
+    Vec::new()
+}
+
+/// Returns the oracle's verdict for one near-miss spelling.
+fn near_miss_result(row: &NearMiss, is_root: bool, form: OracleForm<'_>) -> Vec<String> {
+    if rules_out_structured_output(row, form) {
         return Vec::new();
-    };
-    near_miss_result(spelling, concept, is_root, form)
+    }
+    if is_root || has_evidence(row, form) {
+        vec![format!("global_option_near_miss:--{}", row.spelling)]
+    } else {
+        Vec::new()
+    }
 }
 
 /// Returns whether a declaration rules the structured-output concept out.
@@ -115,53 +137,48 @@ pub(super) fn expected_results(name: &str, is_root: bool, form: OracleForm<'_>) 
 /// Only an enumerated declaration can: `Other` and a boolean declaration say
 /// nothing about the value set. Split out so the verdict's condition reads as
 /// one clause rather than three.
-fn rules_out_structured_output(concept: &str, is_enumerated: bool, values: &[String]) -> bool {
-    concept == "structured-output" && is_enumerated && !values.iter().any(|value| value == "json")
+fn rules_out_structured_output(row: &NearMiss, form: OracleForm<'_>) -> bool {
+    matches!(form, OracleForm::Enumerated(values) if row.concept == "structured-output" && !values.iter().any(|value| value.eq_ignore_ascii_case("json")))
 }
 
-/// Returns the oracle's verdict for one near-miss spelling.
-fn near_miss_result(
-    spelling: &str,
-    concept: &str,
-    is_root: bool,
-    form: OracleForm<'_>,
-) -> Vec<String> {
-    let is_enumerated = matches!(form, OracleForm::Enumerated(_));
-    let folded: Vec<String> = match form {
-        OracleForm::Enumerated(values) => values
-            .iter()
-            .map(|value| value.to_ascii_lowercase())
-            .collect(),
-        OracleForm::Boolean | OracleForm::Other => Vec::new(),
-    };
-    let has_value = |wanted: &str| folded.iter().any(|value| value == wanted);
-    let all_of = |wanted: &[&str]| wanted.iter().all(|value| has_value(value));
-
-    if rules_out_structured_output(concept, is_enumerated, &folded) {
-        return Vec::new();
+/// Returns whether the declaration is positive evidence for its concept.
+fn has_evidence(row: &NearMiss, form: OracleForm<'_>) -> bool {
+    match form {
+        OracleForm::Boolean => !takes_free_value(row) && is_compound(row),
+        OracleForm::Enumerated(values) => identifies(row, values),
+        OracleForm::Other => false,
     }
-    let identifies = match concept {
+}
+
+/// Returns whether the row's concept takes a free value.
+///
+/// The four free-value spellings are the only near misses whose concept has a
+/// placeholder: width renders `<columns>` and locale renders `<locale>`.
+fn takes_free_value(row: &NearMiss) -> bool {
+    matches!(
+        row.spelling,
+        "columns" | "terminal-width" | "lang" | "language"
+    )
+}
+
+/// Returns whether the row's spelling is compound, or is the name §5 calls out.
+fn is_compound(row: &NearMiss) -> bool {
+    row.spelling.contains('-') || row.spelling == "accessible"
+}
+
+/// Returns whether declared values contain every identifying value.
+fn identifies(row: &NearMiss, values: &[String]) -> bool {
+    let has_value = |wanted: &str| {
+        values
+            .iter()
+            .any(|value| value.eq_ignore_ascii_case(wanted))
+    };
+    let all_of = |wanted: &[&str]| wanted.iter().all(|value| has_value(value));
+    match row.concept {
         "structured-output" => has_value("json"),
         "colour" | "emoji" | "progress" => all_of(&["auto", "always", "never"]),
         "accessibility" => all_of(&["auto", "on", "off"]),
         _ => false,
-    };
-    // A concept "takes no free value" when it has no placeholder. The four
-    // free-value spellings below are the only near misses whose concept does:
-    // width renders `<columns>` and locale renders `<locale>`.
-    let takes_no_free_value =
-        !matches!(spelling, "columns" | "terminal-width" | "lang" | "language");
-    let compound = spelling.contains('-') || spelling == "accessible";
-    let has_evidence = match form {
-        OracleForm::Boolean => takes_no_free_value && compound,
-        OracleForm::Enumerated(_) => identifies,
-        OracleForm::Other => false,
-    };
-
-    if is_root || has_evidence {
-        vec![format!("global_option_near_miss:--{spelling}")]
-    } else {
-        Vec::new()
     }
 }
 

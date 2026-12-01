@@ -1,9 +1,9 @@
 Feature: Human-facing global option glossary lint
 
   Scenario: Warn mode reports near misses with their canonical usage
-    Given the root command declares the boolean option "no-emoji"
-    And the root command declares the boolean option "accessible"
-    And the root command declares the option "colour-policy" without values
+    Given the command "demo" declares the boolean option "no-emoji"
+    And the command "demo" declares the boolean option "accessible"
+    And the command "demo" declares the option "colour-policy" without values
     When the global option rules check the command surface in "warn" mode
     Then every finding has severity "warn"
     And the replacements are "--emoji auto|always|never", "--accessibility auto|on|off", and "--color auto|always|never"
@@ -20,14 +20,14 @@ Feature: Human-facing global option glossary lint
     And the finding says other values may remain
 
   Scenario: A project may omit every glossary concept
-    Given the root command declares the option "target" without values
+    Given the command "demo" declares the option "target" without values
     When the global option rules check the command surface in "deny" mode
     Then the global option report has no findings
 
   Scenario: Canonical options pass
-    Given the root command declares the option "color" with values "Auto,Always,Never"
-    And the root command declares the option "width" without values
-    And the root command declares the boolean option "quiet"
+    Given the command "demo" declares the option "color" with values "Auto,Always,Never"
+    And the command "demo" declares the option "width" without values
+    And the command "demo" declares the boolean option "quiet"
     When the global option rules check the command surface in "deny" mode
     Then the global option report has no findings
 
@@ -49,6 +49,6 @@ Feature: Human-facing global option glossary lint
     Then the report has one finding, for "demo render"
 
   Scenario: Off mode reports nothing
-    Given the root command declares the boolean option "no-emoji"
+    Given the command "demo" declares the boolean option "no-emoji"
     When the global option rules check the command surface in "off" mode
     Then the global option report has no findings

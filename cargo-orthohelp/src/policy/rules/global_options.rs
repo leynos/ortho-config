@@ -326,19 +326,34 @@ fn is_counter_evidence(concept: &GlobalOptionConcept, declared: &Declared) -> bo
 /// policy option is judged last because its spelling is canonical.
 fn classify(name: &str, place: Place, declared: &Declared) -> Option<Violation> {
     if let Some(concept) = near_miss_concept(name) {
-        if is_counter_evidence(concept, declared) {
-            return None;
-        }
-        let is_judged = place == Place::Root || is_evidence(concept, name, declared);
-        if is_judged {
-            return Some(Violation::NearMiss {
-                concept,
-                keeps_values: concept.concept == STRUCTURED_OUTPUT
-                    && *declared != Declared::Boolean,
-            });
-        }
+        return near_miss_verdict(concept, name, place, declared);
+    }
+    boolean_policy_verdict(name, place, declared)
+}
+
+/// Decides the verdict for a spelling that is a near miss of `concept`.
+///
+/// Split from [`classify`] so each branch holds one decision: whether the
+/// declaration rules the concept out, and whether the placement or the
+/// declaration's own evidence puts it in scope.
+fn near_miss_verdict(
+    concept: &'static GlobalOptionConcept,
+    name: &str,
+    place: Place,
+    declared: &Declared,
+) -> Option<Violation> {
+    if is_counter_evidence(concept, declared) {
         return None;
     }
+    let is_judged = place == Place::Root || is_evidence(concept, name, declared);
+    is_judged.then_some(Violation::NearMiss {
+        concept,
+        keeps_values: concept.concept == STRUCTURED_OUTPUT && *declared != Declared::Boolean,
+    })
+}
+
+/// Decides the verdict for a canonical name declared as a boolean.
+fn boolean_policy_verdict(name: &str, place: Place, declared: &Declared) -> Option<Violation> {
     let concept = concept_for_long_name(name)?;
     if *declared != Declared::Boolean {
         return None;

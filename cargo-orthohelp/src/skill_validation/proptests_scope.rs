@@ -21,13 +21,25 @@ use ortho_config::agent_context::PolicyException as WireException;
 use crate::policy::ExceptionScope;
 use crate::policy::config::{ExceptionKind, PolicyException};
 
+/// One observed item an exception may or may not cover.
+///
+/// Grouped because a name is meaningless without knowing whether it is a verb
+/// or a flag, and the matcher always needs both.
+#[derive(Debug, Clone, Copy)]
+struct Observed<'a> {
+    /// Whether the observed item is a verb or a flag.
+    kind: ExceptionKind,
+    /// The observed name.
+    name: &'a str,
+}
+
 /// Returns whether a typed kind admits a name, under the pre-refactor rule.
-fn oracle_names_match(kind: ExceptionKind, exception_name: &str, observed: &str) -> bool {
-    match kind {
+fn oracle_names_match(item: Observed<'_>, observed: &str) -> bool {
+    match item.kind {
         ExceptionKind::Flag => {
-            exception_name.trim_start_matches('-') == observed.trim_start_matches('-')
+            item.name.trim_start_matches('-') == observed.trim_start_matches('-')
         }
-        ExceptionKind::Verb => exception_name == observed,
+        ExceptionKind::Verb => item.name == observed,
     }
 }
 
@@ -37,15 +49,14 @@ fn oracle_scope_matches(command_path: Option<&str>, path: &[String]) -> bool {
 }
 
 /// Restates the validator's old `allows` over configured exceptions.
-fn oracle_allows(
-    exceptions: &[PolicyException],
-    kind: ExceptionKind,
-    name: &str,
-    path: &[String],
-) -> bool {
+fn oracle_allows(exceptions: &[PolicyException], observed: Observed<'_>, path: &[String]) -> bool {
     exceptions.iter().any(|exception| {
-        exception.kind == kind
-            && oracle_names_match(kind, &exception.name, name)
+        let item = Observed {
+            kind: exception.kind,
+            name: &exception.name,
+        };
+        exception.kind == observed.kind
+            && oracle_names_match(item, observed.name)
             && oracle_scope_matches(exception.command_path.as_deref(), path)
     })
 }
@@ -124,7 +135,8 @@ proptest! {
         name in any_name(),
         path in any_path(),
     ) {
-        let expected = oracle_allows(&exceptions, kind, &name, &path);
+        let observed = Observed { kind, name: &name };
+        let expected = oracle_allows(&exceptions, observed, &path);
         let actual = exceptions
             .iter()
             .any(|exception| ExceptionScope::from(exception).covers(kind, &name, &path));
@@ -153,8 +165,9 @@ proptest! {
         match kind.as_str() {
             "flag" | "verb" => {
                 let typed = if kind == "flag" { ExceptionKind::Flag } else { ExceptionKind::Verb };
+                let exception = Observed { kind: typed, name: &name };
                 let expected = typed == observed_kind
-                    && oracle_names_match(typed, &name, &observed)
+                    && oracle_names_match(exception, &observed)
                     && observed_path_ok;
                 let actual = scope_from_wire
                     .is_some_and(|wire_scope| wire_scope.covers(observed_kind, &observed, &path));

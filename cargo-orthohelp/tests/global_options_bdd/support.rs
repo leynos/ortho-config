@@ -81,19 +81,29 @@ pub(crate) fn command_at(path: &[&str]) -> AgentCommand {
     }
 }
 
-/// Builds an input declaring one long name and an optional value list.
-pub(crate) fn input_named(
-    spelling: &str,
-    value_type: Option<&str>,
-    values: &[String],
-) -> AgentInput {
+/// One option declaration a scenario states.
+///
+/// The three parts always travel together, and grouping them keeps a step and
+/// its builder to one argument instead of three.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Declaration<'a> {
+    /// Long name the option declares.
+    pub(crate) spelling: &'a str,
+    /// Declared value type, if any.
+    pub(crate) value_type: Option<&'a str>,
+    /// Declared enumerated values.
+    pub(crate) values: &'a [String],
+}
+
+/// Builds an agent input from a declaration.
+pub(crate) fn input_for(declaration: Declaration<'_>) -> AgentInput {
     AgentInput {
-        name: spelling.replace('-', "_"),
-        long: Some(spelling.to_owned()),
-        value_type: value_type.map(str::to_owned),
+        name: declaration.spelling.replace('-', "_"),
+        long: Some(declaration.spelling.to_owned()),
+        value_type: declaration.value_type.map(str::to_owned),
         required: false,
         default: None,
-        enum_values: values.to_vec(),
+        enum_values: declaration.values.to_vec(),
     }
 }
 

@@ -13,53 +13,24 @@ use ortho_config::agent_context::PolicyException;
 use rstest_bdd_macros::{given, then, when};
 
 use super::support::{
-    GlobalOptionsState, StepResult, context_of, declare_exception, declare_input, input_named,
-    store_context, values_of,
+    Declaration, GlobalOptionsState, StepResult, context_of, declare_exception, declare_input,
+    input_for, store_context, values_of,
 };
-
-/// The root command path the root-scoped steps declare at.
-const ROOT: &[&str] = &["demo"];
 
 /// Splits a step argument naming one command path into its segments.
 fn path_of(step_path: &str) -> Vec<&str> {
     step_path.split_whitespace().collect()
 }
 
-/// Declares one boolean option on the root command.
-#[given("the root command declares the boolean option {spelling:string}")]
-fn root_boolean_option(state: &mut GlobalOptionsState, spelling: String) -> StepResult<()> {
-    let mut context = context_of(state);
-    declare_input(
-        &mut context,
-        ROOT,
-        input_named(&spelling, Some("bool"), &[]),
-    )?;
-    store_context(state, context);
-    Ok(())
-}
-
-/// Declares one option with no value information on the root command.
-#[given("the root command declares the option {spelling:string} without values")]
-fn root_option_without_values(state: &mut GlobalOptionsState, spelling: String) -> StepResult<()> {
-    let mut context = context_of(state);
-    declare_input(&mut context, ROOT, input_named(&spelling, None, &[]))?;
-    store_context(state, context);
-    Ok(())
-}
-
-/// Declares one option with enumerated values on the root command.
-#[given("the root command declares the option {spelling:string} with values {values:string}")]
-fn root_option_with_values(
+/// Declares one option on a named command.
+fn declare_on_command(
     state: &mut GlobalOptionsState,
-    spelling: String,
-    values: String,
+    command: &str,
+    declaration: Declaration<'_>,
 ) -> StepResult<()> {
     let mut context = context_of(state);
-    declare_input(
-        &mut context,
-        ROOT,
-        input_named(&spelling, Some("string"), &values_of(&values)),
-    )?;
+    let path = path_of(command);
+    declare_input(&mut context, &path, input_for(declaration))?;
     store_context(state, context);
     Ok(())
 }
@@ -71,15 +42,15 @@ fn command_boolean_option(
     command: String,
     spelling: String,
 ) -> StepResult<()> {
-    let mut context = context_of(state);
-    let path = path_of(&command);
-    declare_input(
-        &mut context,
-        &path,
-        input_named(&spelling, Some("bool"), &[]),
-    )?;
-    store_context(state, context);
-    Ok(())
+    declare_on_command(
+        state,
+        &command,
+        Declaration {
+            spelling: &spelling,
+            value_type: Some("bool"),
+            values: &[],
+        },
+    )
 }
 
 /// Declares one option with no value information on a named command.
@@ -89,11 +60,15 @@ fn command_option_without_values(
     command: String,
     spelling: String,
 ) -> StepResult<()> {
-    let mut context = context_of(state);
-    let path = path_of(&command);
-    declare_input(&mut context, &path, input_named(&spelling, None, &[]))?;
-    store_context(state, context);
-    Ok(())
+    declare_on_command(
+        state,
+        &command,
+        Declaration {
+            spelling: &spelling,
+            value_type: None,
+            values: &[],
+        },
+    )
 }
 
 /// Declares one option with enumerated values on a named command.
@@ -106,15 +81,16 @@ fn command_option_with_values(
     spelling: String,
     values: String,
 ) -> StepResult<()> {
-    let mut context = context_of(state);
-    let path = path_of(&command);
-    declare_input(
-        &mut context,
-        &path,
-        input_named(&spelling, Some("string"), &values_of(&values)),
-    )?;
-    store_context(state, context);
-    Ok(())
+    let declared_values = values_of(&values);
+    declare_on_command(
+        state,
+        &command,
+        Declaration {
+            spelling: &spelling,
+            value_type: Some("string"),
+            values: &declared_values,
+        },
+    )
 }
 
 /// Records a wire exception, optionally scoped to one command.
@@ -129,21 +105,6 @@ fn wire_exception(state: &mut GlobalOptionsState, kind: String, name: String, sc
             kind,
             name: format!("--{name}"),
             command_path: Some(scope),
-        },
-    );
-    store_context(state, context);
-}
-
-/// Records an unscoped wire exception.
-#[given("the agent context declares a {kind:string} exception for {name:string}")]
-fn wire_exception_unscoped(state: &mut GlobalOptionsState, kind: String, name: String) {
-    let mut context = context_of(state);
-    declare_exception(
-        &mut context,
-        PolicyException {
-            kind,
-            name: format!("--{name}"),
-            command_path: None,
         },
     );
     store_context(state, context);

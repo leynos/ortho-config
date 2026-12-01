@@ -22,29 +22,30 @@ use crate::workspace::{ExampleId, ExampleWorkspace, RunFile};
 /// it should.
 pub(super) fn assert_global_options_check_flow(workspace: &mut ExampleWorkspace) -> Result<()> {
     const ID: &str = "guide-check-global-options";
+    stage_context(workspace, ID)?;
+
+    let output = workspace.run(ExampleId(ID), std::iter::empty::<&str>())?;
+    ensure!(
+        output.status.success(),
+        "{ID} failed:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let printed: Value = serde_json::from_slice(&output.stdout).context("parse printed report")?;
+    assert_report(&printed)
+}
+
+/// Writes the `agent-context.json` the guide's example reads.
+///
+/// The context declares one near miss and one conforming option, so a rule
+/// that fires for either — or for the option the guide says is silent — fails
+/// the assertions below.
+fn stage_context(workspace: &mut ExampleWorkspace, id: &str) -> Result<()> {
     let mut context = AgentContext::new("demo");
     context.commands.push(AgentCommand {
         path: vec!["demo".to_owned()],
         summary: None,
         canonical_verb: None,
-        inputs: vec![
-            AgentInput {
-                name: "no_emoji".to_owned(),
-                long: Some("no-emoji".to_owned()),
-                value_type: Some("bool".to_owned()),
-                required: false,
-                default: None,
-                enum_values: Vec::new(),
-            },
-            AgentInput {
-                name: "quiet".to_owned(),
-                long: Some("quiet".to_owned()),
-                value_type: Some("bool".to_owned()),
-                required: false,
-                default: None,
-                enum_values: Vec::new(),
-            },
-        ],
+        inputs: vec![boolean_input("no-emoji"), boolean_input("quiet")],
         output_modes: Vec::new(),
         interaction_mode: InteractionMode::NonInteractive,
         mutation_effect: MutationEffect::ReadOnly,
@@ -59,20 +60,28 @@ pub(super) fn assert_global_options_check_flow(workspace: &mut ExampleWorkspace)
     });
     let context_json = serde_json::to_string(&context)?;
     workspace.write_run_file(
-        ExampleId(ID),
+        ExampleId(id),
         RunFile {
             path: Path::new("agent-context.json"),
             contents: &context_json,
         },
-    )?;
+    )
+}
 
-    let output = workspace.run(ExampleId(ID), std::iter::empty::<&str>())?;
-    ensure!(
-        output.status.success(),
-        "{ID} failed:\n{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let printed: Value = serde_json::from_slice(&output.stdout).context("parse printed report")?;
+/// Builds a boolean input whose name matches its long flag.
+fn boolean_input(name: &str) -> AgentInput {
+    AgentInput {
+        name: name.replace('-', "_"),
+        long: Some(name.to_owned()),
+        value_type: Some("bool".to_owned()),
+        required: false,
+        default: None,
+        enum_values: Vec::new(),
+    }
+}
+
+/// Asserts the printed report is the one the guide describes.
+fn assert_report(printed: &Value) -> Result<()> {
     let findings = printed
         .get("results")
         .and_then(Value::as_array)
