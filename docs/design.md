@@ -897,6 +897,30 @@ rule and therefore remain order-dependent; that is the selected leaf
 precedence, not a collision. See
 [ADR-0028](adrs/adr-0028-reject-scalar-object-collisions-when-merging-environment-keys.md).
 
+A consumer whose documented configuration accepts values outside that single
+scalar rule can register a per-path parser with `CsvEnv::value_parser`. The
+registry is keyed by the normalized dotted path the provider emits after its
+prefix, case, and split transforms, and matches case-insensitively. A
+registered parser receives the raw, untrimmed value and its result replaces
+both CSV parsing and the default scalar rule for that path only; every other
+path keeps `parse_scalar` behaviour. This keeps the layer-wide rule intact
+while allowing, for example, one Boolean field to accept `1` and `0` beside an
+integer field for which `1` must stay numeric. A parser failure is reported
+against the full configuration path by prepending the collected key's
+components to the error's path, and is recorded under the closed `value_parser`
+telemetry category. The hook applies only to manual `CsvEnv` composition: no
+derive attribute exposes it to the generated loaders, so a derived loader
+cannot select a different parser per field.
+
+Registry lookup compares the emitted normalized key exactly, folding only ASCII
+case. Registration trims whitespace around each dot component, so a caller may
+write `" database.enabled "`, but an emitted key is never trimmed: Figment
+trims the whole key yet preserves whitespace inside a component, so
+`database. enabled` is a distinct path that does not inherit a registration for
+`database.enabled`. A path containing an empty component, including the empty
+path, registers nothing; that is a silent no-op rather than an error, because
+the builder stays infallible and no emitted key can contain an empty component.
+
 ### 4.10. Configuration Inheritance
 
 Some projects require a base configuration that can be extended by other files.

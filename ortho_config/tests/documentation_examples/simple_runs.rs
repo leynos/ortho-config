@@ -98,6 +98,11 @@ const SIMPLE_RUNS: &[SimpleRun] = &[
         stdout: "host=localhost tags=[\"one\", \"two\"]\n",
     },
     SimpleRun {
+        id: "guide-csv-env-value-parser",
+        args: &[],
+        stdout: "flag=true jobs=1\nrejected=flag\n",
+    },
+    SimpleRun {
         id: "guide-subcommand-merge-sources",
         args: &[],
         stdout: "port=Some(9000)\n",

@@ -62,6 +62,7 @@ const STANDARD_RUST_EXAMPLES: &[&str] = &[
     "guide-injected-working-directory",
     "guide-compose-layers-with-sources",
     "guide-csv-env-with-source",
+    "guide-csv-env-value-parser",
     "guide-subcommand",
     "guide-subcommand-merge-sources",
     "guide-subcommand-sources",

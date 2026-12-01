@@ -14,6 +14,14 @@ use std::{io::Write, process::Command, sync::Arc};
 
 const PROCESS_PROBE_MARKER: &str = "ORTHO_TELEMETRY_PROCESS_PROBE_OK";
 const PROCESS_INPUT_SENTINEL: &str = "27183";
+/// Injected key used by the registered-parser failure case.
+const PARSER_KEY_SENTINEL: &str = "MERGE_TELEMETRY_PARSER_FLAG";
+/// Injected value used by the registered-parser failure case.
+const PARSER_VALUE_SENTINEL: &str = "parser-secret-value";
+/// Parent key of the scalar/object collision case.
+const COLLISION_PARENT_SENTINEL: &str = "MERGE_TELEMETRY_DATABASE";
+/// Child key of the scalar/object collision case.
+const COLLISION_CHILD_SENTINEL: &str = "MERGE_TELEMETRY_DATABASE__URL";
 
 #[path = "support/tracing_capture.rs"]
 #[expect(
@@ -86,6 +94,56 @@ fn process_csv_env_success_probe() {
     assert_bounded_and_redacted(&events);
     writeln!(std::io::stdout().lock(), "{PROCESS_PROBE_MARKER}")
         .expect("write process-backed telemetry probe marker");
+}
+
+/// A registered parser that rejects its value emits one bounded failure with
+/// its own category, and neither the key nor the value reaches an event.
+#[test]
+fn injected_value_parser_failure_emits_a_bounded_failure() {
+    let events = capture(|| {
+        let result = CsvEnv::prefixed("MERGE_TELEMETRY_")
+            .value_parser("parser_flag", |_: &str| {
+                Err(figment::error::Error::from(
+                    "the test parser rejects every value",
+                ))
+            })
+            .with_source(Arc::new(
+                MapEnv::new().with_var(PARSER_KEY_SENTINEL, PARSER_VALUE_SENTINEL),
+            ))
+            .data();
+        assert!(
+            result.is_err(),
+            "a failing registered parser must fail the provider"
+        );
+    });
+
+    let failure = find_event(&events, "csv_env", "injected", "failure");
+    assert_eq!(failure.field("category"), "value_parser");
+    assert_bounded_and_redacted(&events);
+}
+
+/// A scalar/object collision is categorised as invalid nesting, and neither the
+/// conflicting key nor its value reaches an event.
+#[test]
+fn injected_nesting_collision_emits_a_bounded_failure() {
+    let events = capture(|| {
+        let result = CsvEnv::prefixed("MERGE_TELEMETRY_")
+            .split("__")
+            .with_source(Arc::new(
+                MapEnv::new()
+                    .with_var(COLLISION_PARENT_SENTINEL, PARSER_VALUE_SENTINEL)
+                    .with_var(COLLISION_CHILD_SENTINEL, PARSER_VALUE_SENTINEL),
+            ))
+            .data();
+        assert!(
+            result.is_err(),
+            "a parent scalar and a child object must fail the provider"
+        );
+    });
+
+    let failure = find_event(&events, "csv_env", "injected", "failure");
+    assert_eq!(failure.field("category"), "invalid_nesting");
+    assert_bounded_and_redacted(&events);
 }
 
 #[test]
