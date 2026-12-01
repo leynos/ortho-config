@@ -225,10 +225,18 @@ treatment of relative values.
 - `Path::join` keeps the base prefix but does not normalize a drive-less path's
   own `..` components, so `\..\x` still names a location above the injected
   directory's root. This is unchanged from every other rooted join and is not
-  specific to the injected case.
+  specific to the injected case. The exception is a verbatim base (`\\?\C:`),
+  where `PathBuf::push` rebuilds the components and drops `.` and `..`; the
+  behaviour there follows the verbatim path rather than this rule.
 - The subcommand resolver still has no working-directory seam. If a future
   change wants drive-less rooted homes to work there, it needs one; the
   decision above deliberately does not add it.
+- A working directory pinned as a *relative* path (`workspace`) anchors plain
+  relative values into more relative paths (`workspace/home`), which still
+  resolve against the process working directory when opened. The check added
+  for drive-less rooted inputs does not cover that case, because the input has
+  no root to preserve. Callers must pin a fully qualified path; the rule is
+  documented on `MapEnv::with_current_dir`.
 
 ## Architectural rationale
 

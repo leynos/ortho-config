@@ -187,8 +187,9 @@ changes.
 
 A test that injects a working directory on Windows should pin a fully qualified
 path. The shared injected-discovery fixture reports `C:\workspace` there; a bare
-`\workspace` would leave the drive to the runner. A drive-less rooted
-expectation is the fixture value joined to that directory, which is what
+`\workspace` would leave the drive to the runner, and a relative directory
+such as `workspace` would leave every anchored path relative too. A drive-less
+rooted expectation is the fixture value joined to that directory, which is what
 `ortho_config/tests/support/discovery_expect.rs::anchored` states.
 
 See
