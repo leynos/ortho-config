@@ -2,7 +2,10 @@
 
 use super::canonicalise;
 use super::path::normalize_cycle_key;
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result};
+// The `anyhow!` macro is only used by the Unix-only symlink regression.
+#[cfg(unix)]
+use anyhow::anyhow;
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 use rstest::fixture;
