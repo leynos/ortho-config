@@ -178,6 +178,13 @@ are merged before the child, so the child overrides only what it restates.
 OrthoConfig reports a missing parent with its absolute path and the referencing
 file, so the failure is actionable.
 
+On Windows, a drive-relative value such as `extends = "C:base.toml"` is
+rejected with an error naming the declaring file. Windows would resolve that
+form against the drive's own process working directory, not the declaring
+file's directory, so the parent could come from outside the tree you selected.
+If your configuration used this form, name the parent as an absolute path, or
+relative to the declaring file, to make the target explicit.
+
 Chains are resolved iteratively and bounded: a single chain may name at most
 `ortho_config::MAX_EXTENDS_DEPTH` files, counting the file you load. A longer
 chain fails with `OrthoError::ExtendsDepthExceeded`, which names the limit and

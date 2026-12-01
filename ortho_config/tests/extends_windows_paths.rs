@@ -75,12 +75,16 @@ fn load_first_rejects_a_drive_relative_extends_value() -> Result<()> {
         "expected one required error, got {}",
         outcome.required_errors.len()
     );
-    assert_drive_relative_extends(outcome.required_errors[0].as_ref(), &child)?;
+    let error = outcome
+        .required_errors
+        .first()
+        .ok_or_else(|| anyhow!("the drive-relative parent should be a required error"))?;
+    assert_drive_relative_extends(error.as_ref(), &child)?;
     match discovery.load_first() {
         Ok(_) => Err(anyhow!(
             "the fallback must not discharge the required child's failure"
         )),
-        Err(error) => assert_drive_relative_extends(error.as_ref(), &child),
+        Err(required_error) => assert_drive_relative_extends(required_error.as_ref(), &child),
     }
 }
 
@@ -102,5 +106,9 @@ fn composition_rejects_a_drive_relative_extends_value() -> Result<()> {
         "expected one required error, got {}",
         outcome.required_errors.len()
     );
-    assert_drive_relative_extends(outcome.required_errors[0].as_ref(), &child)
+    let error = outcome
+        .required_errors
+        .first()
+        .ok_or_else(|| anyhow!("the drive-relative parent should be a required error"))?;
+    assert_drive_relative_extends(error.as_ref(), &child)
 }

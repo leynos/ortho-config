@@ -333,6 +333,9 @@ propagates to derived consumers without a macro change.
   inheritance design records the drive-relative `extends` exception with
   migration guidance, and the Windows `extends` regressions keep a valid
   fallback on each route.
+- [x] Post-publication assessments, round 9: users' guide records the Windows
+  drive-relative `extends` restriction and its migration, and the Windows
+  regressions use checked access so the advisory Clippy leg passes.
 
 ## Surprises & discoveries
 
