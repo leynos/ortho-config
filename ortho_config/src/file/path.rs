@@ -97,6 +97,26 @@ pub(super) fn normalize_cycle_key(path: &Path) -> PathBuf {
     }
 }
 
+/// Report whether `path` is Windows drive-relative.
+///
+/// `C:base.toml` has a prefix but no root; Windows resolves it against that
+/// drive's own process directory, and `Path::join` replaces the base with it
+/// rather than anchoring it. No such form exists off Windows.
+#[cfg(windows)]
+fn is_drive_relative(path: &Path) -> bool {
+    !path.has_root()
+        && matches!(
+            path.components().next(),
+            Some(std::path::Component::Prefix(_))
+        )
+}
+
+/// Report whether `path` is Windows drive-relative; always false elsewhere.
+#[cfg(not(windows))]
+const fn is_drive_relative(_path: &Path) -> bool {
+    false
+}
+
 /// Resolve an `extends` path relative to the current file.
 ///
 /// If `base` is relative it is joined with the parent directory of
@@ -140,6 +160,21 @@ pub(super) fn resolve_base_path(current_path: &Path, base: PathBuf) -> OrthoResu
     let resolved_base = if base.is_absolute() {
         base
     } else {
+        // A drive-relative `extends` value cannot be anchored to the
+        // containing file's directory: `join` would return it unchanged and
+        // Windows would resolve it against that drive's process working
+        // directory, so an explicit selector's `extends` could load a file
+        // from outside the selected tree. Fail closed instead.
+        if is_drive_relative(&base) {
+            return Err(invalid_input(
+                current_path,
+                format!(
+                    "extended configuration file '{}' is drive-relative; Windows would resolve it against that drive's process working directory, so it cannot be anchored to '{}'",
+                    base.display(),
+                    current_path.display()
+                ),
+            ));
+        }
         canonicalise(parent)?.join(base)
     };
     match canonicalise(&resolved_base) {

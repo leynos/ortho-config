@@ -4,6 +4,34 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Changed (configuration discovery)
+
+- **Explicit configuration selectors fail closed.** A non-empty path named by
+  `ConfigDiscoveryBuilder::env_var` is now a required candidate, as is any path
+  added through `add_required_path`. `ConfigDiscovery::load_first` returns the
+  aggregated error when a required candidate is missing, unreadable, malformed,
+  uses a disabled format, cannot expand its `extends` chain, or is a relative
+  selector the environment source cannot anchor, even when a later automatic
+  candidate loads. Previously a selector value was optional, so a broken
+  selected file was suppressed by a later successful candidate.
+- **Empty required paths and non-Unicode selections fail closed too.** An empty
+  path passed to `add_required_path` is reported as a required failure instead
+  of being silently dropped, so a fallback can no longer stand in for a path
+  that names no file. Selected paths are now read as spelled: a name that is
+  not valid Unicode is opened natively rather than through a lossy
+  replacement-character alias, which could otherwise load a different file and
+  hide the required one. Malformed JSON5 and YAML files also report
+  `OrthoError::File` with their path when composed through `compose_layers`,
+  matching `load_first` instead of surfacing as `OrthoError::Merge`. Unset and
+  empty selector values still select nothing, and automatic discovery
+  candidates remain optional; this preserves the buffered-error policy for
+  automatic discovery established for
+  [#96](https://github.com/leynos/ortho-config/issues/96). Derived loaders
+  already surfaced required errors from `compose_layers`, so they inherit the
+  stricter selector policy. See
+  [#437](https://github.com/leynos/ortho-config/issues/437) and
+  [the discovery contract](docs/users-guide.md#handle-every-load_first-outcome).
+
 ### Changed (environment merging)
 
 - **Nested environment keys deep-merge, and scalar/object conflicts fail.**

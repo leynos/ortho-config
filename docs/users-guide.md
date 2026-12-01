@@ -197,6 +197,13 @@ are merged before the child, so the child overrides only what it restates.
 OrthoConfig reports a missing parent with its absolute path and the referencing
 file, so the failure is actionable.
 
+On Windows, a drive-relative value such as `extends = "C:base.toml"` is
+rejected with an error naming the declaring file. Windows would resolve that
+form against the drive's own process working directory, not the declaring
+file's directory, so the parent could come from outside the tree you selected.
+If your configuration used this form, name the parent as an absolute path, or
+relative to the declaring file, to make the target explicit.
+
 Chains are resolved iteratively and bounded: a single chain may name at most
 `ortho_config::MAX_EXTENDS_DEPTH` files, counting the file you load. A longer
 chain fails with `OrthoError::ExtendsDepthExceeded`, which names the limit and
@@ -464,8 +471,27 @@ describes the same contract.
 Applications that drive discovery by hand use `ConfigDiscovery` directly.
 `ConfigDiscovery::load_first` distinguishes three outcomes. `Ok(Some(...))`
 contains the first successfully parsed candidate. `Ok(None)` means discovery
-had no candidates to try. `Err(...)` means candidates existed but none loaded
-successfully; surface or map that error rather than treating it as absence:
+had no candidates to try, or every candidate was optional and absent.
+`Err(...)` means a required candidate failed, or no candidate loaded while an
+optional candidate recorded an error; surface or map that error rather than
+treating it as absence.
+
+A required candidate is stricter than an ordinary one. A path added with
+`ConfigDiscoveryBuilder::add_required_path`, or a non-empty path selected by the
+`env_var(...)` selector, must load. Its missing, unreadable, malformed,
+disabled-format, or `extends` error is returned even when a later optional
+candidate loaded successfully. A relative selector the environment source
+cannot anchor is also a required failure: discovery never falls back to the
+process's working directory. A path is read as spelled, so a file whose name is
+not valid Unicode is opened natively rather than through a lossy
+replacement-character alias.
+
+An **empty path** passed to `add_required_path` names no file and is itself a
+required failure, rather than a candidate that is quietly skipped: otherwise a
+fallback would load and the caller would never learn that the path they made
+mandatory was unusable. This is deliberately different from an unset or empty
+_selector_ value, which selects nothing and does not fail closed. Automatic
+discovery candidates remain optional.
 
 <!-- tested-example: guide-load-first-outcomes -->
 ```rust
@@ -1813,11 +1839,12 @@ relative, and neither consults the process:
   so a drive-less rooted path is refused rather than left to the process's
   drive. (`C:workspace` has a prefix even though it is incomplete, so it does
   supply the drive.)
-- A drive-relative path such as `C:config.toml` is ignored, because Windows
-  would resolve it against that drive's current directory, which is process
-  state the injected directory cannot name. A config-path selector naming one
-  is reported as dropped, and the home directory is left unnamed rather than
-  falling back to `USERPROFILE`.
+- A drive-relative path such as `C:config.toml` cannot be anchored, because
+  Windows would resolve it against that drive's current directory, which is
+  process state the injected directory cannot name. A **configuration-path
+  selector** naming one is a required failure: discovery records a required
+  error, and only the selector-state telemetry calls it `dropped`. A `HOME`
+  naming one is left unnamed rather than falling back to `USERPROFILE`.
 
 Subcommand path discovery has no working directory to anchor against, so it
 treats both shapes as unusable and moves on to the next location in its home

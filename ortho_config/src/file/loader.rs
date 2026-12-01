@@ -3,7 +3,7 @@
 use camino::Utf8PathBuf;
 use serde_json::Value as JsonValue;
 
-use crate::{OrthoError, OrthoMergeExt, OrthoResult};
+use crate::{OrthoError, OrthoResult};
 
 use figment::Figment;
 
@@ -11,9 +11,9 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::error::{file_error, invalid_input, not_found};
+use super::error::{file_error, not_found};
 use super::extends::{get_extends, merge_parent};
-use super::helpers::open_parent_dir_and_name;
+use super::io::{file_exists_and_is_regular, read_file_to_string};
 use super::parser::parse_config_by_format;
 use super::path::{canonicalise, normalize_cycle_key, resolve_base_path};
 
@@ -63,38 +63,15 @@ fn strip_extends_key(value: &mut JsonValue) {
 }
 
 /// Convert a canonical path to a UTF-8 path, falling back to lossy conversion.
-fn to_utf8_path(canonical: &Path) -> Utf8PathBuf {
+///
+/// This is only for *display and provenance*: [`Utf8PathBuf`] cannot represent
+/// a path that is not valid Unicode, and the lossy fallback replaces every
+/// invalid byte with U+FFFD. Filesystem access must therefore use the native
+/// path — a lossy path names a different file, so using it to read would let a
+/// readable `bad\u{fffd}.toml` satisfy a selection that spelled `bad\xff.toml`.
+pub(crate) fn to_utf8_path(canonical: &Path) -> Utf8PathBuf {
     Utf8PathBuf::from_path_buf(canonical.to_path_buf())
         .unwrap_or_else(|p| Utf8PathBuf::from(p.to_string_lossy().into_owned()))
-}
-
-/// Distinguishes an absent candidate from a present regular file and rejects
-/// directories or other non-file entries as invalid input.
-fn file_exists_and_is_regular(path: &Path) -> OrthoResult<Option<()>> {
-    let utf8_path = to_utf8_path(path);
-    let (dir, file_name) = match open_parent_dir_and_name(&utf8_path) {
-        Ok(pair) => pair,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(file_error(path, error)),
-    };
-    match dir.metadata(file_name) {
-        Ok(metadata) if metadata.is_file() => Ok(Some(())),
-        Ok(_) => Err(invalid_input(
-            path,
-            "configuration path is not a regular file",
-        )),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(file_error(path, error)),
-    }
-}
-
-/// Reads one selected file through its parent directory capability while
-/// retaining the original path in any I/O error.
-fn read_file_to_string(path: &Path) -> OrthoResult<String> {
-    let utf8_path = to_utf8_path(path);
-    let (dir, file_name) = open_parent_dir_and_name(&utf8_path).map_err(|e| file_error(path, e))?;
-    dir.read_to_string(file_name)
-        .map_err(|e| file_error(path, e))
 }
 
 /// Read and parse one canonical file into a [`Figment`].
@@ -304,6 +281,26 @@ fn merge_ancestors(child: Figment, parents: Vec<Figment>) -> Figment {
 /// `extends` chain is cyclic, or if it is deeper than
 /// [`MAX_EXTENDS_DEPTH`].
 pub fn load_config_file_as_chain(path: &Path) -> OrthoResult<Option<FileLayerChain>> {
+    Ok(
+        load_config_file_as_chain_native(path)?.map(|values| FileLayerChain {
+            values: values
+                .into_iter()
+                .map(|(value, native_path)| (value, to_utf8_path(&native_path)))
+                .collect(),
+        }),
+    )
+}
+
+/// Loads a chain while keeping each file's native canonical path.
+///
+/// Crate-internal callers that need path *identity* use this form. The public
+/// [`FileLayerChain`] carries [`Utf8PathBuf`] for display and provenance, which
+/// cannot represent a path that is not valid Unicode; de-duplicating on that
+/// lossy value would collapse two distinct files whose names differ only in
+/// bytes that map to U+FFFD.
+pub(crate) fn load_config_file_as_chain_native(
+    path: &Path,
+) -> OrthoResult<Option<Vec<(JsonValue, PathBuf)>>> {
     let mut walk = ExtendsWalk::new();
     let mut candidate = path.to_path_buf();
     let mut values = Vec::new();
@@ -322,10 +319,17 @@ pub fn load_config_file_as_chain(path: &Path) -> OrthoResult<Option<FileLayerCha
 
         // Extract this file's JSON value before following the parent, so a
         // document that cannot be represented as JSON is reported before any
-        // `extends` diagnostic.
-        let mut value: JsonValue = figment.extract().into_ortho_merge()?;
+        // `extends` diagnostic. JSON5 and YAML providers defer their parse
+        // until the Figment is queried, so a malformed file of either format
+        // fails here. Reporting that as `Merge` would lose the path and
+        // misattribute a file defect to the merge stage; every other load path
+        // reports the same malformed file as `File`, so this conversion keeps
+        // chain composition consistent with `load_first`.
+        let mut value: JsonValue = figment
+            .extract()
+            .map_err(|error| file_error(&canonical, error))?;
         strip_extends_key(&mut value);
-        values.push((value, to_utf8_path(&canonical)));
+        values.push((value, canonical.clone()));
 
         let Some(parent) = next_parent(&figment, &canonical)? else {
             break;
@@ -335,5 +339,5 @@ pub fn load_config_file_as_chain(path: &Path) -> OrthoResult<Option<FileLayerCha
     // The walk records the requested file first; layers are ordered
     // ancestor-first, so the leaf becomes the last entry.
     values.reverse();
-    Ok(Some(FileLayerChain { values }))
+    Ok(Some(values))
 }

@@ -36,18 +36,33 @@ mod discovery_compose_layers {
     use anyhow::{Context as _, Result, anyhow, ensure};
     use cap_std::{ambient_authority, fs::Dir};
     use ortho_config::{AutomaticMode, ConfigDiscovery, DiscoveryScope, MapEnv};
+    // Only the feature-gated deferred-format cases inspect the error variant.
+    #[cfg(any(feature = "json5", feature = "yaml"))]
+    use ortho_config::OrthoError;
 
     use crate::layer_assertions::{assert_layer_path, merge_layers};
     use crate::scoped_fixtures::write_body;
 
+    /// One file to write into a test's temporary directory.
+    ///
+    /// Grouped rather than passed as two positional strings: the name and the
+    /// contents travel together, and a reader cannot transpose them.
+    #[derive(Clone, Copy)]
+    struct Fixture<'a> {
+        /// File name; its extension selects the parser under test.
+        name: &'a str,
+        /// Exact contents written to the file.
+        contents: &'a str,
+    }
+
     /// Write a fixture through a capability handle, per the repository's
     /// filesystem policy: the handle names the directory it may touch.
-    fn write_file(dir: &Path, name: &str, content: &str) -> Result<PathBuf> {
+    fn write_file(dir: &Path, fixture: Fixture<'_>) -> Result<PathBuf> {
         let cap = Dir::open_ambient_dir(dir, ambient_authority())
             .context("open the temporary directory")?;
-        cap.write(name, content.as_bytes())
+        cap.write(fixture.name, fixture.contents.as_bytes())
             .context("write the fixture")?;
-        Ok(dir.join(name))
+        Ok(dir.join(fixture.name))
     }
 
     /// Discovery reading nothing but the paths a test hands it.
@@ -77,11 +92,19 @@ mod discovery_compose_layers {
     #[test]
     fn an_extends_chain_returns_one_layer_per_file_base_first() -> Result<()> {
         let dir = tempfile::tempdir()?;
-        write_file(dir.path(), "parent.toml", "retries = 2\n")?;
+        write_file(
+            dir.path(),
+            Fixture {
+                name: "parent.toml",
+                contents: "retries = 2\n",
+            },
+        )?;
         let child = write_file(
             dir.path(),
-            "app.toml",
-            "extends = \"parent.toml\"\nretries = 3\n",
+            Fixture {
+                name: "app.toml",
+                contents: "extends = \"parent.toml\"\nretries = 3\n",
+            },
         )?;
 
         let outcome = isolated_builder("demo")
@@ -130,7 +153,13 @@ mod discovery_compose_layers {
     #[test]
     fn an_unparsable_optional_candidate_partitions_as_optional() -> Result<()> {
         let dir = tempfile::tempdir()?;
-        let broken = write_file(dir.path(), "broken.toml", "this is not toml = = =\n")?;
+        let broken = write_file(
+            dir.path(),
+            Fixture {
+                name: "broken.toml",
+                contents: "this is not toml = = =\n",
+            },
+        )?;
 
         let outcome = isolated_builder("demo")
             .add_explicit_path(&broken)
@@ -143,10 +172,79 @@ mod discovery_compose_layers {
         Ok(())
     }
 
+    /// A malformed file of a deferred format is a `File` error in composition.
+    ///
+    /// JSON5 and YAML providers defer their parse until the Figment is queried,
+    /// so a malformed selected file reaches chain extraction rather than the
+    /// parser. That must still be a `File` error naming the path: reporting it
+    /// as `Merge` would lose the path and contradict `load_first`, which
+    /// reports the same file as `File`. The derive's `compose_layers()` uses
+    /// this route, so a `Merge` here would reach every derived consumer.
+    ///
+    /// The check is shared because the two providers reach the same extraction
+    /// through different backends: a fix that special-cased one provider's
+    /// error type would leave the other reporting `Merge`, and the two cases
+    /// must keep asserting exactly the same contract.
+    #[cfg(any(feature = "json5", feature = "yaml"))]
+    fn assert_malformed_deferred_composes_as_file(fixture: Fixture<'_>) -> Result<()> {
+        let name = fixture.name;
+        let dir = tempfile::tempdir()?;
+        let broken = write_file(
+            dir.path(),
+            Fixture {
+                name,
+                contents: fixture.contents,
+            },
+        )?;
+
+        let outcome = isolated_builder("demo")
+            .add_required_path(&broken)
+            .build()
+            .compose_layers();
+
+        ensure!(
+            outcome.value.is_empty(),
+            "a malformed file must contribute no layers"
+        );
+        let error = outcome
+            .required_errors
+            .first()
+            .ok_or_else(|| anyhow!("the malformed selector should be a required error"))?;
+        ensure!(
+            matches!(error.as_ref(), OrthoError::File { path, .. } if path.ends_with(name)),
+            "expected a file error naming {name}, got {error:?}"
+        );
+        Ok(())
+    }
+
+    #[cfg(feature = "json5")]
+    #[test]
+    fn a_malformed_json5_composes_as_a_file_error() -> Result<()> {
+        assert_malformed_deferred_composes_as_file(Fixture {
+            name: "broken.json5",
+            contents: "{ value: ",
+        })
+    }
+
+    #[cfg(feature = "yaml")]
+    #[test]
+    fn a_malformed_yaml_composes_as_a_file_error() -> Result<()> {
+        assert_malformed_deferred_composes_as_file(Fixture {
+            name: "broken.yaml",
+            contents: "value: [\n",
+        })
+    }
+
     #[test]
     fn a_broken_extends_chain_partitions_as_required() -> Result<()> {
         let dir = tempfile::tempdir()?;
-        let child = write_file(dir.path(), "app.toml", "extends = \"absent-parent.toml\"\n")?;
+        let child = write_file(
+            dir.path(),
+            Fixture {
+                name: "app.toml",
+                contents: "extends = \"absent-parent.toml\"\n",
+            },
+        )?;
 
         let outcome = isolated_builder("demo")
             .add_required_path(&child)

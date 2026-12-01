@@ -143,12 +143,14 @@ anchoring it.
 Before: derived discovery passed it to `Path::join`, which discarded the
 injected directory.
 
-After: it is dropped. A selector naming one is reported through the existing
-`discovery.selector` event with `state = "dropped"`, and a home or base
-directory naming one contributes no candidate. There is no way to anchor it
-against the injected directory, so the only alternatives to dropping it are
-reading process state or failing the load; neither is acceptable for a source
-whose purpose is to close the load.
+After: it contributes no candidate, and a home or base directory naming one is
+simply dropped. A **configuration-path selector** naming one is different:
+because a non-empty selector is an explicit choice, discovery records a
+required error and the load fails. The selector event still reports
+`state = "dropped"`, but that is telemetry, not the outcome. There is no way to
+anchor the value against the injected directory, so the alternatives are
+reading process state or failing the load; for an explicit selector, only the
+latter keeps the choice from being silently ignored.
 
 Derived discovery does not retry its home choice: a drive-relative `HOME`
 leaves the home rung empty even when a fully qualified `USERPROFILE` is also

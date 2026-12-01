@@ -497,14 +497,32 @@ on a hand-built policy or by naming a CLI field through the derive attribute
 `Option<PathBuf>`, and the derive rejects any other field at compile time; a
 `None` value leaves the default root in place.
 
-`ConfigDiscovery::load_first` delegates to `load_config_file`, short-circuiting
-once a readable file is found. Failed reads are skipped so later candidates can
-load successfully. When every candidate fails, the helper now returns `Err`
-containing the aggregated diagnostics (all recorded discovery errors) so
-callers can surface them together. If no candidates exist, the function returns
-`Ok(None)`. Returning `OrthoResult` keeps the API aligned with the rest of the
-crate and allows downstream binaries to continue using their existing
-`From<Arc<OrthoError>>` implementations.
+`ConfigDiscovery::load_first` delegates to `load_config_file`. The walk keeps
+the first candidate that loads, but it does **not** stop there: every remaining
+*required* candidate is still attempted, because its failure must be reported
+even when a value has already been found. Only optional candidates are skipped
+after a success. Required candidates are fatal: a path added with
+`add_required_path`, or a non-empty path selected by the builder's `env_var`
+selector, reports its missing, unreadable, malformed, disabled-format,
+`extends`, or unanchorable-relative-path failure even when a later candidate
+loads. An empty path given to `add_required_path` names no file and is a
+required assembly failure rather than a candidate, whereas an empty selector
+*value* selects nothing. Paths are resolved and read natively, so a selected
+name that is not valid Unicode is never substituted by its lossy
+replacement-character spelling. That matches the derive-generated
+`compose_layers` policy, which always appends required errors, and chain
+composition reports a malformed file as `OrthoError::File` on that route too.
+Automatic discovery candidates stay optional, preserving the buffered-error
+policy established for
+[issue 96](https://github.com/leynos/ortho-config/issues/96). When a required
+candidate fails, or when no candidate loads and an optional candidate recorded
+an error, the helper returns `Err` containing the aggregated diagnostics
+(required diagnostics, plus optional diagnostics only when nothing loaded) so
+callers can surface them together. If no candidates exist, or every candidate
+was optional and absent, the function returns `Ok(None)`. Returning
+`OrthoResult` keeps the API aligned with the rest of the crate and allows
+downstream binaries to continue using their existing `From<Arc<OrthoError>>`
+implementations.
 
 Discovery reads the named environment variables it needs — the
 configuration-path selector, the XDG base directories, the Windows
@@ -973,10 +991,16 @@ Some projects require a base configuration that can be extended by other files.
 A configuration file may specify an `extends` key whose value is a relative or
 absolute path to another file. When present, the loader first loads the
 referenced file and then merges the current file over it. The path is resolved
-relative to the file containing the `extends` key. Missing files are reported
-with a not-found error that names both the resolved absolute path and the
-extending file. The loader detects cycles and reports a `CyclicExtends` error
-listing the chain of files.
+relative to the file containing the `extends` key. On Windows a drive-relative
+value such as `C:base.toml` is rejected with a `File` error naming the
+extending file: `Path::join` would return it unchanged, leaving Windows to
+resolve it against that drive's process working directory, so the parent could
+come from outside the selected file's tree. A configuration that relied on that
+form was already loading a process-relative file; write the parent as an
+absolute path, or relative to the extending file, to name the target
+explicitly. Missing files are reported with a not-found error that names both
+the resolved absolute path and the extending file. The loader detects cycles
+and reports a `CyclicExtends` error listing the chain of files.
 
 To avoid missing loops on case-insensitive filesystems, such as Windows and the
 default macOS configuration, the loader stores case-folded canonical paths

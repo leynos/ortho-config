@@ -27,10 +27,12 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use crate::MergeLayer;
+use crate::{MergeLayer, OrthoError};
 
 use super::candidate_set::{Candidate, CandidateSet};
+use super::chain::ChainLayer;
 use super::load::{CandidateFailure, PartitionedErrors};
 use super::telemetry;
 use super::{AutomaticMode, ConfigDiscovery, DiscoveryLayersOutcome, DiscoveryScope};
@@ -93,12 +95,33 @@ impl ConfigDiscovery {
         let set = self.candidate_set();
         set.decisions.emit();
         let mut errors = PartitionedErrors::default();
+        for failure in &set.assembly_errors {
+            errors.record(
+                &CandidateFailure {
+                    operation: telemetry::OPERATION_COMPOSE_LAYERS,
+                    required: true,
+                    source: failure.source,
+                    scope: None,
+                },
+                Arc::clone(&failure.error),
+            );
+        }
+        Self::check_required_outside_scopes(&set, scopes, &mut errors);
         let mut layers = Vec::new();
         let mut origins = Vec::new();
         let mut loaded_paths = HashSet::new();
+        // A candidate can belong to several requested scopes at once — a
+        // project root may be arbitrary, so it can coincide with an automatic
+        // base — and each scope's walk attempts it. Layer de-duplication keeps
+        // the composition single, but a required failure would otherwise be
+        // recorded once per scope. Tracking the required candidates already
+        // reported keeps one failure per path while leaving every scope's
+        // layer ordering untouched.
+        let mut failed_required = HashSet::new();
 
         for scope in scopes {
-            let scope_layers = Self::compose_scope(*scope, &set, &mut loaded_paths);
+            let scope_layers =
+                Self::compose_scope(*scope, &set, &mut loaded_paths, &mut failed_required);
             errors.append(scope_layers.errors);
             // A scope is an origin only once a layer of its own survives
             // de-duplication. Recording the request instead would name scopes
@@ -127,6 +150,35 @@ impl ConfigDiscovery {
         (errors.into_layers_outcome(layers), origins)
     }
 
+    /// Attempt required candidates that no requested scope will reach.
+    ///
+    /// Explicit paths and the selector carry no automatic scope, so the
+    /// per-scope walk never reaches them. A required one must still be checked:
+    /// its absence or failure is fatal even though its layers are not part of a
+    /// stacked composition. Candidates that belong to a requested scope are
+    /// left to that scope's walk, so their errors are not duplicated.
+    fn check_required_outside_scopes(
+        set: &CandidateSet,
+        scopes: &[DiscoveryScope],
+        errors: &mut PartitionedErrors,
+    ) {
+        for candidate in set.candidates.iter().filter(|candidate| {
+            candidate.required && !scopes.iter().any(|scope| candidate.in_scope(*scope))
+        }) {
+            if let Err(error) = Self::chain_layers(&candidate.path, true) {
+                errors.record(
+                    &CandidateFailure {
+                        operation: telemetry::OPERATION_COMPOSE_LAYERS,
+                        required: true,
+                        source: candidate.source,
+                        scope: None,
+                    },
+                    error,
+                );
+            }
+        }
+    }
+
     /// Resolve one scope, least-preferred candidate first.
     ///
     /// Every applicable candidate is attempted rather than only the first that
@@ -138,32 +190,35 @@ impl ConfigDiscovery {
     /// The scope's terminal event is emitted once, after the walk, and names the
     /// effective winner: the most-preferred candidate that loaded, which is the
     /// last one applied and so the one whose values survive.
+    ///
+    /// `failed_required` accumulates the required candidates already reported
+    /// by an earlier scope. Attempting a candidate is idempotent, but recording
+    /// its failure is not: the same shared path walked by two scopes would
+    /// report the same fatal defect twice and make one broken selector look
+    /// like two.
     fn compose_scope(
         scope: DiscoveryScope,
         set: &CandidateSet,
         loaded_paths: &mut HashSet<PathBuf>,
+        failed_required: &mut HashSet<PathBuf>,
     ) -> ScopeLayers {
         let mut errors = PartitionedErrors::default();
         let mut winner = None;
         let mut layers = Vec::new();
+        let mut failures = ScopeFailureSink {
+            errors: &mut errors,
+            failed_required,
+            scope,
+        };
 
-        for (index, candidate) in Self::scope_candidates(scope, set) {
-            let required = Self::is_required_candidate(index, set.required_bound);
-            match Self::chain_layers(&candidate.path, required) {
+        for candidate in Self::scope_candidates(scope, set) {
+            match Self::chain_layers(&candidate.path, candidate.required) {
                 Ok(Some(chain)) => {
                     layers.extend(Self::unique_layers(chain, loaded_paths));
                     winner = Some(candidate.source);
                 }
                 Ok(None) => {}
-                Err(error) => errors.record(
-                    &CandidateFailure {
-                        operation: telemetry::OPERATION_COMPOSE_LAYERS,
-                        required,
-                        source: candidate.source,
-                        scope: Some(telemetry::scope_label(scope)),
-                    },
-                    error,
-                ),
+                Err(error) => failures.record(candidate, error),
             }
         }
 
@@ -186,51 +241,71 @@ impl ConfigDiscovery {
     fn scope_candidates(
         scope: DiscoveryScope,
         set: &CandidateSet,
-    ) -> impl Iterator<Item = (usize, &Candidate)> {
+    ) -> impl Iterator<Item = &Candidate> {
         set.candidates
             .iter()
-            .enumerate()
             .rev()
-            .filter(move |(_, candidate)| candidate.in_scope(scope))
+            .filter(move |candidate| candidate.in_scope(scope))
     }
 
     /// Keeps only the first layer for each canonical path across all scopes.
     ///
-    /// # Examples
-    ///
-    /// When two scope chains contain the same canonical file, the first layer
-    /// remains and the later duplicate is omitted; pathless layers are retained.
+    /// The key is the loader's native canonical path, not the layer's UTF-8
+    /// provenance. The two differ for a file whose name is not valid Unicode:
+    /// the provenance string replaces invalid bytes with U+FFFD, so two
+    /// distinct files can share it. Keying on that would discard a real layer
+    /// — and with it a project file's precedence — even though the filesystem
+    /// keeps them apart. "First" is application order — scopes in `scope_order`,
+    /// and within a scope the least-preferred candidate — which is what stops a
+    /// file reachable from two places contributing two layers and silently
+    /// doubling append-strategy vectors.
     fn unique_layers(
-        chain: Vec<MergeLayer<'static>>,
+        chain: Vec<ChainLayer>,
         loaded_paths: &mut HashSet<PathBuf>,
     ) -> Vec<MergeLayer<'static>> {
         chain
             .into_iter()
-            .filter(|layer| Self::record_first_canonical_path(loaded_paths, layer))
+            .filter_map(|ChainLayer { layer, native_path }| {
+                loaded_paths.insert(native_path).then_some(layer)
+            })
             .collect()
     }
+}
 
-    /// Keep the first-loaded copy of a successfully loaded file.
-    ///
-    /// The key is the path the layer already carries, which the loader built by
-    /// resolving the file once, before reading it. Resolving it a second time
-    /// here would report the same path and could only add a way to fail: a
-    /// resolution error was previously read as "not a duplicate", so it kept the
-    /// layer and emitted nothing. Keying on the stored path removes both the
-    /// redundant lookup and that silent fallback.
-    ///
-    /// It is the *canonical* path the loader stores, not the caller's spelling,
-    /// so canonical identity still collapses aliases and symlinks without
-    /// changing public layer metadata. "First" is application order — scopes in
-    /// `scope_order`, and within a scope the least-preferred candidate — which is
-    /// what stops a file reachable from two places contributing two layers and
-    /// silently doubling append-strategy vectors.
-    fn record_first_canonical_path(
-        loaded_paths: &mut HashSet<PathBuf>,
-        layer: &MergeLayer<'static>,
-    ) -> bool {
-        layer
-            .path()
-            .is_none_or(|path| loaded_paths.insert(path.as_std_path().to_path_buf()))
+/// Records one scoped walk's failures, sharing the cross-scope required set.
+///
+/// A candidate can belong to several requested scopes — a project root is
+/// arbitrary, so it can coincide with an automatic base — and every scope's
+/// walk attempts it. Its *failure* is a property of the path rather than of
+/// one walk, so a required failure is recorded only by the first scope that
+/// meets it; reporting it again would present one missing file as two.
+/// Optional failures stay per-scope, where each scope's diagnostics are its
+/// own. Layer de-duplication independently stops a shared candidate from
+/// contributing twice, so this changes diagnostics only, never ordering.
+struct ScopeFailureSink<'a> {
+    /// Required and optional buckets for the scope currently being walked.
+    errors: &'a mut PartitionedErrors,
+    /// Required candidate paths an earlier scope has already reported.
+    failed_required: &'a mut HashSet<PathBuf>,
+    /// Scope whose walk met the candidate, used for the failure label.
+    scope: DiscoveryScope,
+}
+
+impl ScopeFailureSink<'_> {
+    /// Records `error`, unless an earlier scope already reported the path.
+    fn record(&mut self, candidate: &Candidate, error: Arc<OrthoError>) {
+        let required = candidate.required;
+        if required && !self.failed_required.insert(candidate.path.clone()) {
+            return;
+        }
+        self.errors.record(
+            &CandidateFailure {
+                operation: telemetry::OPERATION_COMPOSE_LAYERS,
+                required,
+                source: candidate.source,
+                scope: Some(telemetry::scope_label(self.scope)),
+            },
+            error,
+        );
     }
 }

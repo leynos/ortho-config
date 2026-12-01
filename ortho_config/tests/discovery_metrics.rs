@@ -30,17 +30,7 @@ fn counter_for(
     name: &str,
     label: (&str, &str),
 ) -> u64 {
-    entries
-        .iter()
-        .filter(|(key, _)| {
-            key.key().name() == name
-                && key
-                    .key()
-                    .labels()
-                    .any(|found| found.key() == label.0 && found.value() == label.1)
-        })
-        .map(|(_, count)| *count)
-        .sum()
+    counter_with_labels(entries, name, &[label])
 }
 
 fn counters(snapshot: Snapshot) -> Vec<(metrics_util::CompositeKey, u64)> {
@@ -110,6 +100,41 @@ fn a_candidate_failure_increments_the_labelled_counter() {
         ),
         1,
         "exactly one fully-labelled candidate failure should be counted, got {entries:?}"
+    );
+}
+
+/// A failed selector counts a `required_failure` outcome.
+///
+/// The selector is a non-empty explicit choice, so the candidate failure is
+/// fatal even though the terminal load outcome may still be `not_found`.
+#[test]
+fn a_failed_selector_counts_a_required_failure_outcome() {
+    use ortho_config::ConfigDiscovery;
+    use std::sync::Arc;
+
+    let recorder = DebuggingRecorder::new();
+    let snapshotter = recorder.snapshotter();
+
+    metrics::with_local_recorder(&recorder, || {
+        let discovery = ConfigDiscovery::builder("demo")
+            .clear_project_roots()
+            .env_var("DEMO_CONFIG")
+            .env_source(Arc::new(
+                MapEnv::new().with_var("DEMO_CONFIG", "/nonexistent/selected.toml"),
+            ))
+            .build();
+        drop(discovery.load_first());
+    });
+
+    let entries = counters(snapshotter.snapshot());
+    assert_eq!(
+        counter_for(
+            &entries,
+            "ortho_config.discovery.outcomes",
+            ("outcome", "required_failure"),
+        ),
+        1,
+        "one required-failure outcome should be counted, got {entries:?}"
     );
 }
 
