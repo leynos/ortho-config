@@ -148,11 +148,15 @@ pub(super) fn context_strategy() -> impl Strategy<Value = (Vec<AgentCommand>, Ve
         0..=8,
     )
     .prop_flat_map(|commands| {
+        // The choices include `None` so a global exception is reachable by
+        // construction; without it the oracle would only ever see scoped
+        // exceptions, and over-broad global suppression would go untested.
         let mut scopes = commands
             .iter()
             .map(|(path, _)| Some(path.join(" ")))
             .collect::<Vec<_>>();
         scopes.push(Some("unrelated command".to_owned()));
+        scopes.push(None);
         let exceptions = prop::collection::vec(
             (
                 prop::sample::select(vec!["verb", "flag", "positional"]),

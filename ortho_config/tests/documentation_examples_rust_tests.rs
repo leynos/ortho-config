@@ -88,6 +88,7 @@ const STANDARD_RUST_EXAMPLES: &[&str] = &[
     "guide-behaviour-metadata",
     "guide-check-command",
     "guide-check-vocabulary",
+    "guide-check-vocabulary-derive",
     "guide-scoped-discovery",
     "api-guide-policy-report-constructors",
     "api-guide-policy-report-json",

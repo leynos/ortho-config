@@ -2611,10 +2611,10 @@ crate: `assert!`-style boolean checks in `cargo-orthohelp`, and matcher- or
 collection-shaped checks in `ortho_config` agent-context tests (Decision D8).
 
 The exception matcher has one owner too:
-`cargo_orthohelp::policy::ExceptionScope`, in `policy/config/scope.rs`. It is
-the only implementation of "does this exception cover this finding". Every rule
-group and the skill validator convert to it — `From<&PolicyException>` for a
-configured exception, `ExceptionScope::from_wire` for the string-typed form
+`cargo_orthohelp::policy::ExceptionScope`, in `policy/config/scope/mod.rs`. It
+is the only implementation of "does this exception cover this finding". Every
+rule group and the skill validator convert to it — `From<&PolicyException>` for
+a configured exception, `ExceptionScope::from_wire` for the string-typed form
 published in agent context — and call `covers`; nothing restates the scope or
 dash-normalization rules. A wire kind the crate does not recognize yields
 `None` and covers nothing, so forward tolerance never widens what an exception

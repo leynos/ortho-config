@@ -18,14 +18,16 @@ Roadmap item: `7.1.2` in `docs/roadmap.md`.
 OrthoConfig helps Rust command-line interface (CLI) authors publish a
 machine-readable description of their command tree, called *agent context*
 (`agent-context.json`), so that automated agents can drive the CLI safely.
-`cargo-orthohelp` is the Cargo subcommand that generates that description and
-checks it against an opt-in *agent-native policy*: a project-level rule set,
-configured in `[package.metadata.ortho_config.policy]`, that holds a CLI to the
-canonical command verbs and flags listed in `docs/agent-native-cli-design.md`
-§5. The policy has three enforcement modes: `off` (check nothing), `warn`
-(report findings without failing), and `deny` (report findings and fail). The
-roadmap's phrase "strict policy" means an active policy, that is `warn` or
-`deny` (Decision D10).
+`cargo-orthohelp` is the Cargo subcommand that generates that description. The
+description is checked against an opt-in *agent-native policy* by callers of
+the library rule groups and, for configuration only, by the CLI's
+`--check-agent-native` operation: a project-level rule set, configured in
+`[package.metadata.ortho_config.policy]`, that holds a CLI to the canonical
+command verbs and flags listed in `docs/agent-native-cli-design.md` §5. The
+policy has three enforcement modes: `off` (check nothing), `warn` (report
+findings without failing), and `deny` (report findings and fail). The roadmap's
+phrase "strict policy" means an active policy, that is `warn` or `deny`
+(Decision D10).
 
 Roadmap item 7.1.1 delivered the configuration, the report format, and the
 canonical vocabulary, but no rule that looks at the commands themselves. Today
@@ -359,6 +361,15 @@ nextest filter entry, so 40 lines is generous.
   race, and the marker was cleared only after confirming its recorded pid had
   exited. Figure recorded for the headroom check: the per-test allowance is 960
   s and the measured warm cost is 100 s.
+- Observation (2026-12-01, final): measured against the merge base
+  `e529b610` after rebasing onto `main`, the change touches 46 non-ExecPlan
+  files and 3,586 net code lines. Both exceed the plan's tolerances (34 files,
+  2,400 code lines); documentation is 328 net lines against 650 and
+  configuration is 0. The drift is concentrated in test evidence — the named
+  table split across two files, the oracle and its models, the committed
+  controls, the behavioural steps, and the end-to-end proof — plus the shared
+  foundation and its property. Recorded here and reported to the user rather
+  than absorbed; no verification obligation was dropped to fit the budget.
 - Observation (2026-11-30, EP-M3): the code tolerance is already breached.
   Measured with the plan's own counting command, EP-M1 to EP-M3 come to 2,571
   net code lines against the 2,400 limit, before EP-M4's behavioural and
@@ -788,9 +799,14 @@ Behavioural contracts introduced or affected:
 - C8 (refactor preservation). Skill-manifest validation findings are
   unchanged except for the deliberate D4, D12, and D13 table changes.
 - C9 (exception monotonicity). Adding an exception never adds a finding.
-- C10 (command locality). The findings for two contexts with disjoint command
-  paths, joined, equal the multiset union of their separate findings. 7.2.8's
-  composition relies on this.
+- C10 (command locality). The findings for two contexts whose command paths are
+  disjoint *and not prefix-related* — neither context has a path that is a
+  prefix of a path in the other — equal the multiset union of their separate
+  findings. Prefix-related paths are excluded because the verb rule depends on
+  leaf-ness: `app info` alone yields a verb finding, but adding the distinct
+  path `app info status` makes `info` a group and removes it. 7.2.8's
+  composition of per-context results relies on the qualified property, and the
+  property test builds it by prefixing each side with a distinct first segment.
 - C11 (group disjointness). No spelling in the off-policy table is a glossary
   canonical name or near miss, so the vocabulary and glossary groups never
   report the same input. Pinned on the shared tables, which both groups read.
@@ -1047,7 +1063,7 @@ The end-to-end invocation is:
 
 ```bash
 cargo-orthohelp orthohelp --package orthohelp_fixture \
-  --root-type orthohelp_fixture::VocabularyFixtureConfig \
+  --root-type orthohelp_fixture::vocabulary::VocabularyFixtureConfig \
   --locale en-US --format agent-context --out-dir "$TEMPDIR"
 ```
 
@@ -1113,6 +1129,7 @@ Run from the repository root. Capture every gate in a log, sequentially:
 
 ```bash
 BRANCH=$(git branch --show-current)
+set -o pipefail
 make check-fmt 2>&1 | tee "/tmp/check-fmt-ortho-config-${BRANCH}.out"
 make lint 2>&1 | tee "/tmp/lint-ortho-config-${BRANCH}.out"
 make test 2>&1 | tee "/tmp/test-ortho-config-${BRANCH}.out"
@@ -1121,6 +1138,11 @@ make test-workflow-contracts 2>&1 | tee "/tmp/workflow-contracts-ortho-config-${
 make markdownlint 2>&1 | tee "/tmp/markdownlint-ortho-config-${BRANCH}.out"
 make nixie 2>&1 | tee "/tmp/nixie-ortho-config-${BRANCH}.out"
 ```
+
+`pipefail` is what makes a failed gate fail the pipeline: without it the
+pipeline's status is `tee`'s, so a gate that failed while its log was written
+would report success and the next gate would run over an unverified tree. Run
+the gates one at a time and stop at the first non-zero status.
 
 Focused loops during red and green:
 

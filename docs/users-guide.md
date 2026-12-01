@@ -3541,15 +3541,36 @@ the canonical replacement in the message and in the machine-readable
   `--plain` for `--format text`.
 
 The `--format` and `--output` rules see declared values only. OrthoConfig
-records them when the field carries the value-type override:
+records them when the field carries the value-type override, which is the only
+route by which enumerated values reach agent context:
 
 <!-- tested-example: guide-check-vocabulary-derive -->
-```text
-#[derive(clap::Args, ortho_config::OrthoConfig /* , … */)]
+```rust
+use clap::Parser;
+use ortho_config::OrthoConfig;
+use serde::{Deserialize, Serialize};
+
+/// Output encoding offered by the export command.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize, clap::ValueEnum)]
+enum Format {
+    /// Machine-readable JSON.
+    Json,
+    /// YAML.
+    #[default]
+    Yaml,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Parser, Deserialize, Serialize, OrthoConfig)]
+#[ortho_config(prefix = "DEMO")]
 struct ExportArgs {
     /// Output encoding.
-    #[ortho_config(value(type = "enum(Json, Yaml)"))]
+    #[ortho_config(default = Format::Yaml, value(type = "enum(Json, Yaml)"))]
     format: Format,
+}
+
+fn main() {
+    let args = ExportArgs::parse();
+    println!("{args:?}");
 }
 ```
 
@@ -3607,9 +3628,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 Like the behaviour and output rules, this is a library API rather than part of
-`--check-agent-native`, which evaluates configuration only and builds no bridge.
-`cargo orthohelp check` (roadmap 7.2.8) composes the three groups into one
-report and records which groups it evaluated.
+`--check-agent-native`, which evaluates configuration only and builds no
+bridge. The planned `cargo orthohelp check` command (roadmap 7.2.8, not yet
+released) will compose the three groups into one report and record which groups
+it evaluated.
 
 ## Rely on process exit status
 

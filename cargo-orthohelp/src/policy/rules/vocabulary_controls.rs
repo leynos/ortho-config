@@ -241,6 +241,39 @@ fn witnesses_cover_every_finding_class() {
 }
 
 #[test]
+fn a_global_exception_suppresses_only_the_name_it_covers() {
+    // A global `verb` exception for `info` must leave the `ls` verb finding and
+    // both flag findings alone. The witness table's global case has only the
+    // excused command, and the monotonicity property compares counts, so
+    // neither detects a matcher that suppressed everything once it saw one
+    // global exception.
+    let commands = vec![
+        command(&["widgets", "info"], Vec::new()),
+        command(
+            &["widgets", "ls"],
+            vec![input("format", &["json"]), input("skip-confirmations", &[])],
+        ),
+    ];
+    let exceptions = vec![exception("verb", "info", None)];
+    let report = check_vocabulary(
+        &context(commands.clone(), exceptions.clone()),
+        PolicyMode::Deny,
+    );
+
+    assert_eq!(
+        report.results.len(),
+        3,
+        "only the excused `info` finding may disappear, got {:#?}",
+        report.results
+    );
+    assert_eq!(
+        comparable(&report),
+        oracle(&commands, &exceptions, PolicyMode::Deny),
+        "the oracle must agree on the global-exception witness"
+    );
+}
+
+#[test]
 fn witnesses_cover_every_exception_class() {
     assert_witness(
         "global exception suppression",

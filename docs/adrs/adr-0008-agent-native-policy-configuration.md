@@ -33,7 +33,7 @@ reported, and what the two defaults mean for each surface.
 - Preserve published schema values (`ORTHO_POLICY_REPORT_SCHEMA_VERSION` and
   `ORTHO_AGENT_CONTEXT_SCHEMA_VERSION` stay `"1"`; additions are additive and
   serde-defaulted).
-- Leave a clean seam for per-rule lint rules, which a later roadmap item owns.
+- Leave roadmap 7.1.2 a clean seam for per-rule lint rules.
 - Avoid building the bridge crate for a policy check, so packages still
   adopting the toolchain can be checked.
 
@@ -84,8 +84,8 @@ command_path = "fixture" # optional; space-separated command path scope
 
 Unknown keys inside the policy table are rejected (strict
 `deny_unknown_fields`, D7), so a misspelt option fails in all modes instead of
-silently disabling policy. The `rules` key is reserved for a later roadmap item
-and is therefore also rejected until then; this is a documented version-skew
+silently disabling policy. The `rules` key is reserved for roadmap 7.1.2 and is
+therefore also rejected until then; this is a documented version-skew
 consequence (older pinned tools hard-fail on newer policy keys).
 
 Exceptions are structured allowlists (D3): `kind` distinguishes verbs from
@@ -166,13 +166,12 @@ documents a CI recipe asserting the mode
 
 - Goals:
   - Deliver the configuration and reporting machinery only; off-policy
-    vocabulary diagnostics were roadmap 7.1.2 and are delivered, as the
-    2026-11-30 amendment records.
+    vocabulary diagnostics are roadmap 7.1.2.
   - Expose configured exceptions and canonical vocabulary in policy output.
   - Make the check usable for packages without a buildable bridge.
 - Non-goals:
   - Implement vocabulary lint rules (`info`, `ls`, `--format=json`, and so
-    on); those were 7.1.2 and are delivered.
+    on); those are 7.1.2.
   - Change the shipped agent-context default value or rewrite published
     snapshots beyond the additive empty `exceptions` field.
   - Bump either schema version constant.
@@ -195,8 +194,8 @@ documents a CI recipe asserting the mode
 - Agent context advertises the configured mode and exceptions (without
   reasons) once a policy table exists, and keeps the shipped `warn` default
   otherwise.
-- A later roadmap item can plug per-rule levels into the reserved `rules` key.
-  `PolicyInputs` remains the seam for configuration-scoped inputs.
+- Roadmap 7.1.2 can plug per-rule levels into the reserved `rules` key and
+  bridge IR into `PolicyInputs` additively.
 
 ## References
 
@@ -241,10 +240,17 @@ D14 expected the rule groups to receive bridge metadata through `PolicyInputs`.
 The delivered design instead gives each group its own entry point over a
 compiled `AgentContext`:
 
-- `check_behaviour(context, mode)` (7.2.1);
-- `check_output(context, mode)` (7.2.3);
-- `check_vocabulary(context, mode)` (7.1.2); and
-- `check_global_options(context, mode)` (7.1.3).
+- `check_behaviour(context, mode)` (7.2.1, delivered);
+- `check_output(context, mode)` (7.2.3, delivered);
+- `check_vocabulary(context, mode)` (7.1.2, delivered); and
+- `check_global_options(context, mode)` (7.1.3, planned, not yet implemented).
+
+This section supersedes the forward-looking statements the record makes about
+7.1.2 above: the "clean seam" in the decision summary, the `rules`-key
+reservation, the sentence that 7.1.2 passes the bridge IR through
+`PolicyInputs`, the goal that vocabulary diagnostics are 7.1.2, the matching
+non-goal, and the consequence about `PolicyInputs`. Those statements are left
+as written because an accepted record is not rewritten in place.
 
 `PolicyInputs` stays empty and `#[non_exhaustive]`, reserved for
 configuration-scoped inputs such as per-rule levels. Two reasons decide this.
@@ -257,11 +263,11 @@ could not distinguish a group that ran from one that did not.
 
 The shared foundation is delivered with 7.1.2:
 
-- `cargo_orthohelp::policy::ExceptionScope`, in `policy/config/scope.rs`, is the
-  only implementation of "does this exception cover this finding". The skill
-  validator delegates to it and no rule restates it. A wire exception whose
-  `kind` the crate does not recognize covers nothing, so forward tolerance
-  cannot widen what an exception silences.
+- `cargo_orthohelp::policy::ExceptionScope`, in
+  `policy/config/scope/mod.rs`, is the only implementation of "does this
+  exception cover this finding". The skill validator delegates to it and no
+  rule restates it. A wire exception whose `kind` the crate does not recognize
+  covers nothing, so forward tolerance cannot widen what an exception silences.
 - `PolicyResult` is `#[non_exhaustive]` and built with `new`,
   `with_replacement`, and `with_location`. Its additive
   `replacement: Option<String>` is canonical *usage*: the first

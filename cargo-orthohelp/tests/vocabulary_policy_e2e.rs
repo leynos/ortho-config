@@ -152,12 +152,13 @@ fn assert_text_values_are_left_alone(context: &AgentContext) -> Result<()> {
     // The fixture declares `Json` and `Yaml`; the rule must fire on `Json`
     // through the case-insensitive comparison, and only once, however many
     // values the option accepts.
+    // The exact spellings matter: `json` in lower case would still satisfy a
+    // case-insensitive search, and the test would then pass even if the bridge
+    // had lowercased the declaration or the rule had regressed to an exact
+    // comparison.
     ensure!(
-        format
-            .enum_values
-            .iter()
-            .any(|value| value.eq_ignore_ascii_case("json")),
-        "the fixture must declare the capitalized `Json` value, got {:?}",
+        format.enum_values == ["Json", "Yaml"],
+        "the fixture must declare exactly `Json` and `Yaml`, got {:?}",
         format.enum_values
     );
     let report = check_vocabulary(context, PolicyMode::Deny);
