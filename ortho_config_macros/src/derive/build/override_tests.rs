@@ -24,7 +24,7 @@ fn assert_collection_strategy_error(
     context: &str,
 ) -> Result<()> {
     let (_, fields, _, field_attrs) = parse_input(&input)?;
-    let result = collect_collection_strategies(&fields, &field_attrs);
+    let result = collect_collection_strategies(&fields, &field_attrs, None);
     let Err(err) = result else {
         return Err(anyhow!("{context}"));
     };
@@ -38,7 +38,7 @@ fn assert_collection_strategy_error(
 /// Collect strategies for the provided input, propagating parse failures.
 fn collect_strategies(input: &syn::DeriveInput) -> Result<CollectionStrategies> {
     let (_, fields, _, field_attrs) = parse_input(input)?;
-    Ok(collect_collection_strategies(&fields, &field_attrs)?)
+    Ok(collect_collection_strategies(&fields, &field_attrs, None)?)
 }
 
 /// Assert that collecting strategies for the provided input results in an empty
@@ -77,7 +77,7 @@ fn demo_input() -> Result<DemoInput> {
 #[rstest]
 fn collect_collection_strategies_selects_collections(demo_input: Result<DemoInput>) -> Result<()> {
     let (fields, field_attrs, _) = demo_input?;
-    let strategies = collect_collection_strategies(&fields, &field_attrs)?;
+    let strategies = collect_collection_strategies(&fields, &field_attrs, None)?;
     ensure!(
         strategies.append.len() == 1,
         "expected single append field, found {}",
@@ -106,7 +106,7 @@ fn collect_collection_strategies_selects_collections(demo_input: Result<DemoInpu
 #[rstest]
 fn build_collection_logic_includes_map_assignment(demo_input: Result<DemoInput>) -> Result<()> {
     let (fields, field_attrs, _) = demo_input?;
-    let strategies = collect_collection_strategies(&fields, &field_attrs)?;
+    let strategies = collect_collection_strategies(&fields, &field_attrs, None)?;
     let tokens = build_collection_logic(&strategies, &quote!(std::option::Option::<&()>::None));
     ensure!(
         tokens.post_extract.to_string().contains("cfg . field3"),
@@ -118,7 +118,7 @@ fn build_collection_logic_includes_map_assignment(demo_input: Result<DemoInput>)
 #[rstest]
 fn build_collection_logic_preserves_empty_maps(demo_input: Result<DemoInput>) -> Result<()> {
     let (fields, field_attrs, _) = demo_input?;
-    let strategies = collect_collection_strategies(&fields, &field_attrs)?;
+    let strategies = collect_collection_strategies(&fields, &field_attrs, None)?;
     let tokens = build_collection_logic(&strategies, &quote!(std::option::Option::<&()>::None));
     let pre_merge = tokens.pre_merge.to_string();
     let guard_count = pre_merge.matches("! v . is_empty ()").count();
@@ -137,7 +137,7 @@ fn build_collection_logic_preserves_empty_maps(demo_input: Result<DemoInput>) ->
 #[rstest]
 fn build_override_struct_creates_struct(demo_input: Result<DemoInput>) -> Result<()> {
     let (fields, field_attrs, _) = demo_input?;
-    let strategies = collect_collection_strategies(&fields, &field_attrs)?;
+    let strategies = collect_collection_strategies(&fields, &field_attrs, None)?;
     let (ts, init_ts) = build_override_struct(&syn::parse_quote!(Demo), &strategies);
     ensure!(
         ts.to_string().contains("struct __DemoCollectionOverride"),

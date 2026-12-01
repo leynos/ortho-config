@@ -128,6 +128,9 @@
   review the `is_absolute()` completeness rule, derived discovery's prefix
   anchoring and drive-relative rejection, subcommand discovery's refusal of
   both shapes, and the excluded caller-supplied surfaces.
+- [ADR-0030: Derive CLI layer presence from clap value sources](adrs/adr-0030-derive-cli-layer-presence-from-value-sources.md):
+  review the sparse per-field layer, the retained command-line and environment
+  source policy, and the removal of whole-object default comparisons.
 - [Archived v0.8.0 roadmap](archive/v0-8-0-roadmap.md): review completed
   phases, steps, and tasks from the roadmap that preceded the active
   agent-native plan.

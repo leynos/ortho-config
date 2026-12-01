@@ -3,25 +3,40 @@
 use anyhow::{Result, ensure};
 use rstest::rstest;
 
-use crate::derive::build::CollectionStrategies;
+use crate::derive::build::{AliasSupersession, CollectionStrategies, MergePlan};
 use crate::derive::generate::declarative::generate_declarative_merge_impl;
 
 use super::helpers::{
-    append_strategies, default_krate, expected_declarative_merge_impl_empty, parse_ident,
-    parse_type,
+    append_strategies, default_krate, empty_plan, expected_declarative_merge_impl_empty,
+    parse_ident, parse_type,
 };
+
+/// Render the merge impl for `strategies` with whitespace normalised away.
+fn rendered_merge_impl(strategies: &CollectionStrategies) -> Result<String> {
+    let krate = default_krate();
+    let state_ident = parse_ident("__SampleDeclarativeMergeState")?;
+    let config_ident = parse_ident("Sample")?;
+    Ok(
+        generate_declarative_merge_impl(
+            &state_ident,
+            &config_ident,
+            empty_plan(strategies),
+            &krate,
+        )
+        .to_string()
+        .replace(" :: ", "::")
+        .replace(' ', ""),
+    )
+}
 
 #[rstest]
 fn generate_declarative_merge_impl_emits_trait_impl() -> Result<()> {
     let krate = default_krate();
     let state_ident = parse_ident("__SampleDeclarativeMergeState")?;
     let config_ident = parse_ident("Sample")?;
-    let tokens = generate_declarative_merge_impl(
-        &state_ident,
-        &config_ident,
-        &CollectionStrategies::default(),
-        &krate,
-    );
+    let strategies = CollectionStrategies::default();
+    let plan = empty_plan(&strategies);
+    let tokens = generate_declarative_merge_impl(&state_ident, &config_ident, plan, &krate);
     let expected = expected_declarative_merge_impl_empty()?;
     let actual = tokens.to_string();
     let expected_rendered = expected.to_string();
@@ -34,12 +49,8 @@ fn generate_declarative_merge_impl_emits_trait_impl() -> Result<()> {
 
 #[rstest]
 fn generate_declarative_merge_impl_handles_append_fields() -> Result<()> {
-    let krate = default_krate();
-    let state_ident = parse_ident("__SampleDeclarativeMergeState")?;
-    let config_ident = parse_ident("Sample")?;
     let strategies = append_strategies(vec![(parse_ident("items")?, parse_type("String")?)]);
-    let tokens = generate_declarative_merge_impl(&state_ident, &config_ident, &strategies, &krate);
-    let norm = tokens.to_string().replace(" :: ", "::").replace(' ', "");
+    let norm = rendered_merge_impl(&strategies)?;
     ensure!(
         norm.contains("append_items"),
         "expected append_items merge logic"
@@ -63,24 +74,28 @@ fn generate_declarative_merge_impl_handles_append_fields() -> Result<()> {
     Ok(())
 }
 
-fn map_only_strategies() -> Result<CollectionStrategies> {
+/// Build strategies from an optional append field beside one replace map.
+fn strategies_with(append: Option<&str>) -> Result<CollectionStrategies> {
+    let items = match append {
+        Some(name) => Some((parse_ident(name)?, parse_type("String")?)),
+        None => None,
+    };
     Ok(CollectionStrategies {
-        append: Vec::new(),
+        append: items.into_iter().collect(),
         map_replace: vec![(
             parse_ident("rules")?,
             parse_type("std::collections::BTreeMap<String, u32>")?,
         )],
+        spellings: Vec::new(),
     })
 }
 
+fn map_only_strategies() -> Result<CollectionStrategies> {
+    strategies_with(None)
+}
+
 fn mixed_strategies() -> Result<CollectionStrategies> {
-    Ok(CollectionStrategies {
-        append: vec![(parse_ident("items")?, parse_type("String")?)],
-        map_replace: vec![(
-            parse_ident("rules")?,
-            parse_type("std::collections::BTreeMap<String, u32>")?,
-        )],
-    })
+    strategies_with(Some("items"))
 }
 
 /// Verifies generated map-field merge logic and its ordering with append fields.
@@ -103,14 +118,8 @@ fn generate_declarative_merge_impl_handles_map_fields(
     #[case] expected_tokens: Vec<&'static str>,
     #[case] ordering: Option<(&'static str, &'static str)>,
 ) -> Result<()> {
-    let krate = default_krate();
-    let state_ident = parse_ident("__SampleDeclarativeMergeState")?;
-    let config_ident = parse_ident("Sample")?;
     let strategies = strategies_fn()?;
-    let norm = generate_declarative_merge_impl(&state_ident, &config_ident, &strategies, &krate)
-        .to_string()
-        .replace(" :: ", "::")
-        .replace(' ', "");
+    let norm = rendered_merge_impl(&strategies)?;
     for token in expected_tokens {
         ensure!(norm.contains(token), "expected merge logic for {token}");
     }
@@ -130,15 +139,12 @@ fn generate_declarative_merge_impl_emits_non_object_error_context() -> Result<()
     let krate = default_krate();
     let state_ident = parse_ident("__SampleDeclarativeMergeState")?;
     let config_ident = parse_ident("Sample")?;
-    let norm = generate_declarative_merge_impl(
-        &state_ident,
-        &config_ident,
-        &CollectionStrategies::default(),
-        &krate,
-    )
-    .to_string()
-    .replace(" :: ", "::")
-    .replace(' ', "");
+    let strategies = CollectionStrategies::default();
+    let plan = empty_plan(&strategies);
+    let norm = generate_declarative_merge_impl(&state_ident, &config_ident, plan, &krate)
+        .to_string()
+        .replace(" :: ", "::")
+        .replace(' ', "");
     ensure!(
         norm.contains("\"{provenance_label}layersupplied{value_kind}.\""),
         "guard must cite provenance and value kind: {norm}"
@@ -150,6 +156,31 @@ fn generate_declarative_merge_impl_emits_non_object_error_context() -> Result<()
     ensure!(
         norm.contains("Non-objectlayerswouldoverwriteaccumulatedstate"),
         "guard must warn about overwriting state: {norm}"
+    );
+    Ok(())
+}
+
+#[rstest]
+fn generate_declarative_merge_impl_supersedes_accumulated_alias_spellings() -> Result<()> {
+    let krate = default_krate();
+    let state_ident = parse_ident("__SampleDeclarativeMergeState")?;
+    let config_ident = parse_ident("Sample")?;
+    let strategies = CollectionStrategies::default();
+    let supersessions = [AliasSupersession {
+        canonical: "service_port".to_owned(),
+        aliases: vec!["port".to_owned()],
+    }];
+    let plan = MergePlan {
+        strategies: &strategies,
+        alias_supersessions: &supersessions,
+    };
+    let norm = generate_declarative_merge_impl(&state_ident, &config_ident, plan, &krate)
+        .to_string()
+        .replace(" :: ", "::")
+        .replace(' ', "");
+    ensure!(
+        norm.contains("supersede_alias_spellings(&mutself.value,&map,\"service_port\",&[\"port\"]"),
+        "the field's spellings must reach the supersession runtime: {norm}"
     );
     Ok(())
 }

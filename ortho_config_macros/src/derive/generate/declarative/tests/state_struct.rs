@@ -49,6 +49,7 @@ fn generate_declarative_state_struct_emits_storage() -> Result<()> {
                 parse_type("std::collections::BTreeMap<String, u32>")?,
             ),
         ],
+        spellings: Vec::new(),
     },
     vec!["replace_rules"],
 )]
@@ -61,6 +62,7 @@ fn generate_declarative_state_struct_emits_storage() -> Result<()> {
                 parse_type("std::collections::BTreeMap<String, u32>")?,
             ),
         ],
+        spellings: Vec::new(),
     },
     vec!["append_items", "replace_rules"],
 )]

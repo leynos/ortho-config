@@ -223,6 +223,41 @@ accumulator as `OrthoError::DefaultValueConversion`; it must not be handled by
 `#[ortho_config(default = ...)]` remains higher precedence than inferred clap
 metadata.
 
+The generated CLI layer is sparse.
+`ortho_config_macros/src/derive/load_impl/cli.rs` copies only fields whose
+`ArgMatches::value_source` reports an explicit origin, so a parser default is
+absent from the layer while an explicit value equal to the default remains.
+This rule applies to every field, which is why the loader no longer carries
+per-attribute pruning lists for `cli_default_as_absent` or boolean defaults.
+The declarative path accepts only `CommandLine`; the profile-enabled path also
+accepts `EnvVariable` so an environment-filled argument keeps outranking the
+profile layer. The sparse CLI layer and the defaults layer both feed the
+configuration deserializer, so both name a field by its deserialization key;
+the serialized key is reserved for `CliValueExtractor`, which serializes the
+configuration struct.
+
+A layer may spell a renamed field under one of its `#[serde(alias = "...")]`
+spellings while another uses the canonical key. The generated
+`DeclarativeMerge::merge_layer` supersedes the accumulated spellings before
+overlaying: when the incoming layer supplies a spelling other than the one the
+accumulator holds, every other accepted spelling already accumulated is
+removed, so the highest layer determines the spelling the merged document
+carries and the user's spelling is never rewritten. A layer reusing the
+accumulated spelling removes nothing, so its value overlays the lower layer's.
+The call is generated from `AliasSupersession` values collected in
+`ortho_config_macros/src/derive/build/merge_plan.rs` and runs before collection
+strategies. The strategies in
+`ortho_config_macros/src/derive/generate/declarative/collection_tokens.rs` read
+and write each collection field's deserialization key, recorded in
+`CollectionStrategies::spellings`, so a renamed collection still appends or
+replaces. Collection extraction is the exception to ambiguous-input handling:
+an append vector or replacement map that receives several accepted spellings
+consumes them all and keeps the canonical value, or the first declared alias
+when the canonical key is absent, so it never reaches Serde as a duplicate. An
+ordinary field supplying the canonical key beside an alias, or several aliases,
+is still left for Serde's duplicate-field rejection. Supersession covers the
+root struct's fields only; a nested or flattened child keeps its own key model.
+
 When changing this path, update parse-IR tests, generated-loader integration
 tests, and compile-fail coverage for unsupported shapes. Include cases where a
 file or environment value overrides the inferred default, while an explicit CLI
@@ -2045,8 +2080,9 @@ users' guide.
 Opted-in structs merge five tiers, lowest to highest: built-in defaults,
 configuration files, the selected profile, environment variables, and CLI
 flags. An explicit flag beats the profile even when the flag value equals the
-built-in default, so the generated CLI push consults clap's value-source
-information rather than relying on a value comparison alone.
+built-in default: the generated CLI layer is sparse and contains only fields
+whose clap value source marks them as explicit, so presence never depends on
+comparing values.
 
 Extraction runs over the *resolved file chain* — the first successful discovery
 candidate plus its `extends` chain — not over every candidate the discovery
