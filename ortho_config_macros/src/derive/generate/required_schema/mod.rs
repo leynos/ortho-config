@@ -334,7 +334,13 @@ fn cli_hints(args: &RequiredSchemaArgs<'_>) -> syn::Result<Vec<TokenStream>> {
         else {
             continue;
         };
-        let flag = format!("--{}", metadata.long);
+        // A hint names a flag the parser accepts, so it prefers the long
+        // spelling and falls back to the short one. Every field emitted before
+        // the spelling opt-outs existed has a long, so this adds no churn; a
+        // field with no long is short-only by construction.
+        let Some(flag) = route_flag_spelling(metadata) else {
+            continue;
+        };
         let takes_value = !metadata.is_bool;
         hints.push(quote! {
             #krate::CliFlagHint {
@@ -345,6 +351,19 @@ fn cli_hints(args: &RequiredSchemaArgs<'_>) -> syn::Result<Vec<TokenStream>> {
         });
     }
     Ok(hints)
+}
+
+/// Renders the flag a route hint should name, preferring the long spelling.
+///
+/// Returns `None` when the field has neither spelling, which cannot happen for
+/// a field that reached the parser: a both-disabled field is normalized to
+/// `skip_cli` and never receives CLI metadata.
+fn route_flag_spelling(metadata: &CliFieldMetadata) -> Option<String> {
+    metadata
+        .long
+        .as_ref()
+        .map(|long| format!("--{long}"))
+        .or_else(|| metadata.short.map(|short| format!("-{short}")))
 }
 
 /// Render the route-hint prefix expression.

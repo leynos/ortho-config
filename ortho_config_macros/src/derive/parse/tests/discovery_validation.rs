@@ -47,7 +47,10 @@ fn project_root_from_rejects_skipped_field() -> Result<()> {
         .ok_or_else(|| anyhow!("expected a project_root_from error"))?;
     ensure!(
         err.to_string()
-            == "`project_root_from` must name a non-skipped `PathBuf` or `Option<PathBuf>` field",
+            == concat!(
+                "`project_root_from` must name a `PathBuf` or `Option<PathBuf>` CLI field that ",
+                "is neither `skip_cli` nor stripped of both CLI spellings",
+            ),
         "unexpected error message: {err}",
     );
     Ok(())
@@ -67,7 +70,10 @@ fn project_root_from_rejects_non_pathbuf_field() -> Result<()> {
         .ok_or_else(|| anyhow!("expected a project_root_from error"))?;
     ensure!(
         err.to_string()
-            == "`project_root_from` must name a non-skipped `PathBuf` or `Option<PathBuf>` field",
+            == concat!(
+                "`project_root_from` must name a `PathBuf` or `Option<PathBuf>` CLI field that ",
+                "is neither `skip_cli` nor stripped of both CLI spellings",
+            ),
         "unexpected error message: {err}",
     );
     Ok(())

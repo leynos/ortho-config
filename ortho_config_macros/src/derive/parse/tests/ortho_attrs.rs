@@ -71,12 +71,17 @@ fn parses_struct_and_field_attributes() -> Result<()> {
     ensure!(
         field_attrs
             .first()
-            .and_then(|attrs| attrs.cli_long.as_deref())
+            .map(|attrs| attrs.cli_long.clone())
+            .and_then(Spelling::explicit)
+            .as_deref()
             == Some("opt"),
         "expected first cli_long opt"
     );
     ensure!(
-        field_attrs.first().and_then(|attrs| attrs.cli_short) == Some('o'),
+        field_attrs
+            .first()
+            .and_then(|attrs| attrs.cli_short.explicit())
+            == Some('o'),
         "expected first cli_short o"
     );
     ensure!(

@@ -28,6 +28,21 @@ struct Child {
     host_name: String,
 }
 
+/// A child that also disables both CLI spellings on its `config_path`.
+///
+/// The standalone schema derive generates no parser, loader, or discovery, so
+/// the shape conflicts with nothing; only the `OrthoConfig` root, which does
+/// generate discovery, refuses it.
+#[derive(Debug, Deserialize, Serialize, my_cfg::RequiredConfigSchema)]
+#[ortho_config(crate = "my_cfg")]
+struct SpellinglessChild {
+    /// A path field with no CLI spelling at all.
+    #[ortho_config(cli_long = false, cli_short = false)]
+    config_path: Option<std::path::PathBuf>,
+    /// An ordinary leaf.
+    value: u32,
+}
+
 /// A root composing the child schema and a wrapped child.
 #[derive(Debug, Deserialize, Serialize, my_cfg::OrthoConfig)]
 #[ortho_config(crate = "my_cfg", prefix = "TB_")]
@@ -38,6 +53,10 @@ struct Root {
     /// A wrapped child that is not opted into schema composition.
     #[ortho_config(skip_cli)]
     wrapped: Option<Wrapper<Child>>,
+    /// A child whose `config_path` has no CLI spelling; the schema derive
+    /// accepts it even though the root derive would refuse the same shape.
+    #[ortho_config(nested, skip_cli)]
+    spellingless: Option<SpellinglessChild>,
 }
 
 fn main() {
