@@ -5511,19 +5511,21 @@ run before the first write.
 The confinement policy governs which paths a bump may write. It does not govern
 Cargo, which the lockfile step runs from the helper's working directory, and it
 does not sandbox Cargo.
+[ADR-0031](adrs/adr-0031-cargo-configuration-trust-boundary-for-the-release-helper.md)
+accepts that boundary and records why the wrapper does not isolate; the
+upstream fix is [lading#438](https://github.com/leynos/lading/issues/438),
+because Lading owns the Cargo invocations.
 
 Cargo merges every configuration source it can see, highest precedence first:
-environment variables, then the `[env]` and configuration tables of the nearest
-`.cargo/config.toml` walking up from the working directory through every
-ancestor, then the same files under `$CARGO_HOME`, then
-`/etc/cargo/config.toml` on Unix. Where both `.cargo/config` and
-`.cargo/config.toml` exist in one directory, the legacy `.cargo/config` wins.
-Any of those can replace the registry or set `credential-process` and
-`cargo:token-from-stdout`, which run arbitrary commands as the maintainer, so a
-configuration file the maintainer did not write defeats the path preflight. An
-`include` key in any of those files is loaded too: it takes a list of paths
-relative to the including file, and the values it loads rank below the file
-that names it. Verified against the pinned nightly, Cargo 1.101.0-nightly.
+environment variables, then the nearest `.cargo/config.toml` walking up from
+the working directory through every ancestor, then the same files under
+`$CARGO_HOME`, then `/etc/cargo/config.toml` on Unix. Where both
+`.cargo/config` and `.cargo/config.toml` exist in one directory, the legacy
+`.cargo/config` wins. An `include` key loads a list of paths relative to the
+including file, at lower precedence than the file naming it. A source can
+replace the registry or set `credential-process` and `cargo:token-from-stdout`,
+which run arbitrary commands as the maintainer, so a configuration file the
+maintainer did not write defeats the path preflight.
 
 Before a live bump, review every effective source, not only this checkout's:
 
