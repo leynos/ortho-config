@@ -20,22 +20,29 @@
 
 use super::identifier_artefact_e2e_support::locate_fixture;
 use super::identifier_artefact_lease_cargo_build_tests::{
-    PROBE_PHASE_VARIABLE, PROBE_PID, PROBE_RUN_PHASE, PROBE_WARM_PHASE, apply_probe_environment,
-    probe_build_command, probe_build_script, reset_heartbeat, write_probe_project,
+    PROBE_PHASE_VARIABLE, PROBE_RUN_PHASE, apply_probe_environment, probe_build_command,
+    probe_build_script, reset_heartbeat, write_probe_project,
 };
 use super::identifier_artefact_lease_support::{
     ConfirmedTeardown, HELPER_DEADLINE, HELPER_LEASE_WAIT, HELPER_STARTUP, HELPER_WORK_BOUND,
-    Helper, POLL_INTERVAL, announced_target, heartbeat_after, heartbeat_length, report_field,
-    required_scratch, required_scratch_path, wait_for_heartbeat, wait_for_marker,
+    Helper, announced_target, heartbeat_after, heartbeat_length, report_field, required_scratch,
+    required_scratch_path, wait_for_heartbeat, wait_for_marker,
 };
 use super::process_liveness::process_is_active;
 use super::{process_runner, scenario};
 use anyhow::{Context, Result, ensure};
 use cap_std::{ambient_authority, fs::Dir};
 use serial_test::serial;
-use std::path::Path;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
+
+#[path = "identifier_artefact_lease_teardown_helpers.rs"]
+mod helpers;
+
+use self::helpers::{
+    publish_report, read_writer_liveness, read_writer_pid, wait_for_acknowledgement,
+    warm_probe_target,
+};
 
 /// The qualified name of the ignored real-Cargo probe helper.
 const NESTED_CARGO_HELPER: &str =
@@ -186,73 +193,6 @@ fn deadline_probe_helper() -> Result<()> {
         ),
     )?;
     wait_for_acknowledgement(&scratch)?;
-    Ok(())
-}
-
-/// Publish a complete report under its final name.
-///
-/// `Dir::write` creates the file before writing its contents, so a reader could
-/// observe an empty `report.txt`. Writing under a temporary name and renaming
-/// it publishes the finished report in one step.
-fn publish_report(scratch: &Dir, contents: &str) -> Result<()> {
-    scratch
-        .write(REPORT_PARTIAL, contents)
-        .context("write the helper report")?;
-    scratch
-        .rename(REPORT_PARTIAL, scratch, REPORT_FILE)
-        .context("publish the helper report")?;
-    Ok(())
-}
-
-/// Warm the probe target with the build script in its warm phase.
-///
-/// The script compiles once here and returns at once. The measured run then
-/// changes only the phase environment variable, which the script declared
-/// with `cargo:rerun-if-env-changed`, so Cargo re-runs the already-compiled
-/// script without a compiler invocation inside the short deadline.
-fn warm_probe_target(scratch_path: &Path, target: &Path, deadline: Instant) -> Result<()> {
-    let mut command = probe_build_command(scratch_path, target);
-    apply_probe_environment(&mut command, scratch_path, target);
-    command.env(PROBE_PHASE_VARIABLE, PROBE_WARM_PHASE);
-    let remaining = scenario::remaining(deadline)?.min(WARMUP_BOUND);
-    let output = process_runner::run_with_policy(
-        &mut command,
-        process_runner::Operation("warm the probe Cargo target"),
-        process_runner::Policy::build().bounded_by(remaining),
-    )?;
-    ensure!(
-        output.status.success(),
-        "warming the probe target failed: {}",
-        String::from_utf8_lossy(&output.stderr),
-    );
-    Ok(())
-}
-
-/// The PID the probe build script recorded in the scratch directory.
-fn read_writer_pid(scratch: &Dir) -> Result<u32> {
-    scratch
-        .read_to_string(PROBE_PID)
-        .context("read the probe build script PID")?
-        .trim()
-        .parse()
-        .context("parse the probe build script PID")
-}
-
-/// Whether the writer that produced the heartbeat can still run.
-fn read_writer_liveness(scratch: &Dir) -> Result<bool> {
-    process_is_active(read_writer_pid(scratch)?).context("probe the writer's liveness")
-}
-
-/// Hold the lease until the parent acknowledges the report.
-fn wait_for_acknowledgement(scratch: &Dir) -> Result<()> {
-    let deadline = Instant::now() + ACK_WINDOW;
-    while !scratch.exists("ack") {
-        ensure!(
-            Instant::now() < deadline,
-            "the parent did not acknowledge the report within {ACK_WINDOW:?}",
-        );
-        std::thread::sleep(POLL_INTERVAL);
-    }
     Ok(())
 }
 
