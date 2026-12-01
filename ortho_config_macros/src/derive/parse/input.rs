@@ -101,7 +101,6 @@ pub(crate) fn reject_spellingless_config_path(
         })
 }
 
-
 /// Returns the struct's named fields, rejecting enums, unions and tuple structs.
 fn named_fields(input: &DeriveInput) -> Result<Vec<syn::Field>, syn::Error> {
     let Data::Struct(data) = &input.data else {

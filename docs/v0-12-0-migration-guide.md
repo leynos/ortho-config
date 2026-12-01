@@ -343,9 +343,9 @@ same values. Call `.as_ref()` to pass a string slice from a `Box<str>`,
   `value_name = SOME_CONST`, is documented without CLI metadata. Use a literal
   value name when the placeholder must appear.
 - Agent-context JSON can gain the additive `positional`, `value_name`, `short`,
-  and `last` keys even when the previous metadata already matched clap,
-  because those keys describe the same argument more precisely rather than
-  correcting it.
+  and `last` keys even when the previous metadata already matched clap, because
+  those keys describe the same argument more precisely rather than correcting
+  it.
 - Regenerate man pages if the application snapshots them. The generator
   escapes metadata according to whether it appears in body text, a quoted
   argument, or a bare token.
@@ -362,9 +362,9 @@ same values. Call `.as_ref()` to pass a string slice from a `Box<str>`,
   requirements and fallback order.
 - Readers accepting the versioned JSON schemas can continue to read existing
   documents. Documentation IR is 2.1 and agent context stays at 1; the new
-  optional positional metadata and agent input keys are additive. If a
-  consumer enforces a fixed set of keys, allow the optional new fields under
-  command `output`, field `profile_field` and `profiles.redaction` or
+  optional positional metadata and agent input keys are additive. If a consumer
+  enforces a fixed set of keys, allow the optional new fields under command
+  `output`, field `profile_field` and `profiles.redaction` or
   `profiles.available_names`, and the optional positional fields on documented
   CLI arguments and agent inputs. An omitted agent `output` block denotes an
   undeclared capability. In a declared block, `supports_json: false` explicitly

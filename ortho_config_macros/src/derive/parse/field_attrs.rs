@@ -159,7 +159,6 @@ fn parse_field_attrs_inner(
     Ok(out)
 }
 
-
 /// Rejects `profile_field` on a container whose leaves the derive cannot see.
 ///
 /// The docs builder does not expand flattened containers into descendant
