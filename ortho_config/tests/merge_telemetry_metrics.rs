@@ -192,3 +192,90 @@ fn merge_operations_emit_bounded_counters() {
     assert_operation_counters(&entries, "process", &[("profile_load", 2, 2)]);
     assert_opaque_transform_failure(&entries);
 }
+
+/// One recorded counter reduced to its name, complete label list, and count.
+///
+/// The labels are a sorted list rather than a map so a repeated label name is
+/// preserved; collecting into a map would silently drop it.
+type RecordedSeries = (String, Vec<(String, String)>, u64);
+
+/// Collect every recorded series in a stable order.
+///
+/// The recorder is local to one call, so its whole contents are the contract.
+/// Comparing the complete set catches a duplicate series, an extra label
+/// dimension, a repeated label name, and a wrong or missing `operation` label.
+fn all_series(entries: &[(metrics_util::CompositeKey, u64)]) -> Vec<RecordedSeries> {
+    let mut series = entries
+        .iter()
+        .map(|(key, count)| {
+            let mut labels = key
+                .key()
+                .labels()
+                .map(|label| (label.key().to_owned(), label.value().to_owned()))
+                .collect::<Vec<_>>();
+            labels.sort();
+            (key.key().name().to_owned(), labels, *count)
+        })
+        .collect::<Vec<_>>();
+    series.sort();
+    series
+}
+
+/// One opaque rejection records exactly the two documented `csv_env` series.
+///
+/// A duplicate series, an extra label dimension, a spurious success series, or
+/// the wrong cause all make the recorded set differ from the dashboard
+/// contract.
+#[test]
+fn csv_env_failure_counts_once_with_the_actual_cause() {
+    let recorder = DebuggingRecorder::new();
+    let snapshotter = recorder.snapshotter();
+
+    metrics::with_local_recorder(&recorder, || {
+        let result = CsvEnv::raw()
+            .map(|key| key.into())
+            .with_source(Arc::new(MapEnv::new()))
+            .data();
+        assert!(
+            result.is_err(),
+            "an injected opaque transform must not collect"
+        );
+    });
+
+    let entries = counters(snapshotter.snapshot());
+    let labels = |pairs: &[(&str, &str)]| {
+        let mut labels = pairs
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect::<Vec<_>>();
+        labels.sort();
+        labels
+    };
+
+    assert_eq!(
+        all_series(&entries),
+        vec![
+            (
+                "ortho_config.merge.attempts".to_owned(),
+                labels(&[
+                    ("operation", "csv_env"),
+                    ("source", "injected"),
+                    ("outcome", "attempt"),
+                    ("category", "none"),
+                ]),
+                1,
+            ),
+            (
+                "ortho_config.merge.outcomes".to_owned(),
+                labels(&[
+                    ("operation", "csv_env"),
+                    ("source", "injected"),
+                    ("outcome", "failure"),
+                    ("category", "opaque_key_transform"),
+                ]),
+                1,
+            ),
+        ],
+        "the csv_env boundary must record exactly these two series: {entries:?}"
+    );
+}

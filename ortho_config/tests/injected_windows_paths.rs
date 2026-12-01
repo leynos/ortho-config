@@ -203,8 +203,12 @@ fn a_drive_less_rooted_selector_loads_the_fixture() -> Result<()> {
     Ok(())
 }
 
-/// A drive-relative selector falls back to the defaults instead of loading a
-/// file relative to the process's per-drive directory.
+/// A drive-relative selector is a required failure, not a fallback.
+///
+/// The selector cannot be anchored without process state, and a non-empty
+/// selector is an explicit choice, so issue #437 makes its failure fatal. The
+/// project candidate below is still the only *candidate*; the assertions check
+/// both that and the load outcome.
 ///
 /// `clear_project_roots` alone is not enough to empty the list: an empty root
 /// list makes `build()` resolve the implicit project root from the source's
@@ -218,7 +222,7 @@ fn a_drive_less_rooted_selector_loads_the_fixture() -> Result<()> {
 /// `.demo.toml` there would load and fail the `is_none` assertion for a reason
 /// that has nothing to do with the selector.
 #[test]
-fn a_drive_relative_selector_falls_back_to_the_defaults() -> Result<()> {
+fn a_drive_relative_selector_is_a_required_failure() -> Result<()> {
     let dir = disk_backed_tempdir()?;
     let path = write_fixture(dir.path(), "selected.toml")?;
     let drive_relative = drive_relative_to(&path)?;
@@ -242,12 +246,14 @@ fn a_drive_relative_selector_falls_back_to_the_defaults() -> Result<()> {
         candidates == vec![project_root.join(DOTFILE)],
         "a drive-relative selector leaves only the project candidate, got {candidates:?}",
     );
+    let Err(error) = discovery.load_first() else {
+        return Err(anyhow!(
+            "a drive-relative selector must not fall back to {drive_relative:?}"
+        ));
+    };
     ensure!(
-        discovery
-            .load_first()
-            .context("discovery should not error")?
-            .is_none(),
-        "a drive-relative selector must not load {drive_relative:?}"
+        format!("{error:?}").contains("drive-relative"),
+        "the selector failure should name the drive-relative reason, got {error:?}"
     );
     Ok(())
 }

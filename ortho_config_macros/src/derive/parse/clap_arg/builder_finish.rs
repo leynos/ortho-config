@@ -10,7 +10,7 @@ use super::super::ClapRenameAll;
 use super::super::resolvers::{self, NameChoice, RepetitionFlags, ShortChoice};
 use super::super::value_syntax::{ValueRange, is_bare_bool, is_vec_field};
 use super::{ClapArgBuilder, ClapArgDecl, ClapPositionalDecl, Spelling};
-use crate::derive::parse::clap_attrs::{clap_arg_id, clap_field_name};
+use crate::derive::parse::clap_attrs::{clap_arg_id, clap_member_name};
 
 impl ClapArgBuilder {
     /// Resolves the declaration against the field's type and clap argument id.
@@ -25,7 +25,7 @@ impl ClapArgBuilder {
         } else {
             clap_arg_id(field)?
         };
-        let raw_field = clap_field_name(field)?;
+        let raw_field = clap_member_name(field)?;
         let long_choice = readable_choice::<NameChoice>(&self.long);
         let short_choice = readable_choice::<ShortChoice>(&self.short);
         let (long, short) = resolvers::spellings(resolvers::SpellingInputs {

@@ -137,8 +137,8 @@ fn generated_tokens(
     context: &FieldContext<'_>,
     krate: &TokenStream,
 ) -> TokenStream {
-    let long = option_string_tokens(Some(meta.long.as_str()));
-    let short = option_char_tokens(Some(meta.short));
+    let long = option_string_tokens(meta.long.as_deref());
+    let short = option_char_tokens(meta.short);
     let multiple = is_multi_value(&context.field.ty);
     let possible_values = build_possible_values(context.value_type);
     let hide_in_help = context.attrs.doc.cli_hide_in_help;

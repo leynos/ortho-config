@@ -239,6 +239,7 @@ PLATFORM_CONDITIONS: typ.Final[dict[str, str]] = {
     "Lint": LINUX_ONLY,
     "Lint (Clippy only)": "${{ matrix.platform != 'linux' }}",
     "Workflow contract tests": LINUX_ONLY,
+    "Bump confinement tests": LINUX_ONLY,
     "Disk sample (before discard)": "${{ always() && matrix.platform == 'linux' }}",
     "Discard lint build trees": LINUX_ONLY,
     "Disk sample (before coverage)": "${{ always() && matrix.platform == 'linux' }}",

@@ -62,6 +62,9 @@ const CATEGORY_FILE: &str = "file";
 /// A configuration `extends` cycle prevented loading.
 const CATEGORY_CYCLIC_EXTENDS: &str = "cyclic_extends";
 
+/// A configuration `extends` chain was deeper than the loader permits.
+const CATEGORY_EXTENDS_DEPTH: &str = "extends_depth";
+
 /// A Figment provider could not gather a configuration layer.
 const CATEGORY_GATHERING: &str = "gathering";
 
@@ -238,6 +241,7 @@ const fn error_category(error: &OrthoError) -> &'static str {
         OrthoError::DefaultValueConversion { .. } => CATEGORY_DEFAULT_VALUE_CONVERSION,
         OrthoError::File { .. } => CATEGORY_FILE,
         OrthoError::CyclicExtends { .. } => CATEGORY_CYCLIC_EXTENDS,
+        OrthoError::ExtendsDepthExceeded { .. } => CATEGORY_EXTENDS_DEPTH,
         OrthoError::Gathering(_) => CATEGORY_GATHERING,
         OrthoError::Merge { .. } => CATEGORY_MERGE,
         OrthoError::Validation { .. } => CATEGORY_VALIDATION,
@@ -304,56 +308,4 @@ const fn count_outcome(
 }
 
 #[cfg(test)]
-mod tests {
-    //! Telemetry vocabulary checks for terminal loading decisions.
-    use super::{CATEGORY_MISSING_REQUIRED_VALUES, CATEGORY_PROFILE, error_category};
-    use crate::{ConfigPath, MissingRequiredValue, MissingRequiredValues, OrthoError};
-
-    /// A missing-values report gets its own category so a dashboard can count
-    /// it apart from a generic merge failure, and the report's user-derived
-    /// paths and routes never become event fields.
-    #[test]
-    fn missing_required_values_has_a_dedicated_category() {
-        let report = MissingRequiredValues::try_new(
-            Some(String::from("demo")),
-            vec![MissingRequiredValue::new(
-                ConfigPath::new(["url"]),
-                Vec::new(),
-                false,
-            )],
-        )
-        .expect("one entry forms a non-empty report");
-        let error = OrthoError::MissingRequiredValues(Box::new(report));
-        assert_eq!(
-            error_category(&error),
-            CATEGORY_MISSING_REQUIRED_VALUES,
-            "a missing-values report must not count as a merge failure"
-        );
-        assert_eq!(
-            CATEGORY_MISSING_REQUIRED_VALUES, "missing_required_values",
-            "the category label is a dashboard contract"
-        );
-    }
-    /// Both profile-metadata failures are profile errors, not merge failures:
-    /// a dashboard counting profile misconfiguration must see them together.
-    #[test]
-    fn profile_metadata_errors_have_the_profile_category() {
-        let duplicate = OrthoError::DuplicateProfileRedaction {
-            command_path: String::from("tool login"),
-            field_name: String::from("token"),
-        };
-        let unsupported = OrthoError::ProfileMetadataOnUnsupported {
-            kind: "redaction records",
-        };
-        let categories = (error_category(&duplicate), error_category(&unsupported));
-        assert_eq!(
-            categories,
-            (CATEGORY_PROFILE, CATEGORY_PROFILE),
-            "both profile-metadata errors must count as profile failures"
-        );
-        assert_eq!(
-            CATEGORY_PROFILE, "profile",
-            "the profile category label is a dashboard contract"
-        );
-    }
-}
+mod tests;

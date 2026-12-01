@@ -6,6 +6,8 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
+use crate::derive::build::AliasSupersession;
+
 use super::guards::generate_non_object_guard;
 
 /// Borrowed collection fragments inserted into the generated `finish` method.
@@ -20,17 +22,64 @@ pub(super) struct FinishCollectionTokens<'a> {
     pub map_inserts: &'a [TokenStream],
 }
 
+/// Borrowed inputs for one `merge_layer` body.
+#[derive(Clone, Copy)]
+pub(super) struct MergeLayerArgs<'a> {
+    /// Configuration type named in the non-object guard's diagnostic.
+    pub(super) config_ident: &'a syn::Ident,
+    /// Resolved crate path for generated code references.
+    pub(super) krate: &'a TokenStream,
+    /// Per-map-field replacement logic.
+    pub(super) map_merge_logic: &'a [TokenStream],
+    /// Per-vector-field append logic.
+    pub(super) append_merge_logic: &'a [TokenStream],
+    /// Fields whose alias spellings must be renamed before overlaying.
+    pub(super) alias_supersessions: &'a [AliasSupersession],
+}
+
+/// Generate one canonicalization block per aliased field.
+///
+/// The block runs before collection strategies so later logic sees the same
+/// key it would have seen had the layer used the canonical spelling. Only an
+/// unambiguous alias is renamed: when a layer supplies the canonical key, or
+/// more than one alias, the keys are left alone and Serde's own duplicate
+/// detection reports the genuinely ambiguous input.
+fn alias_supersession_tokens(
+    krate: &TokenStream,
+    canonicalizations: &[AliasSupersession],
+) -> Vec<TokenStream> {
+    canonicalizations
+        .iter()
+        .map(|entry| {
+            let canonical = &entry.canonical;
+            let aliases = &entry.aliases;
+            quote! {
+                #krate::declarative::supersede_alias_spellings(
+                    &mut self.value,
+                    &map,
+                    #canonical,
+                    &[#(#aliases),*],
+                );
+            }
+        })
+        .collect()
+}
+
 /// Generate the `merge_layer` method body.
 ///
-/// Produces tokens that extract the JSON object from the layer, apply map and
-/// append collection strategies, and merge remaining fields into the state.
-pub(super) fn merge_layer_tokens(
-    config_ident: &syn::Ident,
-    krate: &TokenStream,
-    map_merge_logic: &[TokenStream],
-    append_merge_logic: &[TokenStream],
-) -> TokenStream {
+/// Produces tokens that extract the JSON object from the layer, canonicalize
+/// accepted alias spellings, apply map and append collection strategies, and
+/// merge remaining fields into the state.
+pub(super) fn merge_layer_tokens(args: MergeLayerArgs<'_>) -> TokenStream {
+    let MergeLayerArgs {
+        config_ident,
+        krate,
+        map_merge_logic,
+        append_merge_logic,
+        alias_supersessions,
+    } = args;
     let non_object_guard = generate_non_object_guard(config_ident, krate);
+    let canonicalizations = alias_supersession_tokens(krate, alias_supersessions);
     quote! {
         let provenance = layer.provenance();
         let path = layer.path().map(|p| p.to_owned());
@@ -39,6 +88,7 @@ pub(super) fn merge_layer_tokens(
             #krate::serde_json::Value::Object(map) => map,
             other => { #non_object_guard }
         };
+        #( #canonicalizations )*
         #( #map_merge_logic )*
         #( #append_merge_logic )*
         if !map.is_empty() {

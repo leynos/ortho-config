@@ -1,15 +1,17 @@
-//! Inheritance (`extends`) parsing and merge orchestration.
+//! Inheritance (`extends`) parsing helpers.
+//!
+//! Traversal itself lives in [`super::loader`], which walks a chain
+//! iteratively. This module owns the two pieces that traversal composes: the
+//! validated `extends` value and the merge that places a parent beneath its
+//! child.
 
 use crate::OrthoResult;
 
 use figment::Figment;
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use super::error::{file_error, invalid_data, invalid_input, not_found};
-use super::loader::load_config_file_inner;
-use super::path::resolve_base_path;
+use super::error::{file_error, invalid_data};
 
 /// Validate and extract the `extends` value from `figment`.
 ///
@@ -76,38 +78,4 @@ pub(super) fn get_extends(figment: &Figment, current_path: &Path) -> OrthoResult
 /// ```
 pub(super) fn merge_parent(figment: Figment, parent_figment: Figment) -> Figment {
     parent_figment.merge(figment)
-}
-
-/// Apply inheritance using the `extends` key.
-///
-/// The referenced file is loaded first and the current [`Figment`] is merged
-/// over it. Cycles are detected using `visited`.
-///
-/// # Errors
-///
-/// Returns an [`crate::OrthoError`] if the extended file fails to load or the
-/// `extends` key is malformed.
-pub(super) fn process_extends(
-    mut figment: Figment,
-    current_path: &Path,
-    visited: &mut HashSet<PathBuf>,
-    stack: &mut Vec<PathBuf>,
-) -> OrthoResult<Figment> {
-    if let Some(base) = get_extends(&figment, current_path)? {
-        let canonical = resolve_base_path(current_path, base)?;
-        if !canonical.is_file() {
-            return Err(invalid_input(
-                &canonical,
-                "extended path is not a regular file",
-            ));
-        }
-        let Some(parent_fig) = load_config_file_inner(&canonical, visited, stack)? else {
-            return Err(not_found(
-                &canonical,
-                "extended file disappeared during load",
-            ));
-        };
-        figment = merge_parent(figment, parent_fig);
-    }
-    Ok(figment)
 }

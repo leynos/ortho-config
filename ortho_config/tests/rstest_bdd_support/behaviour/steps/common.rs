@@ -81,6 +81,38 @@ impl<T> SlotTakeOrExt<T> for Slot<T> {
     }
 }
 
+/// Asserts that a captured configuration result failed with `predicate`.
+///
+/// Steps that expect a failure differ only in the error they accept and the
+/// label they report; taking the slot value here keeps every step's success
+/// path from silently re-implementing the same match.
+pub(crate) fn assert_config_error<T>(
+    result: Option<ortho_config::OrthoResult<T>>,
+    predicate: impl FnOnce(&ortho_config::OrthoError) -> bool,
+    expected: &str,
+) -> Result<()> {
+    let result = result.ok_or_else(|| anyhow!("configuration result unavailable"))?;
+    match result {
+        Ok(_) => Err(anyhow!("expected {expected} but configuration succeeded")),
+        Err(err) => {
+            if predicate(err.as_ref()) {
+                Ok(())
+            } else {
+                Err(anyhow!("unexpected error: {err:?}"))
+            }
+        }
+    }
+}
+
+/// Returns true when `error` is, or contains, a file error.
+pub(crate) fn is_file_error(error: &ortho_config::OrthoError) -> bool {
+    match error {
+        ortho_config::OrthoError::File { .. } => true,
+        ortho_config::OrthoError::Aggregate(aggregated) => aggregated.iter().any(is_file_error),
+        _ => false,
+    }
+}
+
 /// Writes `contents` to `file_name` inside a fresh temporary directory.
 ///
 /// Returns the directory guard alongside the absolute path of the file. Pass

@@ -1070,6 +1070,13 @@ how much of a command surface the pipeline can reach. See
 cargo-orthohelp-design.md §3.1.
 
 - [ ] 12.3.1. Add a standalone `OrthoConfigDocs` derive.
+  - The narrow subset that lets a consumer of the existing derive publish an
+    accurate page has landed: `cli_long = false` and `cli_short = false`
+    withhold a spelling, both disabled is equivalent to `skip_cli`, and an
+    unknown nested `cli(...)` key is a compile error (issue #631). This step
+    stays open: reading clap's own `long`, `short`, `index`, and positional
+    attributes, and documenting fields the real binary accepts but the derive
+    drops, still require the standalone derive.
   - See cargo-orthohelp-design.md §3.1.
   - [ ] Export `#[derive(OrthoConfigDocs)]` from `ortho_config_macros`, sharing
     the existing field-metadata pipeline rather than forking it.

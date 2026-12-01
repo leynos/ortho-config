@@ -11,11 +11,11 @@ mod merge_tokens;
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
-use crate::derive::build::CollectionStrategies;
+use crate::derive::build::{CollectionStrategies, MergePlan};
 use crate::derive::generate::generated_doc;
 
 use collection_tokens::{append_collection_tokens, map_collection_tokens};
-use merge_tokens::{FinishCollectionTokens, finish_tokens, merge_layer_tokens};
+use merge_tokens::{FinishCollectionTokens, MergeLayerArgs, finish_tokens, merge_layer_tokens};
 
 // Re-export for internal use and tests
 pub(crate) use collection_tokens::unique_append_fields;
@@ -98,13 +98,14 @@ pub(crate) fn generate_declarative_state_struct(
 /// use proc_macro2::TokenStream;
 /// use syn::parse_str;
 /// use quote::quote;
-/// use crate::derive::build::CollectionStrategies;
+/// use crate::derive::build::{CollectionStrategies, MergePlan};
 ///
 /// let krate = quote! { ortho_config };
 /// let state_ident = parse_str("__SampleDeclarativeMergeState").unwrap();
 /// let config_ident = parse_str("SampleConfig").unwrap();
 /// let strategies = CollectionStrategies::default();
-/// let tokens = generate_declarative_merge_impl(&state_ident, &config_ident, &strategies, &krate);
+/// let plan = MergePlan { strategies: &strategies, alias_supersessions: &[] };
+/// let tokens = generate_declarative_merge_impl(&state_ident, &config_ident, plan, &krate);
 /// assert!(tokens.to_string().contains("DeclarativeMerge"));
 /// ```
 // The generated merge implementation mirrors the runtime branching structure of
@@ -112,11 +113,11 @@ pub(crate) fn generate_declarative_state_struct(
 pub(crate) fn generate_declarative_merge_impl(
     state_ident: &syn::Ident,
     config_ident: &syn::Ident,
-    strategies: &CollectionStrategies,
+    plan: MergePlan<'_>,
     krate: &TokenStream,
 ) -> TokenStream {
-    let append_tokens = append_collection_tokens(strategies, krate);
-    let map_tokens = map_collection_tokens(strategies);
+    let append_tokens = append_collection_tokens(plan.strategies, krate);
+    let map_tokens = map_collection_tokens(plan.strategies, krate);
     let collection_tokens::CollectionTokens {
         merge_logic: append_merge_logic,
         destructured: append_destructured,
@@ -127,8 +128,13 @@ pub(crate) fn generate_declarative_merge_impl(
         destructured: map_destructured,
         inserts: map_inserts,
     } = map_tokens;
-    let merge_layer_body =
-        merge_layer_tokens(config_ident, krate, &map_merge_logic, &append_merge_logic);
+    let merge_layer_body = merge_layer_tokens(MergeLayerArgs {
+        config_ident,
+        krate,
+        map_merge_logic: &map_merge_logic,
+        append_merge_logic: &append_merge_logic,
+        alias_supersessions: plan.alias_supersessions,
+    });
     let finish_body = finish_tokens(
         state_ident,
         config_ident,
@@ -354,24 +360,25 @@ fn merge_from_layers_with_program_method(body: &TokenStream, krate: &TokenStream
 /// ```rust,ignore
 /// use syn::parse_str;
 /// use quote::quote;
-/// use crate::derive::build::CollectionStrategies;
+/// use crate::derive::build::{CollectionStrategies, MergePlan};
 ///
 /// let krate = quote! { ortho_config };
 /// let config_ident = parse_str("SampleConfig").unwrap();
 /// let strategies = CollectionStrategies::default();
-/// let tokens = generate_declarative_impl(&config_ident, &strategies, false, &krate);
+/// let plan = MergePlan { strategies: &strategies, alias_supersessions: &[] };
+/// let tokens = generate_declarative_impl(&config_ident, plan, false, &krate);
 /// assert!(tokens.to_string().contains("DeclarativeMerge"));
 /// ```
 pub(crate) fn generate_declarative_impl(
     config_ident: &syn::Ident,
-    strategies: &CollectionStrategies,
+    plan: MergePlan<'_>,
     has_post_merge_hook: bool,
     krate: &TokenStream,
 ) -> TokenStream {
     let state_ident = format_ident!("__{}DeclarativeMergeState", config_ident);
     let state_struct =
-        generate_declarative_state_struct(&state_ident, config_ident, strategies, krate);
-    let merge_impl = generate_declarative_merge_impl(&state_ident, config_ident, strategies, krate);
+        generate_declarative_state_struct(&state_ident, config_ident, plan.strategies, krate);
+    let merge_impl = generate_declarative_merge_impl(&state_ident, config_ident, plan, krate);
     let merge_fn = generate_declarative_merge_from_layers_fn(
         &state_ident,
         config_ident,

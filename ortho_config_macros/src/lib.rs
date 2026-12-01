@@ -21,12 +21,15 @@ mod derive {
     pub(crate) mod parse;
     pub(crate) mod policy_impl;
 }
+
 mod components;
 pub(crate) use components::MacroComponents;
 use components::{MacroComponentArgs, build_macro_components};
 mod selected_subcommand_merge;
+
 mod subcommand_docs;
 
+use derive::build::MergePlan;
 use derive::generate::declarative::generate_declarative_impl;
 use derive::generate::docs::{DocsArgs, generate_docs_impl};
 use derive::generate::localization::{
@@ -35,7 +38,8 @@ use derive::generate::localization::{
 use derive::generate::ortho_impl::generate_trait_implementation;
 use derive::generate::required_schema::RequiredSchemaSource;
 use derive::parse::{
-    is_clap_command_attribute, parse_input, parse_schema_input, serde_rename_rules,
+    is_clap_command_attribute, parse_input, parse_schema_input, reject_spellingless_config_path,
+    serde_rename_rules,
 };
 
 /// Derive macro for the
@@ -60,8 +64,12 @@ pub fn derive_ortho_config(input_tokens: TokenStream) -> TokenStream {
 /// convert them into a `compile_error!` invocation.
 fn expand_ortho_config(derive_input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
     let (ident, fields, struct_attrs, field_attrs) = parse_input(derive_input)?;
+    // Only this derive emits discovery, and discovery reads the parsed
+    // `config_path` argument unconditionally. The shared field parser cannot
+    // enforce that: `RequiredConfigSchema` accepts the same struct and
+    // generates no parser.
+    reject_spellingless_config_path(&fields, &field_attrs)?;
     let serde_rename_rules = serde_rename_rules(&derive_input.attrs)?;
-    let serde_rename_all = serde_rename_rules.serialize;
     let has_clap_container = derive_input.attrs.iter().any(is_clap_command_attribute);
     let krate = derive::crate_path::resolve(struct_attrs.crate_path.as_ref());
     let component_args = MacroComponentArgs {
@@ -69,14 +77,17 @@ fn expand_ortho_config(derive_input: &DeriveInput) -> syn::Result<proc_macro2::T
         fields: &fields,
         struct_attrs: &struct_attrs,
         field_attrs: &field_attrs,
-        serde_rename_all,
+        serde_rename_rules,
         krate: &krate,
     };
     let components = build_macro_components(&component_args)?;
     let core_tokens = generate_trait_implementation(&ident, &components, &krate);
     let declarative_impl = generate_declarative_impl(
         &ident,
-        &components.collection_strategies,
+        MergePlan {
+            strategies: &components.collection_strategies,
+            alias_supersessions: &components.alias_supersessions,
+        },
         components.post_merge_hook,
         &krate,
     );
@@ -190,26 +201,37 @@ pub fn derive_subcommand_docs(input_tokens: TokenStream) -> TokenStream {
     }
 }
 
-/// Metadata about a field used for `CliValueExtractor` generation.
+/// Metadata about a configuration field's CLI and Serde spellings.
+///
+/// The value extractor and the generated sparse CLI layer both use these
+/// spellings to decide whether a field was supplied and where its parsed value
+/// lives.
 #[derive(Clone)]
 pub(crate) struct CliFieldInfo {
+    /// The Rust member name used by the generated CLI struct's serialization.
+    ///
+    /// The synthetic CLI struct keeps the source field's identifier and does
+    /// not copy a `#[serde(rename)]`, so this is the key the parsed CLI object
+    /// carries. It can differ from both [`Self::arg_id`] and
+    /// [`Self::serialized_key`].
+    pub field_name: String,
     /// The field name used by serde during serialization.
     ///
     /// This respects `#[serde(rename = "...")]` and `#[serde(rename_all = "...")]`
     /// so `CliValueExtractor` can reliably map values from `serde_json::to_value(self)`.
     pub serialized_key: String,
+    /// The key serde accepts for this field when deserializing.
+    ///
+    /// The defaults and sparse CLI layers are both inputs to the configuration
+    /// deserializer, so they must agree on this key. It differs from
+    /// [`Self::serialized_key`] under a serialize-only rename, and from
+    /// [`Self::field_name`] under any rename.
+    pub deserialized_key: String,
     /// The clap argument ID used with `ArgMatches::value_source()`.
     ///
     /// This is the `id = "..."` override from `#[arg(...)]`/`#[clap(...)]` when
     /// present, otherwise the field identifier (`snake_case`).
     pub arg_id: String,
-    /// Whether the field's declared type is `bool` (or `Option<bool>`).
-    ///
-    /// Selects optional boolean-value parsing: absence remains `None`, a bare
-    /// flag means `true`, and an explicit `=false` remains user input. Layer
-    /// builders also use this classification to prune actual clap defaults
-    /// without mistaking an explicit `false` for an absent value.
-    pub is_bool: bool,
     /// Whether this field has the `cli_default_as_absent` attribute.
     pub is_default_as_absent: bool,
 }

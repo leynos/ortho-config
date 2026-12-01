@@ -10,6 +10,7 @@ pub mod config_path_steps;
 pub mod docs_steps;
 pub mod env_steps;
 pub mod error_steps;
+pub mod extends_depth_steps;
 pub mod extends_steps;
 #[cfg(feature = "serde_json")]
 pub mod flatten_steps;

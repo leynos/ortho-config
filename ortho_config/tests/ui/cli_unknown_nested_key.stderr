@@ -1,0 +1,5 @@
+error: unknown cli attribute `no_short`; expected `long`, `short`, `value_name`, or `hide_in_help`
+  --> tests/ui/cli_unknown_nested_key.rs:12:24
+   |
+12 |     #[ortho_config(cli(no_short))]
+   |                        ^^^^^^^^

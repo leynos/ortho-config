@@ -9,6 +9,9 @@ mod boolean_override;
 #[path = "documentation_examples/cargo_derive.rs"]
 mod cargo_derive;
 
+#[path = "documentation_examples/cli_spellings.rs"]
+mod cli_spellings;
+
 #[path = "documentation_examples/cargo_flows.rs"]
 mod cargo_flows;
 
@@ -86,6 +89,7 @@ const STANDARD_RUST_EXAMPLES: &[&str] = &[
     "api-guide-agent-context-constructor",
     "api-guide-agent-context-json",
     "guide-boolean-override",
+    "guide-cli-spelling-opt-out",
     "guide-skill-validation",
 ];
 
@@ -111,6 +115,7 @@ fn documented_rust_compiles_and_runs() -> Result<()> {
     simple_runs::assert_simple_runs(&mut workspace)?;
     assert_env_alias_chain(&mut workspace)?;
     example_flows::assert_tracing_flow(&mut workspace)?;
+    example_flows::assert_missing_values_flow(&mut workspace)?;
     api_guide::assert_json_schema_version(
         &mut workspace,
         ExampleId("api-guide-policy-report-json"),
@@ -126,6 +131,7 @@ fn documented_rust_compiles_and_runs() -> Result<()> {
     environment_probe::assert_sanitized_binary_environment(&mut workspace)?;
 
     assert_boolean_override_flow(&mut workspace)?;
+    cli_spellings::assert_cli_spelling_opt_out_flow(&mut workspace)?;
     guide_flows::assert_profile_flow(&mut workspace)?;
     guide_flows::assert_collection_flow(&mut workspace)?;
     guide_flows::assert_localization_id_flow(&mut workspace)?;

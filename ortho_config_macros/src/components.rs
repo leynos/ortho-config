@@ -7,14 +7,15 @@ use quote::{format_ident, quote};
 
 use crate::derive::build::cli_tokens::build_cli_struct_tokens;
 use crate::derive::build::{
-    CollectionStrategies, DefaultStructInit, build_config_env_var, build_default_struct_fields,
-    build_default_struct_init, build_env_provider, collect_collection_strategies,
-    compute_config_env_var, compute_dotfile_name, compute_profile_env_var, default_app_name,
+    AliasSupersession, CollectionStrategies, DefaultStructInit, build_config_env_var,
+    build_default_struct_fields, build_default_struct_init, build_env_provider,
+    collect_alias_supersessions, collect_collection_strategies, compute_config_env_var,
+    compute_dotfile_name, compute_profile_env_var, default_app_name,
 };
 use crate::derive::load_impl::{
     DiscoveryTokens, LoadImplArgs, LoadImplIdents, LoadImplTokens, build_load_impl,
 };
-use crate::derive::parse::SerdeRenameAll;
+use crate::derive::parse::SerdeRenameRules;
 use crate::{CliFieldInfo, derive};
 
 /// Internal data generated during macro expansion.
@@ -37,6 +38,12 @@ pub(crate) struct MacroComponents {
     pub(crate) prefix_fn: Option<proc_macro2::TokenStream>,
     /// Per-field collection merge rules shared by declarative merge generation.
     pub(crate) collection_strategies: CollectionStrategies,
+    /// Fields whose accepted alias spellings the merge must canonicalize.
+    ///
+    /// A lower layer may spell a renamed field under an alias while a higher
+    /// layer uses the canonical key; without canonicalization both keys reach
+    /// the deserializer and it rejects the duplicate field.
+    pub(crate) alias_supersessions: Vec<AliasSupersession>,
     /// Field info for `CliValueExtractor` generation derived from the input
     /// configuration struct fields.
     ///
@@ -107,7 +114,6 @@ fn build_discovery_tokens(
 /// Bundles the struct-level attributes, optional discovery settings, and
 /// whether a `config_path` field was supplied so helper functions can reason
 /// about discovery without a long parameter list.
-#[derive(Clone)]
 struct LoadImplConfig<'a> {
     /// Parsed settings shared with legacy and explicit discovery generation.
     struct_attrs: &'a derive::parse::StructAttrs,
@@ -115,16 +121,14 @@ struct LoadImplConfig<'a> {
     discovery_tokens: Option<&'a DiscoveryTokens>,
     /// Whether the parser struct includes a user or generated config-path flag.
     has_config_path: bool,
-    /// Config-field Clap IDs used to detect explicit inputs, excluding the
-    /// generated `profile` and `config_path` selectors.
-    cli_arg_ids: Vec<String>,
-    /// `(arg_id, serialized_key)` for every bool config field.
+    /// Per-field clap and serde spellings for the configuration fields,
+    /// excluding the generated `profile` and `config_path` selectors.
     ///
-    /// Both halves are needed: the arg ID is what `ArgMatches::value_source`
-    /// is keyed by, while the serialized key is what the sanitized CLI JSON
-    /// object is keyed by. A field with `#[serde(rename)]` differs between the
-    /// two, and removing the wrong key would leave the default in place.
-    cli_bool_fields: Vec<(String, String)>,
+    /// Both spellings are needed: the arg ID is what
+    /// `ArgMatches::value_source` is keyed by, while the serialized key is what
+    /// the sanitized CLI JSON object is keyed by. A field with
+    /// `#[serde(rename)]` differs between the two.
+    cli_field_info: &'a [CliFieldInfo],
 }
 
 /// Inputs shared by the independent derive output generators.
@@ -137,8 +141,8 @@ pub(super) struct MacroComponentArgs<'a> {
     pub(super) struct_attrs: &'a derive::parse::StructAttrs,
     /// Parsed per-field settings aligned with `fields` by index.
     pub(super) field_attrs: &'a [derive::parse::FieldAttrs],
-    /// Container-level Serde naming rule used by serialized field lookup.
-    pub(super) serde_rename_all: Option<SerdeRenameAll>,
+    /// Container-level Serde naming rules, separated by direction.
+    pub(super) serde_rename_rules: SerdeRenameRules,
     /// Resolved path to the downstream `ortho_config` crate.
     pub(super) krate: &'a proc_macro2::TokenStream,
 }
@@ -161,7 +165,7 @@ pub(super) struct MacroComponentArgs<'a> {
 fn build_load_impl_args<'a>(
     idents: LoadImplIdents<'a>,
     token_refs: LoadTokenRefs<'a>,
-    config: LoadImplConfig<'a>,
+    config: &LoadImplConfig<'a>,
     krate: &'a proc_macro2::TokenStream,
 ) -> LoadImplArgs<'a> {
     let legacy_app_name = config
@@ -193,29 +197,19 @@ fn build_load_impl_args<'a>(
         has_config_path: config.has_config_path,
         profiles: config.struct_attrs.profiles,
         profile_env_var: compute_profile_env_var(config.struct_attrs),
-        cli_arg_ids: config.cli_arg_ids,
-        cli_bool_fields: config.cli_bool_fields,
+        cli_field_info: config.cli_field_info,
     }
 }
 
-/// Derives the CLI layer's lookup keys from the emitted field metadata.
-///
-/// The first element lists config-field argument IDs for the "was this supplied
-/// explicitly" test, excluding generated selectors. The second lists
-/// `(arg_id, serialized_key)` for bool
-/// fields alone, allowing the profile-enabled CLI layer to remove values that
-/// clap actually reports as `DefaultValue`. Ordinary absence is `None`, while
-/// an explicit `=false` is command-line input and must survive. Both keys are
-/// needed: the argument ID answers `value_source`, and the serialized key names
-/// the JSON member to remove.
-fn build_cli_layer_keys(field_info: &[CliFieldInfo]) -> (Vec<String>, Vec<(String, String)>) {
-    let cli_arg_ids = field_info.iter().map(|info| info.arg_id.clone()).collect();
-    let cli_bool_fields = field_info
-        .iter()
-        .filter(|info| info.is_bool)
-        .map(|info| (info.arg_id.clone(), info.serialized_key.clone()))
-        .collect();
-    (cli_arg_ids, cli_bool_fields)
+/// Emit the legacy `prefix()` method when a prefix is configured.
+fn build_prefix_fn(struct_attrs: &derive::parse::StructAttrs) -> Option<proc_macro2::TokenStream> {
+    struct_attrs.prefix.as_ref().map(|prefix| {
+        quote! {
+            fn prefix() -> &'static str {
+                #prefix
+            }
+        }
+    })
 }
 
 /// Build all components required for macro output.
@@ -227,21 +221,25 @@ pub(super) fn build_macro_components(
         fields,
         struct_attrs,
         field_attrs,
-        serde_rename_all,
+        serde_rename_rules,
         krate,
     } = args;
 
     let defaults_ident = format_ident!("__{}Defaults", ident);
-    let default_struct_fields = build_default_struct_fields(fields, field_attrs);
+    let default_struct_fields =
+        build_default_struct_fields(fields, field_attrs, serde_rename_rules.deserialize)?;
     let cli_ident = format_ident!("__{}Cli", ident);
     let cli_build_result =
-        build_cli_struct_tokens(fields, field_attrs, struct_attrs, *serde_rename_all)?;
+        build_cli_struct_tokens(fields, field_attrs, struct_attrs, *serde_rename_rules)?;
     let default_struct_init = build_default_struct_init(fields, field_attrs, krate);
     let env_provider = build_env_provider(struct_attrs, krate);
     let config_env_var = build_config_env_var(struct_attrs);
     let dotfile_name_string = compute_dotfile_name(struct_attrs);
     let dotfile_name = syn::LitStr::new(&dotfile_name_string, proc_macro2::Span::call_site());
-    let collection_strategies = collect_collection_strategies(fields, field_attrs)?;
+    let collection_strategies =
+        collect_collection_strategies(fields, field_attrs, serde_rename_rules.deserialize)?;
+    let alias_supersessions =
+        collect_alias_supersessions(fields, field_attrs, serde_rename_rules.deserialize)?;
     // has_config_path is always true: either user-defined or generated by
     // build_cli_struct_tokens.
     let has_config_path = true;
@@ -257,24 +255,21 @@ pub(super) fn build_macro_components(
         config_env_var: &config_env_var,
         dotfile_name: &dotfile_name,
     };
-    let (cli_arg_ids, cli_bool_fields) = build_cli_layer_keys(&cli_build_result.field_info);
-    let load_impl_config = LoadImplConfig {
-        struct_attrs,
-        discovery_tokens: discovery_tokens.as_ref(),
-        has_config_path,
-        cli_arg_ids,
-        cli_bool_fields,
+    let load_impl = {
+        // The field-info slice is borrowed from `cli_build_result`, which is
+        // moved into `MacroComponents` below. Keep the borrow inside this
+        // block so the move happens after its last use.
+        let load_impl_config = LoadImplConfig {
+            struct_attrs,
+            discovery_tokens: discovery_tokens.as_ref(),
+            has_config_path,
+            cli_field_info: &cli_build_result.field_info,
+        };
+        let load_impl_args =
+            build_load_impl_args(load_impl_idents, load_token_refs, &load_impl_config, krate);
+        build_load_impl(&load_impl_args)
     };
-    let load_impl_args =
-        build_load_impl_args(load_impl_idents, load_token_refs, load_impl_config, krate);
-    let load_impl = build_load_impl(&load_impl_args);
-    let prefix_fn = struct_attrs.prefix.as_ref().map(|prefix| {
-        quote! {
-            fn prefix() -> &'static str {
-                #prefix
-            }
-        }
-    });
+    let prefix_fn = build_prefix_fn(struct_attrs);
 
     Ok(MacroComponents {
         defaults_ident,
@@ -284,6 +279,7 @@ pub(super) fn build_macro_components(
         load_impl,
         prefix_fn,
         collection_strategies,
+        alias_supersessions,
         cli_field_info: cli_build_result.field_info,
         cli_field_metadata: cli_build_result.metadata,
         post_merge_hook: struct_attrs.post_merge_hook,

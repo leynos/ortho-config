@@ -1,8 +1,14 @@
-//! Tests covering `extends` handling and dependency resolution.
+//! Tests covering `extends` value parsing and load failure diagnostics.
+//!
+//! The depth bound and cycle precedence live in
+//! [`super::extends_boundary_tests`]; this module owns the `extends` value
+//! itself and the failures a malformed or unresolvable reference produces.
 
-use super::super::extends::{get_extends, merge_parent, process_extends};
-use super::{to_anyhow, with_fresh_graph};
-use crate::result_ext::ResultIntoFigment;
+use super::super::extends::{get_extends, merge_parent};
+use super::super::loader::load_config_file;
+use super::super::path::resolve_base_path;
+use super::{to_anyhow, with_fresh_root};
+use crate::OrthoError;
 use anyhow::{Context, Result, anyhow, ensure};
 use cap_std::fs::Dir;
 use figment::{
@@ -10,10 +16,13 @@ use figment::{
     providers::{Format, Toml},
 };
 use rstest::rstest;
-use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use super::extends_chain_builder::ENTRY_FILE;
+
+/// One accepted or rejected `extends` value.
 enum ExtCase {
     Ok(Option<PathBuf>),
     Err(&'static str),
@@ -30,86 +39,74 @@ enum ExtCase {
 #[case("extends = \"dir\"", ExtCase::Ok(Some(PathBuf::from("dir"))))]
 fn get_extends_cases(#[case] input: &str, #[case] expected: ExtCase) -> Result<()> {
     let figment = Figment::from(Toml::string(input));
+    let actual = get_extends(&figment, Path::new("cfg.toml"));
     match expected {
-        ExtCase::Ok(exp) => {
-            let ext = to_anyhow(get_extends(&figment, Path::new("cfg.toml")))?;
+        ExtCase::Ok(accepted) => {
+            let ext = to_anyhow(actual)?;
             ensure!(
-                ext == exp,
-                "unexpected extends result {ext:?}; expected {exp:?}"
+                ext == accepted,
+                "unexpected extends result {ext:?}; expected {accepted:?}"
             );
         }
-        ExtCase::Err(msg) => match get_extends(&figment, Path::new("cfg.toml")) {
-            Ok(value) => {
-                return Err(anyhow!(
-                    "expected extends to fail with message containing {msg}, got {value:?}"
-                ));
-            }
-            Err(err) => ensure!(
-                err.to_string().contains(msg),
-                "unexpected extends error {err}; expected fragment {msg}"
-            ),
-        },
+        ExtCase::Err(fragment) => {
+            let err = expect_extends_error(actual, "get_extends")?;
+            // The malformed-value cases must stay a file error: the path in the
+            // variant is what tells a user which document to correct.
+            let OrthoError::File { path, source } = err.as_ref() else {
+                return Err(anyhow!("expected OrthoError::File, received {err:?}"));
+            };
+            ensure!(path.ends_with("cfg.toml"), "unexpected file path {path:?}");
+            ensure!(
+                source.to_string().contains(fragment),
+                "unexpected error source {source}; expected fragment {fragment}"
+            );
+        }
     }
     Ok(())
 }
 
-#[rstest]
-#[case("extends = 1", "must be a string")]
-#[case("extends = \"\"", "must be a non-empty string")]
-fn get_extends_reports_error_with_file_variant(
-    #[case] input: &str,
-    #[case] expected_msg: &str,
-) -> Result<()> {
-    let figment = Figment::from(Toml::string(input));
-    let err = match get_extends(&figment, Path::new("cfg.toml")) {
-        Ok(value) => {
-            return Err(anyhow!(
-                "expected OrthoError::File but extends succeeded with {value:?}"
-            ));
-        }
-        Err(err) => err,
-    };
-    match err.as_ref() {
-        crate::OrthoError::File { path, source } => {
-            ensure!(path.ends_with("cfg.toml"), "unexpected file path {path:?}");
-            ensure!(
-                source.to_string().contains(expected_msg),
-                "unexpected error source {source}"
-            );
-        }
-        other => return Err(anyhow!("expected OrthoError::File, received {other:?}")),
+/// Assert an `extends` query failed and return the typed error.
+fn expect_extends_error(
+    result: crate::OrthoResult<Option<PathBuf>>,
+    operation: &str,
+) -> Result<Arc<OrthoError>> {
+    match result {
+        Ok(value) => Err(anyhow!("expected {operation} to fail, got {value:?}")),
+        Err(err) => Ok(err),
     }
-    Ok(())
+}
+
+/// A failing load: the message reported when the load unexpectedly succeeds,
+/// and the fragment the actual error must contain.
+struct LoadFailure {
+    unexpected_success: &'static str,
+    expected_fragment: &'static str,
 }
 
 /// Drive one failing `extends` case: stage fixtures, then assert the error.
 ///
-/// `setup` receives the isolation root's [`Dir`] and returns the
-/// `extends` document to load, so each case describes only the filesystem
-/// state that provokes its failure. Asserting on an error *fragment* rather
-/// than an exact string keeps the case coupled to the diagnosis, not to
-/// incidental wording around it.
-fn expect_process_extends_failure<F>(
-    setup: F,
-    failure_message: &str,
-    expected_fragment: &str,
-) -> Result<()>
+/// `setup` receives the isolation root's [`Dir`] and returns the entry
+/// document to load, so each case describes only the filesystem state that
+/// provokes its failure. Asserting on an error *fragment* rather than an exact
+/// string keeps the case coupled to the diagnosis, not to incidental wording.
+fn expect_load_failure<F>(setup: F, failure: &LoadFailure) -> Result<()>
 where
     F: FnOnce(&Dir) -> io::Result<String>,
 {
-    with_fresh_graph(|dir, _root, current, visited, stack| {
+    with_fresh_root(|dir, _root, current| {
         let config = setup(dir).map_err(|err| anyhow!(err))?;
-        let figment = Figment::from(Toml::string(&config));
-        match process_extends(figment, current, visited, stack) {
-            Ok(_) => Err(anyhow!(failure_message.to_owned())),
-            Err(err) => {
-                ensure!(
-                    err.to_string().contains(expected_fragment),
-                    "unexpected extends error {err}; expected fragment {expected_fragment}"
-                );
-                Ok(())
-            }
-        }
+        // The setup names the selected file's own contents; writing them as
+        // the entry file is what makes the load observe the case's state.
+        dir.write(ENTRY_FILE, config.as_bytes())?;
+        let Err(err) = load_config_file(current) else {
+            return Err(anyhow!(failure.unexpected_success));
+        };
+        ensure!(
+            err.to_string().contains(failure.expected_fragment),
+            "unexpected extends error {err}; expected fragment {}",
+            failure.expected_fragment
+        );
+        Ok(())
     })
 }
 
@@ -123,16 +120,17 @@ where
 #[rstest]
 #[case::relative(false)]
 #[case::absolute(true)]
-fn process_extends_handles_relative_and_absolute(#[case] is_abs: bool) -> Result<()> {
-    with_fresh_graph(|dir, root, current, visited, stack| {
+fn load_resolves_relative_and_absolute_extends(#[case] is_abs: bool) -> Result<()> {
+    with_fresh_root(|dir, root, current| {
         dir.write("base.toml", b"foo = \"base\"")?;
         let config = if is_abs {
             format!("extends = '{}'", root.join("base.toml").display())
         } else {
             String::from("extends = \"base.toml\"")
         };
-        let figment = Figment::from(Toml::string(&config));
-        let merged = process_extends(figment, current, visited, stack).to_figment()?;
+        dir.write(ENTRY_FILE, config.as_bytes())?;
+        let merged =
+            to_anyhow(load_config_file(current))?.context("a present entry file must load")?;
         let value = merged
             .find_value("foo")
             .context("merged figment must contain foo value")?;
@@ -144,20 +142,80 @@ fn process_extends_handles_relative_and_absolute(#[case] is_abs: bool) -> Result
     })
 }
 
+/// A type change across the chain keeps the base loader's merge order.
+///
+/// Figment's deep merge is not associative when a value changes type: it
+/// replaces on a type change but merges two tables. The loader must therefore
+/// merge ancestor-first, as `((grandparent + parent) + child)`, so a child
+/// table replaces a scalar parent rather than reviving the grandparent's
+/// table. Right-associating the same three documents would leave `inherited`
+/// in the result.
+#[test]
+fn a_type_changing_value_merges_ancestor_first() -> Result<()> {
+    with_fresh_root(|dir, _root, current| {
+        dir.write("grandparent.toml", b"section = { inherited = 1 }\n")?;
+        dir.write(
+            "parent.toml",
+            b"extends = \"grandparent.toml\"\nsection = 0\n",
+        )?;
+        dir.write(
+            ENTRY_FILE,
+            b"extends = \"parent.toml\"\nsection = { local = 2 }\n",
+        )?;
+        let merged =
+            to_anyhow(load_config_file(current))?.context("a three-file chain must load")?;
+        let section = merged
+            .find_value("section")
+            .context("merged figment must contain section")?
+            .into_dict()
+            .context("the child's section must be a table")?;
+        ensure!(
+            section.contains_key("local") && !section.contains_key("inherited"),
+            "unexpected section {section:?}; a type-changing child must replace the ancestor table"
+        );
+        Ok(())
+    })
+}
+
+/// A single-file load returns exactly the metadata its parse produced.
+///
+/// Starting the parent merge from an empty [`Figment`] would add a `Default`
+/// metadata entry for a file with no `extends`, so a caller iterating
+/// `Figment::metadata()` would see a provider the load never read.
+#[test]
+fn a_single_file_load_keeps_its_parsed_metadata() -> Result<()> {
+    with_fresh_root(|dir, _root, current| {
+        dir.write(ENTRY_FILE, b"level = 0\n")?;
+        let loaded =
+            to_anyhow(load_config_file(current))?.context("a present entry file must load")?;
+        let default_entries: Vec<&str> = loaded
+            .metadata()
+            .map(|metadata| metadata.name.as_ref())
+            .filter(|name| *name == "Default")
+            .collect();
+        ensure!(
+            default_entries.is_empty(),
+            "a single-file load must not add default metadata: {default_entries:?}"
+        );
+        ensure!(
+            loaded.metadata().count() == 1,
+            "a single-file load should keep one provider, got {}",
+            loaded.metadata().count()
+        );
+        Ok(())
+    })
+}
+
 /// Assert a parentless current path is rejected before any filesystem work.
 ///
 /// An empty path has no parent, so a relative `extends` cannot be anchored.
-/// The loader must report that as a diagnosis rather than silently resolving
-/// against the working directory or panicking on the unwrap.
+/// The resolver must report that as a diagnosis rather than silently resolving
+/// against the working directory or panicking.
 #[test]
-fn process_extends_errors_when_no_parent() -> Result<()> {
-    let figment = Figment::from(Toml::string("extends = \"base.toml\""));
-    let mut visited = HashSet::new();
-    let mut stack = Vec::new();
-    let Err(err) = process_extends(figment, Path::new(""), &mut visited, &mut stack) else {
-        return Err(anyhow!(
-            "expected process_extends to fail for path without parent directory"
-        ));
+fn resolve_base_path_rejects_path_without_parent() -> Result<()> {
+    let err = match resolve_base_path(Path::new(""), PathBuf::from("base.toml")) {
+        Ok(path) => return Err(anyhow!("expected resolution to fail, got {path:?}")),
+        Err(err) => err,
     };
     ensure!(
         err.to_string()
@@ -180,26 +238,26 @@ fn process_extends_errors_when_no_parent() -> Result<()> {
         root.create_dir("dir")?;
         Ok("extends = \"dir\"".to_owned())
     },
-    "expected process_extends to fail when base is not a regular file",
-    "not a regular file"
+    LoadFailure {
+        unexpected_success: "expected the load to fail when base is not a regular file",
+        expected_fragment: "not a regular file",
+    }
 )]
 #[case::empty_extends(
     |root: &Dir| {
         root.write("base.toml", b"")?;
         Ok("extends = \"\"".to_owned())
     },
-    "expected process_extends to fail when extends value is empty",
-    "non-empty"
+    LoadFailure {
+        unexpected_success: "expected the load to fail when extends value is empty",
+        expected_fragment: "non-empty",
+    }
 )]
-fn process_extends_error_cases<F>(
-    #[case] setup: F,
-    #[case] failure_message: &str,
-    #[case] expected_fragment: &str,
-) -> Result<()>
+fn load_error_cases<F>(#[case] setup: F, #[case] failure: LoadFailure) -> Result<()>
 where
     F: FnOnce(&Dir) -> io::Result<String>,
 {
-    expect_process_extends_failure(setup, failure_message, expected_fragment)
+    expect_load_failure(setup, &failure)
 }
 
 #[test]

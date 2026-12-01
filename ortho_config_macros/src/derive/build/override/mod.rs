@@ -14,7 +14,10 @@ use syn::{Ident, Type};
 #[cfg(test)]
 use self::tokens::{build_post_extract_tokens, build_pre_merge_tokens};
 
-use crate::derive::parse::{FieldAttrs, MergeStrategy, btree_map_inner, vec_inner};
+use crate::derive::parse::{
+    FieldAttrs, MergeStrategy, SerdeRenameAll, btree_map_inner, serde_deserialized_field_key,
+    serde_field_aliases, vec_inner,
+};
 
 /// Collection strategy metadata gathered from struct fields.
 #[derive(Default)]
@@ -23,6 +26,23 @@ pub(crate) struct CollectionStrategies {
     pub append: Vec<(Ident, Type)>,
     /// Map fields whose most recent supplied value replaces earlier maps.
     pub map_replace: Vec<(Ident, Type)>,
+    /// The spellings each collection field may arrive under.
+    ///
+    /// Layers name a field by its deserialization key or an accepted alias, so
+    /// the collection strategies must read every such spelling rather than the
+    /// Rust member name. Without this a renamed or aliased collection would
+    /// bypass its append or replace rule entirely.
+    pub spellings: Vec<(Ident, Vec<String>)>,
+}
+
+impl CollectionStrategies {
+    /// The spellings `field` may arrive under, canonical key first.
+    pub(crate) fn spellings_for(&self, field: &Ident) -> Vec<String> {
+        self.spellings
+            .iter()
+            .find(|(ident, _)| ident == field)
+            .map_or_else(|| vec![field.to_string()], |(_, keys)| keys.clone())
+    }
 }
 
 /// Applies the default or explicit strategy for a vector field.
@@ -118,11 +138,26 @@ fn validate_non_collection_field(field: &syn::Field, attrs: &FieldAttrs) -> syn:
 pub(crate) fn collect_collection_strategies(
     fields: &[syn::Field],
     field_attrs: &[FieldAttrs],
+    deserialize_rename_all: Option<SerdeRenameAll>,
 ) -> syn::Result<CollectionStrategies> {
     let mut strategies = CollectionStrategies::default();
     for (field, attrs) in fields.iter().zip(field_attrs) {
-        if !attrs.cli.is_subcommand() {
-            collect_field_strategy(field, attrs, &mut strategies)?;
+        if attrs.cli.is_subcommand() {
+            continue;
+        }
+        let before = strategies.append.len() + strategies.map_replace.len();
+        collect_field_strategy(field, attrs, &mut strategies)?;
+        let after = strategies.append.len() + strategies.map_replace.len();
+        if after > before {
+            let name = named_field(field)?;
+            let mut keys = vec![serde_deserialized_field_key(field, deserialize_rename_all)?];
+            keys.extend(serde_field_aliases(&field.attrs)?);
+            // A rename may repeat its canonical key as an alias in a
+            // non-adjacent position, so deduplicate while keeping the first
+            // occurrence; the canonical key must stay first.
+            let mut seen = std::collections::HashSet::new();
+            keys.retain(|key| seen.insert(key.clone()));
+            strategies.spellings.push((name, keys));
         }
     }
     Ok(strategies)

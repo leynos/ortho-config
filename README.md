@@ -35,7 +35,8 @@ ______________________________________________________________________
 
 ## Quick start
 
-From an empty Rust binary to a layered CLI takes one derive and one call.
+Start in a Rust binary project. If you need one, run `cargo new hello-config`
+and open the new directory. The published crate supports Rust 1.89 and later.
 
 ### Installation
 
@@ -44,7 +45,7 @@ Add OrthoConfig and Serde to `Cargo.toml`:
 <!-- tested-example: readme-install -->
 ```toml
 [dependencies]
-ortho_config = "0.11.0"
+ortho_config = "0.12.0"
 serde = { version = "1.0", features = ["derive"] }
 ```
 
@@ -53,7 +54,7 @@ code needs, so these two dependencies are enough to start.
 
 ### Basic usage
 
-Define the settings your application needs and call `load()`:
+Replace `src/main.rs` with this small example:
 
 <!-- tested-example: readme-main -->
 ```rust
@@ -86,9 +87,8 @@ $ cargo run -- --host 0.0.0.0 --port 3000
 Listening on 0.0.0.0:3000
 ```
 
-That is the whole integration. Your application can grow into files,
-subcommands, localization, and generated help when it needs them; it does not
-have to start there.
+The program prints the merged settings. The same values can also come from a
+TOML file when you are ready to share settings between runs.
 
 ### Where to go next
 
@@ -143,9 +143,8 @@ ______________________________________________________________________
   second settings model.
 - **Hermetic testing:** inject environment variables and discovery inputs
   through `MapEnv`, so tests never mutate the process environment.
-- **Cargo external subcommands:** wrap a hand-built `clap::Command` with
-  `ortho_config::cargo::external_subcommand` for Cargo's injected subcommand
-  argument; see the [user's guide][cargo-external-subcommands].
+- **Cargo external subcommands:** use a [hand-built or derive-based
+  parser][cargo-external-subcommands] with Cargo’s injected subcommand token.
 - **Documentation from code:** generate man pages, Windows PowerShell help,
   human documentation, and compact agent context with `cargo-orthohelp`.
 - **Agent-native contracts:** declare whether a command prompts or mutates
@@ -171,7 +170,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-ortho_config = "0.11.0"
+ortho_config = "0.12.0"
 clap = { version = "4.5", features = ["derive"] }
 serde = { version = "1.0", features = ["derive"] }
 tracing = "0.1"
@@ -245,25 +244,19 @@ the help strings, tracing, and the hand-built `clap::Command` helper.
 
 ______________________________________________________________________
 
-## Now and next
+## What’s new in v0.12.0
 
-**Now:** the configuration foundation is in place, from layered loading and
-file inheritance to subcommands, Fluent localization, generated help, recursive
-command metadata, and compact agent context. Version 0.10.0 adds named profile
-overlays, stacked configuration scopes, injected environment sources for
-hermetic loading, explicit `--flag=false` overrides, behaviour metadata for
-agents, and an opt-in agent-native policy report.
+Derived loaders can report several missing settings together and show where to
+supply each one. Nested environment variables can set sibling keys under the
+same configuration object. If you publish command documentation, you can
+describe structured output, protect profile field values in generated
+artefacts, and validate a skill manifest against your commands. Agent-context
+summaries now follow the requested locale when a matching catalogue is
+available.
 
-**Next:** make agent-driven CLIs harder to misunderstand and safer to operate.
-Skill manifests will be checked against the real command tree, while opt-in
-policy flags inconsistent vocabulary, missing machine-readable results, unsafe
-mutation surfaces, and unbounded list commands. `cargo-orthohelp` will dogfood
-those contracts with structured results, actionable errors, and atomic output;
-later metadata will describe delivery targets and long-running jobs, so agents
-can reuse predictable workflows instead of inventing integration glue.
-
-See the [completed v0.8.0 roadmap][archived-roadmap] for the foundation and the
-[active roadmap][roadmap] for the detailed sequence.
+[Upgrading from v0.11.0][migration-guide-v0-12]? Check the migration guide for
+changes that affect environment keys, error handling, and generated
+documentation.
 
 ______________________________________________________________________
 
@@ -271,10 +264,10 @@ ______________________________________________________________________
 
 - [User's guide][users-guide] — build a real CLI one practical task at a time,
   with worked examples.
-- [v0.12.0 migration guide][migration-guide-v0-12] — upgrade from v0.11.0;
-  no code changes are required, and the opt-in isolation option is described.
-- [v0.11.0 migration guide][migration-guide-v0-11] — upgrade from v0.10.0;
-  only struct literals of documentation IR or `AgentCommand` need editing.
+- [v0.12.0 migration guide][migration-guide-v0-12] — check compatibility and
+  adopt new capabilities when you upgrade from v0.11.0.
+- [v0.11.0 migration guide][migration-guide-v0-11] — upgrade from v0.10.0,
+  including renderer metadata and test changes.
 - [v0.10.0 migration guide][migration-guide-v0-10] — upgrade from v0.9.0; most
   applications need no code changes, and the guide says which ones do.
 - [v0.9.0 migration guide][migration-guide] — upgrade from v0.8.0, separating
@@ -306,7 +299,6 @@ less of a chore? Contributions are welcome. Start with the
 [developer's guide][developers-guide] and the repository's
 [contributor guidance][contributor-guidance].
 
-[archived-roadmap]: https://github.com/leynos/ortho-config/blob/main/docs/archive/v0-8-0-roadmap.md
 [cargo-external-subcommands]: https://github.com/leynos/ortho-config/blob/main/docs/users-guide.md#cargo-external-subcommand-entry-points
 [changelog]: https://github.com/leynos/ortho-config/blob/main/CHANGELOG.md
 [contributor-guidance]: https://github.com/leynos/ortho-config/blob/main/AGENTS.md
@@ -316,7 +308,6 @@ less of a chore? Contributions are welcome. Start with the
 [developers-guide]: https://github.com/leynos/ortho-config/blob/main/docs/developers-guide.md
 [dw]: https://deepwiki.com/badge.svg
 [guide-boolean]: https://github.com/leynos/ortho-config/blob/main/docs/users-guide.md#switch-a-boolean-off-from-the-command-line
-[guide-cargo-merge]: https://github.com/leynos/ortho-config/blob/main/docs/users-guide.md#load-configuration-for-the-selected-command
 [guide-docs]: https://github.com/leynos/ortho-config/blob/main/docs/users-guide.md#generate-help-from-the-same-metadata
 [guide-profiles]: https://github.com/leynos/ortho-config/blob/main/docs/users-guide.md#switch-between-named-profiles
 [guide-subcommands]: https://github.com/leynos/ortho-config/blob/main/docs/users-guide.md#give-each-subcommand-its-own-settings
@@ -331,3 +322,4 @@ less of a chore? Contributions are welcome. Start with the
 [package]: https://crates.io/crates/ortho_config
 [roadmap]: https://github.com/leynos/ortho-config/blob/main/docs/roadmap.md
 [users-guide]: https://github.com/leynos/ortho-config/blob/main/docs/users-guide.md
+[guide-cargo-merge]: https://github.com/leynos/ortho-config/blob/main/docs/users-guide.md#load-configuration-for-the-selected-command

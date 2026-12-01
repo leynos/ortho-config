@@ -223,6 +223,41 @@ accumulator as `OrthoError::DefaultValueConversion`; it must not be handled by
 `#[ortho_config(default = ...)]` remains higher precedence than inferred clap
 metadata.
 
+The generated CLI layer is sparse.
+`ortho_config_macros/src/derive/load_impl/cli.rs` copies only fields whose
+`ArgMatches::value_source` reports an explicit origin, so a parser default is
+absent from the layer while an explicit value equal to the default remains.
+This rule applies to every field, which is why the loader no longer carries
+per-attribute pruning lists for `cli_default_as_absent` or boolean defaults.
+The declarative path accepts only `CommandLine`; the profile-enabled path also
+accepts `EnvVariable` so an environment-filled argument keeps outranking the
+profile layer. The sparse CLI layer and the defaults layer both feed the
+configuration deserializer, so both name a field by its deserialization key;
+the serialized key is reserved for `CliValueExtractor`, which serializes the
+configuration struct.
+
+A layer may spell a renamed field under one of its `#[serde(alias = "...")]`
+spellings while another uses the canonical key. The generated
+`DeclarativeMerge::merge_layer` supersedes the accumulated spellings before
+overlaying: when the incoming layer supplies a spelling other than the one the
+accumulator holds, every other accepted spelling already accumulated is
+removed, so the highest layer determines the spelling the merged document
+carries and the user's spelling is never rewritten. A layer reusing the
+accumulated spelling removes nothing, so its value overlays the lower layer's.
+The call is generated from `AliasSupersession` values collected in
+`ortho_config_macros/src/derive/build/merge_plan.rs` and runs before collection
+strategies. The strategies in
+`ortho_config_macros/src/derive/generate/declarative/collection_tokens.rs` read
+and write each collection field's deserialization key, recorded in
+`CollectionStrategies::spellings`, so a renamed collection still appends or
+replaces. Collection extraction is the exception to ambiguous-input handling:
+an append vector or replacement map that receives several accepted spellings
+consumes them all and keeps the canonical value, or the first declared alias
+when the canonical key is absent, so it never reaches Serde as a duplicate. An
+ordinary field supplying the canonical key beside an alias, or several aliases,
+is still left for Serde's duplicate-field rejection. Supersession covers the
+root struct's fields only; a nested or flattened child keeps its own key model.
+
 When changing this path, update parse-IR tests, generated-loader integration
 tests, and compile-fail coverage for unsupported shapes. Include cases where a
 file or environment value overrides the inferred default, while an explicit CLI
@@ -900,6 +935,20 @@ the enum replaced. The parser's attribute documentation still accepts the
 `skip_cli` and `is_subcommand` spellings, which it maps to the corresponding
 variants.
 
+`FieldAttrs.cli_long` and `FieldAttrs.cli_short` carry `Spelling<T>` from the
+same module rather than an optional literal. Its variants are `Derive` (the key
+was absent, so the derive computes the spelling), `Explicit(T)` (the author
+declared it), and `Disabled` (the author wrote `false`). A field whose two
+spellings are both `Disabled` normalizes to `CliFieldMode::Skipped` while the
+field attributes are parsed, which gives the configuration-only shape one
+representation; `FieldAttrs::disables_both_spellings` is the predicate for that
+state, and the disabled values stay on the field so a later check can still
+recognize it. `reject_spellingless_config_path` in
+`ortho_config_macros/src/derive/parse/input.rs` owns the root `config_path`
+rejection, because only the `OrthoConfig` derive generates discovery that reads
+the parsed argument. The field parser is shared with `RequiredConfigSchema`,
+which emits no parser, loader, or discovery and therefore accepts the shape.
+
 ## CLI long-flag validation ownership
 
 `LongFlagCandidate` in
@@ -916,6 +965,13 @@ the most specific syntax diagnostic and its source-field span. Duplicate-name
 checks remain in field resolution, where declaration-order reservations are
 available. Keep this context limited to syntax and reserved-name validation;
 short flags and duplicate tracking compose at their existing owners.
+
+A disabled spelling skips all three concerns: it is not validated, it is not
+inserted into the duplicate set, and it reserves no name or letter for a later
+field, because the parser carries no option for it. `resolve_short_flag` in
+`ortho_config_macros/src/derive/build/cli/cli_flags/validation.rs` returns
+`Option<char>` for that reason, and `resolve_long_flag` returns
+`Option<String>`.
 
 ## Schema ownership
 
@@ -955,7 +1011,7 @@ identifiers itself; it calls
 `OrthoConfigDocs::get_doc_metadata_for_subcommand`, which owns the
 declaration-specific identifier path and the `<PREFIX>_CMDS_<NAME>_` /
 `cmds.<name>` projection. See
-[ADR-0030](adrs/adr-0030-clap-declarations-drive-documented-cli-surface.md).
+[ADR-0032](adrs/adr-0032-clap-declarations-drive-documented-cli-surface.md).
 
 Add compact agent invocation fields to `ortho_config::agent_context` when
 downstream applications need a reusable machine-readable command contract. Use
@@ -2041,8 +2097,9 @@ users' guide.
 Opted-in structs merge five tiers, lowest to highest: built-in defaults,
 configuration files, the selected profile, environment variables, and CLI
 flags. An explicit flag beats the profile even when the flag value equals the
-built-in default, so the generated CLI push consults clap's value-source
-information rather than relying on a value comparison alone.
+built-in default: the generated CLI layer is sparse and contains only fields
+whose clap value source marks them as explicit, so presence never depends on
+comparing values.
 
 Extraction runs over the *resolved file chain* — the first successful discovery
 candidate plus its `extends` chain — not over every candidate the discovery
@@ -2400,12 +2457,12 @@ cargo test -p ortho_config --test <target>
 
 ### Public documentation examples
 
-The root README, `docs/users-guide.md`, `docs/cargo-orthohelp-api-guide.md`, and
-`docs/v0-10-0-migration-guide.md` are executable documentation. Every fenced
-block in those files must have a unique `tested-example` marker on the
-immediately preceding line. The documentation-example test support owns parsing
-and lookup for these examples. It is test infrastructure only; production code,
-other crates, and examples must not depend on it.
+The documentation-example registry covers both the root and `cargo-orthohelp`
+READMEs, `docs/users-guide.md`, `docs/cargo-orthohelp-api-guide.md`,
+`docs/v0-10-0-migration-guide.md`, and `docs/v0-12-0-migration-guide.md`. Give
+every fenced block in a registered document a unique `tested-example` marker on
+the preceding line. The documentation-example test support owns parsing and
+lookup for these examples. Its callers are documentation integration tests.
 
 The loader is shared by the documentation integration-test targets. Each target
 loads and parses the documents once, then borrows examples from its cached
@@ -2669,13 +2726,17 @@ the layout used in Netsuke:
   as configuration files, JSON documents, and command spellings;
 - `documentation_installation_tests.rs` owns installation and upgrade
   manifests. It sweeps every TOML fence that depends on `ortho_config` and
-  requires the version to equal `CARGO_PKG_VERSION`, so `lading bump`, which
-  rewrites the README and user's guide, keeps the contract and the
-  documentation in step. The `[bump.documentation]` globs in `lading.toml` also
-  name `ortho_l10n/README.md`, so its install line moves with each bump; that
-  README is a doctest target of `ortho_l10n` rather than part of this sweep.
-  Migration guides are excluded from the sweep because their versions describe
-  a fixed upgrade path;
+  requires the version to equal `CARGO_PKG_VERSION`. The
+  `scripts/bump_version.py` helper delegates the version and documentation
+  rewrites to `lading bump`, keeping the README and user's guide in step. The
+  `[bump.documentation]` globs in `lading.toml` also name
+  `ortho_l10n/README.md`, which is a doctest target of `ortho_l10n`. The
+  `MIGRATION_GUIDES` list excludes guides whose version snippets describe a
+  fixed upgrade path. The parameterized cases check the before and after
+  versions while preserving features, including the
+  `migration-v0-12-dependencies-before` and
+  `migration-v0-12-dependencies-after` examples. The same target checks that
+  the documented source install selects the bridge-cache `metrics` feature;
 - `documentation_examples_rust_tests.rs` compiles every Rust fence into one
   temporary workspace and runs it. Examples whose contract is their output for
   fixed arguments belong in the table in
@@ -2696,6 +2757,12 @@ then run the binary under the conditions each command line names and compare
 the output with the lines that follow it. Placeholder package names in command
 examples, such as `my-cli`, are mapped onto workspace fixture packages whose
 manifests carry the documented configuration.
+
+The first-run flow in `documentation_examples/rust_flows.rs` checks port
+precedence using a file-only baseline, then `ACME_PORT`, then an explicit
+`--port`. The same module checks that the missing-values example exits with
+status 2 and empty stdout, with stderr matching `guide-missing-values-output`
+exactly.
 
 The `ortho_config` crate publishes the repository README itself: its manifest
 sets `readme = "../README.md"`, and `cargo package` copies that file into the
@@ -2837,7 +2904,7 @@ for modules containing `>>>` and fails when one is neither named by
 names a path that no longer exists, because that ends the whole lane rather
 than quietly collecting less. A third pins the sweep itself: both of the others
 are satisfied by a discovery that returns nothing, so the sweep must find
-`scripts/bump_version.py`, which carries fifty-odd examples.
+`scripts/bump_version.py`, which carries the wrapper's runnable examples.
 
 Three mutations are caught: a module dropped from the list, a named path
 misspelled, and a sweep narrowed to a suffix no file uses.
@@ -2879,9 +2946,11 @@ injected source for its working directory (`EnvSource::current_dir`, pinned on a
 source behind both layers. An unpinned `MapEnv` still reports the process's
 directory, so a hermetic test pins one. A *relative* path the source names — a
 config-path selector, `XDG_CONFIG_HOME`, or `HOME` in derived discovery —
-resolves against that same directory rather than the process's, and is dropped
-when the source cannot report one. In subcommand path discovery a relative
-`HOME` counts as unset, as the XDG variables there already do.
+resolves against that same directory rather than the process's. When it cannot
+be anchored, a **configuration-path selector** produces a required error (its
+selector-state telemetry says `dropped`, but the load still fails), while the
+other named paths contribute no candidate. In subcommand path discovery a
+relative `HOME` counts as unset, as the XDG variables there already do.
 
 ### Windows path shapes in an injected working directory
 
@@ -3024,15 +3093,17 @@ specific to these tests.
 
 `ortho_config/src/file/tests/mod.rs` owns the convention and consolidates the
 ambient-filesystem ceremony into two entry points, imported by submodules as
-`use super::{TestRoot, test_root};` and `use super::with_fresh_graph;`:
+`use super::{TestRoot, test_root};` and `use super::with_fresh_root;`:
 
 - `test_root` is a fallible `rstest` fixture returning `Result<TestRoot>`. A
   test takes it as `test_root: Result<TestRoot>` and binds the whole value with
   `let root = test_root?;`. Renaming the binding keeps the lint configuration's
   denied `shadow_*` lints satisfied; the guard still outlives the test body.
-- `with_fresh_graph` is a callback helper for tests that need the loader's
-  cycle-detection state. Its callback receives the capability, the canonical
-  root, the current `config.toml` path, and the mutable visited and stack sets.
+- `with_fresh_root` is a callback helper for tests that need an isolated
+  configuration root. Its callback receives the capability, the canonical root,
+  and the current `config.toml` path. The loader creates its own
+  cycle-detection state per call, so the fixture hands none in and two loads
+  can never share traversal state.
 
 `TestRoot` pairs a private `TempDir` guard, the canonical `root: PathBuf`, and a
 `dir: cap_std::fs::Dir` capability opened with `open_ambient_dir` over the
@@ -3043,7 +3114,7 @@ dropping it deletes the directory that `root` points into.
 Fixture files are written through the capability
 (`dir.write("config.yaml", b"...")`) and passed to production helpers as
 canonical absolute paths. `load_config_file` canonicalizes the file it is
-given, and `process_extends` canonicalizes `current_path`'s parent before
+given, and `resolve_base_path` canonicalizes `current_path`'s parent before
 joining a relative `extends` base to it, so a test that speaks in
 `Dir`-relative names still observes absolute, symlink-resolved paths in merge
 results and error messages.
@@ -3230,7 +3301,8 @@ only these bounded fields:
 - `outcome`: `attempt`, `success`, or `failure`; and
 - `category`: `none`, `opaque_key_transform`, `invalid_nesting`,
   `value_parser`, `cli`, `default_value_conversion`, `file`, `cyclic_extends`,
-  `gathering`, `merge`, `validation`, `profile`, or `aggregate`.
+  `extends_depth`, `gathering`, `merge`, `validation`, `profile`, `aggregate`,
+  or `missing_required_values`.
 
 `CsvEnv` emits process-backed events, or injected events when `with_source`
 supplies a scanning source. The source label tracks the environment the entry
@@ -3252,6 +3324,28 @@ contain environment values, keys, paths, configuration data, caller-supplied
 prefixes, or raw error text. Error categories are reduced to the closed
 vocabulary before emission so subscribers can aggregate failures without
 receiving sensitive input.
+
+#### `CsvEnv` lifecycle
+
+`CsvEnv::data` emits one `attempt` event, then exactly one terminal event for
+every normal return. An empty environment layer is a `success`: the event
+describes layer gathering only, so later extraction, validation, or CLI merging
+cannot retroactively change it. Unparsable scalars fall back to strings and
+absent variables are skipped, so neither produces a failure.
+
+Failure categories describe the cause carried from the failure origin, not the
+provider's configuration. The opaque rejection is conservative: `map`,
+`filter_map`, and a provider built by `From<Env>` all hide their transform
+history, so an injected read through any of them is refused. A process-backed
+provider with the same state reads Figment's iterator directly and is not a
+failure on that account. The `invalid_nesting` category is defensive for the
+non-object branch (both Figment's iterator and the injected replay drop empty
+key components before nesting) and is also the cause reported when a scalar
+parent collides with an object child. `CsvEnv` retains the original Figment
+error and returns it unchanged, so the caller's message can still contain the
+offending key; only the cause reaches telemetry. A panic raised by a
+caller-supplied `map`, `filter_map`, or value parser unwinds without a terminal
+event, leaving the attempt as the last emitted event.
 
 A `CsvEnv` provider whose registered per-path parser rejects a value fails the
 collection on the first such error, so a later field's parser never runs for
@@ -3299,7 +3393,7 @@ dispatcher picks the callsite whose static metadata matches.
 | `discovery.xdg`             | `config_home` and `dirs`: `absent`, `empty`, `present`; `resolution`: `default`, `list`                                                                                                                                                                                                                                                           | `candidates::push_xdg`      |
 | `discovery.home`            | `source`: `home`, `userprofile`, `fallback`, `none`                                                                                                                                                                                                                                                                                               | `candidates::push_home`     |
 | `discovery.attempt`         | `operation`: `discover_first`, `compose_layers`, `policy_resolve`                                                                                                                                                                                                                                                                                 | `load`, `policy`            |
-| `discovery.candidate`       | `operation`; `outcome`: `optional_failure`, `required_failure`; `required`; `source`: `required_explicit`, `explicit`, `selector`, `xdg`, `windows`, `home`, `project`; `category`: `file`, `cyclic_extends`, `gathering`, `validation`, `other`; `scope` (scoped walks only): `system`, `user`, `project`                                        | `load`                      |
+| `discovery.candidate`       | `operation`; `outcome`: `optional_failure`, `required_failure`; `required`; `source`: `required_explicit`, `explicit`, `selector`, `xdg`, `windows`, `home`, `project`; `category`: `file`, `cyclic_extends`, `extends_depth`, `gathering`, `validation`, `other`; `scope` (scoped walks only): `system`, `user`, `project`                       | `load`                      |
 | `discovery.project_root`    | `state`: `cwd_unavailable`                                                                                                                                                                                                                                                                                                                        | `builder::build`            |
 | `discovery.load`            | `operation`: `discover_first`, `compose_layers`, `policy_resolve`; `outcome`: `success`, `not_found`, and under `policy_resolve` also `required_failure`, `optional_failure`; `source` (success only): `required_explicit`, `explicit`, `selector`, `xdg`, `windows`, `home`, `project`; `scope` (scoped walks only): `system`, `user`, `project` | `load`, `policy`            |
 | `discovery.policy`          | `operation`: `policy_resolve`; `selector_class` (optional): `cli`, `environment`                                                                                                                                                                                                                                                                  | `policy`                    |
@@ -3744,10 +3838,11 @@ reads the named variable through the discovery `EnvSource`, treating an unset
 or empty value as "no selection".
 
 A winning selector suppresses every later selector and all automatic probing.
-That is the property `add_required_path` cannot deliver: the gate lives at
-candidate generation, so a required path can no longer mechanically coexist
-with later discovered layers. `ExplicitMode` decides what happens once a rung
-wins:
+Exclusivity is the policy's own gate, applied before automatic discovery runs;
+`add_required_path` has no equivalent, because it adds a candidate rather than
+suppressing the search. A required path does make a missing or failed explicit
+path fatal to `ConfigDiscovery::load_first`, but a later automatic file can
+still contribute layers. `ExplicitMode` decides what happens once a rung wins:
 
 - `ExplicitMode::RequiredExclusive` is the default. A missing or malformed
   selected file produces a single terminal `selected_error` carrying the winning
@@ -5012,9 +5107,9 @@ in place:
 
 On the pinned nightly, Cargo warns `cargo::unused_workspace_package_fields` for
 `version`, `readme`, `keywords` and `categories` in `[workspace.package]`,
-because no member inherits them. They cannot simply be removed:
-`scripts/bump_version.py` and `scripts/release_archive_naming.py` read
-`workspace.package.version`.
+because no member inherits them. They cannot simply be removed: Lading, which
+`scripts/bump_version.py` delegates the bump to, and
+`scripts/release_archive_naming.py` read `workspace.package.version`.
 
 ## Cranelift development backend
 
@@ -5308,13 +5403,16 @@ step's command as tokens, and the Make target's recipe handing lading the
 `publish` subcommand. Either half alone is defeatable.
 
 lading itself is pinned. `LADING_REF` in the Makefile holds the full commit SHA
-of the v0.4.0-beta1 release commit. v0.3.1 was the first release carrying the
-skip. The pin names a SHA rather than the tag because a tag can be repointed.
-Without any pin at all, `uvx --from git+...` tracks lading's default branch and
-would change what the release gate runs with no edit to this repository. lading
-0.4 needs CPython 3.14 or later, so the `uvx` call names
+of the `v0.4.0b1` tag, which is also the merge commit of lading PR #411. That
+revision carries the publish pre-flight skip (v0.3.1 first carried it) and the
+bump confinement preflight, which validates every write target before it
+mutates anything. The pin names a SHA rather than the tag because a tag can be
+repointed. Without any pin at all, `uvx --from git+...` tracks lading's default
+branch and would change what the release gate runs with no edit to this
+repository. lading 0.4 needs CPython 3.14 or later, so the `uvx` call names
 `--python cpython@3.14` rather than relying on whichever interpreter `uv` finds
-first.
+first. `scripts/bump_version.py` names the same revision, and
+`tests/workflow_contracts/bump_helper_pin_test.py` keeps the two pins equal.
 
 ## Releasing `cargo-orthohelp` binaries
 
@@ -5388,16 +5486,98 @@ one, so a tooling-only release is a patch bump of that crate alone. Edit
 `cargo update -p cargo-orthohelp`, and tag `v<version>`. Use
 `scripts/bump_version.py` only when the whole workspace is being released.
 
-That script discovers the internal dependency requirements instead of naming
-them. For each member manifest it bumps every dependency declared with a
-`path`, across the normal, dev, and build tables. A hand-kept list of crates
-went stale as soon as `ortho_l10n` joined the graph: `ortho_config` kept
-requiring a version the release would never publish, and the resulting failure
-would have surfaced only in the publish dry run. External requirements are left
-alone, so a dependency on a third-party crate is never rewritten. Selection
-works on the table and the name together rather than on the name alone, so a
-crate whose name is also an external dependency's is rewritten only in the
-table where it is declared with a `path`.
+`scripts/bump_version.py` delegates a whole-workspace bump to the same pinned
+Lading revision the publish gate uses. It accepts one target version and an
+optional `--dry-run`:
+
+```bash
+./scripts/bump_version.py 0.12.0 --dry-run
+./scripts/bump_version.py 0.12.0
+```
+
+The wrapper needs `uv` and `cargo` on `PATH`; the first run also needs network
+access so `uvx` can fetch the pinned revision. It rejects anything that is not
+strict SemVer 2.0.0, including the leading-zero core component that Lading's
+own validator would accept. Before it writes anything, Lading:
+
+- rejects empty, absolute, drive-qualified, UNC, and parent-traversing member,
+  exclusion, and documentation patterns;
+- expands each pattern one component at a time without following a symlink,
+  rejects a matched symlink or special file, and requires each member to hold a
+  regular `Cargo.toml`;
+- proves every write target stays beneath the canonical workspace root, so a
+  workspace reached through a symlink in its own ancestry is still accepted
+  while a symlink inside it is not;
+- fails closed when a member pattern matches nothing or a declared member has
+  no manifest, and computes every manifest, documentation, README, and lockfile
+  write before committing the first.
+
+A rejected plan exits non-zero with a `Preflight error:` diagnostic and leaves
+the tree untouched. A live bump rewrites the root manifest, every member
+manifest (including each internal `path` requirement), the documentation globs
+configured in `lading.toml`, any crate README adopted through
+`package.readme.workspace`, and the tracked `Cargo.lock`, which Cargo
+regenerates and therefore needs registry access unless the dependency set is
+already available offline. The write set is the root manifest and every member
+declared by `[workspace].members`, every documentation glob configured in
+`lading.toml`, any crate README adopted through `package.readme.workspace`, and
+each planned `Cargo.lock`: the workspace root's lockfile, which is written even
+when it is absent or untracked, plus configured and Git-discovered nested
+lockfile destinations. No other file is a bump target.
+
+Once writing starts there is no rollback. A Cargo failure after the manifests
+change leaves the tree partially bumped, and the confinement checks do not
+protect against another process replacing a path between validation and the
+write. Restore the pre-bump tree before retrying: a same-version retry sees no
+manifest change and therefore skips lockfile regeneration, so it can report
+success while `Cargo.lock` is stale. If the manifests are already correct, run
+the repair command Lading reports for each failed lockfile,
+`cargo update --workspace --manifest-path <manifest>`. A nested workspace needs
+its own manifest path; running only the root command would leave its lockfile
+stale. A rejected plan is different: every check and every content transform
+run before the first write.
+
+The confinement policy governs which paths a bump may write. It does not govern
+Cargo, which the lockfile step runs from the helper's working directory, and it
+does not sandbox Cargo.
+[ADR-0031](adrs/adr-0031-cargo-configuration-trust-boundary-for-the-release-helper.md)
+accepts that boundary and records why the wrapper does not isolate; the
+upstream fix is [lading#438](https://github.com/leynos/lading/issues/438),
+because Lading owns the Cargo invocations.
+
+Cargo merges every configuration source it can see, highest precedence first:
+environment variables, then the nearest `.cargo/config.toml` walking up from
+the working directory through every ancestor, then the same files under
+`$CARGO_HOME`, then `/etc/cargo/config.toml` on Unix. Where both
+`.cargo/config` and `.cargo/config.toml` exist in one directory, the legacy
+`.cargo/config` wins. An `include` key loads a list of paths relative to the
+including file, at lower precedence than the file naming it. A source can
+replace the registry or set `credential-process` and `cargo:token-from-stdout`,
+which run arbitrary commands as the maintainer, so a configuration file the
+maintainer did not write defeats the path preflight.
+
+Before a live bump, review every effective source, not only this checkout's:
+
+- the checkout's `.cargo/config.toml` and any `.cargo/config` beside it;
+- every Cargo configuration file in the ancestors of the working directory,
+  which in CI may lie outside the checkout;
+- `$CARGO_HOME/config.toml` and `$CARGO_HOME/config`, in the same precedence;
+- `/etc/cargo/config.toml` on Unix;
+- every file named by an `include` key in any of the above;
+- ambient `CARGO_*`, `RUSTC_WRAPPER`, and `RUSTDOC` variables, which also
+  propagate to the child. `build-limits-rustc` admission is inherited the same
+  way.
+
+`cargo -Z unstable-options config get` reports the merged values for the
+current directory and is the quickest check; on the pinned nightly the `-Z`
+flag is required. Run the helper the way any other `cargo` command is run: only
+in a checkout and environment whose configuration you trust.
+
+`make test-bump-confinement` runs the real pinned Lading revision against
+temporary workspaces and asserts that absolute patterns, parent traversal,
+symlinked members and ancestors, symlinked or special manifests, symlinked
+documentation, unmatched patterns, and missing manifests all leave every file
+unchanged. CI runs it in the Linux lane.
 
 ### Verifying the packaging locally
 

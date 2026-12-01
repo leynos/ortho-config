@@ -218,16 +218,21 @@ extends that contract to selected subcommands.
   `PascalCase` only capitalizes the first letter of each underscore-separated
   word. A general converter would disagree on identifiers such as `api_URL` or
   `api__key`, naming a key Serde never reads.
-- A `#[ortho_config(default = ...)]` value is materialized under the Rust
-  identifier. It supplies a renamed field only when that identifier is also an
-  accepted `#[serde(alias = "...")]`; otherwise the field stays required.
-- A node the merged value spells two accepted ways at once is neither reported
+- A `#[ortho_config(default = ...)]` value is materialized under the field's
+  deserialization key, so it supplies the field wherever Serde reads that key:
+  a rename, an alias, and a serialize-only rename all leave the default
+  reachable.
+- A node a single layer spells two accepted ways at once is neither reported
   nor descended into. A canonical key and an accepted alias name the same
   value, so Serde rejects the second spelling as a duplicate field, and an
   incomplete first spelling fails with its own missing-field error before the
-  second is even reached. The absence is therefore the deserializer's to
-  report, and no advertised route could repair it: supplying the leaf leaves
-  both spellings in the merged value.
+  second is even reached. Different layers do not create this state for the
+  root struct's own fields, where the highest layer that supplies a field
+  supersedes the other accepted spellings already accumulated; a nested field
+  keeps its child's key model, so separate layers can still supply its
+  canonical key and an alias, and that input must use one unambiguous spelling.
+  The absence is therefore the deserializer's to report, and no advertised
+  route could repair it: supplying the leaf leaves both spellings in the layer.
 - An environment route is offered only when the provider's transforms leave the
   spelling unchanged and the spelling can name a variable at all. A segment
   containing `=` or a NUL can never do so: every process environment treats `=`
@@ -492,14 +497,32 @@ on a hand-built policy or by naming a CLI field through the derive attribute
 `Option<PathBuf>`, and the derive rejects any other field at compile time; a
 `None` value leaves the default root in place.
 
-`ConfigDiscovery::load_first` delegates to `load_config_file`, short-circuiting
-once a readable file is found. Failed reads are skipped so later candidates can
-load successfully. When every candidate fails, the helper now returns `Err`
-containing the aggregated diagnostics (all recorded discovery errors) so
-callers can surface them together. If no candidates exist, the function returns
-`Ok(None)`. Returning `OrthoResult` keeps the API aligned with the rest of the
-crate and allows downstream binaries to continue using their existing
-`From<Arc<OrthoError>>` implementations.
+`ConfigDiscovery::load_first` delegates to `load_config_file`. The walk keeps
+the first candidate that loads, but it does **not** stop there: every remaining
+*required* candidate is still attempted, because its failure must be reported
+even when a value has already been found. Only optional candidates are skipped
+after a success. Required candidates are fatal: a path added with
+`add_required_path`, or a non-empty path selected by the builder's `env_var`
+selector, reports its missing, unreadable, malformed, disabled-format,
+`extends`, or unanchorable-relative-path failure even when a later candidate
+loads. An empty path given to `add_required_path` names no file and is a
+required assembly failure rather than a candidate, whereas an empty selector
+*value* selects nothing. Paths are resolved and read natively, so a selected
+name that is not valid Unicode is never substituted by its lossy
+replacement-character spelling. That matches the derive-generated
+`compose_layers` policy, which always appends required errors, and chain
+composition reports a malformed file as `OrthoError::File` on that route too.
+Automatic discovery candidates stay optional, preserving the buffered-error
+policy established for
+[issue 96](https://github.com/leynos/ortho-config/issues/96). When a required
+candidate fails, or when no candidate loads and an optional candidate recorded
+an error, the helper returns `Err` containing the aggregated diagnostics
+(required diagnostics, plus optional diagnostics only when nothing loaded) so
+callers can surface them together. If no candidates exist, or every candidate
+was optional and absent, the function returns `Ok(None)`. Returning
+`OrthoResult` keeps the API aligned with the rest of the crate and allows
+downstream binaries to continue using their existing `From<Arc<OrthoError>>`
+implementations.
 
 Discovery reads the named environment variables it needs — the
 configuration-path selector, the XDG base directories, the Windows
@@ -581,9 +604,9 @@ vocabulary declared in `ortho_config/src/discovery/telemetry.rs`:
 - `discovery.candidate` — `operation`; `outcome`: `required_failure` or
   `optional_failure`; `required`: `bool`; `source`: `required_explicit`,
   `explicit`, `selector`, `xdg`, `windows`, `home`, or `project`; `category`:
-  `file`, `cyclic_extends`, `gathering`, `validation`, or `other`; `scope`:
-  `system`, `user`, or `project`, present only when a scoped walk met the
-  candidate and omitted on the flat first-wins walk.
+  `file`, `cyclic_extends`, `extends_depth`, `gathering`, `validation`, or
+  `other`; `scope`: `system`, `user`, or `project`, present only when a scoped
+  walk met the candidate and omitted on the flat first-wins walk.
 - `discovery.project_root` — `state = "cwd_unavailable"`, emitted only when
   the default project-root resolver fails.
 - `discovery.load` — `operation`: `discover_first`, `compose_layers`, or
@@ -716,6 +739,26 @@ This is the most complex component. It needs to perform the following using
    configuration fields. The derive omits them from generated CLI/default/merge
    field paths and uses the field type's `OrthoConfigSubcommandDocs`
    implementation to populate recursive `DocMetadata.subcommands` values.
+
+   **Spelling opt-outs.** Both `cli_long` and `cli_short` accept `false`, in
+   the flat keys and in the nested `cli(long = …)` and `cli(short = …)` forms.
+   The parsed value is three-state: absent means "derive", a literal means "use
+   this", and `false` means "disabled". `true` is rejected, because deriving is
+   expressed by omitting the key. A disabled spelling is neither validated nor
+   reserved: the duplicate and reserved-name checks (`help`, `version`, `-h`,
+   `-V`) describe flags the parser accepts, so a field with no long option
+   claims no long name and a field with no short option claims no letter. The
+   opt-outs exist for documentation-only consumers such as `cargo-orthohelp`,
+   whose real parser is usually handwritten. Disabling both spellings
+   normalizes the field onto the existing `skip_cli` path during parsing, so
+   there is one configuration-only shape rather than two: the parser carries no
+   argument, the documentation metadata reports `cli: None`, and the
+   environment and file metadata are retained. A `config_path` field cannot
+   take that path, because discovery reads the parsed `config_path` argument
+   unconditionally. The nested `cli(…)` namespace is a closed set of four keys —
+   `long`, `short`, `value_name`, and `hide_in_help` — and an unknown key is a
+   hard error, so a guessed opt-out spelling fails at compile time instead of
+   being discarded.
 3. **Generate `impl OrthoConfig for UserStruct`:**
    - This block contains the `load_from_iter` method used by the `load`
      convenience function.
@@ -948,10 +991,16 @@ Some projects require a base configuration that can be extended by other files.
 A configuration file may specify an `extends` key whose value is a relative or
 absolute path to another file. When present, the loader first loads the
 referenced file and then merges the current file over it. The path is resolved
-relative to the file containing the `extends` key. Missing files are reported
-with a not-found error that names both the resolved absolute path and the
-extending file. The loader detects cycles and reports a `CyclicExtends` error
-listing the chain of files.
+relative to the file containing the `extends` key. On Windows a drive-relative
+value such as `C:base.toml` is rejected with a `File` error naming the
+extending file: `Path::join` would return it unchanged, leaving Windows to
+resolve it against that drive's process working directory, so the parent could
+come from outside the selected file's tree. A configuration that relied on that
+form was already loading a process-relative file; write the parent as an
+absolute path, or relative to the extending file, to name the target
+explicitly. Missing files are reported with a not-found error that names both
+the resolved absolute path and the extending file. The loader detects cycles
+and reports a `CyclicExtends` error listing the chain of files.
 
 To avoid missing loops on case-insensitive filesystems, such as Windows and the
 default macOS configuration, the loader stores case-folded canonical paths
@@ -959,6 +1008,14 @@ while tracking visited files. On Windows only ASCII characters are folded to
 reflect the platform's case-insensitive comparison rules, whereas macOS uses a
 Unicode-aware fold. Referencing the same file with different casing now
 triggers the usual `CyclicExtends` diagnostic rather than re-entering the cycle.
+
+The chain is walked iteratively in both the merged-Figment and layered loaders,
+so a long acyclic chain consumes no process stack. A single chain may name at
+most `MAX_EXTENDS_DEPTH` files, counting the file that starts it; a deeper
+chain returns `OrthoError::ExtendsDepthExceeded`, which names the limit and the
+chain resolved so far, before the offending file is read. The cycle check runs
+first, so a loop that closes at the limit is still a `CyclicExtends` diagnosis
+rather than a depth violation.
 
 Precedence across all sources becomes:
 
@@ -1719,6 +1776,29 @@ generated documentation, generated agent context, and enforceable CLI policy.
   the contract, the wire additions, and the residual testing boundary;
   `verus/profile_redaction.rs` is the first registered production proof and
   establishes noninterference and projection integrity over the model.
+- **Derive CLI-layer presence per field from clap value sources (2026-11-21):**
+  The generated compose body now builds a sparse CLI layer containing only
+  fields whose `ArgMatches::value_source` reports an explicit origin. The
+  profile-enabled path previously kept whole-object equality as one arm of its
+  push condition, so a load that supplied no configuration argument still added
+  an empty CLI layer because the sanitized CLI object differed from the
+  defaults object. Presence therefore depended on clap's default-filling
+  behaviour rather than on user input. Per-field membership also makes the
+  `cli_default_as_absent` and boolean-default pruning lists redundant in the
+  loader: a parser default is simply absent from the sparse layer, while an
+  explicit value equal to the default remains. The declarative path accepts only
+  `CommandLine`; the profile path also accepts `EnvVariable`, preserving the
+  existing contract that an environment-filled argument keeps outranking the
+  profile layer. The sparse CLI layer and the defaults layer are both inputs to
+  the configuration deserializer, so both name a field by its deserialization
+  key; a serde rename, alias, or serialize-only rename therefore cannot split
+  one override across two keys. Because a layer may still spell a renamed field
+  under an accepted alias, the generated merge supersedes the accumulated
+  spellings before overlaying: the highest layer that supplies the field
+  determines the spelling the merged document carries, so an alias-valued file
+  overrides a generated default without colliding with it and its spelling is
+  preserved for route diagnostics. ADR-0030 records the rule and its
+  nested-object limitation.
 
 [^hello-world-feedback]: `docs/feedback-from-hello-world-example.md`.
 [^behavioural-testing]: `docs/behavioural-testing-in-rust-with-cucumber.md`.

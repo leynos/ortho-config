@@ -23,7 +23,10 @@ const DOCUMENTED_RELEASE: &str = env!("CARGO_PKG_VERSION");
 
 /// Documents whose manifests describe a fixed upgrade path rather than the
 /// current release, so the release sweep must not rewrite their versions.
-const MIGRATION_GUIDES: &[&str] = &["docs/v0-10-0-migration-guide.md"];
+const MIGRATION_GUIDES: &[&str] = &[
+    "docs/v0-10-0-migration-guide.md",
+    "docs/v0-12-0-migration-guide.md",
+];
 
 /// Every documented manifest that depends on `ortho_config` installs the release.
 ///
@@ -99,17 +102,59 @@ fn aliased_manifest_renames_the_ortho_config_package() -> Result<()> {
     Ok(())
 }
 
-/// The upgrade example differs only in the version it selects, so a reader
-/// can apply it without changing features by accident.
-#[test]
-fn migration_manifests_upgrade_only_the_version() -> Result<()> {
-    let before = parse_manifest(documented_example("migration-dependencies-before")?)?;
-    let after = parse_manifest(documented_example("migration-dependencies-after")?)?;
-    let before_dependency = ortho_config_dependency(&before)?;
-    let after_dependency = ortho_config_dependency(&after)?;
-    ensure!(dependency_version(before_dependency) == Some("0.9.0"));
-    ensure!(dependency_version(after_dependency) == Some("0.10.0"));
-    ensure!(before_dependency.get("features") == after_dependency.get("features"));
+/// Identifiers and release versions for one documented upgrade.
+struct MigrationManifestCase {
+    /// Fence for the original dependency declaration.
+    before: &'static str,
+    /// Fence for the upgraded dependency declaration.
+    after: &'static str,
+    /// Version selected by the original declaration.
+    previous_release: &'static str,
+    /// Version selected by the upgraded declaration.
+    target_release: &'static str,
+}
+
+/// The upgrade example preserves the original features while selecting the new version.
+#[rstest]
+#[case::v0_10(
+    MigrationManifestCase {
+        before: "migration-dependencies-before",
+        after: "migration-dependencies-after",
+        previous_release: "0.9.0",
+        target_release: "0.10.0",
+    }
+)]
+#[case::v0_12(
+    MigrationManifestCase {
+        before: "migration-v0-12-dependencies-before",
+        after: "migration-v0-12-dependencies-after",
+        previous_release: "0.11.0",
+        target_release: "0.12.0",
+    }
+)]
+fn migration_manifests_upgrade_only_the_version(#[case] case: MigrationManifestCase) -> Result<()> {
+    let MigrationManifestCase {
+        before,
+        after,
+        previous_release,
+        target_release,
+    } = case;
+    let previous = parse_manifest(documented_example(before)?)?;
+    let upgraded = parse_manifest(documented_example(after)?)?;
+    let previous_dependency = ortho_config_dependency(&previous)?;
+    let upgraded_dependency = ortho_config_dependency(&upgraded)?;
+    ensure!(
+        dependency_version(previous_dependency) == Some(previous_release),
+        "{before} should select {previous_release}"
+    );
+    ensure!(
+        dependency_version(upgraded_dependency) == Some(target_release),
+        "{after} should select {target_release}"
+    );
+    ensure!(
+        previous_dependency.get("features") == upgraded_dependency.get("features"),
+        "upgrading from {before} to {after} should preserve the feature set"
+    );
     Ok(())
 }
 
@@ -148,6 +193,26 @@ fn documented_binstall_command_matches_the_packaged_crate() -> Result<()> {
         .and_then(|metadata| metadata.get("binstall"))
         .context("cargo-orthohelp should declare [package.metadata.binstall]")?;
     ensure_binstall_metadata(binstall)
+}
+
+/// The source-install command enables the feature exercised by the CLI tests.
+#[test]
+fn documented_bridge_metrics_install_enables_metrics() -> Result<()> {
+    let command = documented_example("guide-orthohelp-bridge-cache-metrics")?;
+    ensure!(
+        command.language == "console"
+            && command.body == "cargo install --path cargo-orthohelp --features metrics\n",
+        "the documented install should select the local cargo-orthohelp with metrics"
+    );
+    let manifest = read_orthohelp_manifest()?;
+    ensure!(
+        manifest
+            .get("features")
+            .and_then(|features| features.get("metrics"))
+            .is_some(),
+        "the cargo-orthohelp manifest should expose its CLI metrics feature"
+    );
+    Ok(())
 }
 
 /// Read and parse the `cargo-orthohelp` manifest from the repository root.

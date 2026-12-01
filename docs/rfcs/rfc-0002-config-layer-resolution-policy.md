@@ -1052,6 +1052,22 @@ ______________________________________________________________________
   malformed file is reported through the partitioned diagnostics instead of
   blocking the layers that loaded.
 
+### 2026-11-29 — a chain depth bound added; the resolution invariants unchanged
+
+- **A single `extends` chain is bounded at `MAX_EXTENDS_DEPTH` files.**
+  [ortho-config#439][oc-439] bounds resolution because a long acyclic chain had
+  no file-count or byte budget. Chain resolution is now iterative, so the walk
+  consumes no process stack, and a chain longer than the limit returns the new
+  `OrthoError::ExtendsDepthExceeded { limit, chain }` before the extra file is
+  read.
+- **The resolution invariants are unchanged.** Layers remain ancestor-first
+  with one layer per file, and canonical-path de-duplication still covers the
+  whole composition, not just repeats across scopes. A repeat among the files
+  the walk has already admitted, including one detected at the depth limit, is
+  still reported as `CyclicExtends`. A loop whose closing edge would only be
+  reachable through more files than the limit permits is reported as the depth
+  error, because the extra file is rejected before its `extends` value is read.
+
 ### 2026-09-28 — the delivery plan annotated; a false attribute name corrected
 
 - **The delivery plan is annotated, not rewritten.** Steps 1 and 2 are
@@ -1081,3 +1097,5 @@ ______________________________________________________________________
 [oc-412]: https://github.com/leynos/ortho-config/issues/412
 
 [oc-318]: https://github.com/leynos/ortho-config/issues/318
+
+[oc-439]: https://github.com/leynos/ortho-config/issues/439

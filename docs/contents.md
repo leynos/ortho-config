@@ -128,7 +128,14 @@
   review the `is_absolute()` completeness rule, derived discovery's prefix
   anchoring and drive-relative rejection, subcommand discovery's refusal of
   both shapes, and the excluded caller-supplied surfaces.
-- [ADR-0030: Clap declarations drive the documented CLI surface](adrs/adr-0030-clap-declarations-drive-documented-cli-surface.md):
+- [ADR-0030: Derive CLI layer presence from clap value sources](adrs/adr-0030-derive-cli-layer-presence-from-value-sources.md):
+  review the sparse per-field layer, the retained command-line and environment
+  source policy, and the removal of whole-object default comparisons.
+- [ADR-0031: Cargo configuration trust boundary for the release helper](adrs/adr-0031-cargo-configuration-trust-boundary-for-the-release-helper.md):
+  review the accepted residual risk when the pinned Lading bump runs Cargo, the
+  complete list of configuration sources a maintainer must check, and the
+  upstream lading issue that owns any isolation.
+- [ADR-0032: Clap declarations drive the documented CLI surface](adrs/adr-0032-clap-declarations-drive-documented-cli-surface.md):
   review the per-field source rule, positional IR metadata, the subcommand
   environment and file namespaces, and the localization-path choice.
 - [Archived v0.8.0 roadmap](archive/v0-8-0-roadmap.md): review completed
@@ -180,9 +187,9 @@
   `renderer` field when building documentation IR or `AgentCommand` literals,
   optionally declare how a command renders, collect bridge-cache metrics from
   the CLI, and adopt the shared test subprocess helpers.
-- [v0.12.0 migration guide](v0-12-0-migration-guide.md): no required code
-  changes; optionally call `with_use_isolating(false)` to remove the Unicode
-  isolation marks `Fluent` writes around interpolated values.
+- [v0.12.0 migration guide](v0-12-0-migration-guide.md): review nested
+  environment keys, missing-value errors, subcommand bounds, and generated
+  documentation when upgrading from v0.11.0.
 
 ## Testing and documentation references
 

@@ -43,27 +43,50 @@ impl ConfigDiscovery {
     /// could only be read relative to the process, which is exactly what an
     /// injected source must not allow.
     pub(super) fn anchored(&self, path: PathBuf) -> Option<PathBuf> {
+        self.anchor(path).ok()
+    }
+
+    /// Resolve `path`, reporting why an incomplete path cannot be anchored.
+    ///
+    /// [`Self::anchored`] collapses the failure to `None` for callers that
+    /// only need a usable candidate. The selector needs the reason: "the
+    /// source has no working directory", "the source's directory has no
+    /// prefix", and "the value is drive-relative" call for different
+    /// diagnostics, and conflating them sends an operator to the wrong input.
+    pub(super) fn anchor(&self, path: PathBuf) -> Result<PathBuf, AnchorFailure> {
         if path.is_absolute() {
-            return Some(path);
+            return Ok(path);
         }
         if is_drive_relative(&path) {
-            return None;
+            return Err(AnchorFailure::DriveRelative);
         }
-        let joined = self
+        let directory = self
             .env_source
             .current_dir()
-            .ok()
-            .map(|directory| directory.join(&path))?;
+            .map_err(|_| AnchorFailure::NoDirectory)?;
+        let joined = directory.join(&path);
         // A drive-less rooted path takes the working directory's prefix, and
         // joining keeps that prefix only when the directory has one. If the
         // directory is itself drive-less (say `\workspace`), the result is
         // still drive-less and would resolve on the process's current drive,
         // so it is refused rather than silently escaping the injected source.
         if path.has_root() && !joined.is_absolute() {
-            return None;
+            return Err(AnchorFailure::DirectoryWithoutPrefix);
         }
-        Some(joined)
+        Ok(joined)
     }
+}
+
+/// Why an incomplete path could not be anchored to the source.
+#[derive(Clone, Copy)]
+pub(super) enum AnchorFailure {
+    /// The value is relative to a drive's own process directory.
+    DriveRelative,
+    /// The source could not report a working directory.
+    NoDirectory,
+    /// The source's directory has no drive or share prefix, so a rooted path
+    /// would still depend on the process's current drive.
+    DirectoryWithoutPrefix,
 }
 
 /// Report whether `path` names a location on a drive without saying where.
@@ -73,7 +96,7 @@ impl ConfigDiscovery {
 /// against the process's current directory *on that drive*, and `Path::join`
 /// replaces the base with it rather than anchoring it. Prefixes occur only on
 /// Windows, so the predicate is always false elsewhere.
-fn is_drive_relative(path: &Path) -> bool {
+pub(super) fn is_drive_relative(path: &Path) -> bool {
     !path.has_root() && matches!(path.components().next(), Some(Component::Prefix(_)))
 }
 

@@ -368,10 +368,11 @@ fn assert_injected_source_rejects_opaque_transform(transform: impl FnOnce(CsvEnv
         panic!("injected arbitrary key transforms must be rejected");
     };
 
-    assert!(
-        error
-            .to_string()
-            .contains("injected ScanEnvSource after map or filter_map"),
+    // Assert the whole message: a substring check would still pass if the
+    // caller-facing text gained a key, a value, or a spurious suffix.
+    assert_eq!(
+        error.to_string(),
+        "CsvEnv cannot use an injected ScanEnvSource after map or filter_map",
         "unexpected error: {error}"
     );
 }

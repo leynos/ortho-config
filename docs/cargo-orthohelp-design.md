@@ -714,7 +714,7 @@ Deterministic IDs when omitted:
   default), or the selector label for a docs-only `Args` payload. `about_id`
   and field help identifiers follow the struct's declared `localization_base`
   when no parent path is supplied, and the mounted parent path otherwise. See
-  [ADR-0030](adrs/adr-0030-clap-declarations-drive-documented-cli-surface.md).
+  [ADR-0032](adrs/adr-0032-clap-declarations-drive-documented-cli-surface.md).
 - Roff SYNOPSIS places ordinary positionals first, sorted by clap index. An
   operand that consumes the rest of the command line (`trailing_var_arg`) or is
   reachable only after `--` (`last`) follows the named flags, and a `last`

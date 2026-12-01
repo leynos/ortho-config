@@ -5,13 +5,15 @@ application. OrthoConfig describes settings as a Rust struct, then loads that
 struct from defaults, a configuration file, environment variables, and
 command-line arguments.
 
-This guide is for application authors using OrthoConfig v0.11.0. It starts with
-a small working CLI and grows it one practical task at a time. Each section
-builds on the ones before it, so reading in order works well, but every section
-also stands on its own. Stop as soon as the application has what it needs.
+This guide is for application authors using OrthoConfig v0.12.0. Start with
+[installation](#install-orthoconfig) and the
+[first layered CLI](#build-the-first-layered-cli) to see one setting travel
+from Rust to a file, an environment variable, and a flag. If the application
+already uses OrthoConfig, start with the
+[v0.12.0 migration guide](v0-12-0-migration-guide.md).
 
-Every example in this guide is compiled, run, or parsed by the project's test
-suite, so the code shown here is known to work with the release it describes.
+The test suite reads the examples from this guide so that changes to the
+published code, data and command output are checked against the implementation.
 
 ## Find the right section
 
@@ -24,6 +26,7 @@ straight to a task.
 | Start   | Read settings from files and environment variables     | [See the configuration surface](#see-the-configuration-surface)                                                                                                   |
 | Start   | Turn a configured boolean off for one run              | [Switch a boolean off](#switch-a-boolean-off-from-the-command-line)                                                                                               |
 | Shape   | Combine lists and maps across sources                  | [Merge lists and maps](#merge-lists-and-maps)                                                                                                                     |
+| Shape   | Document a handwritten parser's flags                  | [Handwritten-parser flags](#document-a-handwritten-parser-without-inventing-flags)                                                                                |
 | Shape   | Choose the flag and filenames used for discovery       | [Make discovery match the application](#make-discovery-match-the-application)                                                                                     |
 | Shape   | Offer `--profile staging` style overlays               | [Switch between named profiles](#switch-between-named-profiles)                                                                                                   |
 | Shape   | Layer system, user, and project files                  | [Control file layers](#control-which-configuration-files-become-layers)                                                                                           |
@@ -42,15 +45,16 @@ _Table 1: Tasks covered by this guide and where to find them._
 
 ## Install OrthoConfig
 
-OrthoConfig needs Serde to turn merged values into the application's
-configuration type. Add `clap` when the application defines its own command or
-subcommand parser:
+Start in a Cargo binary project. To create one, run `cargo new acme` and open
+the new directory. Add these entries to its `Cargo.toml`. Serde turns merged
+values into the configuration type, and the later subcommand examples use Clap
+to define their own parser:
 
 <!-- tested-example: guide-install -->
 ```toml
 [dependencies]
 clap = { version = "4.5", features = ["derive"] }
-ortho_config = "0.11.0"
+ortho_config = "0.12.0"
 serde = { version = "1.0", features = ["derive"] }
 ```
 
@@ -68,10 +72,10 @@ how to install and verify them.
 
 ## Build the first layered CLI
 
-Start with one struct. The `prefix` is used for environment variables and for
-the default file-discovery names. A trailing underscore is conventional and
-keeps names such as `ACME_PORT` easy to read; OrthoConfig adds one when it is
-missing.
+Replace `src/main.rs` with the following program. Its `prefix` determines the
+environment variable names and the default filenames for discovery. A trailing
+underscore is conventional and keeps names such as `ACME_PORT` easy to read;
+OrthoConfig adds one when it is missing.
 
 <!-- tested-example: guide-first-cli -->
 ```rust
@@ -101,7 +105,10 @@ fn main() -> OrthoResult<()> {
 }
 ```
 
-That one definition provides three spellings for each field:
+Run `cargo run -- --port 3000` to override the default port for one run. The
+program prints `host=127.0.0.1 port=3000 log_level=info` in a fresh project
+without other configuration. The same fields are available through three
+sources:
 
 | Rust field  | Command line     | Environment      | TOML        |
 | ----------- | ---------------- | ---------------- | ----------- |
@@ -123,6 +130,24 @@ can adapt them for a deployment, and a one-off CLI option can override both.
 [Named profiles](#switch-between-named-profiles) add one optional tier between
 files and environment variables; nothing else changes this order.
 
+A field that declares `#[serde(rename = ...)]` together with
+`#[serde(alias = ...)]` is read under either spelling. Supply the same
+top-level field under one spelling in one layer and the other spelling in a
+higher layer and the higher layer still wins: the merge removes the other
+accepted spellings accumulated from lower layers, so an aliased file value
+overrides a generated default rather than failing as a duplicate field, and
+diagnostics keep quoting the spelling you used. Supplying two different
+accepted spellings within one layer remains an error, and this override applies
+to the root configuration's own non-flattened fields. Values inside a nested
+table or supplied through a flattened child must use one spelling across
+layers: those keys keep the child's own key model, so two spellings can still
+reach deserialization and be rejected as a duplicate field.
+
+Append vectors and replacement maps are the exception to that error: a layer
+that supplies several accepted spellings for one collection keeps the canonical
+spelling's value, or the first declared alias when the canonical key is absent,
+and the other spellings are discarded.
+
 ## See the configuration surface
 
 Different sources suit different moments. Start with durable team settings in
@@ -135,19 +160,22 @@ port = 9000
 log_level = "debug"
 ```
 
-At deployment time, an environment variable can change the host without
-rewriting the file. For a one-off run, a CLI option can change the port again:
+At deployment time, `ACME_PORT` can change the port without rewriting the file.
+For a one-off run, use `--port` to override that environment value:
 
 <!-- tested-example: guide-file-run -->
 ```console
-$ ACME_HOST=api.internal cargo run -- --port 3000
-host=api.internal port=3000 log_level=debug
+$ ACME_PORT=7000 cargo run
+host=0.0.0.0 port=7000 log_level=debug
+$ ACME_PORT=7000 cargo run -- --port 3000
+host=0.0.0.0 port=3000 log_level=debug
 ```
 
-The result shows all three surfaces working together: `log_level` comes from
-TOML, `ACME_HOST` supplies `host`, and `--port` wins for `port`. The command
-uses POSIX shell syntax; in PowerShell, set `$env:ACME_HOST = "api.internal"`
-before running the same Cargo command.
+Both runs read `host` and `log_level` from the file. The first takes port
+`7000` from the environment instead of `9000` from the file. The second takes
+port `3000` from the flag. For these commands in PowerShell, set
+`$env:ACME_PORT = "7000"` and run the two Cargo commands without the leading
+assignment.
 
 ### Where files are found
 
@@ -177,6 +205,25 @@ Relative paths are resolved from the file that declares them, and parent layers
 are merged before the child, so the child overrides only what it restates.
 OrthoConfig reports a missing parent with its absolute path and the referencing
 file, so the failure is actionable.
+
+On Windows, a drive-relative value such as `extends = "C:base.toml"` is
+rejected with an error naming the declaring file. Windows would resolve that
+form against the drive's own process working directory, not the declaring
+file's directory, so the parent could come from outside the tree you selected.
+If your configuration used this form, name the parent as an absolute path, or
+relative to the declaring file, to make the target explicit.
+
+Chains are resolved iteratively and bounded: a single chain may name at most
+`ortho_config::MAX_EXTENDS_DEPTH` files, counting the file you load. A longer
+chain fails with `OrthoError::ExtendsDepthExceeded`, which names the limit and
+the chain resolved so far, before the file that would exceed it is read. The
+bound counts files, not bytes, so each admitted file may still be large.
+
+A chain that loops back to a file it already contains is reported as
+`OrthoError::CyclicExtends` with the offending path sequence, including when
+the repeat is detected at the depth limit. A loop whose closing edge would only
+be reachable beyond the limit is reported as the depth violation instead,
+because the extra file is rejected before its `extends` value is read.
 
 ## Merge lists and maps
 
@@ -254,6 +301,67 @@ source should swap the whole collection rather than add to it. Choose the
 policy deliberately when operators may combine file, environment, and CLI
 values; an unsupported pairing, such as `keyed` on a `Vec`, is a compile-time
 error.
+
+## Document a handwritten parser without inventing flags
+
+The generated parser accepts every flag the derive derives, so for
+`#[derive(OrthoConfig)]` alone a derived spelling is always a real one. The
+documentation-only consumers of the same metadata are a different story: a
+downstream binary usually parses its command line by hand, and the generated
+metadata is then the only description of that parser. When the two disagree,
+the man page advertises flags the binary rejects.
+
+Disable an unwanted spelling by assigning `false`. Both the flat keys and the
+nested `cli(...)` group accept it.
+
+<!-- tested-example: guide-cli-spelling-opt-out -->
+```rust
+use ortho_config::{OrthoConfig, OrthoResult};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Deserialize, Serialize, OrthoConfig)]
+#[ortho_config(prefix = "BUILD_")]
+struct Config {
+    /// Default build targets used when none are specified on the command line.
+    #[ortho_config(cli_long = "default-target", cli_short = false)]
+    default_targets: Option<String>,
+}
+
+fn main() -> OrthoResult<()> {
+    let config = Config::load()?;
+    println!("target={:?}", config.default_targets);
+    Ok(())
+}
+```
+
+The generated parser accepts `--default-target`, and rejects both the
+`--default-targets` it would otherwise derive from the field name and the `-d`
+it would take from that name's first letter. The documentation metadata reports
+`long: Some("default-target")` with `short: None`, so a renderer prints only
+the flag that exists. `cli_long = false` does the same for the long spelling,
+leaving the derived short.
+
+These three states are distinct:
+
+- the key is absent, and the spelling is derived;
+- the key names a literal, and that spelling is used;
+- the key is `false`, and the spelling is disabled.
+
+Omitting the key is how you ask for a derived spelling. `true` is rejected with
+a diagnostic that says so, because one spelling cannot mean "derive it" as well
+as "reject it".
+
+Disabling both spellings makes the field configuration-only, exactly like
+`skip_cli`: the parser carries no argument for it, and files and environment
+variables still supply it. Either spelling is enough to keep the field on the
+command line. The one exception is a root `config_path` field, which must keep
+at least one spelling: discovery reads the parsed argument unconditionally, so
+disabling both is a compile error rather than configuration-only behaviour.
+
+The nested `cli(...)` group accepts a closed set of keys: `long`, `short`,
+`value_name`, and `hide_in_help`. An unknown key such as `cli(no_short)` is a
+compile error naming the accepted set, so a guess at an opt-out spelling cannot
+be accepted and silently ignored.
 
 ## Switch a boolean off from the command line
 
@@ -372,8 +480,27 @@ describes the same contract.
 Applications that drive discovery by hand use `ConfigDiscovery` directly.
 `ConfigDiscovery::load_first` distinguishes three outcomes. `Ok(Some(...))`
 contains the first successfully parsed candidate. `Ok(None)` means discovery
-had no candidates to try. `Err(...)` means candidates existed but none loaded
-successfully; surface or map that error rather than treating it as absence:
+had no candidates to try, or every candidate was optional and absent.
+`Err(...)` means a required candidate failed, or no candidate loaded while an
+optional candidate recorded an error; surface or map that error rather than
+treating it as absence.
+
+A required candidate is stricter than an ordinary one. A path added with
+`ConfigDiscoveryBuilder::add_required_path`, or a non-empty path selected by the
+`env_var(...)` selector, must load. Its missing, unreadable, malformed,
+disabled-format, or `extends` error is returned even when a later optional
+candidate loaded successfully. A relative selector the environment source
+cannot anchor is also a required failure: discovery never falls back to the
+process's working directory. A path is read as spelled, so a file whose name is
+not valid Unicode is opened natively rather than through a lossy
+replacement-character alias.
+
+An **empty path** passed to `add_required_path` names no file and is itself a
+required failure, rather than a candidate that is quietly skipped: otherwise a
+fallback would load and the caller would never learn that the path they made
+mandatory was unusable. This is deliberately different from an unset or empty
+_selector_ value, which selects nothing and does not fail closed. Automatic
+discovery candidates remain optional.
 
 <!-- tested-example: guide-load-first-outcomes -->
 ```rust
@@ -656,7 +783,7 @@ already work in that format:
 <!-- tested-example: guide-yaml-install -->
 ```toml
 [dependencies]
-ortho_config = { version = "0.11.0", features = ["yaml"] }
+ortho_config = { version = "0.12.0", features = ["yaml"] }
 ```
 
 YAML uses YAML 1.2 semantics: legacy words such as `yes` and `on` remain
@@ -851,7 +978,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-ortho_config = "0.11.0"
+ortho_config = "0.12.0"
 clap = { version = "4.5", features = ["derive"] }
 serde = { version = "1.0", features = ["derive"] }
 tracing = "0.1"
@@ -1119,6 +1246,15 @@ without inventing an error for an empty collection. The result extension traits
 `OrthoResultExt`, `OrthoMergeExt`, and `ResultIntoFigment` keep conversions
 explicit at integration boundaries.
 
+An `extends` chain has three failure shapes, each with its own variant:
+`OrthoError::File` for a missing or unreadable file, which names the resolved
+path and the referencing file; `OrthoError::CyclicExtends` for a loop, which
+lists the chain and the repeated path; and `OrthoError::ExtendsDepthExceeded`
+for a chain longer than `ortho_config::MAX_EXTENDS_DEPTH`, which names the
+limit and the chain resolved so far. The depth error is a resource bound:
+resolution stops before the loader can tell whether the chain would also have
+closed into a loop, so shorten the chain before looking for a repeated file.
+
 ### Recover from missing required values
 
 A field is required when it is not an `Option`, has no explicit or inferred
@@ -1214,20 +1350,30 @@ wants to present the report itself:
 <!-- tested-example: guide-missing-values -->
 ```rust
 use ortho_config::{OrthoConfig, OrthoError};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize, OrthoConfig)]
 #[ortho_config(prefix = "ACME_")]
 struct Config {
     reference: String,
+    #[ortho_config(nested, skip_cli)]
+    database: Database,
+}
+
+#[derive(Debug, Deserialize, Serialize, ortho_config::RequiredConfigSchema)]
+struct Database {
+    host: String,
 }
 
 fn main() {
     match Config::load_from_iter(["acme"]) {
-        Ok(config) => println!("reference={}", config.reference),
+        Ok(config) => println!(
+            "reference={} host={}",
+            config.reference, config.database.host
+        ),
         Err(error) => match error.as_ref() {
             OrthoError::MissingRequiredValues(report) => {
-                eprintln!("{report}");
+                eprint!("{report}");
                 std::process::exit(2);
             }
             other => eprintln!("configuration error: {other}"),
@@ -1298,8 +1444,8 @@ loader, and no discovery policy, so a child never needs `OrthoConfig` merely to
 expose a schema. Do not combine it with `#[derive(OrthoConfig)]` on the same
 type, because the configuration root's derive already emits the implementation
 and adding both produces a duplicate-implementation error. See
-[nested requirement schemas](v0-11-0-migration-guide.md#14-adopt-nested-requirement-schemas-or-widen-your-own-helpers)
-for the migration steps that adopt either half. See the
+[subcommand loader migration](v0-12-0-migration-guide.md#update-subcommand-bounds)
+for the corresponding trait bounds. See the
 [requirement-schema contract](developers-guide.md#the-manual-requirement-schema-contract)
 when implementing the trait by hand.
 
@@ -1714,11 +1860,12 @@ relative, and neither consults the process:
   so a drive-less rooted path is refused rather than left to the process's
   drive. (`C:workspace` has a prefix even though it is incomplete, so it does
   supply the drive.)
-- A drive-relative path such as `C:config.toml` is ignored, because Windows
-  would resolve it against that drive's current directory, which is process
-  state the injected directory cannot name. A config-path selector naming one
-  is reported as dropped, and the home directory is left unnamed rather than
-  falling back to `USERPROFILE`.
+- A drive-relative path such as `C:config.toml` cannot be anchored, because
+  Windows would resolve it against that drive's current directory, which is
+  process state the injected directory cannot name. A **configuration-path
+  selector** naming one is a required failure: discovery records a required
+  error, and only the selector-state telemetry calls it `dropped`. A `HOME`
+  naming one is left unnamed rather than falling back to `USERPROFILE`.
 
 Subcommand path discovery has no working directory to anchor against, so it
 treats both shapes as unusable and moves on to the next location in its home
@@ -2183,7 +2330,7 @@ recorder:
 <!-- tested-example: guide-metrics-install -->
 ```toml
 [dependencies]
-ortho_config = { version = "0.11.0", features = ["metrics"] }
+ortho_config = { version = "0.12.0", features = ["metrics"] }
 ```
 
 The feature emits bounded counters for discovery, merging, and subcommand path
@@ -2204,7 +2351,7 @@ that alias, which is useful in workspaces that reserve the canonical crate name:
 <!-- tested-example: guide-alias-install -->
 ```toml
 [dependencies]
-config_layer = { package = "ortho_config", version = "0.11.0" }
+config_layer = { package = "ortho_config", version = "0.12.0" }
 serde = { version = "1.0", features = ["derive"] }
 ```
 
@@ -2346,8 +2493,8 @@ compact JSON document to standard output, so a pipeline can consume it directly.
 ## Collect bridge-cache metrics
 
 The optional `metrics` feature enables a counter for `cargo-orthohelp` bridge
-cache outcomes. It is new in v0.11.0, and the published v0.10.0 package does
-not carry it. Install it from a source checkout:
+cache outcomes. From the repository root, build and install the tool with the
+feature enabled:
 
 <!-- tested-example: guide-orthohelp-bridge-cache-metrics -->
 ```console
@@ -3278,13 +3425,11 @@ how JSON mode frames its streams is roadmap 7.2.4.
 Each release with compatibility notes has a migration guide that separates
 required changes from improvements that can be adopted later:
 
-- [v0.12.0 migration guide](v0-12-0-migration-guide.md) — from v0.11.0. No
-  code changes are required; the guide covers the opt-in
-  `with_use_isolating(false)` option for removing Unicode isolation marks from
-  localized output.
-- [v0.11.0 migration guide](v0-11-0-migration-guide.md) — from v0.10.0. Only
-  Rust code that builds documentation IR or `AgentCommand` literals needs a
-  change; JSON, Fluent catalogues, and derived configuration do not.
+- [v0.12.0 migration guide](v0-12-0-migration-guide.md) — from v0.11.0.
+  Review nested environment keys, required-value diagnostics, metadata
+  construction, and generated documentation.
+- [v0.11.0 migration guide](v0-11-0-migration-guide.md) — from v0.10.0.
+  Review renderer metadata, test helpers, and environment injection.
 - [v0.10.0 migration guide](v0-10-0-migration-guide.md) — from v0.9.0. Most
   applications need no code changes; review explicit command-line values that
   restate defaults, Fluent catalogue identifiers, and struct literals of

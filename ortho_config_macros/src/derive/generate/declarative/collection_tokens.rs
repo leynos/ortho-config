@@ -22,25 +22,42 @@ pub(super) struct CollectionTokens {
 
 /// Builds corresponding merge, destructuring, and insertion fragments from one
 /// ordered collection field iterator.
+/// Resolve a collection field's accepted spellings, canonical key first.
+type SpellingsOf<'a> = Box<dyn Fn(&syn::Ident) -> Vec<String> + 'a>;
+
+/// How one collection kind names its accumulator field and reads config keys.
+struct FieldNaming<'a> {
+    /// Prefix of the generated accumulator field.
+    prefix: &'a str,
+    /// The accepted spellings each field may arrive under, canonical first.
+    keys_of: SpellingsOf<'a>,
+}
+
+/// Build the merge, destructuring, and insertion fragments for one kind.
 fn build_collection_tokens<'a, I, F, G>(
     fields: I,
-    prefix: &str,
+    naming: FieldNaming<'_>,
     merge_fn: F,
     insert_fn: G,
 ) -> CollectionTokens
 where
     I: IntoIterator<Item = (&'a syn::Ident, &'a syn::Type)>,
-    F: Fn(&syn::Ident, &proc_macro2::Ident, &str) -> TokenStream,
+    F: Fn(&syn::Ident, &proc_macro2::Ident, &[String]) -> TokenStream,
     G: Fn(&syn::Ident, &proc_macro2::Ident, &str) -> TokenStream,
 {
+    let FieldNaming { prefix, keys_of } = naming;
     let mut merge_logic = Vec::new();
     let mut destructured = Vec::new();
     let mut inserts = Vec::new();
 
     for (field_ident, _ty) in fields {
         let state_field_ident = format_ident!("{}{}", prefix, field_ident);
-        let field_name = field_ident.to_string();
-        merge_logic.push(merge_fn(field_ident, &state_field_ident, &field_name));
+        let keys = keys_of(field_ident);
+        let field_name = keys
+            .first()
+            .cloned()
+            .unwrap_or_else(|| field_ident.to_string());
+        merge_logic.push(merge_fn(field_ident, &state_field_ident, &keys));
         destructured.push(quote! { #state_field_ident });
         inserts.push(insert_fn(field_ident, &state_field_ident, &field_name));
     }
@@ -62,10 +79,14 @@ pub(super) fn append_collection_tokens(
 ) -> CollectionTokens {
     build_collection_tokens(
         unique_append_fields(&strategies.append),
-        "append_",
-        |_, state_field_ident, field_name| {
+        FieldNaming {
+            prefix: "append_",
+            keys_of: Box::new(|field_ident| strategies.spellings_for(field_ident)),
+        },
+        |_, state_field_ident, keys| {
+            let accepted = keys.to_vec();
             quote! {
-                if let Some(value) = map.remove(#field_name) {
+                if let Some(value) = #krate::declarative::take_spelling(&mut map, &[#( #accepted ),*]) {
                     if value.is_null() {
                         self.#state_field_ident = Some(Vec::new());
                     } else {
@@ -98,13 +119,20 @@ pub(super) fn append_collection_tokens(
 
 /// Emits whole-map replacement fragments so the highest-precedence supplied
 /// map is the value written to the final overlay.
-pub(super) fn map_collection_tokens(strategies: &CollectionStrategies) -> CollectionTokens {
+pub(super) fn map_collection_tokens(
+    strategies: &CollectionStrategies,
+    krate: &TokenStream,
+) -> CollectionTokens {
     build_collection_tokens(
         strategies.map_replace.iter().map(|(ident, ty)| (ident, ty)),
-        "replace_",
-        |_, state_field_ident, field_name| {
+        FieldNaming {
+            prefix: "replace_",
+            keys_of: Box::new(|field_ident| strategies.spellings_for(field_ident)),
+        },
+        |_, state_field_ident, keys| {
+            let accepted = keys.to_vec();
             quote! {
-                if let Some(value) = map.remove(#field_name) {
+                if let Some(value) = #krate::declarative::take_spelling(&mut map, &[#( #accepted ),*]) {
                     self.#state_field_ident = Some(value);
                 }
             }

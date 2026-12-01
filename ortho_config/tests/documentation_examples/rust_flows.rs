@@ -31,6 +31,26 @@ pub(super) fn assert_tracing_flow(workspace: &mut ExampleWorkspace) -> Result<()
     Ok(())
 }
 
+/// The published diagnostic comes from the example's missing-value branch.
+pub(super) fn assert_missing_values_flow(workspace: &mut ExampleWorkspace) -> Result<()> {
+    let output = workspace.run(
+        ExampleId("guide-missing-values"),
+        std::iter::empty::<&str>(),
+    )?;
+    let stderr =
+        String::from_utf8(output.stderr).context("missing-value report should be UTF-8")?;
+    let expected = documented_example("guide-missing-values-output")?;
+    ensure!(
+        output.status.code() == Some(2) && output.stdout.is_empty(),
+        "missing values should exit with status 2 and empty stdout: {stderr}"
+    );
+    ensure!(
+        stderr == expected.body,
+        "published missing-value diagnostic differed: {stderr:?}"
+    );
+    Ok(())
+}
+
 pub(super) fn assert_console_flows(workspace: &mut ExampleWorkspace) -> Result<()> {
     let readme_console = documented_example("readme-run")?;
     ensure!(
@@ -47,29 +67,37 @@ pub(super) fn assert_console_flows(workspace: &mut ExampleWorkspace) -> Result<(
             contents: &config_file.body,
         },
     )?;
-    let output = workspace.run_with_environment(
-        ExampleId("guide-first-cli"),
-        ["--port", "3000"],
-        [EnvironmentVariable {
-            name: "ACME_HOST",
-            value: "api.internal",
-        }],
-    )?;
-    ensure!(
-        output.status.success(),
-        "file-backed guide command should succeed"
-    );
-    let stdout = String::from_utf8(output.stdout).context("guide output should be UTF-8")?;
-    ensure!(
-        stdout == "host=api.internal port=3000 log_level=debug\n",
-        "file-backed guide output differed: {stdout:?}"
-    );
+    for (args, env_port, port) in [
+        ([].as_slice(), None, 9000),
+        ([].as_slice(), Some("7000"), 7000),
+        (["--port", "3000"].as_slice(), Some("7000"), 3000),
+    ] {
+        let output = workspace.run_with_environment(
+            ExampleId("guide-first-cli"),
+            args,
+            env_port.map(|value| EnvironmentVariable {
+                name: "ACME_PORT",
+                value,
+            }),
+        )?;
+        ensure!(
+            output.status.success(),
+            "file-backed guide command with {args:?} should succeed"
+        );
+        let stdout = String::from_utf8(output.stdout).context("guide output should be UTF-8")?;
+        ensure!(
+            stdout == format!("host=0.0.0.0 port={port} log_level=debug\n"),
+            "expected port {port} with {args:?}, got {stdout:?}"
+        );
+    }
     let guide_console = documented_example("guide-file-run")?;
     ensure!(
         guide_console.body
             == concat!(
-                "$ ACME_HOST=api.internal cargo run -- --port 3000\n",
-                "host=api.internal port=3000 log_level=debug\n",
+                "$ ACME_PORT=7000 cargo run\n",
+                "host=0.0.0.0 port=7000 log_level=debug\n",
+                "$ ACME_PORT=7000 cargo run -- --port 3000\n",
+                "host=0.0.0.0 port=3000 log_level=debug\n",
             ),
         "user's-guide command contract drifted"
     );

@@ -4,7 +4,7 @@ use super::super::*;
 use super::ortho_attrs::{assert_crate_path, assert_post_merge_hook, assert_profiles};
 use anyhow::{Result, anyhow, ensure};
 use rstest::rstest;
-use syn::{DeriveInput, parse_quote};
+use syn::{Attribute, DeriveInput, parse_quote};
 
 #[rstest]
 #[case::unknown_key(
@@ -61,9 +61,10 @@ fn test_unknown_keys_handling(
     );
     let parsed = field_attrs
         .first()
-        .and_then(|attrs| attrs.cli_long.as_deref());
+        .map(|attrs| attrs.cli_long.clone())
+        .and_then(Spelling::explicit);
     ensure!(
-        parsed == cli_long,
+        parsed.as_deref() == cli_long,
         "cli_long mismatch: {parsed:?} != {cli_long:?}"
     );
     Ok(())

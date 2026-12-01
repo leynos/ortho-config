@@ -40,6 +40,11 @@ mod load_source;
 #[path = "support/policy_telemetry.rs"]
 mod policy_telemetry;
 
+/// The explicit-selector and required-candidate cases, split out for the same
+/// reason.
+#[path = "support/explicit_telemetry.rs"]
+mod explicit_telemetry;
+
 /// An injected source is named as such, not as the process environment,
 /// so a test host cannot be mistaken for production in an event stream.
 #[test]

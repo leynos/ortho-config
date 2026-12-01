@@ -3,14 +3,18 @@
 use super::canonicalise;
 use super::path::normalize_cycle_key;
 use anyhow::{Context, Result};
+// The `anyhow!` macro is only used by the Unix-only symlink regression.
+#[cfg(unix)]
+use anyhow::anyhow;
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 use rstest::fixture;
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tempfile::TempDir;
 
+mod extends_boundary_tests;
+mod extends_chain_builder;
 pub(super) mod extends_tests;
 pub(super) mod normalise_tests;
 pub(super) mod path_tests;
@@ -74,26 +78,19 @@ pub(super) fn test_root() -> Result<TestRoot> {
     })
 }
 
-/// Run `f` against a fresh isolation root and empty cycle-detection state.
+/// Run `f` against a fresh isolation root.
 ///
 /// The callback receives, in order, the root's [`Dir`], the canonical root,
-/// the current `config.toml` path, and the mutable visited and stack graph
-/// state that the extends loader threads through its cycle detection.
-pub(super) fn with_fresh_graph<F>(f: F) -> Result<()>
+/// and the `config.toml` path inside it. The loader now creates its own
+/// cycle-detection state per call, so the fixture no longer hands any in: a
+/// test cannot accidentally share traversal state between loads.
+pub(super) fn with_fresh_root<F>(f: F) -> Result<()>
 where
-    F: FnOnce(&Dir, &Path, &Path, &mut HashSet<PathBuf>, &mut Vec<PathBuf>) -> Result<()>,
+    F: FnOnce(&Dir, &Path, &Path) -> Result<()>,
 {
     let test_root = test_root()?;
     let current = test_root.root.join("config.toml");
-    let mut visited = HashSet::new();
-    let mut stack = Vec::new();
-    f(
-        &test_root.dir,
-        &test_root.root,
-        &current,
-        &mut visited,
-        &mut stack,
-    )
+    f(&test_root.dir, &test_root.root, &current)
 }
 
 /// Bridge the crate's typed error into the suite's `anyhow::Result`.
@@ -207,5 +204,68 @@ fn to_anyhow_preserves_error_chain() -> Result<()> {
         chain.iter().any(|message| message == "inner error"),
         "expected inner error in chain, got {chain:?}"
     );
+    Ok(())
+}
+
+/// A selected symlink pointing outside its own directory is still followed.
+///
+/// The loader canonicalises before opening the target's parent through a
+/// capability handle. Checking the link itself inside the link's directory
+/// would reject these targets even though they are readable regular files:
+/// one link is absolute, the other climbs out with `..`.
+#[cfg(unix)]
+#[test]
+fn selected_symlinks_outside_their_directory_are_followed() -> Result<()> {
+    let root = TempDir::new().context("create the fixture root")?;
+    let target_dir = root.path().join("target");
+    let link_dir = root.path().join("links");
+    std::fs::create_dir_all(&target_dir).context("create the target directory")?;
+    std::fs::create_dir_all(&link_dir).context("create the link directory")?;
+    let target = target_dir.join("target.toml");
+    std::fs::write(&target, "value = 1\n").context("write the target configuration")?;
+
+    let absolute = link_dir.join("absolute.toml");
+    std::os::unix::fs::symlink(&target, &absolute).context("create the absolute symlink")?;
+    let relative = link_dir.join("relative.toml");
+    std::os::unix::fs::symlink("../target/target.toml", &relative)
+        .context("create the parent-relative symlink")?;
+
+    for link in [&absolute, &relative] {
+        let figment = to_anyhow(crate::load_config_file(link))?
+            .ok_or_else(|| anyhow!("expected {} to load", link.display()))?;
+        let value: serde_json::Value = figment
+            .extract()
+            .with_context(|| format!("extract the value from {}", link.display()))?;
+        anyhow::ensure!(
+            value.get("value") == Some(&serde_json::json!(1)),
+            "expected the target's value through {}, got {value}",
+            link.display()
+        );
+
+        // Composition takes the same existence check, then reads the chain.
+        let outcome = crate::ConfigDiscovery::builder("demo")
+            .clear_project_roots()
+            .add_required_path(link)
+            .env_source(Arc::new(crate::MapEnv::new()))
+            .build()
+            .compose_layers();
+        anyhow::ensure!(
+            outcome.required_errors.is_empty() && outcome.value.len() == 1,
+            "composition should follow {} to one layer, got {} layer(s): {:?}",
+            link.display(),
+            outcome.value.len(),
+            outcome.required_errors
+        );
+        let layer = outcome
+            .value
+            .first()
+            .ok_or_else(|| anyhow!("expected a composed layer for {}", link.display()))?;
+        anyhow::ensure!(
+            layer.value().get("value") == Some(&serde_json::json!(1)),
+            "expected the target's value through composition of {}, got {}",
+            link.display(),
+            layer.value()
+        );
+    }
     Ok(())
 }
