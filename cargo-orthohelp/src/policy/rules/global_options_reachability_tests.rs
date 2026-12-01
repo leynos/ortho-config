@@ -11,7 +11,9 @@ use ortho_config::AgentContext;
 use ortho_config::agent_context::PolicyException;
 
 use super::global_options::check_global_options;
-use super::global_options_generators::{any_context, any_context_and_exception};
+use super::global_options_generators::{
+    any_context, any_context_and_exception, command_of, spelling_of,
+};
 use crate::policy::PolicyMode;
 
 /// A fixed-seed sample reaches every verdict, place, and suppression reason.
@@ -28,13 +30,13 @@ fn a_fixed_seed_sample_reaches_every_combination() {
 
     let mut runner = TestRunner::new_with_rng(
         Config {
-            cases: 1024,
+            cases: 4096,
             ..Config::default()
         },
         TestRng::from_seed(RngAlgorithm::ChaCha, &[7_u8; 32]),
     );
     let mut reached = ReachedCombinations::default();
-    for _ in 0..1024 {
+    for _ in 0..4096 {
         let context = any_context()
             .new_tree(&mut runner)
             .expect("the context strategy always produces a value")
@@ -71,9 +73,36 @@ struct ReachedCombinations {
     wrong_kind: usize,
     /// An exception naming a decoy suppressed nothing.
     decoy_name: usize,
+    /// Every reported combination of finding code, place, and outcome.
+    combinations: std::collections::BTreeSet<String>,
 }
 
 impl ReachedCombinations {
+    /// Records one verdict, place, and suppression-outcome combination.
+    ///
+    /// The plan asks for each reachable combination, not for separate totals,
+    /// so a covered near miss on a nested command is a different observation
+    /// from a covered boolean policy on the root.
+    fn record_combination(
+        &mut self,
+        context: &AgentContext,
+        exception: &PolicyException,
+        outcome: &str,
+    ) {
+        let report = check_global_options(context, PolicyMode::Deny);
+        for finding in &report.results {
+            let place = if is_nested(context, &finding.message) {
+                "nested"
+            } else {
+                "root"
+            };
+            if exception.name.trim_start_matches('-') == spelling_of(&finding.message) {
+                self.combinations
+                    .insert(format!("{} {place} {outcome}", finding.code));
+            }
+        }
+    }
+
     /// Records one generated context's verdict and place combinations.
     fn record_verdicts(&mut self, context: &AgentContext) {
         let report = check_global_options(context, PolicyMode::Deny);
@@ -117,10 +146,16 @@ impl ReachedCombinations {
             matches_a_finding,
             scoped_to_a_finding,
         ) {
-            ("flag", true, true) if suppressed > 0 => self.own_scope += 1,
+            ("flag", true, true) if suppressed > 0 => {
+                self.own_scope += 1;
+                self.record_combination(context, exception, "suppressed");
+            }
             ("flag", true, true) => self.covered += 1,
-            ("flag", true, false) if suppressed == 0 => self.other_scope += 1,
-            ("verb", _, _) if suppressed == 0 => self.wrong_kind += 1,
+            ("flag", true, false) if suppressed == 0 => {
+                self.other_scope += 1;
+                self.record_combination(context, exception, "other-scope");
+            }
+            ("verb", true, _) if suppressed == 0 => self.wrong_kind += 1,
             ("flag", false, _) if suppressed == 0 => self.decoy_name += 1,
             _ => {}
         }
@@ -140,6 +175,18 @@ impl ReachedCombinations {
         ] {
             assert!(count > 0, "the fixed-seed sample never reached: {label}");
         }
+        for expected in [
+            "global_option_near_miss root suppressed",
+            "global_option_near_miss nested suppressed",
+            "global_option_near_miss root other-scope",
+            "global_option_near_miss nested other-scope",
+        ] {
+            assert!(
+                self.combinations.contains(expected),
+                "the fixed-seed sample never reached the combination: {expected}; reached: {:?}",
+                self.combinations
+            );
+        }
     }
 }
 
@@ -155,19 +202,4 @@ fn is_nested(context: &AgentContext, message: &str) -> bool {
         .iter()
         .find(|command| command.path.join(" ") == rendered)
         .is_none_or(|command| command.path.len() != 1)
-}
-
-/// Returns the command path a finding names.
-fn command_of(message: &str) -> String {
-    message.split('`').nth(1).unwrap_or_default().to_owned()
-}
-
-/// Returns the spelling a finding names, without its dashes.
-fn spelling_of(message: &str) -> String {
-    message
-        .split("declares `--")
-        .nth(1)
-        .and_then(|rest| rest.split('`').next())
-        .unwrap_or_default()
-        .to_owned()
 }

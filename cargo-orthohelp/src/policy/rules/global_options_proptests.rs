@@ -16,7 +16,7 @@ use proptest::prelude::*;
 
 use super::global_options::check_global_options;
 use super::global_options_exception_checks::check_exception_suppresses_exactly;
-use super::global_options_generators::{any_context, any_exception, any_path};
+use super::global_options_generators::{any_context, any_context_and_exception, any_path};
 use super::global_options_property_checks::{
     check_a_context_without_glossary_names_is_silent,
     check_adding_an_exception_never_adds_a_finding, check_appending_commands_only_adds_findings,
@@ -78,8 +78,13 @@ proptest! {
     }
 
     /// `INV-exception`: adding an exception never adds a finding.
+    ///
+    /// The exception is generated from the context, so it names a spelling the
+    /// context declares or a near miss the checker reports. An independent
+    /// exception would rarely suppress anything, making the property vacuous.
     #[test]
-    fn adding_an_exception_never_adds_a_finding(context in any_context(), exception in any_exception()) {
+    fn adding_an_exception_never_adds_a_finding(pair in any_context_and_exception()) {
+        let (context, exception) = pair;
         check_adding_an_exception_never_adds_a_finding(check_global_options, &context, exception)?;
     }
 

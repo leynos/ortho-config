@@ -54,6 +54,19 @@ fn ignores_scope_is_rejected_by_exception() {
         mutant.results.is_empty(),
         "the mutant lets one command's exception cover another"
     );
+    let mut pristine = context.clone();
+    pristine.policy.exceptions.clear();
+    assert!(
+        check_exception_suppresses_exactly(check_global_options, &pristine).is_ok(),
+        "the real checker satisfies the exact-exception predicate"
+    );
+    match check_exception_suppresses_exactly(ignores_scope, &pristine) {
+        Ok(()) => panic!("the exact-exception predicate must reject the scope-ignoring mutant"),
+        Err(error) => assert!(
+            format!("{error:?}").contains("suppress nothing"),
+            "the rejection must name the exact-suppression rule, got {error:?}"
+        ),
+    }
 }
 
 /// The kind-ignoring mutant is rejected by `INV-exception`.
@@ -170,6 +183,17 @@ fn any_boolean_is_evidence_is_rejected_by_exactness() {
         1,
         "the mutant treats every nested command as the root"
     );
+    assert!(
+        check_findings_match_the_oracle(check_global_options, &nested).is_ok(),
+        "the real checker satisfies exactness on this input"
+    );
+    match check_findings_match_the_oracle(any_boolean_is_evidence, &nested) {
+        Ok(()) => panic!("the exactness predicate must reject the mutant"),
+        Err(error) => assert!(
+            format!("{error:?}").contains("differs from the model"),
+            "the rejection must name the exactness rule, got {error:?}"
+        ),
+    }
 }
 
 /// Treating an empty identifying set as universal is rejected by `INV-exact`.
@@ -202,10 +226,13 @@ fn empty_identifying_set_is_rejected_by_exactness() {
         1,
         "the mutant treats the valued input as evidence and reports it"
     );
-    assert!(
-        check_findings_match_the_oracle(any_enumeration_is_evidence, &valued).is_err(),
-        "the exactness predicate must reject the mutant"
-    );
+    match check_findings_match_the_oracle(any_enumeration_is_evidence, &valued) {
+        Ok(()) => panic!("the exactness predicate must reject the mutant"),
+        Err(error) => assert!(
+            format!("{error:?}").contains("differs from the model"),
+            "the rejection must name the exactness rule, got {error:?}"
+        ),
+    }
 }
 
 /// Dropping the boolean rule is rejected by `INV-exact`.
@@ -228,8 +255,11 @@ fn drops_the_boolean_rule_is_rejected_by_exactness() {
         check_findings_match_the_oracle(check_global_options, &boolean).is_ok(),
         "the real checker satisfies exactness on this input"
     );
-    assert!(
-        check_findings_match_the_oracle(drops_the_boolean_rule, &boolean).is_err(),
-        "the exactness predicate must reject the mutant"
-    );
+    match check_findings_match_the_oracle(drops_the_boolean_rule, &boolean) {
+        Ok(()) => panic!("the exactness predicate must reject the mutant"),
+        Err(error) => assert!(
+            format!("{error:?}").contains("differs from the model"),
+            "the rejection must name the exactness rule, got {error:?}"
+        ),
+    }
 }

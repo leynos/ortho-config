@@ -10,7 +10,7 @@ use proptest::prelude::*;
 
 use ortho_config::AgentContext;
 
-use super::global_options_generators::Checker;
+use super::global_options_generators::{Checker, command_of, spelling_of};
 use crate::policy::PolicyMode;
 
 /// `INV-exception`, exactly: covering exceptions suppress everything, and a
@@ -62,21 +62,6 @@ pub fn check_exception_suppresses_exactly(
         );
     }
     Ok(())
-}
-
-/// Returns the command path a finding names.
-fn command_of(message: &str) -> String {
-    message.split('`').nth(1).unwrap_or_default().to_owned()
-}
-
-/// Returns the spelling a finding names, without its dashes.
-fn spelling_of(message: &str) -> String {
-    message
-        .split("declares `--")
-        .nth(1)
-        .and_then(|rest| rest.split('`').next())
-        .unwrap_or_default()
-        .to_owned()
 }
 
 /// Builds one wire exception with the supplied shape.

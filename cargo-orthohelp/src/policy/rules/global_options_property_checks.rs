@@ -95,6 +95,27 @@ pub fn check_omission_never_adds_a_finding(
         full.results.len(),
         reduced.results.len()
     );
+    // A swap can keep the count and still add a finding, so compare the
+    // multiset of findings: every reduced finding must occur in the full
+    // report at least as often as it occurs in the reduced one.
+    for finding in &reduced.results {
+        let key = (finding.code.as_str(), finding.message.as_str());
+        let available = full
+            .results
+            .iter()
+            .filter(|other| (other.code.as_str(), other.message.as_str()) == key)
+            .count();
+        let needed = reduced
+            .results
+            .iter()
+            .filter(|other| (other.code.as_str(), other.message.as_str()) == key)
+            .count();
+        prop_assert!(
+            needed <= available,
+            "deleting inputs replaced a finding with a different one: {}",
+            finding.message
+        );
+    }
     Ok(())
 }
 

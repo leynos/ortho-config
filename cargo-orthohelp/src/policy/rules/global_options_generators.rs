@@ -13,6 +13,7 @@ use proptest::prelude::*;
 use ortho_config::agent_context::PolicyException;
 use ortho_config::{AgentCommand, AgentContext, AgentInput, InteractionMode, MutationEffect};
 
+use super::global_options::check_global_options;
 use crate::policy::{PolicyMode, PolicyReport, PolicySeverity};
 
 /// The checker signature the properties and their controls share.
@@ -163,7 +164,10 @@ pub(super) fn any_exception() -> impl Strategy<Value = PolicyException> {
 /// cannot exercise coverage, scope mismatch, or kind mismatch.
 pub fn any_context_and_exception() -> impl Strategy<Value = (AgentContext, PolicyException)> {
     any_context().prop_flat_map(|context| {
-        let names = present_names(&context);
+        let mut names = present_names(&context);
+        for finding in &check_global_options(&context, PolicyMode::Deny).results {
+            names.push(format!("--{}", spelling_of(&finding.message)));
+        }
         let paths = present_paths(&context);
         let name_index = 0..names.len().max(1);
         let path_index = 0..paths.len().max(2);
@@ -193,6 +197,21 @@ pub fn any_context_and_exception() -> impl Strategy<Value = (AgentContext, Polic
             },
         )
     })
+}
+
+/// Returns the spelling a finding names, without its dashes.
+pub(super) fn spelling_of(message: &str) -> String {
+    message
+        .split("declares `--")
+        .nth(1)
+        .and_then(|rest| rest.split('`').next())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// Returns the command path a finding names.
+pub(super) fn command_of(message: &str) -> String {
+    message.split('`').nth(1).unwrap_or_default().to_owned()
 }
 
 /// Returns every long name the context declares, with its dashes.
