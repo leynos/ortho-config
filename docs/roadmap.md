@@ -743,7 +743,8 @@ workarounds consumers can remove. See RFC 0005 C1 and its acceptance matrix.
     host's saturated compile-admission queue, so the plan's sequential local
     certificate is not yet obtainable; the pull-request CI run on each candidate
     is the evidence for those suites, and standalone `make boundary` is re-run
-    per candidate. Only `Publish dry run` is outstanding: the packaged 0.11.0
+    per candidate. Two conditions therefore remain: that sequential local
+    certificate, and `Publish dry run`. The packaged 0.11.0
     library is verified against the published 0.11.0 macro crate while the
     tree carries the unpublished derive from #589, and #761 records both that
     mismatch and a verification-workflow change that could restore the step

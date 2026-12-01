@@ -63,7 +63,7 @@ The deliverable of this branch is the feature, its pre-publication gate, and
 the governing documents that describe them. M0 established that the approved
 build-time mechanism cannot bind consumers to their governing Clap resolution.
 At the user's request the pre-publication workspace gate replaced it, and M0.1
-amended the design, recorded ADR-0029, and reconciled the roadmap and the
+amended the design, recorded ADR-0030, and reconciled the roadmap and the
 developers' guide. M1 onward implements the matrix, strings, runtime
 integration, and gate.
 
@@ -192,7 +192,7 @@ stopping and reporting.
       feasibility; original build-time mechanism reached its stop condition.
 - [x] (2026-11-09) Select the pre-publication workspace gate after M0.
 - [x] (2026-11-09) M0.1: amended design §6.1.1, §6.1, and §12; recorded
-      [ADR-0029](../adrs/adr-0029-pre-publication-clap-coverage-gate.md);
+      [ADR-0030](../adrs/adr-0030-pre-publication-clap-coverage-gate.md);
       reconciled roadmap 11.2.1 and the developers' guide; indexed the ADR.
 - [x] (2026-11-10) M1: implemented the canonical matrix, the ten new en-US
       strings, runtime consultation, and the V1–V3 tests. The matrix,
@@ -533,7 +533,7 @@ stopping and reporting.
         declarations, and a file declaring no `ErrorKind` are refused with a
         named reason. Deterministic witnesses replace the drawn-sample record
         the assessor offered as an alternative.
-      - Documentation: the design's §6.1.1, ADR-0029 item 6, and the
+      - Documentation: the design's §6.1.1, ADR-0030 item 6, and the
         developers' guide's module split, contract, fixtures, and
         troubleshooting row all state the nested-declaration refusal. The
         decision log records that the crate root Cargo reports supersedes the
@@ -813,7 +813,7 @@ stopping and reporting.
         control still passes. Both probes were reversed byte-identically.
       - Documentation follows the behaviour: the developers' guide describes
         the item-macro and module-file refusals and the new fixture, design
-        §6.1.1 records both shapes, and ADR-0029's negative-control paragraph
+        §6.1.1 records both shapes, and ADR-0030's negative-control paragraph
         names the new controls.
       - The nine commit gates pass in one sequential run on this repair
         candidate, each started once and none retried.
@@ -880,7 +880,7 @@ stopping and reporting.
         clap sections become `docs/v0-12-0-migration-guide.md` again; and
         `docs/contents.md` and the users' guide's upgrade list index it.
       - The gate ADR moves to
-        `adr-0029-pre-publication-clap-coverage-gate.md`, with its heading and
+        `adr-0030-pre-publication-clap-coverage-gate.md`, with its heading and
         every inbound reference renumbered in the same commit: the design,
         `docs/contents.md`, the developers' guide, both migration guides, the
         `CHANGELOG`, the `ortho_config` manifest comment, the gate and fixture
@@ -1871,7 +1871,7 @@ stopping and reporting.
       of main's Unreleased fixes and release history; the file was rebuilt from
       `de5da700` with only this branch's two clap sections added. Three stale
       ADR labels (design §6.1.1, the developers' guide and this plan) were
-      corrected to ADR-0029. The reviewed-glob audit gained a boundary control
+      corrected to ADR-0030. The reviewed-glob audit gained a boundary control
       that drives the whole audit: a crate-root `extern crate … as alloc;` with
       a child's `use alloc::Inject as Debug;` is refused as a rebound derive,
       a genuine `std` import stays accepted, and disabling the crate-root scope
@@ -1887,7 +1887,7 @@ stopping and reporting.
       inventory sections, renumbered to 4 and 5), and the CHANGELOG's Unreleased
       section. A committed diff3 marker region in `docs/contents.md` was
       resolved rather than replayed. Because main now owns ADR-0028, the gate
-      ADR moved to **ADR-0029** through the file name, its H1, every inbound
+      ADR moved on to ADR-0030 through the file name, its H1, every inbound
       reference, the Cargo manifest comment and the gate's module docs. The
       glob audit's crate-root lookup was also corrected: it compared Cargo's
       absolute crate-root path with source-relative parse keys, leaving the
@@ -1964,7 +1964,7 @@ stopping and reporting.
       main's dependency-version and isolation-marks sections first, then the
       clap missing-input-help and inventory sections renumbered, with the intro
       and impact table widened to cover both changes. The gate ADR is now
-      **ADR-0029**, re-targeted through the file, its H1, every inbound
+      **ADR-0030**, re-targeted through the file, its H1, every inbound
       reference and that commit's message. The full target passes 110 tests on
       the replayed head and the PR reports `MERGEABLE`.
 - [x] (2026-11-26) Round-49 hosted certificate and the two remaining blockers.
@@ -2806,7 +2806,7 @@ Trace the three requirements as follows:
 - R2, design §6.2 exhaustive public matrix: M1, independent inventory,
   uniqueness, public-import, override, and pass-through tests.
 - R3, design §6.1.1 total-count mechanism, as amended by
-  [ADR-0029](../adrs/adr-0029-pre-publication-clap-coverage-gate.md): M0
+  [ADR-0030](../adrs/adr-0030-pre-publication-clap-coverage-gate.md): M0
   evidence and selected deviation; M0.1, design/ADR/roadmap reconciliation; M2,
   workspace identity gate, source count comparison, matrix const assertion, and
   deliberate drift controls.
@@ -2834,7 +2834,7 @@ Read these references before implementation; they own the surrounding rules:
 - [ADR 0015](../adrs/adr-0015-localization-runtime-boundary.md) and the
   [users' guide](../users-guide.md) describe the extracted runtime boundary;
   keep Clap-specific APIs in `ortho_config`.
-- [ADR 0029](../adrs/adr-0029-pre-publication-clap-coverage-gate.md) owns the
+- [ADR 0030](../adrs/adr-0030-pre-publication-clap-coverage-gate.md) owns the
   pre-publication coverage gate and supersedes the build-time identity
   mechanism design §6.1.1 previously proposed.
 - [ADR 0017](../adrs/adr-0017-consumer-side-prover-tooling.md), the

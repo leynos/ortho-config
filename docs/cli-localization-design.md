@@ -427,7 +427,7 @@ pre-publication check in this repository. It is not a build script, and it
 makes no claim about consumer builds. A dependency's build script cannot
 observe its dependent's dependency resolution, so the build-time variant
 originally proposed here cannot be implemented; see
-[ADR-0029](adrs/adr-0029-pre-publication-clap-coverage-gate.md) for the
+[ADR-0030](adrs/adr-0030-pre-publication-clap-coverage-gate.md) for the
 evidence and the rejected alternatives.
 
 The workspace lockfile does not prove a downstream workspace's resolution. A
