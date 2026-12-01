@@ -199,6 +199,11 @@ propagates to derived consumers without a macro change.
   `injected_env_source_properties`. The disabled-format regression passes under
   default features:
   `cargo test -p ortho_config --lib load_first_fails_when_selector_format_is_disabled`.
+- Round-8 repair gates, head `9ebd530e`: `make check-fmt`, `make lint`
+  (cargo doc 1m09s, Clippy 56s, Whitaker 32s, interrogate 100% of 1055 items),
+  `make markdownlint` (including spelling), and `make nixie` pass. Linux Clippy
+  on all targets/features and the Windows-target `cargo check` compile the
+  updated regressions; local `cs delta --staged` reports no issues.
 - Round-7 repair gates, head `96673dbd`: `make check-fmt`, `make lint`
   (cargo doc 1m58s, Clippy 4m01s, Whitaker 3m58s, interrogate 100% of 1055
   items), `make markdownlint` (including spelling), and `make nixie` pass.
