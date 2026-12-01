@@ -124,6 +124,24 @@ can adapt them for a deployment, and a one-off CLI option can override both.
 [Named profiles](#switch-between-named-profiles) add one optional tier between
 files and environment variables; nothing else changes this order.
 
+A field that declares `#[serde(rename = ...)]` together with
+`#[serde(alias = ...)]` is read under either spelling. Supply the same
+top-level field under one spelling in one layer and the other spelling in a
+higher layer and the higher layer still wins: the merge removes the other
+accepted spellings accumulated from lower layers, so an aliased file value
+overrides a generated default rather than failing as a duplicate field, and
+diagnostics keep quoting the spelling you used. Supplying two different
+accepted spellings within one layer remains an error, and this override applies
+to the root configuration's own non-flattened fields. Values inside a nested
+table or supplied through a flattened child must use one spelling across
+layers: those keys keep the child's own key model, so two spellings can still
+reach deserialization and be rejected as a duplicate field.
+
+Append vectors and replacement maps are the exception to that error: a layer
+that supplies several accepted spellings for one collection keeps the canonical
+spelling's value, or the first declared alias when the canonical key is absent,
+and the other spellings are discarded.
+
 ## See the configuration surface
 
 Different sources suit different moments. Start with durable team settings in

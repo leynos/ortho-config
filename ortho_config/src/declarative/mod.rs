@@ -47,4 +47,4 @@ mod tests_profile_layer;
 pub use composer::{LayerComposition, MergeComposer};
 pub use convert::{from_value, from_value_merge};
 pub use layer::{MergeLayer, MergeProvenance};
-pub use merge::{DeclarativeMerge, merge_value};
+pub use merge::{DeclarativeMerge, merge_value, supersede_alias_spellings, take_spelling};

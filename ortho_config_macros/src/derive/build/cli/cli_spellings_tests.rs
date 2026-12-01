@@ -214,13 +214,15 @@ fn a_short_only_field_reports_no_long_in_metadata() -> Result<()> {
     Ok(())
 }
 
-/// A skipped field is never listed for default-as-absent pruning.
+/// A skipped field never reaches the sparse CLI layer's field list.
 ///
-/// The generated loader asks clap for the value source of every listed field.
-/// A field the parser does not carry has no such source, so listing it would
-/// name an argument that does not exist.
+/// The generated loader asks clap for the value source of every field it
+/// lists. A field the parser does not carry has no such source, so listing it
+/// would name an argument that does not exist. `parse_field_attrs` normalises a
+/// both-spellings-disabled field to `skip_cli`, and the layer's field list only
+/// carries parsed option fields.
 #[test]
-fn a_spellingless_field_is_not_listed_for_default_as_absent_pruning() -> Result<()> {
+fn a_spellingless_field_is_not_listed_for_the_cli_layer() -> Result<()> {
     let input: syn::DeriveInput = syn::parse_quote! {
         struct Demo {
             #[ortho_config(cli_long = false, cli_short = false, cli_default_as_absent)]
@@ -229,16 +231,20 @@ fn a_spellingless_field_is_not_listed_for_default_as_absent_pruning() -> Result<
             retries: u32,
         }
     };
-    let (_, fields, _, field_attrs) = crate::derive::parse::parse_input(&input)?;
-    let init = crate::derive::build::build_default_struct_init(
+    let (_, fields, struct_attrs, field_attrs) = crate::derive::parse::parse_input(&input)?;
+    let built = crate::derive::build::cli_tokens::build_cli_struct_tokens(
         &fields,
         &field_attrs,
-        &quote::quote! { ::ortho_config },
-    );
-    let listed: Vec<String> = init
-        .cli_default_as_absent_fields
+        &struct_attrs,
+        crate::derive::parse::SerdeRenameRules {
+            serialize: None,
+            deserialize: None,
+        },
+    )?;
+    let listed: Vec<String> = built
+        .field_info
         .iter()
-        .map(syn::LitStr::value)
+        .map(|info| info.field_name.clone())
         .collect();
     ensure!(
         !listed.iter().any(|name| name == "workers"),
