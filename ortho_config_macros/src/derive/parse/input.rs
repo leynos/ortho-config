@@ -5,7 +5,10 @@
 
 use syn::{Data, DeriveInput, Fields};
 
-use super::{FieldAttrs, StructAttrs, option_inner, parse_field_attrs, parse_struct_attrs};
+use super::{
+    FieldAttrs, StructAttrs, option_inner, parse_field_attrs, parse_struct_attrs,
+    serde_field_is_flattened, vec_inner,
+};
 
 /// Gathers information from the user-provided struct.
 ///
@@ -31,6 +34,79 @@ pub(crate) fn parse_input(
         .collect::<Result<Vec<_>, _>>()?;
     validate_project_root_field(&fields, &field_attrs, &struct_attrs)?;
     Ok((ident, fields, struct_attrs, field_attrs))
+}
+
+/// Rejects `#[serde(flatten)]` where the derive would generate a layer key.
+///
+/// A flattened field has no key of its own: Serde reads its children from the
+/// enclosing object. That is compatible with the required-value schema, where
+/// the field is only inspected (or explicitly composed with `nested`), but not
+/// with a generated layer that must name one CLI option, default value, or
+/// collection entry. Those cases would emit a key the final type never reads,
+/// so they are rejected at the derive site instead.
+///
+/// # Examples
+///
+/// A flattened child marked `#[ortho_config(skip_cli, nested)]` with no default
+/// or merge strategy is accepted. The same field without `skip_cli` is
+/// rejected because the generated CLI would parse the whole child as one
+/// argument.
+pub(crate) fn reject_incompatible_flatten(
+    fields: &[syn::Field],
+    field_attrs: &[FieldAttrs],
+) -> syn::Result<()> {
+    for (field, attrs) in fields.iter().zip(field_attrs) {
+        if !serde_field_is_flattened(&field.attrs)? {
+            continue;
+        }
+        let Some((reason, remedy)) = flatten_conflict(field, attrs) else {
+            continue;
+        };
+        let name = field
+            .ident
+            .as_ref()
+            .map_or_else(String::new, ToString::to_string);
+        return Err(syn::Error::new_spanned(
+            field,
+            format!(
+                "`#[serde(flatten)]` is unsupported on field `{name}` because {reason}; {remedy}, \
+                 or remove the flatten"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Names why a generated layer cannot represent a flattened field and the
+/// remedy for that reason, if any.
+fn flatten_conflict(
+    field: &syn::Field,
+    attrs: &FieldAttrs,
+) -> Option<(&'static str, &'static str)> {
+    if attrs.cli.is_option() {
+        Some((
+            "the generated CLI would parse it as a single argument",
+            "add `#[ortho_config(skip_cli)]`",
+        ))
+    } else if attrs.default.is_some() || attrs.inferred_clap_default.is_some() {
+        Some((
+            "its default would be layered under a key the configuration never reads",
+            "remove the declared default",
+        ))
+    } else if attrs.merge_strategy.is_some() {
+        Some((
+            "a collection merge strategy needs one collection key",
+            "remove the merge strategy",
+        ))
+    } else if vec_inner(&field.ty).is_some() {
+        // `Vec` fields append by default even without an explicit strategy.
+        Some((
+            "a Vec field is accumulated under a single collection key",
+            "exclude the collection from generated layers",
+        ))
+    } else {
+        None
+    }
 }
 
 /// Rejects a `config_path` field that disabled both CLI spellings.
