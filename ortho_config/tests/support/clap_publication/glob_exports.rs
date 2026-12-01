@@ -22,12 +22,6 @@ use super::library::library_crate_root;
 use super::source::{parse_sources, rust_sources};
 use super::tokens::identifier_name;
 
-/// Whether a reviewed glob's crate declares the inventory name at all.
-///
-/// The gate trusts a glob rooted at a reviewed crate because that crate's `*`
-/// cannot supply an inventory the walk never counts. Taking the spelling on
-/// trust is what earlier rounds kept finding holes in, so the property is
-/// checked: resolve the reviewed crate from the same graph and refuse the gate
 /// Build the crate scope from the parsed crate root, which must be present.
 ///
 /// `cargo metadata` reports the crate root as an absolute path while `parsed`
@@ -58,7 +52,15 @@ fn crate_root_scope(
     Ok(scope)
 }
 
-/// if any of its names is `ErrorKind`, at any depth.
+/// Whether a reviewed glob's crate declares the inventory name at all.
+///
+/// The gate trusts a glob rooted at a reviewed crate because that crate's `*`
+/// cannot supply an inventory the walk never counts. Taking the spelling on
+/// trust is what earlier review rounds kept finding holes in, so the property
+/// is checked instead: the crate is resolved from the same graph and refused if
+/// it declares the inventory name at any depth, including inside an inline
+/// module or a re-export chain. Globs and macros are reported as unproven
+/// unless their shape provably carries only names this walk already reads.
 pub(crate) fn reviewed_glob_supplies_no_inventory(package: &Package) -> Result<()> {
     let crate_root = library_crate_root(package)?;
     let Some(source_root) = crate_root.parent() else {
