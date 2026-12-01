@@ -252,7 +252,23 @@ Running the program prints both workers and both labels. `skip_cli` keeps these
 structured fields out of the command line, because `Worker` has no natural flag
 spelling; files and environment variables still supply them.
 
-### Document a handwritten parser without inventing flags
+When more than one source supplies a collection, a field-level `merge_strategy`
+decides how they combine:
+
+| Field type              | Default  | Alternative | Effect of the default                                      |
+| ----------------------- | -------- | ----------- | ---------------------------------------------------------- |
+| `Vec<T>`                | `append` | `replace`   | Higher-precedence items are added after lower-layer items  |
+| Maps such as `BTreeMap` | `keyed`  | `replace`   | Entries merge by key; untouched lower-layer entries remain |
+
+_Table 3: Collection merge strategies._
+
+Write `#[ortho_config(merge_strategy = "replace")]` when a higher-precedence
+source should swap the whole collection rather than add to it. Choose the
+policy deliberately when operators may combine file, environment, and CLI
+values; an unsupported pairing, such as `keyed` on a `Vec`, is a compile-time
+error.
+
+## Document a handwritten parser without inventing flags
 
 The generated parser accepts every flag the derive derives, so for
 `#[derive(OrthoConfig)]` alone a derived spelling is always a real one. The
@@ -304,28 +320,14 @@ as "reject it".
 Disabling both spellings makes the field configuration-only, exactly like
 `skip_cli`: the parser carries no argument for it, and files and environment
 variables still supply it. Either spelling is enough to keep the field on the
-command line.
+command line. The one exception is a root `config_path` field, which must keep
+at least one spelling: discovery reads the parsed argument unconditionally, so
+disabling both is a compile error rather than configuration-only behaviour.
 
 The nested `cli(...)` group accepts a closed set of keys: `long`, `short`,
 `value_name`, and `hide_in_help`. An unknown key such as `cli(no_short)` is a
 compile error naming the accepted set, so a guess at an opt-out spelling cannot
 be accepted and silently ignored.
-
-When more than one source supplies a collection, a field-level `merge_strategy`
-decides how they combine:
-
-| Field type              | Default  | Alternative | Effect of the default                                      |
-| ----------------------- | -------- | ----------- | ---------------------------------------------------------- |
-| `Vec<T>`                | `append` | `replace`   | Higher-precedence items are added after lower-layer items  |
-| Maps such as `BTreeMap` | `keyed`  | `replace`   | Entries merge by key; untouched lower-layer entries remain |
-
-_Table 3: Collection merge strategies._
-
-Write `#[ortho_config(merge_strategy = "replace")]` when a higher-precedence
-source should swap the whole collection rather than add to it. Choose the
-policy deliberately when operators may combine file, environment, and CLI
-values; an unsupported pairing, such as `keyed` on a `Vec`, is a compile-time
-error.
 
 ## Switch a boolean off from the command line
 

@@ -19,6 +19,7 @@ section 3.
 | **Optional** | `Fluent` isolation marks  | Call `with_use_isolating(false)` in terminals that must not show them.                 |
 | **Optional** | Prebuilt consumer bundles | Passing an explicit `true` or `false` now overrides the bundle's choice.               |
 | **Optional** | `extends` chain depth     | Check that no chain exceeds `MAX_EXTENDS_DEPTH` files; deeper chains error.            |
+| **Check**    | Nested `cli(...)` keys    | Read section 6 if any field declares `cli(...)`; unknown keys now fail to compile.     |
 
 _Table 1: Application-facing work when moving from v0.11.0 to v0.12.0._
 
@@ -225,6 +226,25 @@ is unchanged.
 Most applications need no action. If you maintain a generated or unusually deep
 configuration chain, confirm it stays within the limit, or flatten it so that
 no single chain names more than 64 files.
+
+## 6. Correct nested `cli(...)` keys and review CLI spellings
+
+The nested `cli(...)` group now validates its keys. It accepts `long`, `short`,
+`value_name`, and `hide_in_help`, and any other key is a compile error naming
+that set. Previously an unknown key was accepted and discarded, so a near miss
+such as `cli(no_short)` compiled while the derived flag was still emitted.
+Remove or correct every unknown key; the top-level `#[ortho_config(...)]`
+namespace still discards unknown keys for forwards compatibility.
+
+Two spelling opt-outs are new. `cli_long = false` and `cli_short = false`
+withhold a derived flag, in the flat keys and in the nested `cli(long = false)`
+and `cli(short = false)` forms, so the generated parser and the documentation
+metadata describe only the flags that exist. Giving either key the value `true`
+is rejected: omit the key to derive the spelling.
+
+Disabling both spellings makes a field configuration-only, like `skip_cli`. The
+exception is a root `config_path` field, which must keep at least one spelling
+because discovery reads the parsed argument unconditionally.
 
 ## Common errors and fixes
 

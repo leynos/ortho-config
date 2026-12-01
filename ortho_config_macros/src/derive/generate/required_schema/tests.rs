@@ -332,3 +332,39 @@ fn the_environment_prefix_is_recorded() -> Result<()> {
     );
     Ok(())
 }
+
+/// A short-only field's route hint names the short flag.
+///
+/// The hint must name a flag the parser accepts. A field whose long spelling is
+/// disabled has only the short one, so falling back to it is what keeps the
+/// hint useful; a long-only field keeps the `--name` form unchanged.
+#[test]
+fn short_only_fields_hint_the_short_flag() -> Result<()> {
+    let input: DeriveInput = syn::parse_quote! {
+        struct Root {
+            endpoint: String,
+            name: String,
+        }
+    };
+    let tokens = emit(
+        &input,
+        &[
+            CliFieldMetadata {
+                field_name: String::from("endpoint"),
+                long: None,
+                short: Some('x'),
+                is_bool: false,
+            },
+            hint("name", false),
+        ],
+    )?;
+    ensure!(
+        tokens.contains(r#"CliFlagHint{key:::std::string::String::from("endpoint"),flag:::std::string::String::from("-x"),takes_value:true,}"#),
+        "expected the short-only field's hint to name `-x`: {tokens}"
+    );
+    ensure!(
+        tokens.contains(r#"String::from("--name")"#),
+        "a field with a long spelling keeps the `--name` hint: {tokens}"
+    );
+    Ok(())
+}

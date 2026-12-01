@@ -174,5 +174,8 @@ Some existing tests and two trybuild `.stderr` files changed because the
 ## Revision note
 
 Revised during implementation: the `Spelling<T>` enum replaced the planned
-`Option<Option<T>>`, and the progress list records the gate rounds. The
-remaining work is the full `make test` gate, publication, and review.
+`Option<Option<T>>`, the guide example uses the plural field from the issue, the
+`config_path` rejection moved into the root derive, and the opt-out tests are
+tables. The Progress list records the gate evidence and each review round; the
+open items are the remaining hosted review, the readiness transition, and the
+merge.
