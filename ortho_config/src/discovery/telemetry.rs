@@ -95,6 +95,8 @@ pub(super) const CANDIDATE_PROJECT: &str = "project";
 pub(super) const CATEGORY_FILE: &str = "file";
 /// The candidate's `extends` chain loops back on itself.
 pub(super) const CATEGORY_CYCLIC_EXTENDS: &str = "cyclic_extends";
+/// The candidate's `extends` chain is deeper than the loader permits.
+pub(super) const CATEGORY_EXTENDS_DEPTH: &str = "extends_depth";
 /// The candidate parsed but gathering its figures failed.
 pub(super) const CATEGORY_GATHERING: &str = "gathering";
 /// The candidate loaded but a value failed validation.
@@ -251,6 +253,7 @@ pub(super) const fn error_category(err: &crate::OrthoError) -> &'static str {
     match err {
         crate::OrthoError::File { .. } => CATEGORY_FILE,
         crate::OrthoError::CyclicExtends { .. } => CATEGORY_CYCLIC_EXTENDS,
+        crate::OrthoError::ExtendsDepthExceeded { .. } => CATEGORY_EXTENDS_DEPTH,
         crate::OrthoError::Gathering(_) => CATEGORY_GATHERING,
         crate::OrthoError::Validation { .. } => CATEGORY_VALIDATION,
         _ => CATEGORY_OTHER,

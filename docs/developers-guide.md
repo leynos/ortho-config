@@ -3007,15 +3007,17 @@ specific to these tests.
 
 `ortho_config/src/file/tests/mod.rs` owns the convention and consolidates the
 ambient-filesystem ceremony into two entry points, imported by submodules as
-`use super::{TestRoot, test_root};` and `use super::with_fresh_graph;`:
+`use super::{TestRoot, test_root};` and `use super::with_fresh_root;`:
 
 - `test_root` is a fallible `rstest` fixture returning `Result<TestRoot>`. A
   test takes it as `test_root: Result<TestRoot>` and binds the whole value with
   `let root = test_root?;`. Renaming the binding keeps the lint configuration's
   denied `shadow_*` lints satisfied; the guard still outlives the test body.
-- `with_fresh_graph` is a callback helper for tests that need the loader's
-  cycle-detection state. Its callback receives the capability, the canonical
-  root, the current `config.toml` path, and the mutable visited and stack sets.
+- `with_fresh_root` is a callback helper for tests that need an isolated
+  configuration root. Its callback receives the capability, the canonical root,
+  and the current `config.toml` path. The loader creates its own
+  cycle-detection state per call, so the fixture hands none in and two loads
+  can never share traversal state.
 
 `TestRoot` pairs a private `TempDir` guard, the canonical `root: PathBuf`, and a
 `dir: cap_std::fs::Dir` capability opened with `open_ambient_dir` over the
@@ -3026,7 +3028,7 @@ dropping it deletes the directory that `root` points into.
 Fixture files are written through the capability
 (`dir.write("config.yaml", b"...")`) and passed to production helpers as
 canonical absolute paths. `load_config_file` canonicalizes the file it is
-given, and `process_extends` canonicalizes `current_path`'s parent before
+given, and `resolve_base_path` canonicalizes `current_path`'s parent before
 joining a relative `extends` base to it, so a test that speaks in
 `Dir`-relative names still observes absolute, symlink-resolved paths in merge
 results and error messages.
@@ -3213,7 +3215,8 @@ only these bounded fields:
 - `outcome`: `attempt`, `success`, or `failure`; and
 - `category`: `none`, `opaque_key_transform`, `invalid_nesting`,
   `value_parser`, `cli`, `default_value_conversion`, `file`, `cyclic_extends`,
-  `gathering`, `merge`, `validation`, `profile`, or `aggregate`.
+  `extends_depth`, `gathering`, `merge`, `validation`, `profile`, or
+  `aggregate`.
 
 `CsvEnv` emits process-backed events, or injected events when `with_source`
 supplies a scanning source. The source label tracks the environment the entry
@@ -3282,7 +3285,7 @@ dispatcher picks the callsite whose static metadata matches.
 | `discovery.xdg`             | `config_home` and `dirs`: `absent`, `empty`, `present`; `resolution`: `default`, `list`                                                                                                                                                                                                                                                           | `candidates::push_xdg`      |
 | `discovery.home`            | `source`: `home`, `userprofile`, `fallback`, `none`                                                                                                                                                                                                                                                                                               | `candidates::push_home`     |
 | `discovery.attempt`         | `operation`: `discover_first`, `compose_layers`, `policy_resolve`                                                                                                                                                                                                                                                                                 | `load`, `policy`            |
-| `discovery.candidate`       | `operation`; `outcome`: `optional_failure`, `required_failure`; `required`; `source`: `required_explicit`, `explicit`, `selector`, `xdg`, `windows`, `home`, `project`; `category`: `file`, `cyclic_extends`, `gathering`, `validation`, `other`; `scope` (scoped walks only): `system`, `user`, `project`                                        | `load`                      |
+| `discovery.candidate`       | `operation`; `outcome`: `optional_failure`, `required_failure`; `required`; `source`: `required_explicit`, `explicit`, `selector`, `xdg`, `windows`, `home`, `project`; `category`: `file`, `cyclic_extends`, `extends_depth`, `gathering`, `validation`, `other`; `scope` (scoped walks only): `system`, `user`, `project`                       | `load`                      |
 | `discovery.project_root`    | `state`: `cwd_unavailable`                                                                                                                                                                                                                                                                                                                        | `builder::build`            |
 | `discovery.load`            | `operation`: `discover_first`, `compose_layers`, `policy_resolve`; `outcome`: `success`, `not_found`, and under `policy_resolve` also `required_failure`, `optional_failure`; `source` (success only): `required_explicit`, `explicit`, `selector`, `xdg`, `windows`, `home`, `project`; `scope` (scoped walks only): `system`, `user`, `project` | `load`, `policy`            |
 | `discovery.policy`          | `operation`: `policy_resolve`; `selector_class` (optional): `cli`, `environment`                                                                                                                                                                                                                                                                  | `policy`                    |

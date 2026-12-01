@@ -40,6 +40,20 @@ pub enum OrthoError {
         cycle: String,
     },
 
+    /// An `extends` chain names more files than the loader accepts.
+    ///
+    /// The traversal stops before reading the file that would exceed the
+    /// limit, so the error names the chain resolved so far plus the file that
+    /// could not be admitted.
+    #[error("extends chain exceeds the maximum depth of {limit} files: {chain}")]
+    ExtendsDepthExceeded {
+        /// Maximum number of files permitted in one `extends` chain.
+        limit: usize,
+        /// Chain of configuration files in resolution order, ending with the
+        /// file that exceeded the limit.
+        chain: String,
+    },
+
     /// Error while gathering configuration from providers.
     #[error("Failed to gather configuration: {0}")]
     Gathering(#[from] Box<FigmentError>),

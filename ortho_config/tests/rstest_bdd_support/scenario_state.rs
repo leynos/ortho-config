@@ -15,6 +15,7 @@ pub use super::nested_docs_fixture::*;
 
 #[path = "scenario_state_cli_default.rs"]
 mod scenario_state_cli_default;
+
 #[cfg(test)]
 #[path = "scenario_state_tests.rs"]
 mod scenario_state_tests;
@@ -37,6 +38,7 @@ pub struct RulesContext {
     pub missing_selector: Slot<()>,
     pub result: Slot<ortho_config::OrthoResult<RulesConfig>>,
 }
+
 /// Scenario state for collection merge scenarios.
 #[derive(Debug, Default, ScenarioState)]
 pub struct CollectionContext {
@@ -54,6 +56,10 @@ pub struct ExtendsContext {
     pub multi_level_flag: Slot<()>,
     pub replace_strategy_flag: Slot<()>,
     pub non_string_flag: Slot<()>,
+    pub depth_limit_flag: Slot<()>,
+    pub beyond_depth_flag: Slot<()>,
+    pub long_chain_flag: Slot<()>,
+    pub near_limit_cycle_flag: Slot<()>,
     pub result: Slot<ortho_config::OrthoResult<RulesConfig>>,
     pub replace_result: Slot<ortho_config::OrthoResult<ReplaceRulesConfig>>,
 }
@@ -196,6 +202,7 @@ pub fn localizer_context() -> LocalizerContext {
         ..LocalizerContext::default()
     }
 }
+
 /// Provides the localizer scenario context under the generic name used by steps.
 #[fixture]
 pub fn context(localizer_context: LocalizerContext) -> LocalizerContext {

@@ -70,7 +70,10 @@ fn create_replace_strategy(extends_context: &ExtendsContext) -> Result<()> {
 }
 
 /// Write one fixture file into this module's isolated extends graph.
-fn write_fixture(dir: &Dir, relative_path: &str, contents: &str) -> Result<()> {
+///
+/// Shared with the depth-bound step module so both suites write through the
+/// same isolation and error context.
+pub(super) fn write_fixture(dir: &Dir, relative_path: &str, contents: &str) -> Result<()> {
     dir.write(relative_path, contents.as_bytes())
         .with_context(|| format!("write extends fixture {relative_path}"))?;
     Ok(())
@@ -80,7 +83,7 @@ fn write_fixture(dir: &Dir, relative_path: &str, contents: &str) -> Result<()> {
 ///
 /// This is private to the BDD extends scenarios. Callers must keep the returned
 /// `TempDir` alive while the generated loader reads the required child path.
-fn prepare_fixture<F>(
+pub(super) fn prepare_fixture<F>(
     setup: F,
 ) -> Result<(
     tempfile::TempDir,
@@ -101,7 +104,7 @@ where
     Ok((fixture_dir, child_path, discovery, merge))
 }
 
-fn load_with_flag<F>(
+pub(super) fn load_with_flag<F>(
     flag: &Slot<()>,
     flag_name: &str,
     setup: F,

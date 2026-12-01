@@ -4,10 +4,11 @@
 //! covers the layered chain each selected file carries. The rule is one
 //! sentence long — a file's `extends` chain contributes its ancestors first and
 //! the file itself last, one layer per file, with the `extends` key stripped —
-//! but `load_chain_for_file` builds it by recursion, and an accidental `rev()`,
-//! a sort, or an off-by-one append is invisible to the example suite: that
-//! suite pins chains of two and three fixed files, so a wrong order among three
-//! can hide behind a two-file expectation.
+//! but the loader walks the chain iteratively and reverses its walk order to
+//! build the layers, and an accidental missing `rev()`, a sort, or an
+//! off-by-one append is invisible to the example suite: that suite pins chains
+//! of two and three fixed files, so a wrong order among three can hide behind a
+//! two-file expectation.
 //!
 //! The reference model below is a direct transcription of the sentence. It
 //! reads the generated names and nothing from `loader.rs`, so agreement is
