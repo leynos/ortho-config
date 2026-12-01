@@ -1851,6 +1851,18 @@ stopping and reporting.
       full target passes 110 tests on the replayed head, Clippy is clean, and
       the PR reports `MERGEABLE` again.
 
+- [x] (2026-12-01) Round-55 assessment repairs on the Round-54 replay. The
+      whole-plan assessment found that the replay's CHANGELOG conflict
+      resolution had truncated the file after the conflict, deleting 556 lines
+      of main's Unreleased fixes and release history; the file was rebuilt from
+      `de5da700` with only this branch's two clap sections added. Three stale
+      ADR labels (design §6.1.1, the developers' guide and this plan) were
+      corrected to ADR-0029. The reviewed-glob audit gained a boundary control
+      that drives the whole audit: a crate-root `extern crate … as alloc;` with
+      a child's `use alloc::Inject as Debug;` is refused as a rebound derive,
+      a genuine `std` import stays accepted, and disabling the crate-root scope
+      makes the refusal case fail. The roadmap record now separates local
+      results (timed suites load-blocked) from the hosted certificate.
 - [x] (2026-12-01) Round-54 replay onto `origin/main` `de5da700`. Main advanced
       five commits: #727 (roff request injection), #780 (deep-merged sibling
       nested environment keys, which publishes its own **ADR-0028**), #688
@@ -2808,7 +2820,7 @@ Read these references before implementation; they own the surrounding rules:
 - [ADR 0015](../adrs/adr-0015-localization-runtime-boundary.md) and the
   [users' guide](../users-guide.md) describe the extracted runtime boundary;
   keep Clap-specific APIs in `ortho_config`.
-- [ADR 0028](../adrs/adr-0029-pre-publication-clap-coverage-gate.md) owns the
+- [ADR 0029](../adrs/adr-0029-pre-publication-clap-coverage-gate.md) owns the
   pre-publication coverage gate and supersedes the build-time identity
   mechanism design §6.1.1 previously proposed.
 - [ADR 0017](../adrs/adr-0017-consumer-side-prover-tooling.md), the

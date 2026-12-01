@@ -68,17 +68,31 @@ pub(crate) fn reviewed_glob_supplies_no_inventory(package: &Package) -> Result<(
         .with_context(|| format!("open {source_root} to audit {} exports", package.name))?;
     let sources = rust_sources(&directory, Utf8Path::new(""))?;
     let parsed = parse_sources(&directory, source_root, &sources)?;
-    let root_scope = crate_root_scope(&parsed, &crate_root, source_root, &package.name)?;
-    for (relative, file) in &parsed {
+    audit_glob_sources(&package.name, &parsed, &crate_root, source_root)
+}
+
+/// Audit every parsed source of a reviewed glob's crate.
+///
+/// The whole crate is audited, not only the files a glob can reach: an
+/// attribute macro on any item can replace it, and the crate-root aliases that
+/// decide a derive import's meaning are read from the crate root, so the scope
+/// is built once from the parsed root and every file is checked against it.
+fn audit_glob_sources(
+    package: &str,
+    parsed: &[(Utf8PathBuf, syn::File)],
+    crate_root: &Utf8Path,
+    source_root: &Utf8Path,
+) -> Result<()> {
+    let root_scope = crate_root_scope(parsed, crate_root, source_root, package)?;
+    for (relative, file) in parsed {
         // A procedural attribute or derive can add an `ErrorKind` the parse
         // does not show, so the shared attribute audit runs over every file
         // before its items are trusted, exactly as the counted source's is.
         refuse_unverified_attributes(file, &root_scope, relative)?;
         if let Some(place) = mentions_error_kind(&file.items, "") {
             bail!(
-                "the reviewed glob crate {} declares `ErrorKind` in {relative} {place}, so its \
-                 glob can supply an inventory the count never certifies",
-                package.name,
+                "the reviewed glob crate {package} declares `ErrorKind` in {relative} {place}, so \
+                 its glob can supply an inventory the count never certifies",
             );
         }
     }
@@ -277,7 +291,7 @@ fn written_use_binds_error_kind(tree: &syn::UseTree) -> bool {
 mod tests {
     //! Pins the crate-root scope the reviewed-glob audit builds.
 
-    use super::crate_root_scope;
+    use super::{audit_glob_sources, crate_root_scope};
     use camino::{Utf8Path, Utf8PathBuf};
     use syn::parse_file;
 
@@ -312,6 +326,49 @@ mod tests {
             "the crate-root alias must reach the scope, found {:?}",
             scope.crate_root_locals(),
         );
+    }
+
+    #[test]
+    fn reviewed_glob_refuses_a_child_derive_reached_through_a_root_alias() {
+        let files = parsed(&[
+            (
+                "lib.rs",
+                "extern crate inventory_macros as alloc; mod error;",
+            ),
+            (
+                "error.rs",
+                "use alloc::Inject as Debug; #[derive(Debug)] struct Marker;",
+            ),
+        ]);
+        let error = audit_glob_sources(
+            "fixture",
+            &files,
+            Utf8Path::new("/crate/src/lib.rs"),
+            Utf8Path::new("/crate/src"),
+        )
+        .expect_err("the aliased derive must be refused");
+        assert!(
+            error.to_string().contains("binds a derive named"),
+            "the refusal should name the rebound derive, got {error}",
+        );
+    }
+
+    #[test]
+    fn reviewed_glob_accepts_a_compiler_root_derive() {
+        let files = parsed(&[
+            ("lib.rs", "mod error;"),
+            (
+                "error.rs",
+                "use std::fmt::Debug as Debug; #[derive(Debug)] struct Marker;",
+            ),
+        ]);
+        audit_glob_sources(
+            "fixture",
+            &files,
+            Utf8Path::new("/crate/src/lib.rs"),
+            Utf8Path::new("/crate/src"),
+        )
+        .expect("a genuine compiler-root import stays accepted");
     }
 
     #[test]

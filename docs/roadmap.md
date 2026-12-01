@@ -735,18 +735,19 @@ workarounds consumers can remove. See RFC 0005 C1 and its acceptance matrix.
   - See cli-localization-design.md §6.1 and §6.2.
   - Unchecked pending publication verification. The implementation, its
     documentation and the publication gate are complete, and the whole-plan
-    assessment reports no in-scope implementation defect. The ordinary gates
-    pass on the final candidate — `make check-fmt`, `make typecheck`,
-    `make lint`, `make markdownlint`, `make nixie`, `make test` and standalone
-    `make boundary` — except when the timed nested-build suites lose their own
-    child-build deadlines to this host's saturated compile-admission queue; the
-    hosted runs pass those same suites and the final candidate's pull-request
-    CI run is their certificate. Only `Publish dry run` is outstanding: the
-    packaged 0.11.0 library is verified against the published 0.11.0 macro
-    crate while the tree carries the unpublished derive from #589, and #761
-    records both that mismatch and a verification-workflow change that could
-    restore the step before a release. Recheck this box once both dispatch dry
-    runs pass, on that change or on the next coordinated release.
+    assessment reports no in-scope implementation defect. Local results are
+    recorded separately: `make check-fmt`, `make typecheck`, `make lint`,
+    `make markdownlint`, `make nixie` and the focused coverage target pass,
+    while `make test` is repeatedly load-blocked on the timed nested-build
+    suites, whose 480 s and 900 s child-build deadlines expire under this
+    host's saturated compile-admission queue. The pull-request CI run is the
+    certificate for those suites, and standalone `make boundary` is re-run per
+    candidate. Only `Publish dry run` is outstanding: the packaged 0.11.0
+    library is verified against the published 0.11.0 macro crate while the
+    tree carries the unpublished derive from #589, and #761 records both that
+    mismatch and a verification-workflow change that could restore the step
+    before a release. Recheck this box once both dispatch dry runs pass, on
+    that change or on the next coordinated release.
   - [x] Add Fluent strings for `NoEquals`, `ValueValidation`, `TooManyValues`,
     `TooFewValues`, `WrongNumberOfValues`, `ArgumentConflict`,
     `InvalidUtf8`, `Io`, and `Format` (alongside the four existing
