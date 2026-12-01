@@ -8,7 +8,7 @@ all in place; M3 is delivered and delivery continues through review and merge.
 The branch was first replayed onto `origin/main` at `0dbd7bd7`, after main
 released v0.11.0 and published its own ADR-0023, so this branch's notes were
 re-versioned to v0.12.0 and its gate ADR was renumbered then to 0024. It now
-sits on `origin/main` at `e529b610`, and the gate ADR is **ADR-0030**: main has
+sits on `origin/main` at `1391620c`, and the gate ADR is **ADR-0030**: main has
 since published ADR-0024 through ADR-0029, so the renumbers at each replay
 followed, most recently past main's own ADR-0028 and ADR-0029. Candidate
 `a0ba5f1b` passed the full nine-gate certificate; its two documentation
@@ -1852,6 +1852,16 @@ stopping and reporting.
       full target passes 110 tests on the replayed head, Clippy is clean, and
       the PR reports `MERGEABLE` again.
 
+- [x] (2026-12-01) Round-57 replay onto `origin/main` `1391620c`. Main landed
+      #777 (bounded recursive configuration inheritance), which adds the
+      `MAX_EXTENDS_DEPTH` limit, the `ExtendsDepthExceeded` error and a new
+      migration-guide section 5 plus an impact-table row. The 120-commit series
+      was replayed with the Weave bypass. Conflicts: the CHANGELOG's Unreleased
+      section, the guide's impact table and section block (this branch's
+      missing-input and inventory sections moved to 6 and 7, and the guide's
+      "Common errors and fixes" appendix stays last), and one trailing blank
+      line at EOF. No gate renumbering was needed: main's ADR-0028 and
+      ADR-0029 remain, and the gate ADR stays **ADR-0030**.
 - [x] (2026-12-01) Round-56 replay onto `origin/main` `e529b610`. Main advanced
       two commits: #789 (a per-field scalar parser hook for `CsvEnv`) and #791
       (Windows drive-less rooted and drive-relative injected paths, which
