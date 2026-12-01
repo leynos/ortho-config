@@ -14,6 +14,7 @@ use crate::{MergeLayer, OrthoError};
 mod builder;
 mod candidate_set;
 mod candidates;
+mod chain;
 mod load;
 mod outcome;
 mod policy;

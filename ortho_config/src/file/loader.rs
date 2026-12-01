@@ -43,7 +43,7 @@ fn strip_extends_key(value: &mut JsonValue) {
 /// invalid byte with U+FFFD. Filesystem access must therefore use the native
 /// path — a lossy path names a different file, so using it to read would let a
 /// readable `bad\u{fffd}.toml` satisfy a selection that spelled `bad\xff.toml`.
-fn to_utf8_path(canonical: &Path) -> Utf8PathBuf {
+pub(crate) fn to_utf8_path(canonical: &Path) -> Utf8PathBuf {
     Utf8PathBuf::from_path_buf(canonical.to_path_buf())
         .unwrap_or_else(|p| Utf8PathBuf::from(p.to_string_lossy().into_owned()))
 }
@@ -209,6 +209,26 @@ pub(super) fn load_config_file_inner(
 ///
 /// Returns an [`OrthoError`] if reading or parsing the file fails.
 pub fn load_config_file_as_chain(path: &Path) -> OrthoResult<Option<FileLayerChain>> {
+    Ok(
+        load_config_file_as_chain_native(path)?.map(|values| FileLayerChain {
+            values: values
+                .into_iter()
+                .map(|(value, native_path)| (value, to_utf8_path(&native_path)))
+                .collect(),
+        }),
+    )
+}
+
+/// Loads a chain while keeping each file's native canonical path.
+///
+/// Crate-internal callers that need path *identity* use this form. The public
+/// [`FileLayerChain`] carries [`Utf8PathBuf`] for display and provenance, which
+/// cannot represent a path that is not valid Unicode; de-duplicating on that
+/// lossy value would collapse two distinct files whose names differ only in
+/// bytes that map to U+FFFD.
+pub(crate) fn load_config_file_as_chain_native(
+    path: &Path,
+) -> OrthoResult<Option<Vec<(JsonValue, PathBuf)>>> {
     let mut visited = HashSet::new();
     let mut stack = Vec::new();
     with_cycle_detection(path, &mut visited, &mut stack, load_chain_for_file)
@@ -220,7 +240,7 @@ fn load_chain_for_file(
     canonical: &Path,
     visited: &mut HashSet<PathBuf>,
     stack: &mut Vec<PathBuf>,
-) -> OrthoResult<FileLayerChain> {
+) -> OrthoResult<Vec<(JsonValue, PathBuf)>> {
     let data = read_file_to_string(canonical)?;
     let figment = parse_config_by_format(canonical, &data)?;
 
@@ -234,7 +254,7 @@ fn load_chain_for_file(
         .extract()
         .map_err(|error| file_error(canonical, error))?;
     strip_extends_key(&mut value);
-    let utf8_path = to_utf8_path(canonical);
+    let native_path = canonical.to_path_buf();
 
     // Get parent chain if extends is present.
     let parent_chain = if let Some(base) = get_extends(&figment, canonical)? {
@@ -254,12 +274,10 @@ fn load_chain_for_file(
     // Build the full chain: parent chain + this file.
     let chain = match parent_chain {
         Some(mut parent) => {
-            parent.values.push((value, utf8_path));
+            parent.push((value, native_path));
             parent
         }
-        None => FileLayerChain {
-            values: vec![(value, utf8_path)],
-        },
+        None => vec![(value, native_path)],
     };
 
     Ok(chain)

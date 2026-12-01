@@ -492,16 +492,18 @@ on a hand-built policy or by naming a CLI field through the derive attribute
 `Option<PathBuf>`, and the derive rejects any other field at compile time; a
 `None` value leaves the default root in place.
 
-`ConfigDiscovery::load_first` delegates to `load_config_file`, short-circuiting
-once a readable file is found. Optional candidates that fail to read are
-skipped so later candidates can load successfully. Required candidates are
-fatal: a path added with `add_required_path`, or a non-empty path selected by
-the builder's `env_var` selector, reports its missing, unreadable, malformed,
-disabled-format, `extends`, or unanchorable-relative-path failure even when a
-later candidate loads. An empty path given to `add_required_path` names no file
-and is a required assembly failure rather than a candidate, whereas an empty
-selector *value* selects nothing. Paths are resolved and read natively, so a
-selected name that is not valid Unicode is never substituted by its lossy
+`ConfigDiscovery::load_first` delegates to `load_config_file`. The walk keeps
+the first candidate that loads, but it does **not** stop there: every remaining
+*required* candidate is still attempted, because its failure must be reported
+even when a value has already been found. Only optional candidates are skipped
+after a success. Required candidates are fatal: a path added with
+`add_required_path`, or a non-empty path selected by the builder's `env_var`
+selector, reports its missing, unreadable, malformed, disabled-format,
+`extends`, or unanchorable-relative-path failure even when a later candidate
+loads. An empty path given to `add_required_path` names no file and is a
+required assembly failure rather than a candidate, whereas an empty selector
+*value* selects nothing. Paths are resolved and read natively, so a selected
+name that is not valid Unicode is never substituted by its lossy
 replacement-character spelling. That matches the derive-generated
 `compose_layers` policy, which always appends required errors, and chain
 composition reports a malformed file as `OrthoError::File` on that route too.

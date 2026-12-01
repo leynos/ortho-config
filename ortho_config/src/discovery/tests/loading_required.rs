@@ -11,7 +11,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::{Context as _, Result, anyhow, ensure};
+use anyhow::{Result, anyhow, ensure};
 use camino::Utf8PathBuf;
 use rstest::rstest;
 use tempfile::TempDir;
@@ -279,6 +279,9 @@ fn load_first_fails_when_later_required_yaml_selector_is_malformed(
 fn load_first_reads_a_non_utf8_selected_path_natively(
     config_temp_dir: Result<TempDir>,
 ) -> Result<()> {
+    // Imported here, not at module scope: on Windows this test is compiled out
+    // and a module-level import would then be unused under `-D warnings`.
+    use anyhow::Context as _;
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt as _;
 

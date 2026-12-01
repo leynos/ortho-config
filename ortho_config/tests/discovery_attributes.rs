@@ -250,6 +250,34 @@ fn env_selector_malformed_file_fails_despite_automatic_candidate() -> Result<()>
     Ok(())
 }
 
+/// A malformed deferred-format selector is a file error through the derive.
+///
+/// The derive composes through `compose_layers()`, whose chain extraction
+/// performs the JSON5 parse. A TOML selector fails earlier, in the parser, so
+/// it cannot prove the composition path reports `File`; this case reaches the
+/// extraction that used to map the failure to `Merge`.
+#[cfg(feature = "json5")]
+#[test]
+fn env_selector_malformed_json5_fails_despite_automatic_candidate() -> Result<()> {
+    let dir = TempDir::new().context("create temp dir")?;
+    let xdg_home = stage_xdg_candidate(dir.path(), 64)?;
+    let broken = dir.path().join("broken.json5");
+    write_file(&broken, "{ value: ")?;
+    let env = isolated_env(dir.path())
+        .with_var("XDG_CONFIG_HOME", &xdg_home)
+        .with_var("APP_CONFIG_PATH", &broken);
+
+    let err = match load::<DiscoveryConfig>(&["prog"], env) {
+        Ok(cfg) => return Err(anyhow!("expected selector error, got config {cfg:?}")),
+        Err(err) => err,
+    };
+    ensure!(
+        matches!(&*err, OrthoError::File { path, .. } if path.ends_with("broken.json5")),
+        "expected a file error for the malformed JSON5 selector, got {err:?}"
+    );
+    Ok(())
+}
+
 /// An empty selector selects nothing, so automatic discovery still loads.
 #[test]
 fn empty_env_selector_uses_automatic_candidate() -> Result<()> {

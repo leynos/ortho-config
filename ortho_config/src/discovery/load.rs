@@ -7,10 +7,9 @@ use std::sync::Arc;
 
 use camino::Utf8PathBuf;
 
-use crate::{
-    MergeLayer, OrthoError, OrthoMergeExt, OrthoResult, load_config_file, load_config_file_as_chain,
-};
+use crate::{MergeLayer, OrthoError, OrthoMergeExt, OrthoResult, load_config_file};
 
+use super::chain::ChainLayer;
 use super::outcome::DiscoveryOutcome;
 use super::telemetry;
 use super::{ConfigDiscovery, DiscoveryLayerOutcome, DiscoveryLayersOutcome, DiscoveryLoadOutcome};
@@ -152,15 +151,18 @@ impl ConfigDiscovery {
         let mut errors = PartitionedErrors::default();
         let set = self.candidate_set();
         set.decisions.emit();
-        for err in &set.assembly_errors {
+        for failure in &set.assembly_errors {
             errors.record(
                 &CandidateFailure {
                     operation,
                     required: true,
-                    source: telemetry::CANDIDATE_SELECTOR,
+                    // The label travels with the failure: an empty required
+                    // path is not a selector failure, and reporting it as one
+                    // would send a reader looking at the wrong input.
+                    source: failure.source,
                     scope: None,
                 },
-                Arc::clone(err),
+                Arc::clone(&failure.error),
             );
         }
         let mut winner: Option<(T, &'static str)> = None;
@@ -328,7 +330,12 @@ impl ConfigDiscovery {
     pub fn compose_layers(&self) -> DiscoveryLayersOutcome {
         let (value, errors) =
             self.walk_candidates(telemetry::OPERATION_COMPOSE_LAYERS, Self::chain_layers);
-        errors.into_layers_outcome(value.unwrap_or_default())
+        let layers = value
+            .unwrap_or_default()
+            .into_iter()
+            .map(|link| link.layer)
+            .collect();
+        errors.into_layers_outcome(layers)
     }
 
     /// Load one candidate's `extends` chain as a layer stack.
@@ -339,14 +346,17 @@ impl ConfigDiscovery {
     pub(super) fn chain_layers(
         path: &Path,
         required: bool,
-    ) -> Result<Option<Vec<MergeLayer<'static>>>, Arc<OrthoError>> {
-        match load_config_file_as_chain(path)? {
+    ) -> Result<Option<Vec<ChainLayer>>, Arc<OrthoError>> {
+        match crate::file::load_config_file_as_chain_native(path)? {
             Some(chain) => Ok(Some(
                 chain
-                    .values
                     .into_iter()
-                    .map(|(value, layer_path)| {
-                        MergeLayer::file(Cow::Owned(value), Some(layer_path))
+                    .map(|(value, native_path)| ChainLayer {
+                        layer: MergeLayer::file(
+                            Cow::Owned(value),
+                            Some(crate::file::to_utf8_path(&native_path)),
+                        ),
+                        native_path,
                     })
                     .collect(),
             )),

@@ -138,6 +138,19 @@ pub(super) enum CandidatePolicy {
     Automatic(DiscoveryScope),
 }
 
+/// One required failure produced while assembling the candidate list.
+///
+/// `source` travels with the error because the two assembly failures have
+/// different origins: an empty `add_required_path` is a required-explicit
+/// input, while an unanchorable selector value is a selector input. The walk
+/// emits the stored label instead of assuming either one.
+pub(super) struct AssemblyFailure {
+    /// Bounded candidate source label of the rung that produced the failure.
+    pub(super) source: &'static str,
+    /// The required error the rung produced instead of a candidate.
+    pub(super) error: Arc<OrthoError>,
+}
+
 /// Accumulates candidates while deduplicating per the platform's path rules.
 #[derive(Default)]
 pub(super) struct CandidateAccumulator {
@@ -149,7 +162,7 @@ pub(super) struct CandidateAccumulator {
     seen: HashMap<DedupKey, usize>,
     /// Required failures found while adding candidates, such as an empty
     /// required path. They describe the request rather than any file.
-    pub(super) assembly_errors: Vec<Arc<OrthoError>>,
+    pub(super) assembly_errors: Vec<AssemblyFailure>,
 }
 
 impl CandidateAccumulator {
@@ -178,7 +191,10 @@ impl CandidateAccumulator {
         };
         if path.as_os_str().is_empty() {
             if required {
-                self.assembly_errors.push(empty_required_path_error());
+                self.assembly_errors.push(AssemblyFailure {
+                    source,
+                    error: empty_required_path_error(),
+                });
             }
             return false;
         }
@@ -313,8 +329,10 @@ pub(super) struct CandidateSet {
     /// Required failures produced while assembling the list.
     ///
     /// A relative selector that cannot be anchored has no path the loader may
-    /// read, so it produces its required error here rather than a candidate.
-    pub(super) assembly_errors: Vec<Arc<OrthoError>>,
+    /// read, and an empty required path names no file, so each produces its
+    /// required error here rather than a candidate. The stored source label
+    /// keeps their telemetry distinct.
+    pub(super) assembly_errors: Vec<AssemblyFailure>,
     /// Decisions retained for emission by the load operation boundary.
     pub(super) decisions: CandidateDecisions,
 }

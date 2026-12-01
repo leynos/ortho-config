@@ -32,6 +32,7 @@ use std::sync::Arc;
 use crate::{MergeLayer, OrthoError};
 
 use super::candidate_set::{Candidate, CandidateSet};
+use super::chain::ChainLayer;
 use super::load::{CandidateFailure, PartitionedErrors};
 use super::telemetry;
 use super::{AutomaticMode, ConfigDiscovery, DiscoveryLayersOutcome, DiscoveryScope};
@@ -94,15 +95,15 @@ impl ConfigDiscovery {
         let set = self.candidate_set();
         set.decisions.emit();
         let mut errors = PartitionedErrors::default();
-        for err in &set.assembly_errors {
+        for failure in &set.assembly_errors {
             errors.record(
                 &CandidateFailure {
                     operation: telemetry::OPERATION_COMPOSE_LAYERS,
                     required: true,
-                    source: telemetry::CANDIDATE_SELECTOR,
+                    source: failure.source,
                     scope: None,
                 },
-                Arc::clone(err),
+                Arc::clone(&failure.error),
             );
         }
         Self::check_required_outside_scopes(&set, scopes, &mut errors);
@@ -249,42 +250,25 @@ impl ConfigDiscovery {
 
     /// Keeps only the first layer for each canonical path across all scopes.
     ///
-    /// # Examples
-    ///
-    /// When two scope chains contain the same canonical file, the first layer
-    /// remains and the later duplicate is omitted; pathless layers are retained.
+    /// The key is the loader's native canonical path, not the layer's UTF-8
+    /// provenance. The two differ for a file whose name is not valid Unicode:
+    /// the provenance string replaces invalid bytes with U+FFFD, so two
+    /// distinct files can share it. Keying on that would discard a real layer
+    /// — and with it a project file's precedence — even though the filesystem
+    /// keeps them apart. "First" is application order — scopes in `scope_order`,
+    /// and within a scope the least-preferred candidate — which is what stops a
+    /// file reachable from two places contributing two layers and silently
+    /// doubling append-strategy vectors.
     fn unique_layers(
-        chain: Vec<MergeLayer<'static>>,
+        chain: Vec<ChainLayer>,
         loaded_paths: &mut HashSet<PathBuf>,
     ) -> Vec<MergeLayer<'static>> {
         chain
             .into_iter()
-            .filter(|layer| Self::record_first_canonical_path(loaded_paths, layer))
+            .filter_map(|ChainLayer { layer, native_path }| {
+                loaded_paths.insert(native_path).then_some(layer)
+            })
             .collect()
-    }
-
-    /// Keep the first-loaded copy of a successfully loaded file.
-    ///
-    /// The key is the path the layer already carries, which the loader built by
-    /// resolving the file once, before reading it. Resolving it a second time
-    /// here would report the same path and could only add a way to fail: a
-    /// resolution error was previously read as "not a duplicate", so it kept the
-    /// layer and emitted nothing. Keying on the stored path removes both the
-    /// redundant lookup and that silent fallback.
-    ///
-    /// It is the *canonical* path the loader stores, not the caller's spelling,
-    /// so canonical identity still collapses aliases and symlinks without
-    /// changing public layer metadata. "First" is application order — scopes in
-    /// `scope_order`, and within a scope the least-preferred candidate — which is
-    /// what stops a file reachable from two places contributing two layers and
-    /// silently doubling append-strategy vectors.
-    fn record_first_canonical_path(
-        loaded_paths: &mut HashSet<PathBuf>,
-        layer: &MergeLayer<'static>,
-    ) -> bool {
-        layer
-            .path()
-            .is_none_or(|path| loaded_paths.insert(path.as_std_path().to_path_buf()))
     }
 }
 

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use crate::OrthoError;
 
 use super::super::ConfigDiscovery;
-use super::super::candidate_set::{CandidateAccumulator, CandidatePolicy};
+use super::super::candidate_set::{AssemblyFailure, CandidateAccumulator, CandidatePolicy};
 use super::super::telemetry;
 
 /// A configured selector's value, classified.
@@ -40,7 +40,7 @@ impl ConfigDiscovery {
     pub(super) fn push_selector(
         &self,
         acc: &mut CandidateAccumulator,
-    ) -> (&'static str, Option<Arc<OrthoError>>) {
+    ) -> (&'static str, Option<AssemblyFailure>) {
         let Some(env_var) = self.env_var.as_ref() else {
             return (telemetry::SELECTOR_NOT_CONFIGURED, None);
         };
@@ -55,7 +55,10 @@ impl ConfigDiscovery {
                 let Some(path) = self.anchored(raw.clone()) else {
                     return (
                         telemetry::SELECTOR_DROPPED,
-                        Some(unanchored_selector_error(raw)),
+                        Some(AssemblyFailure {
+                            source: telemetry::CANDIDATE_SELECTOR,
+                            error: unanchored_selector_error(raw),
+                        }),
                     );
                 };
                 // A non-empty selector is explicit, so its path is required even

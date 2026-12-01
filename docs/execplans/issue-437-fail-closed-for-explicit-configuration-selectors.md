@@ -129,9 +129,18 @@ propagates to derived consumers without a macro change.
   path on **both** discovery routes. In `load_first`, the loader's `extends`
   lookup forces the deferred parse. In `compose_layers` — the route the derive
   uses — chain extraction performs the parse, so it maps the failure to
-  `OrthoError::File` rather than `Merge`. Verified by `loading_required.rs` and
-  `a_malformed_deferred_format_composes_as_a_file_error` in
-  `tests/compose_layers.rs`.
+  `OrthoError::File` rather than `Merge`. Verified by `loading_required.rs`, by
+  the JSON5 and YAML cases in `tests/compose_layers.rs`, and by the
+  derive-level JSON5 case in `discovery_attributes.rs`.
+- Assembly-error telemetry: an empty required path and an unanchorable selector
+  are both required failures produced before any candidate exists, and each
+  carries the source label of the rung that produced it (`required_explicit`
+  versus `selector`) in both the flat and scoped traversals. Verified by
+  `explicit_telemetry.rs`.
+- Scoped layer identity: two files whose names differ only in bytes that a
+  lossy UTF-8 conversion maps to U+FFFD are distinct files, so both contribute
+  a layer and project precedence is preserved. Verified by
+  `tests/scoped_non_utf8.rs`.
 - Derive propagation: `load_from_iter_with_sources` returns
   `OrthoError::File` when the selector names a missing or malformed file even
   when a valid automatic file exists. Verified in
@@ -212,6 +221,11 @@ propagates to derived consumers without a macro change.
   `build-test (windows)` plus every advisory job.
 - [x] Draft pull request opened:
       [PR 726](https://github.com/leynos/ortho-config/pull/726).
+- [x] Post-publication assessments, round 1: three ExecPlan gaps and two
+  original-issue gaps repaired, plus a public-builder coverage case.
+- [x] Post-publication assessments, round 2: assembly-error source labels,
+  native layer identity for non-Unicode scoped files, YAML composition
+  coverage, and a derive-level deferred-format regression.
 
 ## Surprises & discoveries
 
@@ -354,8 +368,11 @@ Review found four genuine gaps beyond the original report: the walk could stop
 before a later required selector, an unanchorable relative selector was dropped,
 `StackScopes` never attempted scope-less required selectors, and test fixtures
 could see a host `/etc/xdg` file. All four are fixed and pinned by regression
-tests. A suspected JSON5/YAML deferred-parse gap was disproved by the loader's
-`extends` lookup and is recorded as such.
+tests. A suspected JSON5/YAML deferred-parse gap was **not** disproved in
+general: the `load_first` route does force the parse through its `extends`
+lookup, but chain composition for `compose_layers()` extracted the value first
+and reported `Merge`. That second route is fixed, with JSON5 and YAML cases in
+`compose_layers.rs` and a derive-level JSON5 regression.
 
 Verification evidence: `make check-fmt`, `make lint`, `make markdownlint`, and
 `make nixie` pass; 33 discovery unit tests, 252 affected integration tests

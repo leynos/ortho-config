@@ -7,7 +7,7 @@
 
 use super::capture_support::{capture, only, write_fixture, write_fixture_with};
 use super::discovery_builder::discovery_with;
-use ortho_config::{ConfigDiscovery, MapEnv};
+use ortho_config::{AutomaticMode, ConfigDiscovery, DiscoveryScope, MapEnv};
 use rstest::rstest;
 use std::sync::Arc;
 
@@ -239,5 +239,74 @@ fn a_failed_selector_reports_required_failure_before_a_fallback() {
         load.field("source"),
         "explicit",
         "the terminal event should name the explicit fallback"
+    );
+}
+
+/// An empty required path is reported as the rung that produced it.
+///
+/// It is an assembly failure rather than a file the walk opened, so no
+/// candidate source would otherwise be available. Labelling it `selector`
+/// would send an operator to inspect an environment variable that may not even
+/// be configured; the failure belongs to `add_required_path`.
+#[test]
+fn an_empty_required_path_is_labelled_required_explicit() {
+    let empty = tempfile::tempdir().expect("a temporary directory should be creatable");
+    let discovery = ConfigDiscovery::builder("demo")
+        .clear_project_roots()
+        .add_required_path("")
+        .env_source(Arc::new(
+            MapEnv::new().with_var("XDG_CONFIG_DIRS", empty.path()),
+        ))
+        .build();
+
+    let events = capture(|| discovery.load_first_partitioned());
+
+    let candidate = only(&events, "discovery.candidate");
+    assert_eq!(
+        candidate.field("source"),
+        "required_explicit",
+        "the empty required path should be labelled required_explicit"
+    );
+    assert_eq!(
+        candidate.field("category"),
+        "file",
+        "the empty required path should still be a file failure"
+    );
+    assert_eq!(
+        candidate.field("outcome"),
+        "required_failure",
+        "the empty required path should be a required failure"
+    );
+}
+
+/// The scoped walk labels the same assembly failure identically.
+///
+/// The two traversals have separate assembly-error loops, so the flat walk
+/// passing does not prove the scoped one does; this pins the second site.
+#[test]
+fn an_empty_required_path_is_labelled_required_explicit_when_scoped() {
+    let empty = tempfile::tempdir().expect("a temporary directory should be creatable");
+    let discovery = ConfigDiscovery::builder("demo")
+        .clear_project_roots()
+        .add_required_path("")
+        .env_source(Arc::new(
+            MapEnv::new().with_var("XDG_CONFIG_DIRS", empty.path()),
+        ))
+        .build();
+
+    let events = capture(|| {
+        discovery.compose_scoped_layers(AutomaticMode::StackScopes, &[DiscoveryScope::User])
+    });
+
+    let candidate = only(&events, "discovery.candidate");
+    assert_eq!(
+        candidate.field("source"),
+        "required_explicit",
+        "the scoped walk should label the empty required path required_explicit"
+    );
+    assert_eq!(
+        candidate.field("operation"),
+        "compose_layers",
+        "the scoped walk should report its own operation"
     );
 }

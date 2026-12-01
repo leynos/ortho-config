@@ -36,8 +36,8 @@ mod discovery_compose_layers {
     use anyhow::{Context as _, Result, anyhow, ensure};
     use cap_std::{ambient_authority, fs::Dir};
     use ortho_config::{AutomaticMode, ConfigDiscovery, DiscoveryScope, MapEnv};
-    // Only the `json5`-gated deferred-format case inspects the error variant.
-    #[cfg(feature = "json5")]
+    // Only the feature-gated deferred-format cases inspect the error variant.
+    #[cfg(any(feature = "json5", feature = "yaml"))]
     use ortho_config::OrthoError;
 
     use crate::layer_assertions::{assert_layer_path, merge_layers};
@@ -176,6 +176,35 @@ mod discovery_compose_layers {
         ensure!(
             matches!(error.as_ref(), OrthoError::File { path, .. } if path.ends_with("broken.json5")),
             "expected a file error naming broken.json5, got {error:?}"
+        );
+        Ok(())
+    }
+
+    /// The YAML provider defers its parse the same way JSON5 does, through a
+    /// different backend, so it needs its own case: a fix that special-cases
+    /// one provider's error type would leave the other reporting `Merge`.
+    #[cfg(feature = "yaml")]
+    #[test]
+    fn a_malformed_yaml_composes_as_a_file_error() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let broken = write_file(dir.path(), "broken.yaml", "value: [\n")?;
+
+        let outcome = isolated_builder("demo")
+            .add_required_path(&broken)
+            .build()
+            .compose_layers();
+
+        ensure!(
+            outcome.value.is_empty(),
+            "a malformed file must contribute no layers"
+        );
+        let error = outcome
+            .required_errors
+            .first()
+            .ok_or_else(|| anyhow!("the malformed selector should be a required error"))?;
+        ensure!(
+            matches!(error.as_ref(), OrthoError::File { path, .. } if path.ends_with("broken.yaml")),
+            "expected a file error naming broken.yaml, got {error:?}"
         );
         Ok(())
     }
