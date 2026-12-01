@@ -91,24 +91,27 @@ pub trait EnvSource: fmt::Debug + Send + Sync {
         None
     }
 
-    /// Return the working directory that anchors implicit project discovery.
+    /// Return the working directory that anchors implicit project discovery
+    /// and environment-named paths.
     ///
-    /// The name covers ambient process context, not just variables: the
-    /// derived loaders search the working directory for project configuration
-    /// files, so a test that wants a hermetic load must be able to name that
-    /// directory without changing the process's own.
+    /// Derived loader discovery searches this directory for project
+    /// configuration, and anchors a path the source names — a config-path
+    /// selector, `XDG_CONFIG_HOME`, or `HOME` — to it unless it is absolute.
     ///
-    /// The default reads the process working directory, so existing sources
-    /// and callers behave exactly as before. [`MapEnv::with_current_dir`] pins
-    /// it; a custom source may override it too. An `Err` means discovery has no
-    /// implicit project root, which it records in telemetry rather than
-    /// failing.
+    /// Only [`std::path::Path::is_absolute`] is complete: on Windows a
+    /// drive-less rooted path such as `\config.toml` inherits this directory's
+    /// drive, UNC share, or verbatim prefix, and a drive-relative path such as
+    /// `C:config.toml` is dropped. This is [`crate::ConfigDiscovery`]'s rule;
+    /// subcommand path discovery has no working directory and instead requires
+    /// every environment-named directory to be absolute.
+    ///
+    /// The default directory lookup is unchanged: it reads the process working
+    /// directory. [`MapEnv::with_current_dir`] pins it instead.
     ///
     /// # Errors
     ///
     /// Returns the underlying error when the directory cannot be determined,
-    /// for example because the process's directory was deleted. See
-    /// [`MapEnv::with_current_dir`] for a runnable example.
+    /// for example because the process's directory was deleted.
     fn current_dir(&self) -> std::io::Result<std::path::PathBuf> {
         std::env::current_dir()
     }
@@ -282,10 +285,9 @@ impl MapEnv {
     ///
     /// Derived loaders search this directory for project configuration, so a
     /// test names a temporary directory here instead of changing the process's
-    /// own. Without it the map keeps reporting the process working directory,
-    /// which preserves the behaviour of callers that never set one. Pin an
-    /// absolute path: a relative one is used as given and so resolves against
-    /// the process working directory when files are opened.
+    /// own. Pin a fully qualified path: a relative one resolves against the
+    /// process working directory when files are opened, and a drive-less
+    /// rooted Windows path such as `\workspace` inherits its current drive.
     ///
     /// # Examples
     ///

@@ -65,13 +65,26 @@ fn building_without_a_source_reports_the_process_environment() {
     );
 }
 
+/// A selector path that is complete on the platform the suite runs on.
+///
+/// `/etc/selected.toml` is absolute on Unix, but on Windows it is drive-less
+/// rooted, so discovery would need a working directory to anchor it. The
+/// accepted case is about an already-complete path needing none, so a
+/// drive-qualified value stands in there; `cfg!` keeps both platforms running
+/// the same assertion rather than gating the case.
+const ABSOLUTE_SELECTOR: &str = if cfg!(windows) {
+    r"C:\etc\selected.toml"
+} else {
+    "/etc/selected.toml"
+};
+
 /// The selector's four states are distinguished.
 ///
 /// `not_configured` and `unset` look identical from the candidate list — both
 /// contribute nothing — yet call for opposite responses: one is a programming
 /// decision, the other an operator one. Only the event tells them apart.
 #[rstest]
-#[case::accepted(Some("DEMO_CONFIG"), Some("/etc/selected.toml"), "accepted")]
+#[case::accepted(Some("DEMO_CONFIG"), Some(ABSOLUTE_SELECTOR), "accepted")]
 #[case::empty(Some("DEMO_CONFIG"), Some(""), "empty")]
 #[case::unset(Some("DEMO_CONFIG"), None, "unset")]
 #[case::not_configured(None, None, "not_configured")]
@@ -110,11 +123,20 @@ impl ortho_config::EnvSource for NoWorkingDirectory {
     }
 }
 
-/// A relative selector that cannot be anchored is reported as dropped, not
-/// accepted, while an absolute one is unaffected.
+/// A selector whose anchoring fails is reported as dropped, not accepted.
+///
+/// Two different failures reach the same `dropped` state, and both matter: a
+/// plain relative selector when the source cannot report a working directory,
+/// and — on Windows only — a drive-less rooted selector in the same situation,
+/// because it needs a directory to take a drive from. An absolute selector
+/// needs no directory at all, so it stays `accepted`. The Windows shape is
+/// gated rather than parameterised because `\config.toml` is a plain relative
+/// path on Unix, which the first case already covers.
 #[rstest]
 #[case::relative("chosen.toml", true)]
-#[case::absolute("/etc/chosen.toml", false)]
+#[case::absolute(ABSOLUTE_SELECTOR, false)]
+#[cfg_attr(windows, case::drive_less_rooted(r"\config.toml", true))]
+#[cfg_attr(windows, case::slash_rooted("/config.toml", true))]
 fn selector_without_a_working_directory_is_reported(
     #[case] selector: &str,
     #[case] is_dropped: bool,
@@ -128,7 +150,11 @@ fn selector_without_a_working_directory_is_reported(
         .build();
 
     let events = capture(|| discovery.load_first());
-    assert_eq!(only(&events, "discovery.selector").field("state"), expected);
+    assert_eq!(
+        only(&events, "discovery.selector").field("state"),
+        expected,
+        "selector {selector:?} resolved to the wrong state"
+    );
 }
 
 /// A `XDG_CONFIG_DIRS` value consisting of the separator alone.

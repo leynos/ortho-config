@@ -15,26 +15,34 @@ use crate::{EnvSource, OrthoResult};
 #[path = "paths_telemetry.rs"]
 mod paths_telemetry;
 
-/// Accept a source's fallback directory only when it is not relative.
+/// Accept a source's fallback directory only when it is fully qualified.
 ///
 /// A fallback is a source's answer to "where is home" when no variable says, so
-/// it is held to the rule the named variables follow: a relative path names no
-/// stable directory and would be probed relative to the process.
+/// it is held to the rule the named variables follow: an incomplete path names
+/// no stable directory and would be probed relative to the process.
+///
+/// Only [`Path::is_absolute`] is complete. Windows has two shapes between
+/// absolute and plain relative: a drive-less rooted path such as `\users\x`
+/// names a location on the *process's* current drive, and a drive-relative path
+/// such as `C:users` names a location on that drive's *current directory*, also
+/// process state. Neither can be resolved against an injected directory here,
+/// because this resolver has no working directory to anchor them to, so both
+/// are refused.
 fn usable_fallback(path: PathBuf) -> Option<PathBuf> {
-    (path.is_absolute() || path.has_root()).then_some(path)
+    path.is_absolute().then_some(path)
 }
 
-/// Look `key` up by name, treating an empty or relative value as unset.
+/// Look `key` up by name, treating an empty or incomplete value as unset.
 ///
-/// An empty or relative home would otherwise produce relative candidates such
-/// as `.app.toml`, which a loader resolves against the process working
-/// directory and so escapes an injected one. This is the rule the XDG variables
-/// in this module already follow: a relative base names no stable directory.
+/// An empty or incomplete home would otherwise produce candidates such as
+/// `.app.toml` or `\users\x`, which a loader resolves against process state —
+/// the working directory, or the current drive — and so escapes an injected
+/// one. This is the rule the XDG variables in this module already follow: an
+/// incomplete base names no stable directory.
 fn named_absolute(source: &dyn EnvSource, key: &str) -> Option<std::ffi::OsString> {
-    source.get(key).filter(|value| {
-        let path = std::path::Path::new(value);
-        path.is_absolute() || path.has_root()
-    })
+    source
+        .get(key)
+        .filter(|value| std::path::Path::new(value).is_absolute())
 }
 
 /// Supported suffixes in precedence order; aliases for each optional format stay adjacent.
@@ -306,9 +314,13 @@ mod probe_tests;
 #[path = "paths_proptests.rs"]
 mod proptests;
 
-#[cfg(test)]
+#[cfg(all(test, any(unix, target_os = "redox")))]
 #[path = "paths_tests.rs"]
 mod tests;
+
+#[cfg(all(test, not(any(unix, target_os = "redox"))))]
+#[path = "paths_platform_tests.rs"]
+mod platform_tests;
 
 #[cfg(all(test, any(unix, target_os = "redox")))]
 #[path = "paths_xdg_tests.rs"]

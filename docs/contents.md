@@ -124,6 +124,10 @@
 - [ADR-0028: Reject scalar–object collisions when merging environment keys](adrs/adr-0028-reject-scalar-object-collisions-when-merging-environment-keys.md):
   review the recursive environment-key merge, the order-independent collision
   diagnostic, and the decision to keep the helper private to `CsvEnv`.
+- [ADR-0029: Windows path shapes in injected working directories](adrs/adr-0029-windows-path-shapes-in-injected-working-directories.md):
+  review the `is_absolute()` completeness rule, derived discovery's prefix
+  anchoring and drive-relative rejection, subcommand discovery's refusal of
+  both shapes, and the excluded caller-supplied surfaces.
 - [Archived v0.8.0 roadmap](archive/v0-8-0-roadmap.md): review completed
   phases, steps, and tasks from the roadmap that preceded the active
   agent-native plan.

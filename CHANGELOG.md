@@ -13,6 +13,22 @@ All notable changes to this project will be documented in this file.
   both type names; previously the winner depended on enumeration order
   ([#440](https://github.com/leynos/ortho-config/issues/440)).
 
+### Fixed (Windows injected paths)
+
+- **Only `Path::is_absolute()` counts as complete for an injected working
+  directory.** A drive-less rooted path such as `\config.toml` is now anchored
+  to the injected directory's drive, UNC share, or verbatim prefix instead of
+  the process's current drive, and a drive-relative path such as
+  `C:config.toml` is dropped rather than handed to `Path::join`, which would
+  have discarded the injected directory. Subcommand path discovery, which has
+  no working directory to anchor against, now treats both shapes as unusable
+  and moves on to the next rung of its home ladder. Unix-likes are unchanged:
+  `/x` is absolute there
+  ([#699](https://github.com/leynos/ortho-config/issues/699)). See
+  [ADR-0029](docs/adrs/adr-0029-windows-path-shapes-in-injected-working-directories.md)
+  and the
+  [v0.12.0 migration guide](docs/v0-12-0-migration-guide.md#4-review-windows-path-shapes-on-an-injected-working-directory).
+
 ### Fixed (root type validation)
 
 - **Bridge source injection through `root_type`.** `cargo-orthohelp` now
