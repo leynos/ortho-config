@@ -173,16 +173,44 @@ def check_the_guide_names_no_pin_the_workflows_do_not_use() -> None:
     )
 
 
-def check_an_exempt_reference_must_still_be_pinned_to_a_commit(
-    path: str, monkeypatch: pytest.MonkeyPatch
+def _install_workflow_text(
+    monkeypatch: pytest.MonkeyPatch, document: dict[str, str]
 ) -> None:
-    """Assert an exempt reference at a mutable ref is still refused."""
-    document = sccache_fakes.single_reference_document(path, "main")
+    """Patch the workflow reader to yield the supplied document."""
     monkeypatch.setattr(
         sccache_workflows,
         "workflow_text",
         sccache_fakes.reader_for(document),
     )
+
+
+def _install_two_pin_scenario(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[str, str, str]:
+    """Patch in the common-plus-exempt tree, returning its pins and path."""
+    common = "0" * 40
+    other = "1" * 40
+    exempt_path = next(iter(sccache_workflows.PINNED_SEPARATELY))
+    document = sccache_fakes.setup_and_exempt_document(common, other, exempt_path)
+    _install_workflow_text(monkeypatch, document)
+    return common, other, exempt_path
+
+
+def _name_the_guide(monkeypatch: pytest.MonkeyPatch, text: str) -> None:
+    """Substitute the developers' guide prose for this scenario."""
+    monkeypatch.setattr(
+        sccache_workflows,
+        "GUIDE",
+        sccache_fakes.guide_naming(text),
+    )
+
+
+def check_an_exempt_reference_must_still_be_pinned_to_a_commit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Assert an exempt reference at a mutable ref is still refused."""
+    document = sccache_fakes.single_reference_document(path, "main")
+    _install_workflow_text(monkeypatch, document)
     with pytest.raises(AssertionError, match=r"not pinned"):
         sccache_workflows.pinned_shas()
 
@@ -191,15 +219,8 @@ def check_an_exempt_reference_at_its_own_commit_is_still_allowed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Assert an exempt reference may sit at a commit of its own."""
-    other = "1" * 40
-    exempt_path = next(iter(sccache_workflows.PINNED_SEPARATELY))
-    document = sccache_fakes.setup_and_exempt_document("0" * 40, other, exempt_path)
-    monkeypatch.setattr(
-        sccache_workflows,
-        "workflow_text",
-        sccache_fakes.reader_for(document),
-    )
-    assert sorted(sccache_workflows.pinned_shas()) == ["0" * 40], (
+    common, _, _ = _install_two_pin_scenario(monkeypatch)
+    assert sorted(sccache_workflows.pinned_shas()) == [common], (
         "the exempt reference's own commit must stay out of the one-SHA set"
     )
 
@@ -233,21 +254,10 @@ def check_the_guide_may_record_a_separately_pinned_revision(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Assert the guide may name the commit an exempt reference sits at."""
-    common = "0" * 40
-    other = "1" * 40
-    exempt_path = next(iter(sccache_workflows.PINNED_SEPARATELY))
-    document = sccache_fakes.setup_and_exempt_document(common, other, exempt_path)
-    monkeypatch.setattr(
-        sccache_workflows,
-        "workflow_text",
-        sccache_fakes.reader_for(document),
-    )
-    monkeypatch.setattr(
-        sccache_workflows,
-        "GUIDE",
-        sccache_fakes.guide_naming(
-            f"The tree is at {common}; {exempt_path} is at {other}."
-        ),
+    common, other, exempt_path = _install_two_pin_scenario(monkeypatch)
+    _name_the_guide(
+        monkeypatch,
+        f"The tree is at {common}; {exempt_path} is at {other}.",
     )
     check_the_guide_names_no_pin_the_workflows_do_not_use()
 
@@ -256,20 +266,7 @@ def check_the_guide_still_cannot_name_a_pin_nothing_uses(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Assert the guide's allowance is narrow as well as sufficient."""
-    common = "0" * 40
-    other = "1" * 40
-    stale = "2" * 40
-    exempt_path = next(iter(sccache_workflows.PINNED_SEPARATELY))
-    document = sccache_fakes.setup_and_exempt_document(common, other, exempt_path)
-    monkeypatch.setattr(
-        sccache_workflows,
-        "workflow_text",
-        sccache_fakes.reader_for(document),
-    )
-    monkeypatch.setattr(
-        sccache_workflows,
-        "GUIDE",
-        sccache_fakes.guide_naming(f"The tree is at {stale}."),
-    )
+    _install_two_pin_scenario(monkeypatch)
+    _name_the_guide(monkeypatch, f"The tree is at {'2' * 40}.")
     with pytest.raises(AssertionError, match="none of them is in use"):
         check_the_guide_names_no_pin_the_workflows_do_not_use()
