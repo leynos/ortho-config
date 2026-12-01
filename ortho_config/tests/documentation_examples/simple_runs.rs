@@ -17,6 +17,18 @@ pub(super) struct SimpleRun {
     stdout: &'static str,
 }
 
+/// The candidate line `guide-hermetic-discovery` prints.
+///
+/// The example's selector is fully qualified, and a fully qualified path
+/// differs by platform: discovery anchors an incomplete one to the injected
+/// working directory, so the guide pins the drive explicitly on Windows.
+#[cfg(windows)]
+const HERMETIC_DISCOVERY_CANDIDATE: &str = "candidate=C:\\srv\\acme\\server.toml\n";
+
+/// The candidate line `guide-hermetic-discovery` prints.
+#[cfg(not(windows))]
+const HERMETIC_DISCOVERY_CANDIDATE: &str = "candidate=/srv/acme/server.toml\n";
+
 /// Simple runs, in guide order. The expected output is the value the
 /// surrounding prose promises, or the transcript beside the example.
 const SIMPLE_RUNS: &[SimpleRun] = &[
@@ -75,7 +87,7 @@ const SIMPLE_RUNS: &[SimpleRun] = &[
     SimpleRun {
         id: "guide-hermetic-discovery",
         args: &[],
-        stdout: "candidate=/srv/acme/server.toml\n",
+        stdout: HERMETIC_DISCOVERY_CANDIDATE,
     },
     SimpleRun {
         id: "guide-source-aware-load",
