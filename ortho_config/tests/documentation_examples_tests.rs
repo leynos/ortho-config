@@ -37,6 +37,8 @@ const EXPECTED_EXAMPLE_IDS: &[&str] = &[
     "guide-cargo-external-subcommand",
     "guide-check-command",
     "guide-check-global-options",
+    "guide-check-global-options-exception",
+    "guide-check-global-options-report",
     "guide-check-report",
     "guide-clap-error-matrix",
     "guide-clap-only-parse",

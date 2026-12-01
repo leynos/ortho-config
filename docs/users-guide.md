@@ -3422,6 +3422,7 @@ The group reports two rules:
 Every finding's `replacement` is the canonical usage, so a consumer can act on
 it without parsing the message:
 
+<!-- tested-example: guide-check-global-options-report -->
 ```json
 {
   "rule_id": "agent-native.global-options.near-miss",
@@ -3451,6 +3452,7 @@ command, because design §5 names it as a near miss in its own right.
 `command_path` from `agent-context.json` and add a `flag` exception to the
 policy table:
 
+<!-- tested-example: guide-check-global-options-exception -->
 ```toml
 [package.metadata.ortho_config.policy]
 mode = "deny"
