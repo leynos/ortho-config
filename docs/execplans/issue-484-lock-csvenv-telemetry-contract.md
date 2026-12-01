@@ -90,6 +90,9 @@ what it must never contain.
 - [x] (2026-12-01) Compared the complete counter set from the isolated recorder,
       and asserted the collision message and structured path at the provider
       boundary.
+- [x] (2026-12-01) Added the cause-to-category unit table for
+      `CsvEnvFailure`, moved to `ortho_config/src/merge_telemetry/tests.rs` so
+      `merge_telemetry.rs` stays within the 400-line ceiling.
 - [x] (2026-12-01) Ran the full gate set: `make check-fmt`, `make markdownlint`,
       `make lint`, the workspace test suite (non-bridge package, bridge package
       serialized as CI's nextest group does, pytest), and the workspace
@@ -169,10 +172,9 @@ two closed vocabularies.
 - Invariant EP-INV-3: no event field carries the returned error text. Verified
   by scanning every captured field for the exact returned message.
 - Lemma EP-LEM-1: the cause enum maps one-to-one onto the closed categories.
-  Verified by the integration cases that exercise each category separately
-  (`value_parser`, `invalid_nesting` via the collision, and
-  `opaque_key_transform`) plus the complete-series metrics case. There is no
-  separate mapping-table unit test on `main`.
+  Verified by the `rstest` table in `merge_telemetry/tests.rs`, the
+  distinct-values check, the integration cases that exercise each category
+  separately, and the complete-series metrics case.
 - Invariant EP-INV-4 (the original defect): the category reflects the failure
   cause, not the provider state. Verified by the process-backed collision
   probe: the provider holds an opaque transform, so a state-based classifier
