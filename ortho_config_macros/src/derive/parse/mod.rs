@@ -46,7 +46,7 @@ pub(crate) use doc_types::{
     RendererRecordAttrs,
 };
 pub(crate) use field_attrs::{ProfileFieldAnnotation, ProfileFieldLabel, parse_field_attrs};
-pub(crate) use input::parse_input;
+pub(crate) use input::{parse_input, reject_spellingless_config_path};
 #[cfg(any(test, doctest))]
 pub(crate) use literals::__doc_lit_str;
 /// Re-exported for the `lit` tests, which reach the helpers through this

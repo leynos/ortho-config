@@ -313,3 +313,68 @@ fn rejects_unknown_nested_cli_keys(#[case] input: DeriveInput, #[case] key: &str
     );
     Ok(())
 }
+
+/// The shared field parser accepts a spellingless `config_path` type.
+///
+/// `RequiredConfigSchema` uses the same parser but generates no parser,
+/// loader, or discovery code, so the shape conflicts with nothing there. Only
+/// the root derive, which does generate discovery, refuses it.
+#[test]
+fn the_shared_parser_accepts_a_spellingless_config_path() -> Result<()> {
+    let input: DeriveInput = parse_quote! {
+        struct Nested {
+            #[ortho_config(cli_long = false, cli_short = false)]
+            config_path: Option<std::path::PathBuf>,
+            value: u32,
+        }
+    };
+    let (_, _, _, parsed) = parse_input(&input).map_err(|err| anyhow!(err))?;
+    let attrs = parsed
+        .first()
+        .ok_or_else(|| anyhow!("expected parsed field attributes"))?;
+    ensure!(
+        attrs.cli.is_skipped(),
+        "the field should still normalize into the configuration-only path"
+    );
+    ensure!(
+        attrs.disables_both_spellings(),
+        "the disabled values must survive normalization so a root can refuse them"
+    );
+    Ok(())
+}
+
+/// The root derive refuses the shape with a message naming discovery.
+#[test]
+fn the_root_check_rejects_a_spellingless_config_path() -> Result<()> {
+    let input: DeriveInput = parse_quote! {
+        struct Root {
+            #[ortho_config(cli_long = false, cli_short = false)]
+            config_path: Option<std::path::PathBuf>,
+        }
+    };
+    let (_, fields, _, field_attrs) = parse_input(&input).map_err(|err| anyhow!(err))?;
+    let err = reject_spellingless_config_path(&fields, &field_attrs)
+        .err()
+        .ok_or_else(|| anyhow!("expected the root check to refuse `config_path`"))?;
+    ensure!(
+        err.to_string()
+            .contains("cannot disable both CLI spellings"),
+        "unexpected diagnostic: {err}"
+    );
+    Ok(())
+}
+
+/// An ordinary spellingless field is accepted by the root check.
+#[test]
+fn the_root_check_allows_other_spellingless_fields() -> Result<()> {
+    let input: DeriveInput = parse_quote! {
+        struct Root {
+            #[ortho_config(cli_long = false, cli_short = false)]
+            workers: Vec<String>,
+            value: u32,
+        }
+    };
+    let (_, fields, _, field_attrs) = parse_input(&input).map_err(|err| anyhow!(err))?;
+    reject_spellingless_config_path(&fields, &field_attrs).map_err(|err| anyhow!(err))?;
+    Ok(())
+}

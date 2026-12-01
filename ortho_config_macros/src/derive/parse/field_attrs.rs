@@ -90,7 +90,7 @@ pub(crate) fn parse_field_attrs(field: &syn::Field) -> Result<FieldAttrs, syn::E
         }
         Ok(())
     })?;
-    normalize_disabled_spellings(field, &mut out)?;
+    normalize_disabled_spellings(&mut out);
     if out.cli_default_as_absent && out.default.is_none() {
         out.inferred_clap_default = clap_default_value(field)?;
     }
@@ -99,35 +99,34 @@ pub(crate) fn parse_field_attrs(field: &syn::Field) -> Result<FieldAttrs, syn::E
 }
 
 /// Turns a field with both CLI spellings disabled into a configuration-only
-/// field, and rejects the one shape that cannot take that path.
+/// field.
 ///
 /// The parser has no argument to attach to a field with neither spelling, so
 /// the field joins the existing `skip_cli` path: it keeps its environment and
 /// file metadata, gains no clap argument, and the generated loader reads it
 /// from the other layers only.
 ///
-/// `config_path` is refused because discovery reads `cli.config_path`
-/// unconditionally from the generated parser struct. A field that the parser
-/// does not carry would generate member access on a struct that has no such
-/// field, so the derive reports the conflict here rather than emitting code
-/// that cannot compile.
-fn normalize_disabled_spellings(field: &syn::Field, out: &mut FieldAttrs) -> syn::Result<()> {
-    if !out.disables_both_spellings() {
-        return Ok(());
+/// The disabled values stay on the field, so a derive that must refuse the
+/// shape can still recognise it after normalization. `OrthoConfig` does so for
+/// `config_path`; `RequiredConfigSchema` generates no parser or discovery and
+/// therefore accepts the same struct.
+///
+/// # Examples
+///
+/// ```rust,ignore
+/// # use ortho_config_macros::derive::parse::FieldAttrs;
+/// let mut attrs = FieldAttrs {
+///     cli_long: Spelling::Disabled,
+///     cli_short: Spelling::Disabled,
+///     ..FieldAttrs::default()
+/// };
+/// normalize_disabled_spellings(&mut attrs);
+/// assert!(attrs.cli.is_skipped());
+/// ```
+const fn normalize_disabled_spellings(out: &mut FieldAttrs) {
+    if out.disables_both_spellings() {
+        out.cli = CliFieldMode::Skipped;
     }
-    let is_config_path = field
-        .ident
-        .as_ref()
-        .is_some_and(|ident| ident == "config_path");
-    if is_config_path {
-        return Err(syn::Error::new_spanned(
-            field,
-            "`config_path` cannot disable both CLI spellings: the generated discovery reads the \
-             parsed `config_path` argument unconditionally; use `skip_cli` or keep a spelling",
-        ));
-    }
-    out.cli = CliFieldMode::Skipped;
-    Ok(())
 }
 
 /// Rejects `profile_field` on a container whose leaves the derive cannot see.

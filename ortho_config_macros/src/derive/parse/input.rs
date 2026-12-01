@@ -33,6 +33,51 @@ pub(crate) fn parse_input(
     Ok((ident, fields, struct_attrs, field_attrs))
 }
 
+/// Rejects a `config_path` field that disabled both CLI spellings.
+///
+/// Only the root `OrthoConfig` derive generates discovery, and that discovery
+/// reads the parsed `config_path` argument unconditionally. A field the
+/// generated parser does not carry would produce member access on a struct that
+/// has no such field, so the root reports the conflict here rather than
+/// emitting code that cannot compile.
+///
+/// The check lives outside [`parse_field_attrs`] because the field parser is
+/// shared with `RequiredConfigSchema`, which generates no parser, loader, or
+/// discovery code and therefore has nothing to conflict with. The disabled
+/// spellings survive normalization, so the shape is still recognisable after
+/// the field has become configuration-only.
+///
+/// # Examples
+///
+/// ```rust,ignore
+/// // A root struct whose `config_path` disables both spellings is refused.
+/// let err = reject_spellingless_config_path(&fields, &field_attrs).unwrap_err();
+/// assert!(err.to_string().contains("cannot disable both CLI spellings"));
+/// ```
+pub(crate) fn reject_spellingless_config_path(
+    fields: &[syn::Field],
+    attrs: &[FieldAttrs],
+) -> syn::Result<()> {
+    fields
+        .iter()
+        .zip(attrs)
+        .find(|(field, field_attrs)| {
+            field_attrs.disables_both_spellings()
+                && field
+                    .ident
+                    .as_ref()
+                    .is_some_and(|ident| ident == "config_path")
+        })
+        .map_or(Ok(()), |(field, _)| {
+            Err(syn::Error::new_spanned(
+                field,
+                "`config_path` cannot disable both CLI spellings: the generated discovery reads \
+                 the parsed `config_path` argument unconditionally; use `skip_cli` or keep a \
+                 spelling",
+            ))
+        })
+}
+
 /// Returns the struct's named fields, rejecting enums, unions and tuple structs.
 fn named_fields(input: &DeriveInput) -> Result<Vec<syn::Field>, syn::Error> {
     let Data::Struct(data) = &input.data else {
