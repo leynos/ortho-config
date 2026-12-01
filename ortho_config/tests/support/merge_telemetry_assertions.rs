@@ -26,6 +26,8 @@ const SENSITIVE_INPUTS: &[&str] = &[
     super::PARSER_VALUE_SENTINEL,
     super::COLLISION_PARENT_SENTINEL,
     super::COLLISION_CHILD_SENTINEL,
+    super::NESTING_INPUT_KEY,
+    super::NESTING_INPUT_VALUE,
     "secret-injected-value",
     "/secret/injected/path",
 ];
@@ -60,6 +62,78 @@ pub fn find_event<'events>(
         [event] => event,
         _ => panic!("captured events must contain exactly one bounded merge event"),
     }
+}
+
+/// Assert the complete `csv_env` lifecycle recorded for one `data()` call.
+///
+/// A normal return must emit exactly two events: the attempt, then the
+/// terminal outcome. Searching for a single matching event would accept a
+/// missing attempt or a duplicate terminal event, so this helper checks the
+/// sequence and the whole captured set.
+///
+/// # Panics
+///
+/// Panics when the capture does not hold exactly one `attempt` event followed
+/// by one terminal event with the expected source, outcome, and category, or
+/// when either event carries a field outside the bounded vocabulary.
+pub fn assert_csv_env_lifecycle<'events>(
+    events: &'events [Captured],
+    source: &str,
+    outcome: &str,
+    category: &str,
+) -> &'events Captured {
+    let csv_env_events = merge_events(events)
+        .filter(|event| event.field("operation") == "csv_env")
+        .collect::<Vec<_>>();
+    let [attempt, terminal] = csv_env_events.as_slice() else {
+        panic!(
+            "expected exactly two csv_env events, got {}",
+            csv_env_events.len()
+        );
+    };
+
+    for event in [attempt, terminal] {
+        for (name, _) in event.fields() {
+            assert!(
+                ALLOWED_FIELDS.contains(&name),
+                "unexpected csv_env event field `{name}`"
+            );
+        }
+    }
+
+    assert_eq!(
+        attempt.field("source"),
+        source,
+        "the attempt must record the source that data() selected"
+    );
+    assert_eq!(
+        attempt.field("outcome"),
+        "attempt",
+        "the first csv_env event must be the attempt"
+    );
+    assert_eq!(
+        attempt.field("category"),
+        "none",
+        "an attempt never carries an error category"
+    );
+
+    assert_eq!(
+        terminal.field("source"),
+        source,
+        "the terminal event must record the same source as the attempt"
+    );
+    assert_eq!(
+        terminal.field("outcome"),
+        outcome,
+        "unexpected terminal outcome for the csv_env boundary"
+    );
+    assert_eq!(
+        terminal.field("category"),
+        category,
+        "unexpected terminal category for the csv_env boundary"
+    );
+
+    terminal
 }
 
 /// Assert every merge event uses only allowed fields and leaks no input.

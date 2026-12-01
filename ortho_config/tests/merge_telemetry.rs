@@ -22,6 +22,12 @@ const PARSER_VALUE_SENTINEL: &str = "parser-secret-value";
 const COLLISION_PARENT_SENTINEL: &str = "MERGE_TELEMETRY_DATABASE";
 /// Child key of the scalar/object collision case.
 const COLLISION_CHILD_SENTINEL: &str = "MERGE_TELEMETRY_DATABASE__URL";
+/// Marker the opaque-transform probe prints for its parent to check.
+const NESTING_PROBE_MARKER: &str = "ORTHO_TELEMETRY_NESTING_PROBE_OK";
+/// Sensitive variable name injected into the opaque-transform probe.
+const NESTING_INPUT_KEY: &str = "ORTHO_NESTING_SENTINEL_KEY";
+/// Sensitive variable value that must never reach an event field.
+const NESTING_INPUT_VALUE: &str = "sentinel-nesting-value";
 
 #[path = "support/tracing_capture.rs"]
 #[expect(
@@ -36,6 +42,9 @@ use capture_support::capture;
 mod merge_telemetry_fixtures;
 
 use merge_telemetry_fixtures::{DerivedConfig, ProfileTelemetryConfig, TelemetrySubcommand};
+
+#[path = "merge_telemetry/contract.rs"]
+mod contract;
 
 #[path = "support/merge_telemetry_assertions.rs"]
 mod merge_telemetry_assertions;
