@@ -4030,7 +4030,9 @@ Two newtypes make that contract explicit. `RawValue` keeps the raw, untrimmed
 text a registered parser receives distinct from the trimmed text the default
 rule parses, so a strict parser can reject whitespace the default accepts.
 `ConfigKey` is the already-emitted, normalized dotted path used to attribute a
-parser failure. Both are `Copy` borrows, so dispatch allocates nothing.
+parser failure. Both are `Copy` borrows, so wrapping a key or a value does not
+itself allocate; the default rule and error attribution still allocate where
+they already had to.
 
 Registration and lookup differ on purpose. `insert` trims whitespace around
 each dot component so a caller can write `" database.enabled "`, but `get`
