@@ -182,130 +182,97 @@ fn a_failed_selector_reports_required_failure_before_a_fallback() {
     );
 }
 
-/// An empty required path is reported as the rung that produced it.
-///
-/// It is an assembly failure rather than a file the walk opened, so no
-/// candidate source would otherwise be available. Labelling it `selector`
-/// would send an operator to inspect an environment variable that may not even
-/// be configured; the failure belongs to `add_required_path`.
-#[test]
-fn an_empty_required_path_is_labelled_required_explicit() {
-    let empty = tempfile::tempdir().expect("a temporary directory should be creatable");
-    let discovery = ConfigDiscovery::builder("demo")
-        .clear_project_roots()
-        .add_required_path("")
-        .env_source(Arc::new(
-            MapEnv::new().with_var("XDG_CONFIG_DIRS", empty.path()),
-        ))
-        .build();
-
-    let events = capture(|| discovery.load_first_partitioned());
-
-    let candidate = only(&events, "discovery.candidate");
-    assert_eq!(
-        candidate.field("source"),
-        "required_explicit",
-        "the empty required path should be labelled required_explicit"
-    );
-    assert_eq!(
-        candidate.field("category"),
-        "file",
-        "the empty required path should still be a file failure"
-    );
-    assert_eq!(
-        candidate.field("outcome"),
-        "required_failure",
-        "the empty required path should be a required failure"
-    );
+/// Which assembly failure a telemetry case exercises.
+#[derive(Clone, Copy)]
+enum AssemblySubject {
+    /// `add_required_path("")` names no file.
+    EmptyRequiredPath,
+    /// A relative selector whose source cannot report a directory.
+    UnanchorableSelector,
 }
 
-/// The scoped walk labels the same assembly failure identically.
-///
-/// The two traversals have separate assembly-error loops, so the flat walk
-/// passing does not prove the scoped one does; this pins the second site.
-#[test]
-fn an_empty_required_path_is_labelled_required_explicit_when_scoped() {
-    let empty = tempfile::tempdir().expect("a temporary directory should be creatable");
-    let discovery = ConfigDiscovery::builder("demo")
-        .clear_project_roots()
-        .add_required_path("")
-        .env_source(Arc::new(
-            MapEnv::new().with_var("XDG_CONFIG_DIRS", empty.path()),
-        ))
-        .build();
-
-    let events = capture(|| {
-        discovery.compose_scoped_layers(AutomaticMode::StackScopes, &[DiscoveryScope::User])
-    });
-
-    let candidate = only(&events, "discovery.candidate");
-    assert_eq!(
-        candidate.field("source"),
-        "required_explicit",
-        "the scoped walk should label the empty required path required_explicit"
-    );
-    assert_eq!(
-        candidate.field("operation"),
-        "compose_layers",
-        "the scoped walk should report its own operation"
-    );
-    assert_eq!(
-        candidate.field("outcome"),
-        "required_failure",
-        "the scoped walk should report the empty required path as a required failure"
-    );
+impl AssemblySubject {
+    /// The bounded source label the failure must carry.
+    const fn expected_source(self) -> &'static str {
+        match self {
+            Self::EmptyRequiredPath => "required_explicit",
+            Self::UnanchorableSelector => "selector",
+        }
+    }
 }
 
-/// Capture the candidate event for an unanchorable selector in one traversal.
-///
-/// The selector is relative and the source cannot report a working directory,
-/// so assembly produces a required error and no candidate.
-fn unanchorable_selector_events(is_scoped: bool) -> Vec<super::capture_support::Captured> {
-    let source = NoWorkingDirectory(MapEnv::new().with_var("DEMO_CONFIG", "chosen.toml"));
-    let discovery = ConfigDiscovery::builder("demo")
-        .clear_project_roots()
-        .env_var("DEMO_CONFIG")
-        .env_source(Arc::new(source))
-        .build();
-    capture(|| {
+/// Capture the candidate event for one assembly failure in one traversal.
+fn assembly_failure_events(
+    subject: AssemblySubject,
+    is_scoped: bool,
+) -> std::io::Result<Vec<super::capture_support::Captured>> {
+    let empty = tempfile::tempdir()?;
+    let discovery = match subject {
+        AssemblySubject::EmptyRequiredPath => ConfigDiscovery::builder("demo")
+            .clear_project_roots()
+            .add_required_path("")
+            .env_source(Arc::new(
+                MapEnv::new().with_var("XDG_CONFIG_DIRS", empty.path()),
+            ))
+            .build(),
+        AssemblySubject::UnanchorableSelector => {
+            let source = NoWorkingDirectory(MapEnv::new().with_var("DEMO_CONFIG", "chosen.toml"));
+            ConfigDiscovery::builder("demo")
+                .clear_project_roots()
+                .env_var("DEMO_CONFIG")
+                .env_source(Arc::new(source))
+                .build()
+        }
+    };
+    Ok(capture(|| {
         if is_scoped {
             drop(
                 discovery
                     .compose_scoped_layers(AutomaticMode::StackScopes, &[DiscoveryScope::User]),
             );
         } else {
-            drop(discovery.load_first());
+            drop(discovery.load_first_partitioned());
         }
-    })
+    }))
 }
 
-/// An unanchorable selector is a required failure labelled `selector`.
+/// An assembly failure is reported with its own source and required outcome.
 ///
-/// This is an assembly failure, not a candidate the walk opened, so its event
-/// is the only evidence that the selector was attempted and refused. The
-/// `required` field tells an operator the run failed rather than simply found
-/// nothing. Both traversals have their own assembly-error loop, so both are
-/// exercised; the scoped one additionally reports its own operation.
+/// Both failures happen before any candidate exists, so the candidate event is
+/// the only evidence that the input was refused. Labelling an empty required
+/// path `selector` would send an operator to inspect an environment variable
+/// that may not even be configured. Both traversals have their own
+/// assembly-error loop, so each is exercised; the scoped one also reports its
+/// own operation.
 #[rstest]
-#[case::flat(false)]
-#[case::scoped(true)]
-fn an_unanchorable_selector_is_a_required_failure(#[case] is_scoped: bool) {
-    let events = unanchorable_selector_events(is_scoped);
+#[case::empty_flat(AssemblySubject::EmptyRequiredPath, false)]
+#[case::empty_scoped(AssemblySubject::EmptyRequiredPath, true)]
+#[case::unanchorable_flat(AssemblySubject::UnanchorableSelector, false)]
+#[case::unanchorable_scoped(AssemblySubject::UnanchorableSelector, true)]
+fn an_assembly_failure_reports_its_source(
+    #[case] subject: AssemblySubject,
+    #[case] is_scoped: bool,
+) {
+    let expected = subject.expected_source();
+    // `expect` is allowed inside a `#[test]` function; the helper returns the
+    // error so no panic path lives outside one.
+    let events = assembly_failure_events(subject, is_scoped)
+        .expect("assembly failure events should be capturable");
     let candidate = only(&events, "discovery.candidate");
     assert_eq!(
         candidate.field("source"),
-        "selector",
-        "the unanchorable selector should be labelled selector"
+        expected,
+        "the failure should be labelled with its own source"
     );
     assert_eq!(
         candidate.field("outcome"),
         "required_failure",
-        "the unanchorable selector should be a required failure"
+        "the failure should be a required failure"
     );
     assert_eq!(
         candidate.field("category"),
         "file",
-        "the unanchorable selector should still be a file failure"
+        "the failure should still be a file failure"
     );
     if is_scoped {
         assert_eq!(
