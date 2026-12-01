@@ -955,7 +955,7 @@ identifiers itself; it calls
 `OrthoConfigDocs::get_doc_metadata_for_subcommand`, which owns the
 declaration-specific identifier path and the `<PREFIX>_CMDS_<NAME>_` /
 `cmds.<name>` projection. See
-[ADR-0029](adrs/adr-0029-clap-declarations-drive-documented-cli-surface.md).
+[ADR-0030](adrs/adr-0030-clap-declarations-drive-documented-cli-surface.md).
 
 Add compact agent invocation fields to `ortho_config::agent_context` when
 downstream applications need a reusable machine-readable command contract. Use

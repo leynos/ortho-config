@@ -17,14 +17,14 @@ new fields described in
 
 ## Impact at a glance
 
-| Priority     | Area                      | What to do                                                                             |
-| ------------ | ------------------------- | -------------------------------------------------------------------------------------- |
-| **Required** | Dependency versions       | Update every OrthoConfig crate requirement to v0.12.0 together.                        |
-| **Required** | Nested environment keys   | Read section 3 if one key is both a scalar and an object.                              |
-| **Check**    | Windows path shapes       | Read section 4 if any source names or pins a Windows path, injected or process-backed. |
-| **Optional** | `Fluent` isolation marks  | Call `with_use_isolating(false)` in terminals that must not show them.                 |
-| **Optional** | Prebuilt consumer bundles | Passing an explicit `true` or `false` now overrides the bundle's choice.               |
-| **Required** | Documentation literals    | Set `CliMetadata.positional` and the new `AgentInput` fields where you construct those types directly. |
+| Priority     | Area                      | What to do                                                                                                    |
+| ------------ | ------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| **Required** | Dependency versions       | Update every OrthoConfig crate requirement to v0.12.0 together.                                               |
+| **Required** | Nested environment keys   | Read section 3 if one key is both a scalar and an object.                                                     |
+| **Check**    | Windows path shapes       | Read section 4 if any source names or pins a Windows path, injected or process-backed.                        |
+| **Optional** | `Fluent` isolation marks  | Call `with_use_isolating(false)` in terminals that must not show them.                                        |
+| **Optional** | Prebuilt consumer bundles | Passing an explicit `true` or `false` now overrides the bundle's choice.                                      |
+| **Required** | Documentation literals    | Set `CliMetadata.positional` and the new `AgentInput` fields where you construct those types directly.        |
 | **Optional** | Documentation metadata    | Declare `#[arg(long)]` or `#[arg(skip)]` where a clap-declared struct must keep a named flag or hide a field. |
 
 _Table 1: Application-facing work when moving from v0.11.0 to v0.12.0._
