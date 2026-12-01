@@ -2,7 +2,7 @@
 
 use super::canonicalise;
 use super::path::normalize_cycle_key;
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 use rstest::fixture;
@@ -201,5 +201,43 @@ fn to_anyhow_preserves_error_chain() -> Result<()> {
         chain.iter().any(|message| message == "inner error"),
         "expected inner error in chain, got {chain:?}"
     );
+    Ok(())
+}
+
+/// A selected symlink pointing outside its own directory is still followed.
+///
+/// The loader canonicalises before opening the target's parent through a
+/// capability handle. Checking the link itself inside the link's directory
+/// would reject these targets even though they are readable regular files:
+/// one link is absolute, the other climbs out with `..`.
+#[cfg(unix)]
+#[test]
+fn selected_symlinks_outside_their_directory_are_followed() -> Result<()> {
+    let root = TempDir::new().context("create the fixture root")?;
+    let target_dir = root.path().join("target");
+    let link_dir = root.path().join("links");
+    std::fs::create_dir_all(&target_dir).context("create the target directory")?;
+    std::fs::create_dir_all(&link_dir).context("create the link directory")?;
+    let target = target_dir.join("target.toml");
+    std::fs::write(&target, "value = 1\n").context("write the target configuration")?;
+
+    let absolute = link_dir.join("absolute.toml");
+    std::os::unix::fs::symlink(&target, &absolute).context("create the absolute symlink")?;
+    let relative = link_dir.join("relative.toml");
+    std::os::unix::fs::symlink("../target/target.toml", &relative)
+        .context("create the parent-relative symlink")?;
+
+    for link in [&absolute, &relative] {
+        let figment = to_anyhow(crate::load_config_file(link))?
+            .ok_or_else(|| anyhow!("expected {} to load", link.display()))?;
+        let value: serde_json::Value = figment
+            .extract()
+            .with_context(|| format!("extract the value from {}", link.display()))?;
+        anyhow::ensure!(
+            value.get("value") == Some(&serde_json::json!(1)),
+            "expected the target's value through {}, got {value}",
+            link.display()
+        );
+    }
     Ok(())
 }

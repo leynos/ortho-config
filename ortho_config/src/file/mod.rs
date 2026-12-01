@@ -8,6 +8,7 @@ mod extends;
 // feature, which the default-feature doc build denies.
 #[cfg(feature = "yaml")]
 mod helpers;
+mod io;
 mod loader;
 mod parser;
 mod path;

@@ -5,15 +5,15 @@ use serde_json::Value as JsonValue;
 
 use crate::{OrthoError, OrthoResult};
 
-use cap_std::{ambient_authority, fs::Dir};
 use figment::Figment;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::error::{file_error, invalid_input, not_found};
+use super::error::{file_error, not_found};
 use super::extends::{get_extends, merge_parent};
+use super::io::{file_exists_and_is_regular, read_file_to_string};
 use super::parser::parse_config_by_format;
 use super::path::{canonicalise, normalize_cycle_key, resolve_base_path};
 
@@ -72,63 +72,6 @@ fn strip_extends_key(value: &mut JsonValue) {
 pub(crate) fn to_utf8_path(canonical: &Path) -> Utf8PathBuf {
     Utf8PathBuf::from_path_buf(canonical.to_path_buf())
         .unwrap_or_else(|p| Utf8PathBuf::from(p.to_string_lossy().into_owned()))
-}
-
-/// The parent directory and final component of `path`, preserved natively.
-///
-/// An empty or root-only path has no file name, so it names nothing to read.
-fn parent_dir_and_name(path: &Path) -> std::io::Result<(&std::path::Path, &std::ffi::OsStr)> {
-    let parent = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| std::path::Path::new("."));
-    let name = path.file_name().ok_or_else(|| {
-        std::io::Error::other("cannot determine file name for configuration file path")
-    })?;
-    Ok((parent, name))
-}
-
-/// Distinguishes an absent candidate from a present regular file and rejects
-/// directories or other non-file entries as invalid input.
-///
-/// Existence is checked on the native path. A lossy UTF-8 round trip would
-/// check a different name — every invalid byte becomes U+FFFD — so a selection
-/// could be answered by a file the caller never named.
-fn file_exists_and_is_regular(path: &Path) -> OrthoResult<Option<()>> {
-    let (parent, name) = match parent_dir_and_name(path) {
-        Ok(pair) => pair,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(file_error(path, error)),
-    };
-    let dir = match Dir::open_ambient_dir(parent, ambient_authority()) {
-        Ok(dir) => dir,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(file_error(path, error)),
-    };
-    // `metadata`, not `symlink_metadata`: a candidate that is a symlink to a
-    // regular file has always counted as a file, and only the path
-    // representation is changing here.
-    match dir.metadata(name) {
-        Ok(metadata) if metadata.is_file() => Ok(Some(())),
-        Ok(_) => Err(invalid_input(
-            path,
-            "configuration path is not a regular file",
-        )),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(file_error(path, error)),
-    }
-}
-
-/// Reads one selected file, retaining the original native path in any error.
-///
-/// The path is used exactly as given: a lossy UTF-8 round trip could read a
-/// different file than the caller selected.
-fn read_file_to_string(path: &Path) -> OrthoResult<String> {
-    let (parent, name) = parent_dir_and_name(path).map_err(|error| file_error(path, error))?;
-    let dir = Dir::open_ambient_dir(parent, ambient_authority())
-        .map_err(|error| file_error(path, error))?;
-    dir.read_to_string(name)
-        .map_err(|error| file_error(path, error))
 }
 
 /// Read and parse one canonical file into a [`Figment`].
