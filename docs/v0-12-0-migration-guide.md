@@ -69,9 +69,10 @@ file value to take effect.
 
 For a renamed root field with Serde aliases, a higher layer can supply a
 different accepted spelling. For a scalar, its value replaces the lower layer's
-value. Collections follow their configured merge strategy, so an append vector
-keeps the lower-layer items before the higher-layer items. Ordinary fields
-still reject duplicate spellings within a single layer. The
+value. Collections follow their configured merge strategy. When both layers
+supply items to an append vector, lower-layer items come first. A `null` in a
+higher layer clears the accumulated vector. Ordinary fields still reject
+duplicate spellings within a single layer. The
 [configuration precedence guide](users-guide.md#build-the-first-layered-cli)
 explains the rules for collections, nested fields and flattened children.
 
