@@ -22,22 +22,40 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::{HRESULT, PCWSTR};
 
+#[path = "supervisor_windows.rs"]
+mod supervisor;
+
+pub use supervisor::{Supervisor, TreeTermination};
+
 #[derive(Debug, Clone)]
 struct JobObjectOwner {
+    /// The job handed to the child wrapper once the root is spawned.
     job: Arc<Mutex<Option<OwnedHandle>>>,
+    /// Shared with the supervisor handle returned by [`configure`].
+    supervisor: Supervisor,
 }
 
 impl JobObjectOwner {
-    fn new() -> Self {
+    fn new(supervisor: Supervisor) -> Self {
         Self {
             job: Arc::new(Mutex::new(None)),
+            supervisor,
         }
     }
 }
 
 impl CommandWrapper for JobObjectOwner {
     fn pre_spawn(&mut self, command: &mut Command, _core: &CommandWrap) -> io::Result<()> {
-        *lock_job(&self.job) = Some(create_kill_on_close_job()?);
+        // Neither `JOB_OBJECT_LIMIT_BREAKAWAY_OK` nor
+        // `JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK` is set, and the spawn passes
+        // no `CREATE_BREAKAWAY_FROM_JOB` flag. A descendant therefore cannot
+        // leave this job, and a nested job it creates stays in the hierarchy.
+        // On Windows 8 and later the nested assignment succeeds; on older
+        // hosts `AssignProcessToJobObject` fails and the spawn fails closed
+        // rather than leaving a tree nobody owns.
+        let job = create_kill_on_close_job()?;
+        self.supervisor.record_job(job.try_clone()?);
+        *lock_job(&self.job) = Some(job);
         command.creation_flags(CREATE_SUSPENDED.0);
         Ok(())
     }
@@ -67,8 +85,14 @@ impl CommandWrapper for JobObjectOwner {
 }
 
 /// Configure a wrapped command to own a Windows Job Object.
-pub fn configure(command: &mut CommandWrap) {
-    command.wrap(JobObjectOwner::new());
+///
+/// The returned [`Supervisor`] holds a duplicate of the job handle. It can
+/// later terminate the job and confirm through the job's aggregated
+/// accounting that no process in the hierarchy remains.
+pub fn configure(command: &mut CommandWrap) -> Supervisor {
+    let supervisor = Supervisor::new();
+    command.wrap(JobObjectOwner::new(supervisor.clone()));
+    supervisor
 }
 
 fn lock_job(job: &Mutex<Option<OwnedHandle>>) -> MutexGuard<'_, Option<OwnedHandle>> {
@@ -182,23 +206,31 @@ struct JobObjectChild {
     tree_completed: bool,
 }
 
+/// The job's aggregated active-process count.
+///
+/// If the job is nested, Windows aggregates each child job's accounting into
+/// its parent, so this count covers the whole tree beneath the owned job.
+fn active_processes(job: &OwnedHandle) -> io::Result<u32> {
+    let mut information = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+    let information_size = u32::try_from(size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>())
+        .map_err(io::Error::other)?;
+    // SAFETY: `information` is initialized writable storage of the expected class size.
+    unsafe {
+        QueryInformationJobObject(
+            Some(as_handle(job)),
+            JobObjectBasicAccountingInformation,
+            (&raw mut information).cast(),
+            information_size,
+            None,
+        )
+    }
+    .map_err(|error| windows_api_error(&error))?;
+    Ok(information.ActiveProcesses)
+}
+
 impl JobObjectChild {
     fn active_processes(&self) -> io::Result<u32> {
-        let mut information = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
-        let information_size = u32::try_from(size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>())
-            .map_err(io::Error::other)?;
-        // SAFETY: `information` is initialized writable storage of the expected class size.
-        unsafe {
-            QueryInformationJobObject(
-                Some(as_handle(&self.job)),
-                JobObjectBasicAccountingInformation,
-                (&raw mut information).cast(),
-                information_size,
-                None,
-            )
-        }
-        .map_err(|error| windows_api_error(&error))?;
-        Ok(information.ActiveProcesses)
+        active_processes(&self.job)
     }
 
     fn terminate_remaining(&mut self) -> io::Result<()> {
