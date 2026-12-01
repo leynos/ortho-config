@@ -8,7 +8,7 @@ all in place; M3 is delivered and delivery continues through review and merge.
 The branch was first replayed onto `origin/main` at `0dbd7bd7`, after main
 released v0.11.0 and published its own ADR-0023, so this branch's notes were
 re-versioned to v0.12.0 and its gate ADR was renumbered then to 0024. It now
-sits on `origin/main` at `1391620c`, and the gate ADR is **ADR-0030**: main has
+sits on `origin/main` at `99144015`, and the gate ADR is **ADR-0030**: main has
 since published ADR-0024 through ADR-0029, so the renumbers at each replay
 followed, most recently past main's own ADR-0028 and ADR-0029. Candidate
 `a0ba5f1b` passed the full nine-gate certificate; its two documentation
@@ -1852,6 +1852,14 @@ stopping and reporting.
       full target passes 110 tests on the replayed head, Clippy is clean, and
       the PR reports `MERGEABLE` again.
 
+- [x] (2026-12-01) Round-58 replay onto `origin/main` `99144015`. Main landed
+      #790 (CLI spelling opt-outs in the derive), which adds two CHANGELOG
+      sections and migration-guide section 6 with its impact-table row. The
+      122-commit series was replayed with the Weave bypass. Conflicts: the
+      CHANGELOG's Unreleased section and the guide's impact table and section
+      block; this branch's missing-input and inventory sections moved to 7 and
+      8, the intro's cross-reference followed, and the "Common errors and
+      fixes" appendix stays last. The gate ADR remains **ADR-0030**.
 - [x] (2026-12-01) Round-57 replay onto `origin/main` `1391620c`. Main landed
       #777 (bounded recursive configuration inheritance), which adds the
       `MAX_EXTENDS_DEPTH` limit, the `ExtendsDepthExceeded` error and a new
