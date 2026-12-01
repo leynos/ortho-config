@@ -88,13 +88,20 @@ impl Supervisor {
     }
 
     /// Freeze the supervisor, kill every distinct nested group it leads, then
-    /// kill the supervisor's own group and confirm that nothing survives.
+    /// kill the supervisor's own group and confirm that the recorded groups
+    /// are empty.
     ///
     /// The root must not have been reaped: once it is, its process-group
     /// identifier may be reused by an unrelated group. A root that exited but
     /// is still unreaped also defeats enumeration, because its children were
     /// re-parented when it exited; that state is reported rather than treated
     /// as a clean teardown.
+    ///
+    /// Confirmation covers only the groups enumerated here. A nested runner
+    /// that the freeze does not cover can start a new process group between
+    /// enumeration and the kills; that group is not recorded, so it is not
+    /// part of the confirmation. ADR-0031 records the window, and the
+    /// inherited lease still protects the target it writes to.
     ///
     /// # Errors
     ///

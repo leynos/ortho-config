@@ -67,7 +67,17 @@ pub(super) fn process_is_active(process_id: u32) -> std::io::Result<bool> {
             return Ok(false);
         }
         let state = String::from_utf8_lossy(&output.stdout);
-        Ok(process_state_is_active(state.trim()))
+        let trimmed = state.trim();
+        if trimmed.is_empty() {
+            // Some platforms print only whitespace with a successful exit,
+            // which cannot establish that the process is gone. Reporting
+            // `false` here would let a liveness check pass against a live
+            // writer.
+            return Err(std::io::Error::other(
+                "the platform's process-state query returned no state",
+            ));
+        }
+        Ok(process_state_is_active(trimmed))
     }
 }
 

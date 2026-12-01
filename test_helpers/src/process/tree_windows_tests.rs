@@ -32,6 +32,9 @@ const ROOT_PROBE: &str = "process::tree::supervisor::tests::job_root_probe";
 /// The marker the root probe prints before its nested PID.
 const NESTED_PID_MARKER: &str = "LEASE_NESTED_JOB_PID=";
 
+/// The marker the sleeper prints once it has joined a nested job.
+const NESTED_JOB_READY: &str = "LEASE_NESTED_JOB_READY";
+
 /// Whether `process_id` still names a running process.
 fn process_is_active(process_id: u32) -> io::Result<bool> {
     // SAFETY: the query is limited to a process this test started and owns.
@@ -81,17 +84,36 @@ fn wait_until_inactive(process_id: u32, limit: Duration) -> io::Result<()> {
     Ok(())
 }
 
-/// A supervised root that reports its nested child and then sleeps.
+/// A supervised root that waits for its nested child to join a child job.
+///
+/// The PID is reported only after the sleeper acknowledges that its private
+/// job exists. Otherwise the parent could close both job handles before the
+/// sleeper reaches `create_nested_job`, and the regression would pass without
+/// ever exercising a nested job.
 #[test]
 #[ignore = "executed as a supervised root by the kill-on-close regression"]
 fn job_root_probe() {
     let executable = std::env::current_exe().expect("the probe should have a path");
-    let nested = Command::new(executable)
+    let mut nested = Command::new(executable)
         .args(["--ignored", "--exact", "--quiet", NESTED_PROBE])
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .expect("the nested sleeper should start");
+    let nested_stdout = nested
+        .stdout
+        .take()
+        .expect("the sleeper should have captured stdout");
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(nested_stdout);
+        let ready = read_marked_line(&mut reader, NESTED_JOB_READY).map(|_marked| ());
+        let _send_result = sender.send(ready);
+    });
+    receiver
+        .recv_timeout(BOUND)
+        .expect("the sleeper should report its nested job before the bound")
+        .expect("the sleeper's readiness line should be readable");
     let standard_output = io::stdout();
     let mut output = standard_output.lock();
     writeln!(output, "{NESTED_PID_MARKER}{}", nested.id())
@@ -112,28 +134,40 @@ fn job_sleeper_probe() {
     // later, so terminating the outer job must terminate this process even
     // though it now also belongs to the inner job.
     let _nested_job = create_nested_job().expect("the sleeper should join a nested job");
+    let standard_output = io::stdout();
+    let mut output = standard_output.lock();
+    writeln!(output, "{NESTED_JOB_READY}").expect("the nested job readiness should be reported");
+    output
+        .flush()
+        .expect("the nested job readiness should reach the root");
+    drop(output);
     std::thread::sleep(Duration::from_secs(60));
 }
 
-/// Read the nested PID from the probe's marked output line.
+/// Read lines until one starts with `marker`, returning the remainder.
 ///
 /// The test harness writes its own header lines, so the reader skips until the
-/// marker rather than assuming the first line carries the PID.
-fn read_nested_pid(reader: &mut impl BufRead) -> io::Result<u32> {
+/// marker rather than assuming the first line carries the value.
+fn read_marked_line(reader: &mut impl BufRead, marker: &str) -> io::Result<String> {
     loop {
         let mut line = String::new();
         let read = reader.read_line(&mut line)?;
         if read == 0 {
-            return Err(io::Error::other(
-                "the probe exited before reporting its nested PID",
-            ));
+            return Err(io::Error::other(format!(
+                "the probe exited before reporting {marker}"
+            )));
         }
-        if let Some(raw) = line.trim().strip_prefix(NESTED_PID_MARKER) {
-            return raw
-                .parse::<u32>()
-                .map_err(|error| io::Error::other(error.to_string()));
+        if let Some(remainder) = line.trim().strip_prefix(marker) {
+            return Ok(remainder.to_owned());
         }
     }
+}
+
+/// Read the nested PID from the probe's marked output line.
+fn read_nested_pid(reader: &mut impl BufRead) -> io::Result<u32> {
+    read_marked_line(reader, NESTED_PID_MARKER)?
+        .parse::<u32>()
+        .map_err(|error| io::Error::other(error.to_string()))
 }
 
 /// Create a private job and assign this process to it.
