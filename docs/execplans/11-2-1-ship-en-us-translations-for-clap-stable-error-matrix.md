@@ -1852,6 +1852,26 @@ stopping and reporting.
       full target passes 110 tests on the replayed head, Clippy is clean, and
       the PR reports `MERGEABLE` again.
 
+- [x] (2026-12-01) Round-59 formal-review repairs. The fresh review on
+      `8a15ad461` raised eleven findings. Repaired in the test-support gate: a
+      `{self}` import now binds its parent module so the reviewed-glob guard
+      sees it; a `crate`/`self`/`super` glob whose first segment is a crate-root
+      `extern crate` alias refuses every unresolved name; `test` and `derive`
+      attribute paths are refused when the module binds the name explicitly;
+      and the local-transcription lookup compares the definition's identifier
+      rather than the rendering, so a benign local wrapper is provably clean.
+      Each has a unit control, and disabling its fix makes that control fail.
+      Documentation corrections: the developers' guide no longer assumes
+      `lib.rs`, two gate references name ADR-0030, and the boundary summary
+      names the Round-53 result. Maintainability: the three lock-identity tests
+      are one `rstest` table, the transcription-attribute tests are two
+      `rstest` tables with nested `cfg_attr` cases added, the inert lists and
+      the macro-transcription audit each moved to their own module, and
+      `add_tree` was flattened to satisfy the branching lints. The
+      `transcription_path_override` fixture now places its inventory where the
+      emitted `#[path]` resolves it. Gates on this tree: check-fmt, typecheck,
+      lint, markdownlint, nixie, standalone boundary (72 passed, 0 failed, 11
+      ignored) and the focused target (153 tests).
 - [x] (2026-12-01) Round-58 replay onto `origin/main` `99144015`. Main landed
       #790 (CLI spelling opt-outs in the derive), which adds two CHANGELOG
       sections and migration-guide section 6 with its impact-table row. The
@@ -2475,7 +2495,7 @@ direction to be wrong in.
   compile time. No build-script fixture or generated build output is needed.
 - 2026-11-09: M0.1 complete. Design §6.1.1 is retitled "Pre-publication
   coverage gate" and states the workspace-only limit; §6.1 and §12 point at it;
-  ADR-0029 records the decision and the rejected alternatives; roadmap 11.2.1
+  ADR-0030 records the decision and the rejected alternatives; roadmap 11.2.1
   and the developers' guide no longer claim a build script or a consumer
   guarantee; `docs/contents.md` indexes the ADR.
 - 2026-10-14: include `InvalidSubcommand` and all three sentinels, following the
@@ -2626,7 +2646,7 @@ enumerates the matrix, names the override identifiers, and documents the
 display-only and missing-input behaviour; the developers' guide owns the gate's
 troubleshooting procedure and its variant-intake steps; the roadmap keeps
 11.2.1 unchecked until the final candidate carries a full certificate, with its
-finding and validation notes; and ADR-0029 records the mechanism.
+finding and validation notes; and ADR-0030 records the mechanism.
 
 The gate is not claimed to have reached its final shape. Twelve whole-plan
 assessment rounds have each removed a way for the count to describe a build the
@@ -2654,7 +2674,7 @@ the checked changes. No CodeScene issue is outstanding.
 
 The standalone `make boundary` acceptance item is closed on this branch. The
 target has a green local run on each repaired tree, most recently 72 passed, 0
-failed and 11 ignored in the Round-51 certificate, superseding the Round-20
+failed and 11 ignored in the Round-53 certificate, superseding the Round-20
 result of 44 passed, 0 failed and 10 ignored in 31.70 s. Two attempts before
 that were load-blocked under compile-admission saturation (35 passed, 9 failed,
 10 ignored in 905.20 s, then 34 passed, 10 failed, 10 ignored in 907.83 s),

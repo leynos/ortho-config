@@ -29,6 +29,25 @@ use syn::{Attribute, Ident, Item, ItemMod, UseTree};
 use super::audit::applies_attribute;
 use super::tokens::identifier_name;
 
+/// The first two segments a `use` path names.
+///
+/// A `crate`/`self`/`super` glob is classified by the segment after the
+/// keyword, so that segment has to survive the recursion when the first one is
+/// already known.
+const fn next_segments<'a>(
+    path: &'a syn::UsePath,
+    first: Option<&'a Ident>,
+    second: Option<&'a Ident>,
+) -> (Option<&'a Ident>, Option<&'a Ident>) {
+    if first.is_none() {
+        (Some(&path.ident), None)
+    } else if second.is_none() {
+        (first, Some(&path.ident))
+    } else {
+        (first, second)
+    }
+}
+
 /// What the `use` items of one item list can bind.
 #[derive(Debug, Default)]
 pub(super) struct Imports {
@@ -54,6 +73,13 @@ pub(super) struct Imports {
     has_internal_glob: bool,
     /// A glob whose path may name an external crate.
     has_external_glob: bool,
+    /// The segments a `crate`/`self`/`super` glob names after the keyword.
+    ///
+    /// `use crate::alias::*` imports whatever `alias` names. When that segment
+    /// is a crate-root `extern crate` alias it reaches another crate, whose
+    /// exported macros the crate-wide name set cannot describe, so the glob
+    /// must refuse every unresolved name just as an external glob does.
+    internal_glob_segments: BTreeSet<String>,
 }
 
 impl Imports {
@@ -62,7 +88,7 @@ impl Imports {
         let mut imports = Self::default();
         for item in items {
             match item {
-                Item::Use(declaration) => imports.add_tree(&declaration.tree, None),
+                Item::Use(declaration) => imports.add_tree(&declaration.tree, None, None),
                 Item::Mod(module) => {
                     imports.modules.insert(identifier_name(&module.ident));
                 }
@@ -83,6 +109,10 @@ impl Imports {
         self.explicit.contains_key(name)
             || self.has_external_glob
             || crate_scope.has_external_macro_use
+            || self
+                .internal_glob_segments
+                .iter()
+                .any(|segment| crate_scope.is_crate_root_alias(segment))
             || ((crate_scope.has_macro_use || self.has_internal_glob)
                 && crate_scope.names.contains(name))
     }
@@ -112,28 +142,57 @@ impl Imports {
     }
 
     /// Record one declaration, tracking the path a nested glob reaches through.
-    fn add_tree(&mut self, tree: &UseTree, root: Option<&Ident>) {
+    ///
+    /// `first` is the path's first segment and `second` the one after it.
+    /// `use evil::anstyle::{self};` binds the module `anstyle`, which is the
+    /// segment before the braces, so a `self` leaf is recorded under `second`
+    /// rather than under the literal name `self`.
+    fn add_tree(&mut self, tree: &UseTree, first: Option<&Ident>, second: Option<&Ident>) {
         match tree {
-            UseTree::Path(path) => self.add_tree(&path.tree, root.or(Some(&path.ident))),
-            // `use crate::error_inject as r#compile_error;` binds the imported
-            // macro to `compile_error`, so the binding is recorded under the name
-            // Rust resolves rather than the spelling the source renders.
-            UseTree::Name(name) => self.record_binding(identifier_name(&name.ident), root),
-            UseTree::Rename(rename) => {
-                self.record_binding(identifier_name(&rename.rename), root);
+            UseTree::Path(path) => {
+                let (next_first, next_second) = next_segments(path, first, second);
+                self.add_tree(&path.tree, next_first, next_second);
             }
-            // The glob's root needs no normalization: only `crate`, `self` and
-            // `super` are classified here, and Rust forbids a raw spelling of a
-            // path keyword, so no other name can become one.
-            UseTree::Glob(_) => match root.map(ToString::to_string).as_deref() {
-                Some("crate" | "self" | "super") => self.has_internal_glob = true,
-                _ => self.has_external_glob = true,
-            },
+            UseTree::Name(name) => self.record_leaf(name, first, second),
+            UseTree::Rename(rename) => {
+                self.record_binding(identifier_name(&rename.rename), first);
+            }
+            UseTree::Glob(_) => self.record_glob(first, second),
             UseTree::Group(group) => {
                 for item in &group.items {
-                    self.add_tree(item, root);
+                    self.add_tree(item, first, second);
                 }
             }
+        }
+    }
+
+    /// Record one `use` leaf, binding the parent module for a `self` leaf.
+    ///
+    /// `use evil::anstyle::{self};` binds the module `anstyle`, which is the
+    /// segment before the braces, so a `self` leaf is recorded under `second`
+    /// rather than under the literal name `self`.
+    fn record_leaf(&mut self, name: &syn::UseName, first: Option<&Ident>, second: Option<&Ident>) {
+        let rendered = identifier_name(&name.ident);
+        let binding = if rendered == "self" {
+            second.map(identifier_name)
+        } else {
+            Some(rendered)
+        };
+        if let Some(resolved) = binding {
+            self.record_binding(resolved, first);
+        }
+    }
+
+    /// Record a glob, separating internal globs by the module they name.
+    fn record_glob(&mut self, first: Option<&Ident>, second: Option<&Ident>) {
+        match first.map(ToString::to_string).as_deref() {
+            Some("crate" | "self" | "super") => match second {
+                Some(segment) => {
+                    self.internal_glob_segments.insert(identifier_name(segment));
+                }
+                None => self.has_internal_glob = true,
+            },
+            _ => self.has_external_glob = true,
         }
     }
 
@@ -253,6 +312,11 @@ impl CrateScope {
     /// Whether any `use` item in the crate binds this name.
     pub(super) fn is_imported_somewhere(&self, name: &str) -> bool {
         self.imported_names.contains(name)
+    }
+
+    /// Whether a crate-root `extern crate` binds this name.
+    pub(super) fn is_crate_root_alias(&self, name: &str) -> bool {
+        self.crate_root_locals.contains(name)
     }
 
     /// Record the `#[macro_use]` attributes one item list carries.

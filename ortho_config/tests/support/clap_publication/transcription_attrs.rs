@@ -167,158 +167,84 @@ fn applied_attributes_are_inert(list: &MetaList, may_bind: &dyn Fn(&str) -> bool
 }
 #[cfg(test)]
 mod tests {
-    //! Pins which attributes a transcription may apply.
-
-    use super::attributes_are_inert;
-
-    #[test]
-    fn builtin_attribute_is_accepted() {
-        assert!(
-            attributes_are_inert("# [allow (dead_code)] struct Marker ;", &|_: &str| false,),
-            "the compiler's own lint attribute expands no items",
-        );
-    }
-
-    #[test]
-    fn unknown_attribute_is_refused() {
-        assert!(
-            !attributes_are_inert(
-                "# [inventory_macros :: inject] struct Marker ;",
-                &|_: &str| false,
-            ),
-            "an attribute macro can replace the item it annotates",
-        );
-    }
-
-    #[test]
-    fn builtin_derive_is_accepted() {
-        assert!(
-            attributes_are_inert("# [derive (Debug)] struct Marker ;", &|_: &str| false),
-            "a built-in derive appends only its own implementation",
-        );
-    }
-
-    #[test]
-    fn rebound_builtin_derive_is_refused() {
-        assert!(
-            !attributes_are_inert("# [derive (Debug)] struct Marker ;", &|name: &str| name
-                == "Debug",),
-            "an import can rebind a built-in derive name to a procedural macro",
-        );
-    }
-
-    #[test]
-    fn cfg_attr_payload_is_audited() {
-        assert!(
-            !attributes_are_inert(
-                "# [cfg_attr (all (), inventory_macros :: inject)] struct Marker ;",
-                &|_: &str| false,
-            ),
-            "cfg_attr applies its payload attributes when the condition holds",
-        );
-    }
-}
-
-#[cfg(test)]
-mod raw_tests {
-    //! Raw-spelled attribute names must reach the same payload audit.
-
-    use super::attributes_are_inert;
-
-    #[test]
-    fn raw_derive_spelling_is_audited() {
-        assert!(
-            !attributes_are_inert("# [r#derive (Inject)] struct Marker ;", &|_: &str| false,),
-            "`#[r#derive]` is `#[derive]`, so its payload must still be audited",
-        );
-    }
-
-    #[test]
-    fn raw_cfg_attr_spelling_is_audited() {
-        assert!(
-            !attributes_are_inert(
-                "# [r#cfg_attr (all (), inventory_macros :: inject)] struct Marker ;",
-                &|_: &str| false,
-            ),
-            "`#[r#cfg_attr]` applies its payload attributes, so they must be audited",
-        );
-    }
-}
-
-#[cfg(test)]
-mod binding_tests {
-    //! A transcription that binds a name itself must fail closed.
-
-    use super::bindings_are_inert;
-
-    #[test]
-    fn emitted_use_binding_is_refused() {
-        assert!(
-            !bindings_are_inert(
-                "use inventory_macros :: Inject as Debug ; # [derive (Debug)] struct Marker ;",
-            ),
-            "a transcription-emitted import is invisible to the call-site binding check",
-        );
-    }
-
-    #[test]
-    fn emitted_extern_binding_is_refused() {
-        assert!(
-            !bindings_are_inert("# [macro_use] extern crate inventory_macros ;"),
-            "an emitted extern crate can import macro names the audit cannot resolve",
-        );
-    }
-
-    #[test]
-    fn plain_transcription_keeps_passing() {
-        assert!(
-            bindings_are_inert("# [allow (dead_code)] struct Marker ;"),
-            "a transcription with no binding must still be accepted",
-        );
-    }
-}
-
-#[cfg(test)]
-mod module_scope_tests {
-    //! A transcription that changes module scope must fail closed.
+    //! Pins which attributes and bindings a transcription may emit.
 
     use super::{attributes_are_inert, bindings_are_inert};
+    use rstest::rstest;
 
-    #[test]
-    fn emitted_macro_use_is_refused() {
-        assert!(
-            !attributes_are_inert("# [macro_use] mod helpers ;", &|_: &str| false),
-            "an emitted `macro_use` imports macros the call-site facts never see",
+    /// The verdicts for every shape a transcription attribute may take.
+    #[rstest]
+    // The compiler's own lint attribute expands no items.
+    #[case::builtin_attribute("# [allow (dead_code)] struct Marker ;", None, true)]
+    // An attribute macro can replace the item it annotates.
+    #[case::unknown_attribute("# [inventory_macros :: inject] struct Marker ;", None, false)]
+    // A built-in derive appends only its own implementation.
+    #[case::builtin_derive("# [derive (Debug)] struct Marker ;", None, true)]
+    // An import can rebind a built-in derive name to a procedural macro.
+    #[case::rebound_builtin_derive("# [derive (Debug)] struct Marker ;", Some("Debug"), false)]
+    // `cfg_attr` applies its payload attributes when the condition holds.
+    #[case::cfg_attr_payload(
+        "# [cfg_attr (all (), inventory_macros :: inject)] struct Marker ;",
+        None,
+        false
+    )]
+    // `#[r#derive]` is `#[derive]`, so its payload must still be audited.
+    #[case::raw_derive("# [r#derive (Inject)] struct Marker ;", None, false)]
+    // `#[r#cfg_attr]` applies its payload attributes, so they must be audited.
+    #[case::raw_cfg_attr(
+        "# [r#cfg_attr (all (), inventory_macros :: inject)] struct Marker ;",
+        None,
+        false
+    )]
+    // An emitted `macro_use` imports macros the call-site facts never see.
+    #[case::emitted_macro_use("# [macro_use] mod helpers ;", None, false)]
+    // An emitted `path` makes the compiler load a file the walk never reads.
+    #[case::emitted_path("# [path = \"inventory.inc\"] pub mod error ;", None, false)]
+    // The raw spelling names the same attribute.
+    #[case::emitted_raw_path("# [r#path = \"inventory.inc\"] pub mod error ;", None, false)]
+    // A nested `cfg_attr` applies `macro_use`, so the payload is audited.
+    #[case::nested_cfg_attr_macro_use(
+        "# [cfg_attr (all (), cfg_attr (all (), macro_use))] mod helpers ;",
+        None,
+        false
+    )]
+    // A nested `cfg_attr` applies `path` too.
+    #[case::nested_cfg_attr_path(
+        "# [cfg_attr (all (), path = \"inventory.inc\")] pub mod error ;",
+        None,
+        false
+    )]
+    fn attribute_verdicts(
+        #[case] tokens: &str,
+        #[case] rebound: Option<&str>,
+        #[case] expected: bool,
+    ) {
+        let may_bind = |name: &str| rebound == Some(name);
+        assert_eq!(
+            attributes_are_inert(tokens, &may_bind),
+            expected,
+            "unexpected verdict for `{tokens}` with rebound {rebound:?}",
         );
     }
 
-    #[test]
-    fn emitted_path_is_refused() {
-        assert!(
-            !attributes_are_inert(
-                "# [path = \"inventory.inc\"] pub mod error ;",
-                &|_: &str| false
-            ),
-            "an emitted `path` makes the compiler load a file the walk never reads",
-        );
-    }
-
-    #[test]
-    fn emitted_raw_path_is_refused() {
-        assert!(
-            !attributes_are_inert(
-                "# [r#path = \"inventory.inc\"] pub mod error ;",
-                &|_: &str| false
-            ),
-            "the raw spelling names the same attribute",
-        );
-    }
-
-    #[test]
-    fn emitted_module_declaration_is_refused() {
-        assert!(
-            !bindings_are_inert("# [macro_use] mod helpers ;"),
-            "an emitted module declaration is absent from the call-site facts",
+    /// The verdicts for bindings and module declarations a transcription emits.
+    #[rstest]
+    // A transcription-emitted import is invisible to the call-site binding check.
+    #[case::emitted_use(
+        "use inventory_macros :: Inject as Debug ; # [derive (Debug)] struct Marker ;",
+        false
+    )]
+    // An emitted extern crate can import macro names the audit cannot resolve.
+    #[case::emitted_extern("# [macro_use] extern crate inventory_macros ;", false)]
+    // A transcription with no binding must still be accepted.
+    #[case::plain_transcription("# [allow (dead_code)] struct Marker ;", true)]
+    // An emitted module declaration is absent from the call-site facts.
+    #[case::emitted_module("# [macro_use] mod helpers ;", false)]
+    fn binding_verdicts(#[case] tokens: &str, #[case] expected: bool) {
+        assert_eq!(
+            bindings_are_inert(tokens),
+            expected,
+            "unexpected binding verdict for `{tokens}`",
         );
     }
 }

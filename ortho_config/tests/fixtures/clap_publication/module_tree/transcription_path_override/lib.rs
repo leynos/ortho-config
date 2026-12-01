@@ -1,9 +1,9 @@
-//! A wrapper whose transcription loads its module from a `#[path]` file.
+//! A wrapper whose transcription loads a module from a `#[path]` file.
 //!
-//! The transcription emits `#[path = "inventory.inc"] pub mod error;`, so the
-//! compiler loads the contained file this walk never reads. The compiled
-//! seventeen-variant decoy equals the reviewed total, and the item list the
-//! audit reads has no module declaration at all.
+//! The transcription emits `#[path = "inventory.inc"] pub mod inner;` inside
+//! `mod error`, so the compiler loads `error/inventory.inc`, a file this walk
+//! never reads. The compiled seventeen-variant decoy equals the reviewed
+//! total, and the item list the audit reads has no such declaration.
 
 mod decoy;
 

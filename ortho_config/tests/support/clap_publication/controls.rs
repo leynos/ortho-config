@@ -10,6 +10,7 @@
 use anyhow::{Context, Result, ensure};
 use camino::{Utf8Path, Utf8PathBuf};
 use cargo_metadata::{Metadata, Package, Target};
+use rstest::rstest;
 
 use super::compare_count;
 use super::files::read_text;
@@ -79,34 +80,21 @@ fn supported_lock_has_one_facade_edge() -> Result<()> {
     verify_lock_edge(facade)
 }
 
-/// An unreviewed version fails, and the message names the version.
-#[test]
-fn unknown_version_fails_the_identity_check() -> Result<()> {
-    let lock = Lockfile::parse(&read_fixture("unknown_identity/Cargo.lock")?)?;
+/// The reviewed identity's version, checksum and source each fail on drift.
+///
+/// Every case resolves the reviewed package from a lock whose one differing
+/// field is the defect, so the refusal must name that field rather than the
+/// others the fixture leaves intact.
+#[rstest]
+#[case::unknown_version("unknown_identity", "reviewed version")]
+#[case::checksum_drift("checksum_drift", "reviewed checksum")]
+#[case::source_drift("source_drift", "reviewed source")]
+fn lock_identity_drift_is_refused(#[case] fixture: &str, #[case] expected: &str) -> Result<()> {
+    let lock = Lockfile::parse(&read_fixture(&format!("{fixture}/Cargo.lock"))?)?;
     let facade = select_unique(lock.packages(), REVIEWED_CLAP.name)?;
 
     let message = refusal(verify_lock_identity(facade, &REVIEWED_CLAP));
-    ensure_refusal(&message, "reviewed version")
-}
-
-/// The reviewed version resolved from another artefact fails on its checksum.
-#[test]
-fn checksum_drift_fails_the_identity_check() -> Result<()> {
-    let lock = Lockfile::parse(&read_fixture("checksum_drift/Cargo.lock")?)?;
-    let facade = select_unique(lock.packages(), REVIEWED_CLAP.name)?;
-
-    let message = refusal(verify_lock_identity(facade, &REVIEWED_CLAP));
-    ensure_refusal(&message, "reviewed checksum")
-}
-
-/// The reviewed version resolved from a replaced source fails on its source.
-#[test]
-fn source_drift_fails_the_identity_check() -> Result<()> {
-    let lock = Lockfile::parse(&read_fixture("source_drift/Cargo.lock")?)?;
-    let facade = select_unique(lock.packages(), REVIEWED_CLAP.name)?;
-
-    let message = refusal(verify_lock_identity(facade, &REVIEWED_CLAP));
-    ensure_refusal(&message, "reviewed source")
+    ensure_refusal(&message, expected)
 }
 
 /// A lock that lost the builder edge fails, naming the missing dependency.
@@ -154,7 +142,8 @@ fn drifted_source_fails_the_count_comparison() -> Result<()> {
         "the fixture should parse with fifteen variants, found {parsed}",
     );
     let message = refusal(compare_count(parsed, CLAP_ERROR_KIND_COUNT));
-    ensure_refusal(&message, "reviewed total is 17")
+    let expected = format!("reviewed total is {CLAP_ERROR_KIND_COUNT}");
+    ensure_refusal(&message, &expected)
 }
 
 /// A feature-gated variant is refused rather than counted or skipped.

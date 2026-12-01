@@ -26,8 +26,10 @@ mod files;
 mod glob_exports;
 mod identity;
 mod imports;
+mod inert;
 mod library;
 mod lock;
+mod macro_transcriptions;
 mod macros;
 mod reachability;
 mod source;
@@ -40,6 +42,12 @@ mod classes;
 
 #[cfg(test)]
 mod controls;
+
+#[cfg(test)]
+mod imports_tests;
+
+#[cfg(test)]
+mod expansion_shadow_tests;
 
 #[cfg(test)]
 mod module_tree;

@@ -19,6 +19,7 @@ use super::audit::{declares_module_path, is_error_kind_name};
 use super::expansion::refuse_unverified_attributes;
 use super::imports::CrateScope;
 use super::library::library_crate_root;
+use super::macro_transcriptions::macro_may_produce_inventory;
 use super::source::{parse_sources, rust_sources};
 use super::tokens::identifier_name;
 
@@ -153,51 +154,6 @@ fn names_inventory(ident: &syn::Ident) -> Option<&'static str> {
     } else {
         None
     }
-}
-
-/// Whether an item macro's transcription could declare the inventory.
-///
-/// A `macro_rules!` body can only produce what its own tokens spell, so the
-/// transcription is read for the name; `include!` splices a file the walk never
-/// opens, so it is unproven whatever its argument.
-fn macro_may_produce_inventory(invocation: &syn::ItemMacro, items: &[Item]) -> bool {
-    // A `macro_rules!` definition declares nothing at item level; only a call
-    // to it can.
-    if invocation.mac.path.is_ident("macro_rules") {
-        return false;
-    }
-    // `include!` splices a file this walk never opens, so it is unproven
-    // whatever its argument. Any other item macro is unproven unless a
-    // `macro_rules!` of the same name is declared here and its whole
-    // transcription — including a wrapper that re-emits another macro — spells
-    // no `ErrorKind` and calls nothing this walk cannot read.
-    if invocation.mac.path.is_ident("include")
-        || invocation.mac.tokens.to_string().contains("ErrorKind")
-    {
-        return true;
-    }
-    local_transcription(items, &invocation.mac.path)
-        .is_none_or(|tokens| transcription_is_unproven(&tokens))
-}
-
-/// The tokens of a local `macro_rules!` definition with this name, if any.
-fn local_transcription(items: &[Item], path: &syn::Path) -> Option<String> {
-    let name = path.get_ident()?;
-    items.iter().find_map(|item| {
-        let Item::Macro(definition) = item else {
-            return None;
-        };
-        if !definition.mac.path.is_ident("macro_rules") {
-            return None;
-        }
-        let tokens = definition.mac.tokens.to_string();
-        tokens.starts_with(&name.to_string()).then_some(tokens)
-    })
-}
-
-/// Whether a local transcription's tokens can reach an unproven shape.
-fn transcription_is_unproven(tokens: &str) -> bool {
-    tokens.contains("ErrorKind") || tokens.contains("include") || tokens.contains("!(")
 }
 
 /// Join one inline module name onto the path of its enclosing modules.

@@ -42,87 +42,8 @@ use syn::{Attribute, Item, Meta, MetaList, Path, Token};
 
 use super::audit::{path_names, sole_identifier};
 use super::imports::{CrateScope, Imports};
+use super::inert::{COMPILER_DERIVE_ROOTS, INERT_ATTRIBUTES, INERT_DERIVES};
 use super::tokens::{identifier_name, quote_path};
-
-/// Attributes the compiler defines, so their expansion declares nothing.
-///
-/// Every name here is resolved by the compiler itself; none can be a
-/// procedural macro, because a macro of the same spelling makes the attribute
-/// ambiguous instead of shadowing it. The list covers the names the reviewed
-/// `clap_builder` source really uses, plus the compiler attributes a library
-/// plausibly adopts next: a name missing from it refuses a crate for review
-/// rather than trusting an expansion the walk cannot read.
-const INERT_ATTRIBUTES: [&str; 37] = [
-    // Conditional compilation.
-    "cfg",
-    "cfg_attr",
-    // Lint levels and diagnostics.
-    "allow",
-    "warn",
-    "deny",
-    "forbid",
-    "expect",
-    "deprecated",
-    "must_use",
-    // Derivation and the helper its built-in derives read.
-    "derive",
-    "automatically_derived",
-    "default",
-    "non_exhaustive",
-    // Testing.
-    "test",
-    "ignore",
-    "should_panic",
-    // Documentation and code generation.
-    "doc",
-    "inline",
-    "cold",
-    "track_caller",
-    "target_feature",
-    "repr",
-    "coverage",
-    "no_sanitize",
-    "debugger_visualizer",
-    // Modules, macros, and linkage.
-    "path",
-    "macro_export",
-    "macro_use",
-    "link",
-    "link_name",
-    "link_section",
-    "no_mangle",
-    "export_name",
-    "used",
-    // Preludes and unstable features.
-    "no_std",
-    "no_implicit_prelude",
-    "feature",
-];
-
-/// The derives the compiler implements itself.
-///
-/// Every other derive names a procedural macro, whose output is appended to the
-/// annotated item's scope and can therefore declare the inventory. The list is
-/// the complete set the compiler provides.
-const INERT_DERIVES: [&str; 9] = [
-    "Clone",
-    "Copy",
-    "Debug",
-    "Default",
-    "Eq",
-    "Hash",
-    "Ord",
-    "PartialEq",
-    "PartialOrd",
-];
-
-/// Roots whose macro namespace only the compiler defines.
-///
-/// A `use` path rooted at one of these cannot supply a procedural derive: the
-/// compiler's built-in derives are the only derives the standard library
-/// exports. A module that rebinds the root name itself voids the exemption,
-/// because a local `mod std` shadows the extern crate for that module.
-const COMPILER_DERIVE_ROOTS: [&str; 3] = ["std", "core", "alloc"];
 
 /// Refuse an attribute whose expansion the walk cannot read.
 ///
@@ -165,6 +86,14 @@ fn shadowed_derives(items: &[Item], crate_locals: &BTreeSet<String>) -> BTreeSet
     for (name, roots) in imports.explicit_roots() {
         if is_builtin_derive(name) && !every_binding_is_compiler(roots, &locals) {
             shadowed.insert(name.clone());
+        }
+    }
+    // `test` and `derive` are prelude macros, so an explicit `use` binding of
+    // either name takes precedence over the compiler's attribute of that name.
+    // The attribute audit must refuse the path rather than trust the spelling.
+    for name in ["test", "derive"] {
+        if imports.explicit_roots().contains_key(name) {
+            shadowed.insert(name.to_owned());
         }
     }
     shadowed
@@ -224,8 +153,25 @@ fn local_names(items: &[Item]) -> BTreeSet<String> {
     names
 }
 
+/// The prelude attribute this meta names when an import rebinds it.
+///
+/// `test` and `derive` are prelude macros, so an explicit `use` binding of
+/// either name takes precedence over the compiler's attribute of that name.
+fn shadowed_prelude_attribute(meta: &Meta, shadowed: &BTreeSet<String>) -> Option<String> {
+    let name = sole_identifier(meta.path())?;
+    let is_prelude = matches!(name.as_str(), "test" | "derive");
+    (is_prelude && shadowed.contains(&name)).then_some(name)
+}
+
 /// Audit one attribute, following the one route that applies more attributes.
 fn audit_meta(meta: &Meta, origin: &Utf8Path, shadowed: &BTreeSet<String>) -> Result<()> {
+    if let Some(name) = shadowed_prelude_attribute(meta, shadowed) {
+        bail!(
+            "{origin} binds `{name}` with an explicit import, so `#[{name}]` can invoke an \
+             imported attribute macro; its expansion can declare items this walk cannot read, so \
+             the inventory is unprovable and the gate fails closed",
+        );
+    }
     if let Meta::List(list) = meta
         && path_names(&list.path, "cfg_attr")
     {
