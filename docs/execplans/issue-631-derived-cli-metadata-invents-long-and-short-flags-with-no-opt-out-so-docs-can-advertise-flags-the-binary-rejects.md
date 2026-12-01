@@ -105,6 +105,18 @@ Observable success:
       allowance), which is the load signature, not a code failure.
 - [x] (2026-11-30) `documented_rust_compiles_and_runs` green with the new
       compiled guide example and its runtime contract.
+- [x] (2026-12-01) Draft PR #790 opened; hosted CI green on `350bedf4`
+      (build-test linux and windows, Clippy, MSRV, all packaging legs,
+      CodeScene, Gecko).
+- [x] (2026-12-01) Cleared a CodeRabbit finding: the `config_path` rejection
+      moved to the `OrthoConfig` root expansion so the shared parser no longer
+      refuses a schema-only nested type. A pass fixture pins the case.
+- [x] (2026-12-01) Cleared three CodeScene advisory findings by sharing the
+      spelling parser and tabulating both opt-out test suites.
+- [ ] Original-issue completeness and correctness assessment (requested
+      2026-12-01, `ORTHO-631-ISSUE-ASSESS-20261201`).
+- [ ] Readiness transition present in the PR state, merged once equilibrium
+      holds.
 
 ## Surprises & discoveries
 

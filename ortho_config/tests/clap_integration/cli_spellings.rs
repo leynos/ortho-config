@@ -206,3 +206,38 @@ where
     );
     Ok(())
 }
+
+/// A configuration-only field that also opts into default-as-absent loading.
+///
+/// The field has no generated argument, so the loader must not ask clap for a
+/// value source it never registered. The file value has to survive the load
+/// intact.
+#[derive(Debug, Deserialize, Serialize, OrthoConfig)]
+#[ortho_config(prefix = "DEFAULTABSENT_")]
+struct ConfigOnlyDefaultAsAbsent {
+    #[ortho_config(
+        cli_long = false,
+        cli_short = false,
+        cli_default_as_absent,
+        default = 7
+    )]
+    retries: u32,
+}
+
+#[test]
+fn a_configuration_only_field_with_default_as_absent_loads() -> Result<()> {
+    run_config_case(
+        &[(".default_absent.toml", "retries = 9\n")],
+        &[("DEFAULTABSENT_CONFIG_PATH", ".default_absent.toml")],
+        &["prog"],
+        |config: &ConfigOnlyDefaultAsAbsent| {
+            ensure!(
+                config.retries == 9,
+                "the file value must survive the load, got {}",
+                config.retries
+            );
+            Ok(())
+        },
+    )
+    .map(|_| ())
+}

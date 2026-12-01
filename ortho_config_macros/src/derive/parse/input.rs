@@ -72,8 +72,8 @@ pub(crate) fn reject_spellingless_config_path(
             Err(syn::Error::new_spanned(
                 field,
                 "`config_path` cannot disable both CLI spellings: the generated discovery reads \
-                 the parsed `config_path` argument unconditionally; use `skip_cli` or keep a \
-                 spelling",
+                 the parsed `config_path` argument unconditionally, so at least one spelling \
+                 must remain",
             ))
         })
 }

@@ -272,21 +272,21 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Deserialize, Serialize, OrthoConfig)]
 #[ortho_config(prefix = "BUILD_")]
 struct Config {
-    /// Default build target used when none is specified on the command line.
+    /// Default build targets used when none are specified on the command line.
     #[ortho_config(cli_long = "default-target", cli_short = false)]
-    default_target: Option<String>,
+    default_targets: Option<String>,
 }
 
 fn main() -> OrthoResult<()> {
     let config = Config::load()?;
-    println!("target={:?}", config.default_target);
+    println!("target={:?}", config.default_targets);
     Ok(())
 }
 ```
 
 The generated parser accepts `--default-target`, and rejects both the
-kebab-cased plural it would otherwise derive and the `-d` it would take from
-the first letter of the field name. The documentation metadata reports
+`--default-targets` it would otherwise derive from the field name and the `-d`
+it would take from that name's first letter. The documentation metadata reports
 `long: Some("default-target")` with `short: None`, so a renderer prints only
 the flag that exists. `cli_long = false` does the same for the long spelling,
 leaving the derived short.

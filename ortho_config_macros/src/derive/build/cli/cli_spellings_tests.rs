@@ -213,3 +213,40 @@ fn a_short_only_field_reports_no_long_in_metadata() -> Result<()> {
     );
     Ok(())
 }
+
+/// A skipped field is never listed for default-as-absent pruning.
+///
+/// The generated loader asks clap for the value source of every listed field.
+/// A field the parser does not carry has no such source, so listing it would
+/// name an argument that does not exist.
+#[test]
+fn a_spellingless_field_is_not_listed_for_default_as_absent_pruning() -> Result<()> {
+    let input: syn::DeriveInput = syn::parse_quote! {
+        struct Demo {
+            #[ortho_config(cli_long = false, cli_short = false, cli_default_as_absent)]
+            workers: Vec<String>,
+            #[ortho_config(cli_default_as_absent)]
+            retries: u32,
+        }
+    };
+    let (_, fields, _, field_attrs) = crate::derive::parse::parse_input(&input)?;
+    let init = crate::derive::build::build_default_struct_init(
+        &fields,
+        &field_attrs,
+        &quote::quote! { ::ortho_config },
+    );
+    let listed: Vec<String> = init
+        .cli_default_as_absent_fields
+        .iter()
+        .map(syn::LitStr::value)
+        .collect();
+    ensure!(
+        !listed.iter().any(|name| name == "workers"),
+        "the skipped field must not be listed, got {listed:?}"
+    );
+    ensure!(
+        listed.iter().any(|name| name == "retries"),
+        "the parsed field must still be listed, got {listed:?}"
+    );
+    Ok(())
+}
