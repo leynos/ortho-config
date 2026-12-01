@@ -199,6 +199,12 @@ propagates to derived consumers without a macro change.
   `injected_env_source_properties`. The disabled-format regression passes under
   default features:
   `cargo test -p ortho_config --lib load_first_fails_when_selector_format_is_disabled`.
+- CI repair, head `8c0a6c5d`: CI's Windows build-test failed because the
+  Windows-only `extends` regression compared a temporary path in its 8.3 short
+  spelling while the loader reports the canonical long form; the expectation is
+  canonicalised. `make check-fmt` and `make lint` (cargo doc 4m07s, Clippy
+  5m44s, Whitaker 11m04s, interrogate 100% of 1055 items) pass, and a
+  Windows-target Clippy run over the test target passes.
 - Round-12 repair gates, head `806bda47`: `make check-fmt`, `make lint` (cargo
   doc 1m00s, Clippy 38s, Whitaker 14s, interrogate 100% of 1055 items),
   `make markdownlint` (including spelling), and `make nixie` pass. The
