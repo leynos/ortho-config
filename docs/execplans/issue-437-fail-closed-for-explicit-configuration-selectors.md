@@ -199,6 +199,13 @@ propagates to derived consumers without a macro change.
   `injected_env_source_properties`. The disabled-format regression passes under
   default features:
   `cargo test -p ortho_config --lib load_first_fails_when_selector_format_is_disabled`.
+- Contract repair, head `b0d95fa8`: CI's Windows build-test showed that main's
+  Windows-path suite and the v0.12 migration guide still expected a
+  drive-relative *selector* to fall back silently. Issue #437 makes a non-empty
+  selector required, so both now state the required failure while keeping
+  `dropped` as the telemetry state. `make lint` passes all four phases (cargo
+  doc 10m41s, Clippy 10m25s, Whitaker 12m08s, interrogate 100% of 1055 items),
+  and a Windows-target Clippy run over that suite passes.
 - Merge of `origin/main` at `99144015` (derive-level CLI spelling opt-outs),
   head `77d1ea0b`: the merge is clean and `make lint` passes all four phases
   (cargo doc 3m05s, Clippy 4m02s, Whitaker 4m08s, interrogate 100% of 1055
