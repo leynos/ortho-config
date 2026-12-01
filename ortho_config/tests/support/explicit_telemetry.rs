@@ -216,7 +216,15 @@ fn assembly_failure_events(
             ))
             .build(),
         AssemblySubject::UnanchorableSelector => {
-            let source = NoWorkingDirectory(MapEnv::new().with_var("DEMO_CONFIG", "chosen.toml"));
+            // Pin the XDG base too: an unset `XDG_CONFIG_DIRS` makes discovery
+            // search `/etc/xdg`, whose contents could add a candidate-failure
+            // event and break the single-event assertion for a reason that has
+            // nothing to do with the selector.
+            let source = NoWorkingDirectory(
+                MapEnv::new()
+                    .with_var("DEMO_CONFIG", "chosen.toml")
+                    .with_var("XDG_CONFIG_DIRS", empty.path()),
+            );
             ConfigDiscovery::builder("demo")
                 .clear_project_roots()
                 .env_var("DEMO_CONFIG")
