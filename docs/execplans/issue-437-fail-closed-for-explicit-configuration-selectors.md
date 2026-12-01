@@ -342,6 +342,9 @@ propagates to derived consumers without a macro change.
 - [x] Post-publication assessments, round 9: users' guide records the Windows
   drive-relative `extends` restriction and its migration, and the Windows
   regressions use checked access so the advisory Clippy leg passes.
+- [x] Post-publication assessments, round 10: the scoped empty-path telemetry
+  test asserts the `required_failure` outcome as well as the source and
+  operation.
 
 ## Surprises & discoveries
 

@@ -249,6 +249,11 @@ fn an_empty_required_path_is_labelled_required_explicit_when_scoped() {
         "compose_layers",
         "the scoped walk should report its own operation"
     );
+    assert_eq!(
+        candidate.field("outcome"),
+        "required_failure",
+        "the scoped walk should report the empty required path as a required failure"
+    );
 }
 
 /// Capture the candidate event for an unanchorable selector in one traversal.
