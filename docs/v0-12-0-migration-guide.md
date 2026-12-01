@@ -18,7 +18,7 @@ section 3.
 | **Check**    | Windows path shapes       | Read section 4 if any source names or pins a Windows path, injected or process-backed. |
 | **Optional** | `Fluent` isolation marks  | Call `with_use_isolating(false)` in terminals that must not show them.                 |
 | **Optional** | Prebuilt consumer bundles | Passing an explicit `true` or `false` now overrides the bundle's choice.               |
-| **Optional** | `extends` chain depth     | Check that no chain exceeds `MAX_EXTENDS_DEPTH` files; deeper chains error. |
+| **Optional** | `extends` chain depth     | Check that no chain exceeds `MAX_EXTENDS_DEPTH` files; deeper chains error.            |
 
 _Table 1: Application-facing work when moving from v0.11.0 to v0.12.0._
 
