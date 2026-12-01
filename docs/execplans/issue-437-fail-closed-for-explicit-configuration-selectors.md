@@ -168,6 +168,14 @@ propagates to derived consumers without a macro change.
   `injected_env_source_properties`. The disabled-format regression passes under
   default features:
   `cargo test -p ortho_config --lib load_first_fails_when_selector_format_is_disabled`.
+- Coverage addition at `fab8ff0b`: a public-builder `load_first()` case pairs a
+  missing selector with a later automatic platform candidate, which is the
+  issue's scenario rather than an explicit path generated before the selector.
+  `make lint` was re-run for this head and passed all four phases (cargo doc
+  2m49s, Clippy 1m38s, Whitaker 1m21s, interrogate 100% of 1055 items). A first
+  attempt was terminated externally by SIGTERM during `lint-clippy` (exit 143)
+  with zero lint diagnostics; the host was saturated by unrelated repositories'
+  builds. The retry on the same frozen head is the certificate.
 - Post-rebase gates, head `edbe99e0` (base `de5da700`): `make check-fmt` passes
   (120 files), and `make lint` passes all four phases on the combined tree
   (cargo doc 2m48s, Clippy 12m38s, Whitaker 8m41s, interrogate 100% of 1055
