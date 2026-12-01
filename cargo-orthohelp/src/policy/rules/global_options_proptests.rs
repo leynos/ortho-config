@@ -208,10 +208,12 @@ proptest! {
 
     /// `INV-no-echo`: declared values never reach a finding's text.
     ///
-    /// Adding a value can legitimately change a *verdict* — structured output
-    /// whose declared values exclude `json` is counter-evidence — so the claim
-    /// is the one the plan states: findings that share a verdict and template
-    /// have equal text, and no message contains the declared value.
+    /// The marker is added only to inputs that already declare values. Adding a
+    /// foreign member to an enumerated set changes neither `ident(c) ⊆ S` nor
+    /// whether `json` is present, so every verdict is unchanged and the two
+    /// reports line up finding for finding. Adding a value to an undeclared
+    /// input would not: it can turn `Other` into `Enumerated`, which is
+    /// counter-evidence for structured output, so those inputs are left alone.
     #[test]
     fn findings_never_echo_declared_values(
         context in any_context(),
@@ -220,20 +222,34 @@ proptest! {
         let mut marked = context.clone();
         for command in &mut marked.commands {
             for input in &mut command.inputs {
-                input.enum_values.push(marker.clone());
+                let is_already_enumerated =
+                    input.value_type.as_deref() != Some("bool") && !input.enum_values.is_empty();
+                if is_already_enumerated {
+                    input.enum_values.push(marker.clone());
+                }
             }
         }
         let plain = check_global_options(&context, PolicyMode::Deny);
         let annotated = check_global_options(&marked, PolicyMode::Deny);
 
         prop_assert!(
-            !annotated.results.iter().any(|finding| finding.message.contains(&marker)),
+            !annotated
+                .results
+                .iter()
+                .any(|finding| finding.message.contains(&marker)),
             "a finding echoed a declared value"
         );
+        prop_assert_eq!(
+            plain.results.len(),
+            annotated.results.len(),
+            "the marker must not change how many findings a context produces"
+        );
         for (before, after) in plain.results.iter().zip(annotated.results.iter()) {
-            if before.code == after.code && before.message.matches('`').count() == after.message.matches('`').count() {
-                prop_assert_eq!(&before.message, &after.message, "shared-template findings must not differ");
-            }
+            prop_assert_eq!(
+                (&before.code, &before.message, &before.replacement),
+                (&after.code, &after.message, &after.replacement),
+                "findings must be identical in text and replacement"
+            );
         }
     }
 

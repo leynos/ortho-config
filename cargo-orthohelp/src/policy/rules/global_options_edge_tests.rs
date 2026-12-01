@@ -229,6 +229,49 @@ fn root_reports_every_glossary_spelling() {
     );
 }
 
+/// Adding a declared value can change one verdict and must not disturb another.
+///
+/// This pins the shape that a Windows property run found: appending a foreign
+/// value to an input declared with no values turns `Other` into `Enumerated`,
+/// which is counter-evidence for structured output. The finding for that input
+/// disappears while its neighbour's finding is unchanged, so a comparison that
+/// lines the two reports up by position misattributes one message to the other.
+#[test]
+fn a_value_change_shifts_findings_without_altering_their_text() {
+    let mut cmd = command(
+        &["demo"],
+        InteractionMode::NonInteractive,
+        MutationEffect::ReadOnly,
+    );
+    cmd.inputs
+        .push(input_with("output-format", Some("string"), &[]));
+    cmd.inputs.push(input_with("silent", Some("string"), &[]));
+    let before = check_global_options(&context_with(cmd.clone()), PolicyMode::Deny);
+
+    cmd.inputs
+        .first_mut()
+        .expect("the control declares one input")
+        .enum_values
+        .push("foreign".to_owned());
+    let after = check_global_options(&context_with(cmd), PolicyMode::Deny);
+
+    assert_eq!(
+        before.results.len(),
+        2,
+        "both spellings are near misses while neither declares values"
+    );
+    assert_eq!(
+        after.results.len(),
+        1,
+        "declaring a non-JSON value rules structured output out"
+    );
+    assert_eq!(
+        after.results.first().map(|finding| finding.message.clone()),
+        before.results.get(1).map(|finding| finding.message.clone()),
+        "the surviving finding keeps the neighbour's text, at a new position"
+    );
+}
+
 /// Off mode reports nothing at all, whatever the context declares.
 #[test]
 fn off_mode_reports_nothing() {

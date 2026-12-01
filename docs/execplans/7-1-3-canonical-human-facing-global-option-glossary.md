@@ -5,9 +5,10 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: APPROVED on 2026-11-30. The user approved the plan and instructed
-implementation to begin, so every remaining approval item (A2, A3, A5 to A9)
-adopts the recommendation stated against it. Implementation is in progress.
+Status: IMPLEMENTED on 2026-12-01. The user approved the plan on 2026-11-30 and
+instructed implementation to begin, so every approval item (A2, A3, A5 to A9)
+adopted the recommendation stated against it. Every milestone is delivered and
+gate-verified; `Outcomes & retrospective` records the result and the lessons.
 
 Branch: `7-1-3-canonical-human-facing-global-option-glossary`
 
@@ -334,7 +335,8 @@ contingency. Configuration is two nextest filter entries.
   snapshot, and property tests plus committed mutant controls.
 - [x] (2026-11-30) `EP-M4` Behavioural feature and bridge-backed end-to-end
   test, with the nextest group and warm-up entries.
-- [ ] `EP-M5` Documentation, ADR, and roadmap closure.
+- [x] (2026-12-01) `EP-M5` Documentation, ADR (0030, after main took 0029),
+  roadmap closure, and the ExecPlan completion record.
 
 ## Surprises & discoveries
 
@@ -522,6 +524,13 @@ options, stays silent on absent and domain concepts, and shares
 `ExceptionScope` and `PolicyResult` with the skill validator. The glossary
 gained its placeholders, and the lint's scope is recorded in ADR-0033.
 
+Delivery facts recorded at completion: the change was rebased twice as `main`
+advanced, which renumbered the ADR from 0029 to 0030 and remerged the impact
+table and section numbering in the v0.12.0 migration guide; the new end-to-end
+binary sits in the serialized `orthohelp_cache` group; and a hosted Windows run
+found a defect in the no-echo property that the Linux seeds never reached,
+described below.
+
 Retrospective lessons:
 
 - The plan's estimate was close for the rule group and its tests but did not
@@ -529,6 +538,16 @@ Retrospective lessons:
   test surface into many files, and the plan counted estimates by lines rather
   than by files. A future plan of this shape should derive its file tolerance
   from the module cap.
+- A property can be wrong in a way only another platform's seeds reveal. The
+  no-echo property first compared the plain and marked reports positionally with
+  `zip`, assuming the finding count could not change. It can: adding a value
+  to an input declared with none turns `Other` into `Enumerated`, which is
+  counter-evidence for structured output, so that finding disappears and every
+  later finding shifts. Linux's seeds never produced that shape; Windows CI
+  did. The property now adds the marker only to inputs that already declare
+  values, where no verdict can change, and a deterministic case,
+  `a_value_change_shifts_findings_without_altering_their_text`, pins the exact
+  shift on both platforms.
 - The exhaustive totals were re-derived from a scripted model rather than
   copied, and the exercise earned its keep twice. The first implementation and
   the property oracle both asked whether a boolean declaration's concept had no
