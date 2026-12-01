@@ -195,6 +195,13 @@ propagates to derived consumers without a macro change.
   `injected_env_source_properties`. The disabled-format regression passes under
   default features:
   `cargo test -p ortho_config --lib load_first_fails_when_selector_format_is_disabled`.
+- Round-7 repair gates, head `96673dbd`: `make check-fmt`, `make lint`
+  (cargo doc 1m58s, Clippy 4m01s, Whitaker 3m58s, interrogate 100% of 1055
+  items), `make markdownlint` (including spelling), and `make nixie` pass.
+  Linux Clippy on all targets/features and the affected unit tests pass; a
+  Windows-target `cargo check --tests --all-features` compiles the Windows-only
+  regressions for drive-relative `extends` values and the prefix-less selector
+  diagnostic. Local `cs delta --staged` reports no issues.
 - Merge of `origin/main` at `1391620c` (which added #777's bounded iterative
   `extends` walk), head `0703100c`: main's walk is kept, and this branch's
   native filesystem access, native chain paths, and `File` mapping for
