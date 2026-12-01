@@ -9,6 +9,7 @@ before upgrading.
 | If the application…                                              | Review this change                                                                           |
 | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | Uses nested environment variables                                | [Check nested environment keys](#check-nested-environment-keys)                              |
+| Relies on CLI defaults or uses renamed configuration fields      | [Review CLI and key precedence](#review-cli-and-key-precedence)                              |
 | Matches a deserialization error to detect missing settings       | [Handle missing required values](#handle-missing-required-values)                            |
 | Wraps a typed subcommand loader in a generic helper              | [Update subcommand bounds](#update-subcommand-bounds)                                        |
 | Pins a working directory or supplies Windows paths               | [Review Windows path shapes](#4-review-windows-path-shapes-on-an-injected-working-directory) |
@@ -59,6 +60,19 @@ For example, if `APP_DATABASE` and `APP_DATABASE__URL` are both set, remove the
 unintended variable or rename one of them so the paths no longer overlap. See
 [merge nested environment variables](users-guide.md#merge-nested-environment-variables)
 for the tested example and diagnostic.
+
+## Review CLI and key precedence
+
+An explicit CLI option takes precedence even when its value equals the
+configured default. Leave the option out to allow an environment, profile or
+file value to take effect.
+
+For a renamed root field with Serde aliases, the highest layer that supplies
+the field wins even when a lower layer used a different spelling. Check for
+both spellings within a single layer, where ordinary fields still report a
+duplicate. The
+[configuration precedence guide](users-guide.md#build-the-first-layered-cli)
+explains the rules for collections, nested fields and flattened children.
 
 ## Handle missing required values
 

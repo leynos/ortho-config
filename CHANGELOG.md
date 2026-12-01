@@ -154,6 +154,13 @@ _Applications upgrading from v0.11.0 can follow the
 - Bound reads of existing documentation cache entries during cache updates
   ([#433](https://github.com/leynos/ortho-config/issues/433)).
 
+### Fixed (configuration precedence)
+
+- Preserve explicit CLI values that equal the configured default. An omitted
+  flag leaves lower layers in effect. For renamed root fields, a higher layer
+  also overrides a lower layer that used another accepted Serde spelling
+  ([#723](https://github.com/leynos/ortho-config/pull/723)).
+
 ## [0.11.0] - 2026-11-15
 
 ### Deprecated (test helpers)

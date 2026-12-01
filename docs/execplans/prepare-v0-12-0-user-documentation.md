@@ -248,3 +248,7 @@ now point to the landed Windows path, inheritance-depth and nested CLI
 sections. The release notes also cover the per-field environment parser and
 link to its executable example. Measure the final PR scope and record the
 review dispositions against this base and the published head.
+
+Revision note (2026-12-01). Rebased onto `32c95519` and documented how an
+explicit CLI value equal to the default and a higher layer's alternate Serde
+spelling now take precedence.
