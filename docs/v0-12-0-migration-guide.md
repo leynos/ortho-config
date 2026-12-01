@@ -118,11 +118,11 @@ the process's drive.
 After: it is joined to the injected directory, and the join keeps that
 directory's drive, UNC share, or verbatim prefix. Pin a fully qualified
 directory such as `C:\workspace` with `MapEnv::with_current_dir`. A value of
-`\config.toml` in `DEMO_CONFIG_PATH` then resolves to `C:\config.toml`.
-`ConfigDiscovery` derives that selector name from the prefix `DEMO_`. A
-selector set with `env_var` uses the name supplied there. On a UNC
-(`\\server\share\workspace`) or verbatim (`\\?\C:\workspace`) directory it
-resolves under that same prefix. See
+`\config.toml` in `DEMO_CONFIG_PATH` then resolves to `C:\config.toml`. The
+`OrthoConfig` derive supplies that selector name for the prefix `DEMO_`. When
+building `ConfigDiscovery` directly, set the selector explicitly with
+`.env_var("DEMO_CONFIG_PATH")`. On a UNC (`\\server\share\workspace`) or
+verbatim (`\\?\C:\workspace`) directory it resolves under that same prefix. See
 [the tested discovery example](users-guide.md#test-discovery-without-changing-the-process-environment)
 for the injected environment setup.
 
