@@ -177,6 +177,19 @@ propagates to derived consumers without a macro change.
   `injected_env_source_properties`. The disabled-format regression passes under
   default features:
   `cargo test -p ortho_config --lib load_first_fails_when_selector_format_is_disabled`.
+- Round-2 repair gates, head `64a916bb`: `make check-fmt`, `make lint`
+  (cargo doc, Clippy, Whitaker 12m35s, interrogate 100% of 1055 items),
+  `make markdownlint` (including spelling), and `make nixie` pass. Affected
+  suites on this head: 36 discovery unit tests; 15 `compose_layers` (JSON5 and
+  YAML deferred-format cases); 1 `scoped_non_utf8`; 15 `discovery_attributes`
+  (including the derive-level JSON5 case); 44 `discovery_telemetry` (including
+  the two assembly-source cases); and the `scoped_layers`, `scoped_stacking`,
+  `scoped_required_selector`, `extends_chain_proptest`, `extends`,
+  `error_aggregation`, `load_with_sources`, and `injected_env_loaders` suites.
+  The advisory Windows beta Clippy failure on the previous head was an unused
+  `anyhow::Context` import in a Unix-only test; the import now lives inside
+  that test. A local Windows-target proxy Clippy run timed out under host load
+  and is not offered as a certificate.
 - Coverage addition at `fab8ff0b`: a public-builder `load_first()` case pairs a
   missing selector with a later automatic platform candidate, which is the
   issue's scenario rather than an explicit path generated before the selector.
