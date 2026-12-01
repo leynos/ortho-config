@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 /// A configuration whose `endpoint` field documents only its long flag.
 ///
 /// `endpoint` would derive `-e`, which the real parser of the downstream
-/// binary does not accept; `cli_short = false` is how that hand-written parser
+/// binary does not accept; `cli_short = false` is how that handwritten parser
 /// is described without inventing a flag.
 #[derive(Debug, Deserialize, Serialize, OrthoConfig)]
 #[ortho_config(prefix = "LONGONLY_")]

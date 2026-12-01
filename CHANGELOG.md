@@ -69,7 +69,6 @@ All notable changes to this project will be documented in this file.
   top-level `#[ortho_config(...)]` namespace keeps its forwards-compatible
   discard ([#631](https://github.com/leynos/ortho-config/issues/631)).
 
-
 ### Fixed (root type validation)
 
 - **Bridge source injection through `root_type`.** `cargo-orthohelp` now
