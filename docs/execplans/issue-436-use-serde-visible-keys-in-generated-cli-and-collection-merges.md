@@ -18,10 +18,11 @@ outcome: flatten shapes whose generated CLI, default, or collection layer would
 need a single key are rejected at the derive site, while the repository's
 schema-only flatten composition keeps compiling.
 
-Observable success: `cargo test -p ortho_config --test compile_fail` passes with
-`serde_flatten_unsupported` and `serde_flatten_default_unsupported`, which pin
-actionable diagnostics for a flattened CLI option and a flattened declared
-default.
+Observable success: `cargo test -p ortho_config --test compile_fail` passes
+with fixtures pinning actionable diagnostics for a flattened CLI option, a
+flattened declared default, an explicit collection strategy, and an implicit
+`Vec` append; `renamed_vector_layers` proves a renamed `Vec` accumulates as
+`["def", "file", "env", "cli"]` across the four layers.
 
 ## Progress
 
@@ -35,6 +36,13 @@ default.
   UI suite; the schema-only flatten suites still pass.
 - [x] (2026-12-01) Macro unit suite 514/514 and #723's key acceptance suites
   16 + 13 + 4 pass on the candidate.
+- [x] (2026-12-01) Addressed the flatten assessment: collection remedies now
+  name a workable field-shape change, unit cases cover the explicit-strategy,
+  implicit-`Vec`, and inferred-default branches, and public compile-fail
+  fixtures cover a flattened replacement map and a flattened vector.
+- [x] (2026-12-01) Added `renamed_vector_layers`, which proves a renamed `Vec`
+  appends across defaults, file, environment, and CLI; it passes on #723's
+  collection-spelling implementation.
 - [ ] Run the full gates on the published candidate and complete the review.
 
 ## Surprises & discoveries
@@ -52,6 +60,25 @@ default.
 
 ## Decision log
 
+- **The key is computed by shared helpers, not cached on `FieldAttrs`.** The
+  incorporated plan proposed caching the deserialization key during parsing.
+  #723 replaced that cache with `CliFieldInfo` and `AliasSupersession`,
+  computed through the shared Serde helpers at each generation site. The
+  helpers are the single source of truth and the computation is pure, so the
+  structural deviation does not affect correctness; this plan follows the
+  implemented architecture.
+- **Collection remedies change the field shape.** `skip_cli` cannot exclude a
+  collection from collection processing, and removing an explicit strategy
+  selects the implicit `Vec` append rule. A flattened collection therefore
+  cannot be repaired by attributes alone, so the diagnostic tells the author to
+  remove `#[serde(flatten)]` or use a field type with a single configuration
+  key.
+- **The exact `make test` exception is recorded.** This environment stops a
+  background command at two hours, which is reached during trybuild warmup
+  under a saturated compile queue. The executed portion passed 127 test
+  binaries with no failures, and the hosted Linux and Windows coverage legs run
+  the full Rust suite at the published head. This is the recorded exception for
+  the merge gate.
 - **Flatten is rejected conditionally.** Schema-only composition (`skip_cli`, no
   declared or inferred default, no merge strategy, and not a `Vec`) remains
   accepted; shapes whose generated layer would name a member Serde never reads
@@ -65,9 +92,10 @@ default.
 
 ## Outcomes & retrospective
 
-Delivered the compile-time flatten rejection with two public compile-fail
-fixtures. The core serde-visible key model, including renamed defaults,
-aliases, and renamed collections, is delivered by #723 on `main`.
+Delivered the compile-time flatten rejection with four public compile-fail
+fixtures, classifier unit coverage for every branch, and a four-layer
+renamed-vector proof. The core serde-visible key model, including renamed
+defaults, aliases, and renamed collections, is delivered by #723 on `main`.
 
 Lessons: a large upstream refactor can deliver most of an issue while leaving a
 validation edge; re-scoping onto the upstream design is safer than replaying a
@@ -108,8 +136,13 @@ parallel implementation.
 
 ## Verification plan
 
-- Flatten: the two trybuild fixtures plus the existing schema-only flatten
-  suites (`missing_required_values` and its supply fixture).
+- Flatten: four trybuild fixtures (CLI option, declared default, explicit
+  collection strategy, implicit `Vec` append), classifier unit cases for each
+  branch, and the existing schema-only flatten suites
+  (`missing_required_values` and its supply fixture).
+- Renamed vector: `renamed_vector_layers` asserts
+  `["def", "file", "env", "cli"]` through injected defaults, file, environment,
+  and CLI layers.
 - Regression: #723's `cli_explicit_equals_default`,
   `cli_explicit_equals_default_renamed`, and `cli_layer_presence_proptest`.
 - Gates: `make check-fmt`, `make lint`, `make test`, `make markdownlint`,
@@ -117,11 +150,16 @@ parallel implementation.
 
 ## Milestones
 
-1. Validation and fixtures. Plateau: compile-fail fixtures and macro tests pass.
-2. Full gates and review. Plateau: hosted CI and assessments clear.
+1. Validation and fixtures. Plateau: compile-fail fixtures, classifier unit
+   cases, and macro tests pass.
+2. Renamed-vector layers. Plateau: the four-layer append test passes.
+3. Full gates and review. Plateau: hosted CI and assessments clear.
 
 ## Revision note
 
 Initial draft written on 2026-12-01 after `main`'s #723 was found to deliver
 the issue's key model. The plan was re-scoped from the original implementation
-to the remaining flatten rejection.
+to the remaining flatten rejection. Revised after the flatten assessment to
+record the actionable collection remedies, the classifier branch tests, the
+four-layer renamed-vector proof, the helper-computed key deviation, and the
+recorded two-hour gate exception.
