@@ -49,6 +49,67 @@ fn global_options_report_snapshots_lock_each_mode(#[case] mode: PolicyMode) {
     assert_snapshot!(format!("global_options_report__{mode}"), json);
 }
 
+/// Commands with equal paths keep their context order under the stable sort.
+///
+/// Two commands share the root path, so path order cannot separate them. The
+/// report must follow the order the context declares, and reversing the context
+/// must reverse the findings: a non-stable sort would put them in an arbitrary
+/// order and this reverses visibly.
+#[test]
+fn equal_paths_keep_their_context_order() {
+    let mut first = command(
+        &["demo"],
+        InteractionMode::NonInteractive,
+        MutationEffect::ReadOnly,
+    );
+    first.inputs.push(input_with("no-emoji", Some("bool"), &[]));
+    let mut second = command(
+        &["demo"],
+        InteractionMode::NonInteractive,
+        MutationEffect::ReadOnly,
+    );
+    second
+        .inputs
+        .push(input_with("colour-policy", Some("bool"), &[]));
+
+    let mut context = AgentContext::new("fixture");
+    context.commands.push(first);
+    context.commands.push(second);
+    let forward = check_global_options(&context, PolicyMode::Deny);
+
+    context.commands.reverse();
+    let backward = check_global_options(&context, PolicyMode::Deny);
+
+    assert_eq!(
+        forward
+            .results
+            .iter()
+            .map(|finding| finding.message.clone())
+            .collect::<Vec<_>>(),
+        vec![
+            "command `demo` declares `--no-emoji`, a near miss for the emoji option; use `--emoji auto|always|never`".to_owned(),
+            "command `demo` declares `--colour-policy`, a near miss for the colour option; use `--color auto|always|never`".to_owned(),
+        ],
+        "equal paths keep the order the context declares"
+    );
+    assert_eq!(
+        forward
+            .results
+            .iter()
+            .map(|finding| finding.message.clone())
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>(),
+        backward
+            .results
+            .iter()
+            .map(|finding| finding.message.clone())
+            .collect::<Vec<_>>(),
+        "reversing the context reverses findings at an equal path"
+    );
+}
+
 /// The findings of one report match a `googletest` matcher elementwise.
 ///
 /// This is the matcher form the developers' guide asks for: it names the whole

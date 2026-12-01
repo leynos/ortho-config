@@ -3440,17 +3440,20 @@ presentation options at all gets an empty report. The rules never ask a tool to
 implement a flag it does not need.
 
 **Where a name is judged.** On the root command every near-miss spelling is
-reported, whatever its declared form. On a subcommand a spelling is reported
-only when the declaration itself is evidence for the concept: it declares the
-concept's values, or it is a boolean whose compound spelling (`--no-emoji`) or
-`--accessible` name design §5 calls out. So `translate --language fr`,
-`export --columns a,b`, and `paint --colour red` stay silent, while a nested
-boolean `--no-emoji` is reported. Boolean `--progress` is reported on every
-command, because design §5 names it as a near miss in its own right.
+reported, whatever its declared form, with one exception: a structured-output
+spelling that declares values which exclude `json` is silent, because the
+declaration rules that concept out. On a subcommand a spelling is reported only
+when the declaration itself is evidence for the concept: it declares the
+concept's values, or it is a boolean for a concept with no free-value
+placeholder whose compound spelling (`--no-emoji`) or `--accessible` name
+design §5 calls out. So `translate --language fr`, `export --columns a,b`, and
+`paint --colour red` stay silent, while a nested boolean `--no-emoji` is
+reported. Boolean `--progress` is reported on every command, because design §5
+names it as a near miss in its own right.
 
-**Preserve a legacy spelling with an exception.** Copy the offending
-`command_path` from `agent-context.json` and add a `flag` exception to the
-policy table:
+**Preserve a legacy spelling with an exception.** Copy the offending command's
+`path` array from `agent-context.json`, join its segments with single spaces,
+and add that as the exception's `command_path` in the policy table:
 
 <!-- tested-example: guide-check-global-options-exception -->
 ```toml

@@ -9,10 +9,10 @@ because `PolicyResult` is now `#[non_exhaustive]`.
 
 ## Impact at a glance
 
-| Priority     | Area                        | What to do                                                    |
-| ------------ | --------------------------- | ------------------------------------------------------------- |
+| Priority     | Area                        | What to do                                                      |
+| ------------ | --------------------------- | --------------------------------------------------------------- |
 | **Required** | Dependency versions         | Update every OrthoConfig crate requirement to v0.13.0 together. |
-| **Required** | `PolicyResult` construction | Read section 1 if you build policy findings yourself.         |
+| **Required** | `PolicyResult` construction | Read section 1 if you build policy findings yourself.           |
 
 _Table 1: Application-facing work when moving from v0.12.0 to v0.13.0._
 

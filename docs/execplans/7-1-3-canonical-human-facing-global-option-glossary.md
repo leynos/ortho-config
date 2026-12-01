@@ -290,16 +290,25 @@ contingency. Configuration is two nextest filter entries.
   since this plan was drafted, and other open plans reserve numbers. Severity:
   low. Likelihood: high. Mitigation: take the next free number on `main` at
   implementation time.
-- Realized (2026-11-30): the file tolerance is breached. The plan allows 36
-  non-ExecPlan files; the delivered change touches 53 (38 code, 2 snapshots, 1
-  configuration, 12 documentation). The overage is structural rather than scope
-  creep: the 400-line cap forces the rule group's rule, tests, oracle,
-  properties, and mutants into nine sibling modules and the glossary's tests
-  into three, and the two compiled examples the plan requires add three
-  registration files. No interface, dependency, architecture, table, or
-  documented-behaviour tolerance is breached; the line caps are all met.
-  Recorded here rather than silently absorbed: reducing the count further would
-  mean deleting required verification or exceeding the line cap.
+- Realized and dispositioned (2026-12-01): two tolerances are breached. An
+  independent count from the GitHub comparison for the final candidate reports
+  61 non-ExecPlan files and 6,512 net code lines, against limits of 36 files
+  and 3,400 net code lines. The overage is structural rather than scope creep:
+  the 400-line cap forces the rule group's rule, diagnostic, tests, oracle,
+  generators, properties, and mutant controls into separate modules, the
+  glossary's tests into three, and the behavioural harness into three, while
+  the two compiled examples the plan requires add their own registration files.
+  Every module is at or under 398 lines. No interface, dependency,
+  architecture, table, or documented-behaviour tolerance is breached. Reducing
+  either count further would mean deleting required verification (the
+  enumeration, the properties, the mutant controls, the BDD harness, or the
+  end-to-end fixture) or exceeding the line cap, so the breach is accepted and
+  recorded rather than absorbed silently.
+- Realized and dispositioned (2026-12-01): the end-to-end binary's warm
+  measurement, 48.79 s, is 1.8 s above the plan's 47 s headroom figure. The
+  budget was not raised. The hosted `build-test` jobs, which are the real
+  bound, pass on Linux (19 m 8 s) and Windows (40 m 37 s); the figure stays
+  recorded under `Risks` with its remedy.
 
 ## Progress
 
@@ -335,8 +344,8 @@ contingency. Configuration is two nextest filter entries.
   snapshot, and property tests plus committed mutant controls.
 - [x] (2026-11-30) `EP-M4` Behavioural feature and bridge-backed end-to-end
   test, with the nextest group and warm-up entries.
-- [x] (2026-12-01) `EP-M5` Documentation, ADR (0030, after main took 0029),
-  roadmap closure, and the ExecPlan completion record.
+- [x] (2026-12-01) `EP-M5` Documentation, ADR (0032, after main took 0029, 0030
+  and 0031 during the rebases), roadmap closure, and the completion record.
 
 ## Surprises & discoveries
 
@@ -526,10 +535,11 @@ gained its placeholders, and the lint's scope is recorded in ADR-0033.
 
 Delivery facts recorded at completion: the change was rebased twice as `main`
 advanced, which renumbered the ADR from 0029 to 0030 and remerged the impact
-table and section numbering in the v0.12.0 migration guide; the new end-to-end
-binary sits in the serialized `orthohelp_cache` group; and a hosted Windows run
-found a defect in the no-echo property that the Linux seeds never reached,
-described below.
+table and section numbering in the v0.12.0 migration guide, and then, when
+`main` released v0.12.0, moved into a new `docs/v0-13-0-migration-guide.md`;
+the new end-to-end binary sits in the serialized `orthohelp_cache` group; and a
+hosted Windows run found a defect in the no-echo property that the Linux seeds
+never reached, described below.
 
 Retrospective lessons:
 
@@ -1166,7 +1176,9 @@ Update:
   becomes stale.
 - `CHANGELOG.md` under `Unreleased`; a migration note for `PolicyResult`, in an
   unreleased migration guide if one exists, otherwise in a new
-  `docs/v0-12-0-migration-guide.md` indexed in `docs/contents.md`.
+  `docs/v0-13-0-migration-guide.md` indexed in `docs/contents.md`; `main`
+  released v0.12.0 during the work, so the note targets the next unreleased
+  guide.
 - `docs/roadmap.md`: mark 7.1.3 and its three sub-items done.
 
 Acceptance: `make fmt` leaves a clean tree, all gates pass, and every example,

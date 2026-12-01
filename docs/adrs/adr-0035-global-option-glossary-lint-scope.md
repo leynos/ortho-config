@@ -169,7 +169,7 @@ being equality, or if the verdict acquires numeric or ordering logic.
 - `PolicyResult` gains a `replacement` field and becomes `#[non_exhaustive]`.
   Construction as a struct literal is no longer available outside the crate; use
   `PolicyResult::new` with `with_replacement` and `with_location`. The change
-  is recorded in the v0.12.0 migration guide.
+  is recorded in the v0.13.0 migration guide.
 - The width and locale usage text gains its placeholder, which changes the
   skill validator's message for a global `--columns`, `--terminal-width`,
   `--lang`, or `--language`. No finding appears or disappears.

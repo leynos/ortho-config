@@ -14,6 +14,11 @@ use super::global_options_controls::{
     reads_the_context_mode, reports_a_missing_option, root_context, skips_the_sort,
 };
 use super::global_options_oracle::oracle_report;
+use super::global_options_property_checks::{
+    check_appending_commands_only_adds_findings, check_findings_never_echo_declared_values,
+    check_omission_never_adds_a_finding, check_reversing_distinct_paths_preserves_the_report,
+    check_the_mode_argument_alone_decides_severity,
+};
 use super::global_options_proptests::comparable;
 use crate::policy::{PolicyMode, PolicySeverity};
 
@@ -80,6 +85,16 @@ fn conditional_near_miss_is_rejected_by_omission() {
         enum_values: Vec::new(),
     });
 
+    // Retaining only the `--no-emoji` input (index 1, so no command is
+    // truncated) leaves the mutant reporting a finding the full context lacks.
+    let mut ordered = with.clone();
+    if let Some(command) = ordered.commands.first_mut() {
+        command.inputs.reverse();
+    }
+    assert!(
+        check_omission_never_adds_a_finding(conditional_near_miss, &ordered, 1).is_err(),
+        "the omission predicate must reject a mutant whose finding depends on another input"
+    );
     let mutant_before = conditional_near_miss(&without, PolicyMode::Deny);
     let mutant_after = conditional_near_miss(&with, PolicyMode::Deny);
     assert_eq!(mutant_before.results.len(), 1);
@@ -110,6 +125,24 @@ fn deduplicates_across_commands_is_rejected_by_locality() {
         mutant.results.len(),
         1,
         "the mutant loses one command's finding"
+    );
+    let mut left = AgentContext::new("control");
+    left.commands.extend(context.commands.first().cloned());
+    let mut right = AgentContext::new("control");
+    right.commands.extend(context.commands.get(1).cloned());
+    assert!(
+        check_appending_commands_only_adds_findings(
+            check_global_options,
+            left.clone(),
+            right.clone()
+        )
+        .is_ok(),
+        "the real checker satisfies locality on the split"
+    );
+    assert!(
+        check_appending_commands_only_adds_findings(deduplicates_across_commands, left, right)
+            .is_err(),
+        "the locality predicate must reject the deduplicating mutant"
     );
 }
 
@@ -143,6 +176,14 @@ fn skips_the_sort_is_rejected_by_order() {
         comparable(&real),
         comparable(&mutant),
         "the mutant keeps encounter order, which the order property rejects"
+    );
+    assert!(
+        check_reversing_distinct_paths_preserves_the_report(check_global_options, &context).is_ok(),
+        "the real checker satisfies the order property on these distinct paths"
+    );
+    assert!(
+        check_reversing_distinct_paths_preserves_the_report(skips_the_sort, &context).is_err(),
+        "the order predicate must reject the unsorted mutant"
     );
 }
 
@@ -184,6 +225,15 @@ fn echoes_declared_values_is_rejected_by_no_echo() {
         mutant_message.contains("sekrit"),
         "the mutant exposes the echoed value the property rejects"
     );
+    assert!(
+        check_findings_never_echo_declared_values(check_global_options, &valued, "sekrit").is_ok(),
+        "the real checker satisfies the no-echo property"
+    );
+    assert!(
+        check_findings_never_echo_declared_values(echoes_declared_values, &valued, "sekrit")
+            .is_err(),
+        "the no-echo predicate must reject the echoing mutant"
+    );
 }
 
 /// The context-mode mutant agrees when the two modes coincide and is rejected
@@ -212,6 +262,14 @@ fn reads_the_context_mode_is_rejected_by_mode() {
             .map(|finding| finding.severity),
         Some(PolicySeverity::Warn),
         "the real checker follows the argument"
+    );
+    assert!(
+        check_the_mode_argument_alone_decides_severity(check_global_options, &context).is_ok(),
+        "the real checker satisfies the mode property"
+    );
+    assert!(
+        check_the_mode_argument_alone_decides_severity(reads_the_context_mode, &context).is_err(),
+        "the mode predicate must reject the context-reading mutant"
     );
 }
 

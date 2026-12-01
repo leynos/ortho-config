@@ -34,6 +34,9 @@ mod global_options_controls;
 mod global_options_edge_tests;
 
 #[cfg(test)]
+mod global_options_exception_checks;
+
+#[cfg(test)]
 mod global_options_generators;
 
 #[cfg(test)]
@@ -43,7 +46,13 @@ mod global_options_named_tests;
 mod global_options_oracle;
 
 #[cfg(test)]
+mod global_options_property_checks;
+
+#[cfg(test)]
 mod global_options_proptests;
+
+#[cfg(test)]
+mod global_options_reachability_tests;
 
 #[cfg(test)]
 mod global_options_report_tests;

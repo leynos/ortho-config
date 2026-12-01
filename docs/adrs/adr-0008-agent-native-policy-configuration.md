@@ -245,7 +245,7 @@ report reads one shape.
 `replacement` field and becomes `#[non_exhaustive]`; construction outside the
 crate uses `PolicyResult::new` with `with_replacement` and `with_location`.
 This is a source break of a type released in v0.11.0 and is recorded in the
-v0.12.0 migration guide. `replacement` is omitted from the wire when absent, so
+v0.13.0 migration guide. `replacement` is omitted from the wire when absent, so
 the report schema stays version `1` and existing reports serialize unchanged.
 
 **One definition of `replacement`.** For every rule group it holds the

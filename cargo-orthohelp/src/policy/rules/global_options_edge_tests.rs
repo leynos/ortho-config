@@ -231,11 +231,9 @@ fn root_reports_every_glossary_spelling() {
 
 /// Adding a declared value can change one verdict and must not disturb another.
 ///
-/// This pins the shape that a Windows property run found: appending a foreign
-/// value to an input declared with no values turns `Other` into `Enumerated`,
-/// which is counter-evidence for structured output. The finding for that input
-/// disappears while its neighbour's finding is unchanged, so a comparison that
-/// lines the two reports up by position misattributes one message to the other.
+/// This pins the shape a Windows property run found: a foreign value turns
+/// `Other` into `Enumerated`, which is counter-evidence for structured output,
+/// so that finding disappears and its neighbour shifts position.
 #[test]
 fn a_value_change_shifts_findings_without_altering_their_text() {
     let mut cmd = command(

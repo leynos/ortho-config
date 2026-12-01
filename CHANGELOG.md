@@ -130,7 +130,6 @@ _Applications upgrading from v0.11.0 can follow the
 
 ### Changed (configuration and metadata)
 
-
 - **Breaking:** Add `output` to Rust documentation and agent command metadata,
   and require `profile_field` in documentation field literals. Use the
   constructors when building `ProfilesDeclaration`. Existing JSON remains

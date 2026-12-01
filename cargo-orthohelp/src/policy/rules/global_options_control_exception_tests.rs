@@ -14,7 +14,9 @@ use super::global_options_controls::{
     any_boolean_is_evidence, any_enumeration_is_evidence, drops_the_boolean_rule, ignores_kind,
     ignores_scope, root_context, scope_by_prefix,
 };
+use super::global_options_exception_checks::check_exception_suppresses_exactly;
 use super::global_options_oracle::oracle_report;
+use super::global_options_property_checks::check_findings_match_the_oracle;
 use super::global_options_proptests::comparable;
 use crate::policy::{PolicyMode, PolicySeverity};
 
@@ -83,25 +85,71 @@ fn ignores_kind_is_rejected_by_exception() {
         ignores_kind(&context, PolicyMode::Deny).results.is_empty(),
         "the mutant lets a verb exception cover a flag"
     );
+    let mut pristine = context.clone();
+    pristine.policy.exceptions.clear();
+    assert!(
+        check_exception_suppresses_exactly(check_global_options, &pristine).is_ok(),
+        "the real checker satisfies the exact-exception predicate"
+    );
+    match check_exception_suppresses_exactly(ignores_kind, &pristine) {
+        Ok(()) => panic!("the exact-exception predicate must reject the kind-ignoring mutant"),
+        Err(error) => assert!(
+            format!("{error:?}").contains("suppress nothing"),
+            "the rejection must name the exact-suppression rule, got {error:?}"
+        ),
+    }
 }
 
 /// Prefix matching is rejected: an exception for `--no` covers nothing.
+///
+/// The control first shows the real checker and the mutant agreeing where the
+/// exception name equals the spelling, so the rejection below is about the
+/// prefix rule rather than about the mutant being a different function.
 #[test]
 fn prefix_matching_is_rejected_by_exception() {
     let mut context = root_context("--no-emoji", Some("bool"), &["demo"]);
     context.policy.exceptions.push(PolicyException {
         kind: "flag".to_owned(),
-        name: "--no".to_owned(),
+        name: "--no-emoji".to_owned(),
         command_path: None,
     });
 
     let real = check_global_options(&context, PolicyMode::Deny);
     let mutant = scope_by_prefix(&context, PolicyMode::Deny);
-    assert_eq!(real.results.len(), 1, "names compare exactly");
+    assert_eq!(
+        comparable(&real),
+        comparable(&mutant),
+        "the control must start agreed when the name matches exactly"
+    );
     assert!(
-        mutant.results.is_empty(),
+        real.results.is_empty(),
+        "an exactly named exception suppresses the finding"
+    );
+
+    if let Some(exception) = context.policy.exceptions.first_mut() {
+        exception.name = "--no".to_owned();
+    }
+    let neighbour = context.clone();
+    let mut pristine = neighbour.clone();
+    pristine.policy.exceptions.clear();
+    assert!(
+        check_exception_suppresses_exactly(check_global_options, &pristine).is_ok(),
+        "the real checker satisfies the exact-exception predicate"
+    );
+    let real_after = check_global_options(&context, PolicyMode::Deny);
+    let mutant_after = scope_by_prefix(&context, PolicyMode::Deny);
+    assert_eq!(real_after.results.len(), 1, "names compare exactly");
+    assert!(
+        mutant_after.results.is_empty(),
         "the mutant accepts a prefix as a match"
     );
+    match check_exception_suppresses_exactly(scope_by_prefix, &pristine) {
+        Ok(()) => panic!("the exact-exception predicate must reject the prefix-matching mutant"),
+        Err(error) => assert!(
+            format!("{error:?}").contains("suppress nothing"),
+            "the rejection must name the exact-suppression rule, got {error:?}"
+        ),
+    }
 }
 
 /// Promoting every nested command to the root is rejected by `INV-exact`.
@@ -154,6 +202,10 @@ fn empty_identifying_set_is_rejected_by_exactness() {
         1,
         "the mutant treats the valued input as evidence and reports it"
     );
+    assert!(
+        check_findings_match_the_oracle(any_enumeration_is_evidence, &valued).is_err(),
+        "the exactness predicate must reject the mutant"
+    );
 }
 
 /// Dropping the boolean rule is rejected by `INV-exact`.
@@ -171,5 +223,13 @@ fn drops_the_boolean_rule_is_rejected_by_exactness() {
             .results
             .is_empty(),
         "the mutant drops the finding"
+    );
+    assert!(
+        check_findings_match_the_oracle(check_global_options, &boolean).is_ok(),
+        "the real checker satisfies exactness on this input"
+    );
+    assert!(
+        check_findings_match_the_oracle(drops_the_boolean_rule, &boolean).is_err(),
+        "the exactness predicate must reject the mutant"
     );
 }

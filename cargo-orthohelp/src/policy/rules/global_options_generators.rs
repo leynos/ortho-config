@@ -154,6 +154,66 @@ pub(super) fn any_exception() -> impl Strategy<Value = PolicyException> {
     )
 }
 
+/// Generates a context and an exception whose name and scope relate to it.
+///
+/// The exception's name is drawn from a name the context actually declares
+/// (dashed or not) or from a decoy, and its scope from none, the command's own
+/// path, another present path, or a decoy path. The plan requires those
+/// relationships, because an exception chosen independently of the context
+/// cannot exercise coverage, scope mismatch, or kind mismatch.
+pub fn any_context_and_exception() -> impl Strategy<Value = (AgentContext, PolicyException)> {
+    any_context().prop_flat_map(|context| {
+        let names = present_names(&context);
+        let paths = present_paths(&context);
+        let name_index = 0..names.len().max(1);
+        let path_index = 0..paths.len().max(2);
+        let kind = prop_oneof![
+            Just("flag".to_owned()),
+            Just("verb".to_owned()),
+            Just("subcommand".to_owned()),
+        ];
+        (Just(context), name_index, path_index, kind, 0..4_u8).prop_map(
+            move |(generated, name_pick, path_pick, exception_kind, scope_pick)| {
+                let name = names
+                    .get(name_pick)
+                    .cloned()
+                    .unwrap_or_else(|| "--decoy".to_owned());
+                let command_path = match scope_pick {
+                    0 => None,
+                    1 => paths.first().cloned(),
+                    2 => paths.get(path_pick).cloned(),
+                    _ => Some("decoy path".to_owned()),
+                };
+                let exception = PolicyException {
+                    kind: exception_kind,
+                    name,
+                    command_path,
+                };
+                (generated, exception)
+            },
+        )
+    })
+}
+
+/// Returns every long name the context declares, with its dashes.
+fn present_names(context: &AgentContext) -> Vec<String> {
+    context
+        .commands
+        .iter()
+        .flat_map(|command| command.inputs.iter())
+        .filter_map(|input| input.long.clone())
+        .collect()
+}
+
+/// Returns every command path the context declares, space-joined.
+fn present_paths(context: &AgentContext) -> Vec<String> {
+    context
+        .commands
+        .iter()
+        .map(|command| command.path.join(" "))
+        .collect()
+}
+
 /// Generates a whole context, including its own advertised policy mode.
 pub(super) fn any_context() -> impl Strategy<Value = AgentContext> {
     (
