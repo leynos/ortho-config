@@ -5,13 +5,15 @@ application. OrthoConfig describes settings as a Rust struct, then loads that
 struct from defaults, a configuration file, environment variables, and
 command-line arguments.
 
-This guide is for application authors using OrthoConfig v0.11.0. It starts with
-a small working CLI and grows it one practical task at a time. Each section
-builds on the ones before it, so reading in order works well, but every section
-also stands on its own. Stop as soon as the application has what it needs.
+This guide is for application authors using OrthoConfig v0.12.0. Start with
+[installation](#install-orthoconfig) and the
+[first layered CLI](#build-the-first-layered-cli) to see one setting travel
+from Rust to a file, an environment variable, and a flag. If the application
+already uses OrthoConfig, start with the
+[v0.12.0 migration guide](v0-12-0-migration-guide.md).
 
-Every example in this guide is compiled, run, or parsed by the project's test
-suite, so the code shown here is known to work with the release it describes.
+The test suite reads the examples from this guide so that changes to the
+published code, data and command output are checked against the implementation.
 
 ## Find the right section
 
@@ -43,15 +45,16 @@ _Table 1: Tasks covered by this guide and where to find them._
 
 ## Install OrthoConfig
 
-OrthoConfig needs Serde to turn merged values into the application's
-configuration type. Add `clap` when the application defines its own command or
-subcommand parser:
+Start in a Cargo binary project. To create one, run `cargo new acme` and open
+the new directory. Add these entries to its `Cargo.toml`. Serde turns merged
+values into the configuration type, and the later subcommand examples use Clap
+to define their own parser:
 
 <!-- tested-example: guide-install -->
 ```toml
 [dependencies]
 clap = { version = "4.5", features = ["derive"] }
-ortho_config = "0.11.0"
+ortho_config = "0.12.0"
 serde = { version = "1.0", features = ["derive"] }
 ```
 
@@ -69,10 +72,10 @@ how to install and verify them.
 
 ## Build the first layered CLI
 
-Start with one struct. The `prefix` is used for environment variables and for
-the default file-discovery names. A trailing underscore is conventional and
-keeps names such as `ACME_PORT` easy to read; OrthoConfig adds one when it is
-missing.
+Replace `src/main.rs` with the following program. Its `prefix` determines the
+environment variable names and the default filenames for discovery. A trailing
+underscore is conventional and keeps names such as `ACME_PORT` easy to read;
+OrthoConfig adds one when it is missing.
 
 <!-- tested-example: guide-first-cli -->
 ```rust
@@ -102,7 +105,10 @@ fn main() -> OrthoResult<()> {
 }
 ```
 
-That one definition provides three spellings for each field:
+Run `cargo run -- --port 3000` to override the default port for one run. The
+program prints `host=127.0.0.1 port=3000 log_level=info` in a fresh project
+without other configuration. The same fields are available through three
+sources:
 
 | Rust field  | Command line     | Environment      | TOML        |
 | ----------- | ---------------- | ---------------- | ----------- |
@@ -154,19 +160,22 @@ port = 9000
 log_level = "debug"
 ```
 
-At deployment time, an environment variable can change the host without
-rewriting the file. For a one-off run, a CLI option can change the port again:
+At deployment time, `ACME_PORT` can change the port without rewriting the file.
+For a one-off run, use `--port` to override that environment value:
 
 <!-- tested-example: guide-file-run -->
 ```console
-$ ACME_HOST=api.internal cargo run -- --port 3000
-host=api.internal port=3000 log_level=debug
+$ ACME_PORT=7000 cargo run
+host=0.0.0.0 port=7000 log_level=debug
+$ ACME_PORT=7000 cargo run -- --port 3000
+host=0.0.0.0 port=3000 log_level=debug
 ```
 
-The result shows all three surfaces working together: `log_level` comes from
-TOML, `ACME_HOST` supplies `host`, and `--port` wins for `port`. The command
-uses POSIX shell syntax; in PowerShell, set `$env:ACME_HOST = "api.internal"`
-before running the same Cargo command.
+Both runs read `host` and `log_level` from the file. The first takes port
+`7000` from the environment instead of `9000` from the file. The second takes
+port `3000` from the flag. For these commands in PowerShell, set
+`$env:ACME_PORT = "7000"` and run the two Cargo commands without the leading
+assignment.
 
 ### Where files are found
 
@@ -774,7 +783,7 @@ already work in that format:
 <!-- tested-example: guide-yaml-install -->
 ```toml
 [dependencies]
-ortho_config = { version = "0.11.0", features = ["yaml"] }
+ortho_config = { version = "0.12.0", features = ["yaml"] }
 ```
 
 YAML uses YAML 1.2 semantics: legacy words such as `yes` and `on` remain
@@ -967,7 +976,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-ortho_config = "0.11.0"
+ortho_config = "0.12.0"
 clap = { version = "4.5", features = ["derive"] }
 serde = { version = "1.0", features = ["derive"] }
 tracing = "0.1"
@@ -1339,20 +1348,30 @@ wants to present the report itself:
 <!-- tested-example: guide-missing-values -->
 ```rust
 use ortho_config::{OrthoConfig, OrthoError};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize, OrthoConfig)]
 #[ortho_config(prefix = "ACME_")]
 struct Config {
     reference: String,
+    #[ortho_config(nested, skip_cli)]
+    database: Database,
+}
+
+#[derive(Debug, Deserialize, Serialize, ortho_config::RequiredConfigSchema)]
+struct Database {
+    host: String,
 }
 
 fn main() {
     match Config::load_from_iter(["acme"]) {
-        Ok(config) => println!("reference={}", config.reference),
+        Ok(config) => println!(
+            "reference={} host={}",
+            config.reference, config.database.host
+        ),
         Err(error) => match error.as_ref() {
             OrthoError::MissingRequiredValues(report) => {
-                eprintln!("{report}");
+                eprint!("{report}");
                 std::process::exit(2);
             }
             other => eprintln!("configuration error: {other}"),
@@ -1423,8 +1442,8 @@ loader, and no discovery policy, so a child never needs `OrthoConfig` merely to
 expose a schema. Do not combine it with `#[derive(OrthoConfig)]` on the same
 type, because the configuration root's derive already emits the implementation
 and adding both produces a duplicate-implementation error. See
-[nested requirement schemas](v0-11-0-migration-guide.md#14-adopt-nested-requirement-schemas-or-widen-your-own-helpers)
-for the migration steps that adopt either half. See the
+[subcommand loader migration](v0-12-0-migration-guide.md#update-subcommand-bounds)
+for the corresponding trait bounds. See the
 [requirement-schema contract](developers-guide.md#the-manual-requirement-schema-contract)
 when implementing the trait by hand.
 
@@ -2309,7 +2328,7 @@ recorder:
 <!-- tested-example: guide-metrics-install -->
 ```toml
 [dependencies]
-ortho_config = { version = "0.11.0", features = ["metrics"] }
+ortho_config = { version = "0.12.0", features = ["metrics"] }
 ```
 
 The feature emits bounded counters for discovery, merging, and subcommand path
@@ -2330,7 +2349,7 @@ that alias, which is useful in workspaces that reserve the canonical crate name:
 <!-- tested-example: guide-alias-install -->
 ```toml
 [dependencies]
-config_layer = { package = "ortho_config", version = "0.11.0" }
+config_layer = { package = "ortho_config", version = "0.12.0" }
 serde = { version = "1.0", features = ["derive"] }
 ```
 
@@ -2416,8 +2435,8 @@ compact JSON document to standard output, so a pipeline can consume it directly.
 ## Collect bridge-cache metrics
 
 The optional `metrics` feature enables a counter for `cargo-orthohelp` bridge
-cache outcomes. It is new in v0.11.0, and the published v0.10.0 package does
-not carry it. Install it from a source checkout:
+cache outcomes. From the repository root, build and install the tool with the
+feature enabled:
 
 <!-- tested-example: guide-orthohelp-bridge-cache-metrics -->
 ```console
@@ -3348,13 +3367,11 @@ how JSON mode frames its streams is roadmap 7.2.4.
 Each release with compatibility notes has a migration guide that separates
 required changes from improvements that can be adopted later:
 
-- [v0.12.0 migration guide](v0-12-0-migration-guide.md) — from v0.11.0. No
-  code changes are required; the guide covers the opt-in
-  `with_use_isolating(false)` option for removing Unicode isolation marks from
-  localized output.
-- [v0.11.0 migration guide](v0-11-0-migration-guide.md) — from v0.10.0. Only
-  Rust code that builds documentation IR or `AgentCommand` literals needs a
-  change; JSON, Fluent catalogues, and derived configuration do not.
+- [v0.12.0 migration guide](v0-12-0-migration-guide.md) — from v0.11.0.
+  Review nested environment keys, required-value diagnostics, metadata
+  construction, and generated documentation.
+- [v0.11.0 migration guide](v0-11-0-migration-guide.md) — from v0.10.0.
+  Review renderer metadata, test helpers, and environment injection.
 - [v0.10.0 migration guide](v0-10-0-migration-guide.md) — from v0.9.0. Most
   applications need no code changes; review explicit command-line values that
   restate defaults, Fluent catalogue identifiers, and struct literals of

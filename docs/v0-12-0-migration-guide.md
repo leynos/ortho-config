@@ -1,101 +1,133 @@
-# Migration guide: v0.11.0 to v0.12.0
+# Migration guide from v0.11.0 to v0.12.0
 
-## Who should read this
+Start by updating the OrthoConfig dependencies. An application that derives its
+configuration and handles load errors generically can usually stop there. If it
+uses nested environment variables, long inheritance chains, custom CLI
+attributes, Windows paths, or generated documentation, check the relevant row
+before upgrading.
 
-Read this guide before upgrading an application or library from OrthoConfig
-v0.11.0 to v0.12.0. Most applications need no code changes. The release adds
-one opt-in builder method for controlling how `Fluent` isolates interpolated
-values, and it changes how nested environment variables combine. Applications
-that set a parent environment variable and a child under the same key must read
-section 3.
+| If the application…                                              | Review this change                                                                           |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Uses nested environment variables                                | [Check nested environment keys](#check-nested-environment-keys)                              |
+| Relies on CLI defaults or uses renamed configuration fields      | [Review CLI and key precedence](#review-cli-and-key-precedence)                              |
+| Matches a deserialization error to detect missing settings       | [Handle missing required values](#handle-missing-required-values)                            |
+| Wraps a typed subcommand loader in a generic helper              | [Update subcommand bounds](#update-subcommand-bounds)                                        |
+| Selects a configuration file explicitly                          | [Check explicit configuration selectors](#check-explicit-configuration-selectors)            |
+| Pins a working directory or supplies Windows paths               | [Review Windows path shapes](#4-review-windows-path-shapes-on-an-injected-working-directory) |
+| Loads a deeply nested chain of configuration files               | [Check the inheritance limit](#5-optionally-check-very-deep-extends-chains)                  |
+| Declares options inside the nested `cli(...)` group              | [Correct nested CLI keys](#6-correct-nested-cli-keys-and-review-cli-spellings)               |
+| Builds documentation or agent metadata with Rust struct literals | [Update metadata construction](#update-metadata-construction)                                |
+| Calls the roff escaping helpers directly                         | [Update roff helper calls](#update-roff-helper-calls)                                        |
+| Generates command documentation or snapshots agent context       | [Review generated documentation](#review-generated-documentation)                            |
+| Wants more precise metadata or different localized output        | [Adopt new capabilities](#adopt-new-capabilities)                                            |
 
-## Impact at a glance
+_Table 1: Upgrade checks by application behaviour._
 
-| Priority     | Area                      | What to do                                                                             |
-| ------------ | ------------------------- | -------------------------------------------------------------------------------------- |
-| **Required** | Dependency versions       | Update every OrthoConfig crate requirement to v0.12.0 together.                        |
-| **Required** | Nested environment keys   | Read section 3 if one key is both a scalar and an object.                              |
-| **Check**    | Windows path shapes       | Read section 4 if any source names or pins a Windows path, injected or process-backed. |
-| **Optional** | `Fluent` isolation marks  | Call `with_use_isolating(false)` in terminals that must not show them.                 |
-| **Optional** | Prebuilt consumer bundles | Passing an explicit `true` or `false` now overrides the bundle's choice.               |
-| **Optional** | `extends` chain depth     | Check that no chain exceeds `MAX_EXTENDS_DEPTH` files; deeper chains error.            |
-| **Check**    | Nested `cli(...)` keys    | Read section 6 if any field declares `cli(...)`; unknown keys now fail to compile.     |
+## Update dependencies
 
-_Table 1: Application-facing work when moving from v0.11.0 to v0.12.0._
+Update the requirement for `ortho_config` in `Cargo.toml`. The same version
+applies to any direct dependencies on `ortho_l10n`, `ortho_config_macros`, or
+`ortho_config_test_helpers`, and to `cargo-orthohelp` if used as a library.
+Update the installed `cargo-orthohelp` tool when generating documentation for
+the upgraded application.
 
-## 1. Update dependency versions
+A v0.11.0 application starts with:
 
-Update the runtime crate, and any direct macro or tooling dependency, as one
-unit.
-
-Before:
-
+<!-- tested-example: migration-v0-12-dependencies-before -->
 ```toml
 [dependencies]
-ortho_config = { version = "0.11.0" }
+ortho_config = { version = "0.11.0", features = ["yaml"] }
 ```
 
-After:
+Change the version and keep any features the application already uses:
 
+<!-- tested-example: migration-v0-12-dependencies-after -->
 ```toml
 [dependencies]
-ortho_config = { version = "0.12.0" }
+ortho_config = { version = "0.12.0", features = ["yaml"] }
 ```
 
-## 2. Optionally remove Unicode isolation marks from localized output
+Run the application's tests and regenerate its published help and agent context
+if it ships those artefacts.
 
-While isolation is enabled, `Fluent` wraps a placeable in an outer pair of
-marks — U+2068 FIRST STRONG ISOLATE and U+2069 POP DIRECTIONAL ISOLATE — when
-the message also contains literal text and the expression is a variable or
-another non-literal expression. Isolation keeps right-to-left substitutions in
-the intended order inside left-to-right copy, but the marks are invisible
-characters that some terminals and log viewers render as boxes, and they defeat
-`grep`, exact string comparison, and snapshot assertions on diagnostics.
+## Check nested environment keys
 
-`Fluent` adds no outer marks to a pattern that is a single placeable, such as
-`name = { $name }`, nor to a direct message reference, a term reference, or a
-string literal. A referenced message can still add its own marks inside its own
-pattern, so code that embeds those results in its own left-to-right copy cannot
-rely on the outer marks.
+`CsvEnv` now merges siblings such as `APP_DATABASE__URL` and
+`APP_DATABASE__POOL_SIZE` under the same `database` object. This applies at any
+depth, including CSV values at nested leaves.
 
-`FluentLocalizerBuilder::with_use_isolating` chooses the behaviour:
+A key set both as a scalar and as an object now returns a configuration error.
+For example, if `APP_DATABASE` and `APP_DATABASE__URL` are both set, remove the
+unintended variable or rename one of them so the paths no longer overlap. See
+[merge nested environment variables](users-guide.md#merge-nested-environment-variables)
+for the tested example and diagnostic.
 
-- Leaving the setting unset preserves each bundle's own setting, which keeps
-  `Fluent`'s `true` default for resource-built bundles and keeps any supplied
-  prebuilt bundle's choice. Existing output is unchanged.
-- `with_use_isolating(false)` removes the marks from the consumer catalogue and
-  the embedded defaults, including the built-in Clap error copy.
-- `with_use_isolating(true)` restores the marks on a bundle that was built
-  without them.
+## Review CLI and key precedence
 
-The value is applied once when `try_build` constructs the bundles, so setter
-order does not matter and the last call wins. The option controls one `Fluent`
-formatting setting; it is not bidirectional sanitization and never rewrites
-catalogue text.
+An explicit CLI option takes precedence even when its value equals the
+configured default. Leave the option out to allow an environment, profile or
+file value to take effect.
 
-See "Remove Unicode isolation marks from localized output" in the
-[user's guide](users-guide.md#remove-unicode-isolation-marks-from-localized-output)
-for a worked example, and
-[the design document](design.md#412-localization-architecture) for why a
-locale-script default was rejected.
+For a renamed root field with Serde aliases, a higher layer can supply a
+different accepted spelling. For a scalar, its value replaces the lower layer's
+value. Collections follow their configured merge strategy. When both layers
+supply items to an append vector, lower-layer items come first. A `null` in a
+higher layer clears the accumulated vector. Ordinary fields still reject
+duplicate spellings within a single layer. The
+[configuration precedence guide](users-guide.md#build-the-first-layered-cli)
+explains the rules for collections, nested fields and flattened children.
 
-## 3. Deep-merged nested environment variables
+## Handle missing required values
 
-`CsvEnv` now deep-merges nested environment variables. Sibling keys under a
-shared parent coexist instead of one nested object replacing another, so
-`APP_DATABASE__URL` and `APP_DATABASE__POOL_SIZE` both contribute to the same
-`database` object. Three-level keys and CSV values at nested leaves follow the
-same rule.
+When a derived loader finishes merging and finds required keys absent, it can
+now return `OrthoError::MissingRequiredValues`. Use that variant when matching
+absence explicitly. The report lists the missing paths in declaration order and
+gives the available flags, environment variables and file keys. Update
+exact-message assertions for this case. Localized Clap diagnostics now exclude
+hidden commands from the fallback subcommand list. Suggestions supplied by Clap
+still take precedence.
 
-A key that one variable sets as a scalar and another sets as an object now
-fails with an `environment key ... conflicts` error. Previously the winner
-depended on enumeration order, which is not portable across platforms and can
-change between runs. Affected configurations must remove the unintended
-variable, or rename one side so the parent and the leaf no longer overlap.
+A present value, including an empty collection or `null`, counts as supplied at
+this stage. Serde can still reject an invalid value, and requirements that the
+derive cannot determine from the type still surface through deserialization.
+The raw subcommand helpers that accept arbitrary `DeserializeOwned` types
+retain their existing extraction behaviour.
 
-See "Merge nested environment variables" in the
-[user's guide](users-guide.md#merge-nested-environment-variables) for the merge
-rules, the diagnostic, and a worked example.
+See
+[recover from missing required values](users-guide.md#recover-from-missing-required-values)
+for a worked report, and
+[nested types](users-guide.md#report-requirements-inside-nested-types) to
+include a child's required fields.
+
+## Update subcommand bounds
+
+Typed `load_and_merge_subcommand_for*` helpers and the methods on
+`SubcmdConfigMerge` now require `RequiredConfigSchema` in addition to their
+existing bounds. This includes the matches-aware and injected-environment
+forms. Add the bound to any generic wrapper that forwards to these loaders. On
+a type that implements `OrthoConfig` by hand, derive or implement
+`RequiredConfigSchema` if that type uses the typed loaders. Deriving
+`OrthoConfig` already provides the schema.
+
+The [subcommand guide](users-guide.md#give-each-subcommand-its-own-settings)
+shows a derived type using the typed loaders.
+[Source-injected subcommands](users-guide.md#inject-sources-into-a-subcommand)
+show the same pattern for tests and embedding.
+
+## Check explicit configuration selectors
+
+With `ConfigDiscoveryBuilder::env_var`, a non-empty selector now requires the
+selected file to load. A missing, unreadable or invalid file, a disabled
+format, a broken `extends` chain, or a relative selector that cannot be
+anchored produces an error even if an automatic candidate loads. An empty
+environment selector selects nothing. An empty path passed to
+`add_required_path` produces a required error.
+
+Remove a stale selector from the environment to use automatic discovery, or
+point it to a readable file in an enabled format. Update tests that expected
+fallback after an invalid explicit selection. See
+[the discovery outcomes](users-guide.md#handle-every-load_first-outcome) for
+how applications can handle the result.
 
 ## 4. Review Windows path shapes on an injected working directory
 
@@ -117,21 +149,14 @@ the process's drive.
 
 After: it is joined to the injected directory, and the join keeps that
 directory's drive, UNC share, or verbatim prefix. Pin a fully qualified
-directory, so the drive is the caller's choice rather than the runner's:
-
-```rust
-use ortho_config::MapEnv;
-
-let env = MapEnv::new()
-    .with_current_dir(r"C:\workspace")
-    .with_var("DEMO_CONFIG_PATH", r"\config.toml");
-```
-
-`DEMO_CONFIG_PATH` is the selector `ConfigDiscovery` derives for the prefix
-`DEMO_`; a custom selector set with `env_var` takes its own name. A selector of
-`\config.toml` now resolves to `C:\config.toml`. On a UNC
-(`\\server\share\workspace`) or verbatim (`\\?\C:\workspace`) directory it
-resolves under that same prefix.
+directory such as `C:\workspace` with `MapEnv::with_current_dir`. A value of
+`\config.toml` in `DEMO_CONFIG_PATH` then resolves to `C:\config.toml`. The
+`OrthoConfig` derive supplies that selector name for the prefix `DEMO_`. When
+building `ConfigDiscovery` directly, set the selector explicitly with
+`.env_var("DEMO_CONFIG_PATH")`. On a UNC (`\\server\share\workspace`) or
+verbatim (`\\?\C:\workspace`) directory it resolves under that same prefix. See
+[the tested discovery example](users-guide.md#test-discovery-without-changing-the-process-environment)
+for the injected environment setup.
 
 ### Drive-relative paths
 
@@ -253,11 +278,7 @@ because discovery reads the parsed argument unconditionally.
 ### `ExtendsDepthExceeded`
 
 A chain that names more than `MAX_EXTENDS_DEPTH` files fails with a message
-that begins:
-
-```plaintext
-extends chain exceeds the maximum depth of 64 files:
-```
+beginning `extends chain exceeds the maximum depth of 64 files:`.
 
 The prefix is followed by the admitted chain, rendered as absolute paths joined
 by ` -> `, ending at the file the loader refused to admit.
@@ -265,3 +286,93 @@ by ` -> `, ending at the file the loader refused to admit.
 **Fix:** flatten the chain so that no single chain names more than 64 files. If
 the files form a loop rather than a long chain, break the loop; a repeat among
 admitted files is reported as `CyclicExtends` instead.
+
+## Update metadata construction
+
+Rust code that builds metadata directly has these source changes:
+
+- Set `output: None` or supply a declaration in
+  `ortho_config::docs::DocMetadata`, `cargo_orthohelp::schema::DocMetadata`,
+  localized documentation metadata and `AgentCommand` literals. Keep the
+  existing `renderer` value.
+- Set `profile_field: None` or supply a `ProfileFieldExposure` in
+  documentation `FieldMetadata` literals.
+- Use `ProfilesDeclaration::unsupported()` or
+  `ProfilesDeclaration::supported(selection)` in place of a
+  `ProfilesDeclaration` literal. For code that set it explicitly, the public
+  `list_command` field remains available on the constructed value.
+
+The [cargo-orthohelp API guide](cargo-orthohelp-api-guide.md) shows how to
+build agent context and run the structured-output rule. The
+[profile metadata example](users-guide.md#keep-profile-values-out-of-generated-documentation)
+shows how to attach a public list of profile names.
+
+## Update roff helper calls
+
+In `cargo_orthohelp::roff::escape`, rename `escape_macro_arg` calls to
+`escape_quoted_arg`. Use `escape_unquoted_arg` for a bare token in a macro
+argument list. The encoders, `bold` and `italic` now accept
+`impl Into<RawText<'_>>`. Existing `&str` and `&String` callers can pass the
+same values. Call `.as_ref()` to pass a string slice from a `Box<str>`,
+`Arc<str>` or `Cow<'_, str>` whose reference previously coerced to `&str`.
+
+## Review generated documentation
+
+- Regenerate man pages if the application snapshots them. The generator
+  escapes metadata according to whether it appears in body text, a quoted
+  argument, or a bare token.
+
+- Use a public, plain Rust type path such as `crate::config::Config` in
+  `--root-type` or `package.metadata.ortho_config.root_type`. If the root
+  configuration needs a generic specialization, give that specialization a
+  public type alias and point the generator at the alias.
+- Review agent-context snapshot changes when the package ships localized
+  summaries. The generator now respects the first parseable requested locale,
+  or the package's locale preference when no locale is requested, and can fall
+  back to a same-language catalogue. The
+  [locale selection rules](users-guide.md#choose-locales) explain resource
+  requirements and fallback order.
+- Readers accepting the versioned JSON schemas can continue to read
+  existing documents. Documentation IR stays at 2.0 and agent context stays at
+  1. If a consumer enforces a fixed set of keys, allow the optional new fields
+  under command `output`, field `profile_field` and `profiles.redaction` or
+  `profiles.available_names`. An omitted agent `output` block denotes an
+  undeclared capability. In a declared block, `supports_json: false` explicitly
+  declines that capability.
+
+## Adopt new capabilities
+
+- [Give one environment field its own value parser](users-guide.md#give-one-environment-field-its-own-value-parser)
+  when composing a `CsvEnv` provider manually. A registered parser receives the
+  raw value for its path and supplies the value stored in the layer.
+- [Declare structured output and exit classes](users-guide.md#declare-structured-output-and-exit-classes)
+  when an automation client needs to know which results may be machine
+  readable. The declaration describes the CLI's output, while the application
+  implements the behaviour.
+- [Protect profile field values in generated documentation](users-guide.md#keep-profile-values-out-of-generated-documentation)
+  to retain a field's public description while withholding its default,
+  examples and possible values from generated artefacts. Keep protected values
+  out of help prose as well.
+- [Validate skill manifests against commands](users-guide.md#validate-skill-manifests-against-commands)
+  to check that declared paths and long flags exist in the effective command
+  surface. Feed the validator the command surface the application exposes.
+- [Use the Cargo subcommand template](users-guide.md#derive-based-template)
+  when publishing a `cargo <name>` tool that uses a derive-based Clap parser.
+
+### Choose whether Fluent adds Unicode isolation marks
+
+Fluent normally surrounds eligible interpolations with invisible Unicode
+isolation marks. These help preserve the order of mixed-direction text. Some
+terminals render the marks as boxes, and snapshots can detect them even when
+the terminal does not display them.
+
+Pass `with_use_isolating(false)` on `FluentLocalizerBuilder` to disable the
+marks Fluent adds when formatting embedded and consumer messages, including
+built-in Clap diagnostics. Leaving the option unset preserves each bundle's
+setting. If the application supplies a prebuilt bundle, an explicit `true` or
+`false` overrides that bundle's choice. The last setting wins, and the builder
+applies it when it constructs the localizer.
+
+See
+[the tested localization example](users-guide.md#remove-unicode-isolation-marks-from-localized-output)
+for the setup and resulting output.

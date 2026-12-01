@@ -106,6 +106,8 @@ const EXPECTED_EXAMPLE_IDS: &[&str] = &[
     "migration-l10n-dependency",
     "migration-l10n-runtime",
     "migration-profile-precedence",
+    "migration-v0-12-dependencies-after",
+    "migration-v0-12-dependencies-before",
     "orthohelp-agent-context-en-gb",
     "orthohelp-readme-agent-context",
     "orthohelp-readme-cargo-metadata",

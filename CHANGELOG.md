@@ -2,18 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## [0.12.0] - 2026-11-30
+
+_Applications upgrading from v0.11.0 can follow the
+[v0.12.0 migration guide](docs/v0-12-0-migration-guide.md)._
 
 ### Changed (configuration discovery)
 
-- **Explicit configuration selectors fail closed.** A non-empty path named by
-  `ConfigDiscoveryBuilder::env_var` is now a required candidate, as is any path
-  added through `add_required_path`. `ConfigDiscovery::load_first` returns the
-  aggregated error when a required candidate is missing, unreadable, malformed,
-  uses a disabled format, cannot expand its `extends` chain, or is a relative
-  selector the environment source cannot anchor, even when a later automatic
-  candidate loads. Previously a selector value was optional, so a broken
-  selected file was suppressed by a later successful candidate.
+- **Breaking:** Explicit configuration selectors fail closed. A non-empty path
+  named by `ConfigDiscoveryBuilder::env_var` is now a required candidate, as is
+  any path added through `add_required_path`. `ConfigDiscovery::load_first`
+  returns the aggregated error when a required candidate is missing,
+  unreadable, malformed, uses a disabled format, cannot expand its `extends`
+  chain, or is a relative selector the environment source cannot anchor, even
+  when a later automatic candidate loads. Previously a selector value was
+  optional, so a broken selected file was suppressed by a later successful
+  candidate.
 - **Empty required paths and non-Unicode selections fail closed too.** An empty
   path passed to `add_required_path` is reported as a required failure instead
   of being silently dropped, so a fallback can no longer stand in for a path
@@ -32,14 +36,26 @@ All notable changes to this project will be documented in this file.
   [#437](https://github.com/leynos/ortho-config/issues/437) and
   [the discovery contract](docs/users-guide.md#handle-every-load_first-outcome).
 
-### Changed (environment merging)
+### Changed (configuration and metadata)
 
-- **Nested environment keys deep-merge, and scalar/object conflicts fail.**
-  `CsvEnv` now merges sibling nested variables under a shared parent instead of
-  letting a later object replace an earlier one. A parent scalar paired with an
-  object child returns a `figment::error::Error` that names the dotted path and
-  both type names; previously the winner depended on enumeration order
-  ([#440](https://github.com/leynos/ortho-config/issues/440)).
+- **Breaking:** Add `output` to Rust documentation and agent command metadata,
+  and require `profile_field` in documentation field literals. Use the
+  constructors when building `ProfilesDeclaration`. Existing JSON remains
+  readable
+  ([#661](https://github.com/leynos/ortho-config/pull/661), [#593](https://github.com/leynos/ortho-config/pull/593)).
+- **Breaking:** Require `RequiredConfigSchema` for typed subcommand loaders.
+  The `OrthoConfig` derive provides it automatically. Derived loaders report
+  determinable missing settings through `OrthoError::MissingRequiredValues`
+  ([#589](https://github.com/leynos/ortho-config/pull/589)).
+- **Breaking:** Deep-merge sibling nested environment variables in `CsvEnv`.
+  A key set as both a scalar and an object now fails with a conflict diagnostic
+  ([#780](https://github.com/leynos/ortho-config/pull/780)).
+- **Breaking:** Rename `roff::escape::escape_macro_arg` to `escape_quoted_arg`
+  and provide `escape_unquoted_arg` for bare arguments. The encoders accept
+  `Into<RawText>` ([#727](https://github.com/leynos/ortho-config/pull/727)).
+- Prefer the requested locale for agent-context summaries, with fallback to
+  `en-US`, a matching language, and embedded defaults
+  ([#754](https://github.com/leynos/ortho-config/pull/754)).
 
 ### Fixed (Windows injected paths)
 
@@ -47,11 +63,12 @@ All notable changes to this project will be documented in this file.
   directory.** A drive-less rooted path such as `\config.toml` is now anchored
   to the injected directory's drive, UNC share, or verbatim prefix instead of
   the process's current drive, and a drive-relative path such as
-  `C:config.toml` is dropped rather than handed to `Path::join`, which would
-  have discarded the injected directory. Subcommand path discovery, which has
-  no working directory to anchor against, now treats both shapes as unusable
-  and moves on to the next rung of its home ladder. Unix-likes are unchanged:
-  `/x` is absolute there
+  `C:config.toml` cannot be anchored. It is rejected as a required error when
+  used as an explicit configuration selector, or skipped when it names an
+  automatic discovery directory. Subcommand path discovery, which has no
+  working directory to anchor against, now treats both shapes as unusable and
+  moves on to the next rung of its home ladder. Unix-likes are unchanged: `/x`
+  is absolute there
   ([#699](https://github.com/leynos/ortho-config/issues/699)). See
   [ADR-0029](docs/adrs/adr-0029-windows-path-shapes-in-injected-working-directories.md)
   and the
@@ -102,40 +119,55 @@ All notable changes to this project will be documented in this file.
   [v0.12.0 migration guide](docs/v0-12-0-migration-guide.md#6-correct-nested-cli-keys-and-review-cli-spellings)
   ([#631](https://github.com/leynos/ortho-config/issues/631)).
 
-### Fixed (root type validation)
+### Added (command documentation)
 
-- **Bridge source injection through `root_type`.** `cargo-orthohelp` now
-  parses `--root-type` and `package.metadata.ortho_config.root_type` as a
-  restricted type path before splicing the value into generated bridge source.
-  An optional leading `crate::` is rewritten to the package crate name.
-  Generics, tuples, references, qualified self types, global paths, a bare
-  `crate`, a leading `self`, `super`, or `Self`, `crate`, `self`, `super`, or
-  `Self` in any later segment, and statement- or expression-shaped values are
-  rejected with an `InvalidRootType` diagnostic instead of being compiled and
-  run ([#430](https://github.com/leynos/ortho-config/issues/430)).
+- Declare structured output and exit classes for commands and check the
+  resulting metadata for data commands that lack JSON support
+  ([#661](https://github.com/leynos/ortho-config/pull/661)).
+- Mark profile fields as secret or reference-only to withhold value-bearing
+  metadata from generated documentation, and publish an optional names-only
+  profile catalogue ([#593](https://github.com/leynos/ortho-config/pull/593)).
+- Validate downstream skill manifest command paths and flags against an
+  explicit command surface
+  ([#592](https://github.com/leynos/ortho-config/pull/592)).
+- Choose whether Fluent adds Unicode isolation marks to localized messages and
+  Clap errors ([#748](https://github.com/leynos/ortho-config/pull/748)).
+- Document a derive-based template for Cargo external subcommands
+  ([#590](https://github.com/leynos/ortho-config/pull/590)).
 
-### Fixed (roff escaping)
+### Added (environment value parsing)
 
-- **Roff escaping (breaking for library callers):** Encode every untrusted
-  metadata value for the roff slot it lands in. A package name, localized
-  heading, link, or free-form `--man-date` value carrying a line break could
-  start a roff request line of its own in the generated man page, and the NAME
-  and SYNOPSIS command names were written without escaping. `.TH`, `.SH` and
-  `.SS` arguments now collapse CR and LF to a space, `.BR` cross-references,
-  `.UR` targets and the NAME and SYNOPSIS command names are encoded as single
-  escaped tokens, with a literal backslash written as the `\(rs` glyph because
-  a macro argument is interpreted once more than body text. Body text treats a
-  lone CR as a line break and neutralizes the first character of every line.
-  All three encoders also drop the control characters groff deletes while
-  reading, which would otherwise hide a leading `.` or `'` and let the request
-  run. The public `roff::escape::escape_macro_arg` helper is renamed to
-  `escape_quoted_arg`, and `escape_unquoted_arg` is added for bare macro
-  tokens. Those two encoders, `escape_text`, `bold` and `italic` now take
-  `impl Into<RawText<'_>>` instead of `&str`: `&str` and `&String` call sites
-  are unchanged, but a reborrow that relied on deref coercion, such as
-  `&Box<str>`, `&Arc<str>` or `&Cow<'_, str>`, must be dereferenced first
-  (`value.as_ref()`). `RawText` names the untrusted input boundary
-  ([#435](https://github.com/leynos/ortho-config/issues/435)).
+- Register a custom value parser for one configuration path in a manually
+  composed `CsvEnv` provider. The parser receives the raw value for that path,
+  so one field can accept forms such as `1` for a Boolean while other fields
+  keep the default parsing rules
+  ([#789](https://github.com/leynos/ortho-config/pull/789)).
+
+- Document and test the `CsvEnv` telemetry contract. Each normal collection
+  emits one attempt and one terminal event. Its bounded failure category
+  carries neither the environment key nor its value
+  ([#781](https://github.com/leynos/ortho-config/pull/781)).
+
+### Fixed (documentation generation)
+
+- Escape metadata for its destination in generated man pages so values are
+  rendered as text ([#727](https://github.com/leynos/ortho-config/pull/727)).
+- Omit hidden subcommands from localized fallback diagnostics. Clap's supplied
+  suggestions remain authoritative
+  ([#779](https://github.com/leynos/ortho-config/pull/779)).
+- Require a plain Rust type path for `--root-type` and
+  `package.metadata.ortho_config.root_type` when generating bridge code
+  ([#430](https://github.com/leynos/ortho-config/issues/430)).
+- Bound reads of existing documentation cache entries during cache updates
+  ([#433](https://github.com/leynos/ortho-config/issues/433)).
+
+### Fixed (configuration precedence)
+
+- Preserve explicit CLI values that equal the configured default. An omitted
+  flag leaves lower layers in effect. For renamed root fields, accepted Serde
+  spellings can differ across layers. Scalars use the higher-layer value and
+  collections follow their configured merge strategy
+  ([#723](https://github.com/leynos/ortho-config/pull/723)).
 
 ## [0.11.0] - 2026-11-15
 
@@ -207,129 +239,20 @@ All notable changes to this project will be documented in this file.
   not. See [ADR-0016](docs/adrs/adr-0016-dual-renderer-metadata-surface.md) and
   [the user's guide](docs/users-guide.md#declare-how-a-command-renders-its-output).
 
-### Added (structured output metadata)
-
-- **Explicit structured-output declarations (roadmap 7.2.3).** Commands can now
-  declare their output contract through a sibling `output(...)` attribute:
-  whether a `--json` capability is claimed, the purpose of the normal
-  successful result on stdout (`data`, `path`, `summary`, or `none`), whether
-  stderr carries diagnostics, and the documented exit classes in declaration
-  order. The declaration flows into documentation IR and, through the
-  `cargo-orthohelp` bridge, into agent context as an `output` object with a
-  tolerant `unknown` stdout fallback. Nothing is inferred: an omitted block
-  stays omitted, an explicit `supports_json = false` stays distinguishable from
-  an undeclared capability, and a subcommand does not inherit its parent's
-  record. `cargo_orthohelp::policy::rules::output::check_output` reports
-  `agent-native.output.json-missing` for a data command that does not claim
-  JSON support. Deriving runtime output (7.2.4) and mapping classes to process
-  statuses (7.2.5) are not part of this change. See
-  [ADR-0023](docs/adrs/adr-0023-explicit-structured-output-declarations.md) and
-  [the user's guide](docs/users-guide.md#lint-declared-structured-output).
-- `cargo-orthohelp` documents its normal-completion process statuses: `0` for
-  success including `--help` and `--version`, `1` for a runtime failure
-  including a deny-mode policy violation, and `2` for Clap's usage rejection.
-  No diagnostic field carries them; a positive `summary.deny` count
-  distinguishes a policy denial from any other failure.
-
-### Changed (missing required values)
-
-- **Enumerated missing-value errors replace Serde's first-missing-field error
-  (roadmap 7.3.1).** A derived load that previously failed with a merge or
-  deserialization error naming one field now returns
-  `OrthoError::MissingRequiredValues`. Code that matched a deserialization
-  error to detect absence must match the new variant. Presence semantics are
-  unchanged: a present `null`, an empty collection, and an explicit value all
-  still count as supplied. See
-  [the migration guide](docs/v0-11-0-migration-guide.md#13-match-the-enumerated-missing-value-error).
-
-### Added (missing required values)
-
-- **Enumerated missing-value diagnostics (roadmap 7.3.1).** A load that reaches
-  the merged value with required keys absent now returns
-  `OrthoError::MissingRequiredValues` with every absent key in declaration
-  order, instead of stopping at the first field Serde notices. Each entry lists
-  the command-line flags, environment variables, and file keys the real loader
-  accepts for that key, so a caller can recover from one diagnostic. Renamed
-  keys, `skip_cli` fields, and nested leaves advertise only the routes that can
-  actually populate them, and an object-shaped requirement is rendered as a
-  file table. The payload carries key paths and routes, never configuration
-  values, so rendering it cannot leak a secret. Enumeration covers declared
-  fields whose requiredness is decidable from attribute metadata; a required
-  leaf inside an unmarked `#[serde(flatten)]` payload, a custom `Deserialize`,
-  or an enum payload still fails through Serde's own error. Child types take
-  part in nested composition through two complementary steps: derive
-  `RequiredConfigSchema` on the child, and mark the parent field
-  `#[ortho_config(nested)]`, adding `skip_cli` when the object type has no clap
-  value parser for the generated argument. The marker describes the parent
-  field, and `skip_cli` is needed because the CLI builder emits an argument for
-  every field it does not skip. A selected subcommand is covered as well, and
-  its report names that command's `PREFIX_CMDS_<NAME>_<FIELD>` variables and
-  `[cmds.<name>]` file paths, so the advertised spellings are the ones the
-  loader really reads; only the selected variant contributes requirements.
-  These loaders never run the declaring type's generated defaults struct, so a
-  declared default does not excuse absence; the matches-aware entry points do
-  seed the figment with the type's own `Default`, and a value that seed
-  serializes counts as supplied. Enumeration needs a merged document JSON can
-  represent: when the selected-subcommand projection cannot express the
-  document, the loader falls back to the raw extraction, reports Serde's first
-  missing field, and still accepts every configuration that loads without the
-  enumeration. The library never exits; callers decide how to present the
-  report. See
-  [ADR-0024](docs/adrs/adr-0024-enumerate-missing-required-values.md), [ADR-0025](docs/adrs/adr-0025-enumerate-missing-values-for-selected-subcommands.md),
-  and
-  [the user's guide](docs/users-guide.md#recover-from-missing-required-values).
-
 ### Changed (source compatibility)
 
 - **Breaking for struct-literal construction:** documentation IR
   (`ortho_config::docs::DocMetadata`) and the mirrored
-  `cargo_orthohelp::schema::DocMetadata` gained a `renderer` field and an
-  `output` field, and the localized IR used for per-locale artefacts carries
-  both through. Code that assembles these documents by struct literal must name
-  `renderer: None` and `output: None`; `AgentCommand` consumers must supply
-  `renderer: RendererContract::default()` and `output: None`, because the type
-  does not implement `Default`. Both fields are `#[serde(default)]`, and what
-  each layer omits differs: `output` is omitted when absent on both layers, and
-  `renderer` is omitted from `DocMetadata` when absent, but
-  `AgentCommand::renderer` is a plain `RendererContract` that is always
-  serialized. The wire contract therefore stays additive: JSON without either
-  key still deserializes, wire version 1 and documentation IR 2.0 are
-  unchanged, and no existing field changed shape, spelling, ordering, or
-  null-versus-omission rule. Applications that only derive their configuration
-  and read agent context need no change. This is a Rust source break, not a
-  JSON compatibility break; see the
-  [v0.11.0 migration guide](docs/v0-11-0-migration-guide.md) for the exact
+  `cargo_orthohelp::schema::DocMetadata` gained a `renderer` field, and the
+  localized IR used for per-locale artefacts carries it through. Code that
+  assembles these documents by struct literal must name `renderer: None`;
+  `AgentCommand` consumers must supply `renderer: RendererContract::default()`,
+  because the type does not implement `Default`. The field is
+  `#[serde(default)]`, so JSON without `renderer` still deserializes. Generated
+  agent commands always include the key, so update exact-output snapshots and
+  fixed-key validators. Documentation IR omits the field when undeclared. See
+  the [v0.11.0 migration guide](docs/v0-11-0-migration-guide.md) for the source
   edits and roadmap 13.1 for the constructor-based remedy.
-- **Breaking for generic callers:** the four `load_and_merge_subcommand_for*`
-  helpers, and the matching `SubcmdConfigMerge` methods, now also bound their
-  type parameter by `RequiredConfigSchema`. A type that derives `OrthoConfig`
-  already satisfies the bound, because that derive emits the schema
-  implementation; a handwritten `OrthoConfig` implementation, or a generic
-  wrapper that forwards these helpers, must add the bound, deriving
-  `RequiredConfigSchema` on the type where needed. See
-  [the migration guide](docs/v0-11-0-migration-guide.md#14-adopt-nested-requirement-schemas-or-widen-your-own-helpers)
-  for the exact edits.
-
-### Added (profile redaction)
-
-- **Profile field redaction (roadmap 9.1.2).** A field declared
-  `#[ortho_config(profile_field = "secret")]` or
-  `profile_field = "reference_only"` keeps its public descriptor while the
-  value-bearing metadata that would publish it is removed before any artefact
-  leaves the process: the default, the field's own examples, CLI
-  `possible_values`, nested enum members, and, once any field in a tree is
-  protected, every command-level example. `DocMetadata::redacted_for_output`
-  owns the rule, and the derive, the `cargo-orthohelp` pipeline, the generated
-  bridge, and the agent-context bridge all apply it. Agent context gains sorted
-  `profiles.redaction` records and a names-only `profiles.available_names`
-  catalogue, and the bridge cache key carries the `profile-redaction-v1` salt
-  so entries written under an older policy are never reused. Loading is
-  unaffected: a protected value still resolves from a flag, the environment, a
-  file, or a profile. `FieldMetadata` gained a `profile_field` field, so struct
-  literals must name it; see
-  [the v0.11.0 migration guide](docs/v0-11-0-migration-guide.md#15-optionally-protect-a-fields-value-from-published-documentation)
-  and
-  [the users' guide](docs/users-guide.md#keep-profile-values-out-of-generated-documentation).
 
 ### Removed (test helpers)
 
@@ -654,6 +577,7 @@ also records changes first published in 0.8.0 and earlier._
 - Add doc comments to generated `OrthoConfig` support structs so crates with
   strict `missing_docs` linting build without broad suppressions (closes #253).
 
+[0.12.0]: https://github.com/leynos/ortho-config/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/leynos/ortho-config/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/leynos/ortho-config/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/leynos/ortho-config/compare/v0.9.0...v0.9.1

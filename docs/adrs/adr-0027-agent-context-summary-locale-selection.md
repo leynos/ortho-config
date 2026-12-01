@@ -218,6 +218,6 @@ a schema commitment.
 
 - [Issue #719: Resolve agent-context summaries from the requested locale](https://github.com/leynos/ortho-config/issues/719).
 - [cargo-orthohelp design](../cargo-orthohelp-design.md) §6.3.1.1.
-- [Users' guide: output layout](../users-guide.md#output-layout).
-- [v0.11.0 migration guide](../v0-11-0-migration-guide.md#16-agent-context-summaries-follow-the-requested-locale).
+- [Users' guide: output layout](../users-guide.md#choose-locales).
+- [v0.12.0 migration guide](../v0-12-0-migration-guide.md#review-generated-documentation).
 - [ADR-0003: Define schema ownership for agent-native contracts](adr-0003-define-schema-ownership-for-agent-native-contracts.md).

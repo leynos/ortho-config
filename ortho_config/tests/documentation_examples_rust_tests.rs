@@ -115,6 +115,7 @@ fn documented_rust_compiles_and_runs() -> Result<()> {
     simple_runs::assert_simple_runs(&mut workspace)?;
     assert_env_alias_chain(&mut workspace)?;
     example_flows::assert_tracing_flow(&mut workspace)?;
+    example_flows::assert_missing_values_flow(&mut workspace)?;
     api_guide::assert_json_schema_version(
         &mut workspace,
         ExampleId("api-guide-policy-report-json"),
