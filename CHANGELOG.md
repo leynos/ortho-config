@@ -9,14 +9,15 @@ _Applications upgrading from v0.11.0 can follow the
 
 ### Changed (configuration discovery)
 
-- **Explicit configuration selectors fail closed.** A non-empty path named by
-  `ConfigDiscoveryBuilder::env_var` is now a required candidate, as is any path
-  added through `add_required_path`. `ConfigDiscovery::load_first` returns the
-  aggregated error when a required candidate is missing, unreadable, malformed,
-  uses a disabled format, cannot expand its `extends` chain, or is a relative
-  selector the environment source cannot anchor, even when a later automatic
-  candidate loads. Previously a selector value was optional, so a broken
-  selected file was suppressed by a later successful candidate.
+- **Breaking:** Explicit configuration selectors fail closed. A non-empty path
+  named by `ConfigDiscoveryBuilder::env_var` is now a required candidate, as is
+  any path added through `add_required_path`. `ConfigDiscovery::load_first`
+  returns the aggregated error when a required candidate is missing,
+  unreadable, malformed, uses a disabled format, cannot expand its `extends`
+  chain, or is a relative selector the environment source cannot anchor, even
+  when a later automatic candidate loads. Previously a selector value was
+  optional, so a broken selected file was suppressed by a later successful
+  candidate.
 - **Empty required paths and non-Unicode selections fail closed too.** An empty
   path passed to `add_required_path` is reported as a required failure instead
   of being silently dropped, so a fallback can no longer stand in for a path
@@ -62,11 +63,12 @@ _Applications upgrading from v0.11.0 can follow the
   directory.** A drive-less rooted path such as `\config.toml` is now anchored
   to the injected directory's drive, UNC share, or verbatim prefix instead of
   the process's current drive, and a drive-relative path such as
-  `C:config.toml` is dropped rather than handed to `Path::join`, which would
-  have discarded the injected directory. Subcommand path discovery, which has
-  no working directory to anchor against, now treats both shapes as unusable
-  and moves on to the next rung of its home ladder. Unix-likes are unchanged:
-  `/x` is absolute there
+  `C:config.toml` cannot be anchored. It is rejected as a required error when
+  used as an explicit configuration selector, or skipped when it names an
+  automatic discovery directory. Subcommand path discovery, which has no
+  working directory to anchor against, now treats both shapes as unusable and
+  moves on to the next rung of its home ladder. Unix-likes are unchanged: `/x`
+  is absolute there
   ([#699](https://github.com/leynos/ortho-config/issues/699)). See
   [ADR-0029](docs/adrs/adr-0029-windows-path-shapes-in-injected-working-directories.md)
   and the

@@ -12,6 +12,7 @@ before upgrading.
 | Relies on CLI defaults or uses renamed configuration fields      | [Review CLI and key precedence](#review-cli-and-key-precedence)                              |
 | Matches a deserialization error to detect missing settings       | [Handle missing required values](#handle-missing-required-values)                            |
 | Wraps a typed subcommand loader in a generic helper              | [Update subcommand bounds](#update-subcommand-bounds)                                        |
+| Selects a configuration file explicitly                          | [Check explicit configuration selectors](#check-explicit-configuration-selectors)            |
 | Pins a working directory or supplies Windows paths               | [Review Windows path shapes](#4-review-windows-path-shapes-on-an-injected-working-directory) |
 | Loads a deeply nested chain of configuration files               | [Check the inheritance limit](#5-optionally-check-very-deep-extends-chains)                  |
 | Declares options inside the nested `cli(...)` group              | [Correct nested CLI keys](#6-correct-nested-cli-keys-and-review-cli-spellings)               |
@@ -112,6 +113,21 @@ The [subcommand guide](users-guide.md#give-each-subcommand-its-own-settings)
 shows a derived type using the typed loaders.
 [Source-injected subcommands](users-guide.md#inject-sources-into-a-subcommand)
 show the same pattern for tests and embedding.
+
+## Check explicit configuration selectors
+
+With `ConfigDiscoveryBuilder::env_var`, a non-empty selector now requires the
+selected file to load. A missing, unreadable or invalid file, a disabled
+format, a broken `extends` chain, or a relative selector that cannot be
+anchored produces an error even if an automatic candidate loads. An empty
+environment selector selects nothing. An empty path passed to
+`add_required_path` produces a required error.
+
+Remove a stale selector from the environment to use automatic discovery, or
+point it to a readable file in an enabled format. Update tests that expected
+fallback after an invalid explicit selection. See
+[the discovery outcomes](users-guide.md#handle-every-load_first-outcome) for
+how applications can handle the result.
 
 ## 4. Review Windows path shapes on an injected working directory
 

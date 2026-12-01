@@ -45,7 +45,7 @@ before the audit edits. The initial cap was 23 changed files excluding
 ExecPlans. Decision D3 accepts a 27-file candidate with separate net addition
 ceilings of 220 lines of Rust tests and support, 100 lines of configuration,
 and 350 lines of documentation. The original estimate used `0fa57cc2`. At the
-current PR base, measure with `git diff --numstat 1121957a HEAD` after
+current PR base, measure with `git diff --numstat d36034b6 HEAD` after
 committing all intended changes. If the PR is rebased again, use the new
 published base. Count Rust and executable test tooling as code, TOML and
 lockfiles as configuration, and Markdown as documentation. Exclude
@@ -264,3 +264,6 @@ telemetry contract in the release notes.
 Revision note (2026-12-01). Rebased onto `1121957a`. Use the Lading revision
 pinned by the Makefile and run `make test-bump-confinement` alongside the
 release preparation gates.
+
+Revision note (2026-12-01). Rebased onto `d36034b6` and documented the required
+failure for an explicit configuration selector.
