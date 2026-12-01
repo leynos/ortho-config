@@ -1,6 +1,6 @@
 //! Unit tests for the procedural macro token generators.
 
-use super::{MacroComponentArgs, MacroComponents, build_macro_components};
+use super::{MacroComponentArgs, MacroComponents, build_macro_components, expand_ortho_config};
 use crate::derive::build::CollectionStrategies;
 use crate::derive::generate::structs::{
     generate_cli_struct, generate_defaults_struct, generate_struct,
@@ -376,6 +376,32 @@ fn subcommand_docs_derives_metadata_calls_in_order() -> Result<()> {
     ensure!(
         tokens.contains("\"zebra\"") && tokens.contains("\"take-leave\""),
         "metadata labels should include default and override names: {tokens}",
+    );
+    Ok(())
+}
+
+/// The flatten diagnostic is emitted through the derive expansion path.
+///
+/// This starts from a flattened, skipped field whose clap default is inferred
+/// because `cli_default_as_absent` is set, so the test reaches the diagnostic
+/// the derive actually emits rather than calling the classifier directly.
+#[test]
+fn flattened_inferred_default_is_rejected_through_expansion() -> Result<()> {
+    let input: DeriveInput = parse_quote! {
+        struct Demo {
+            #[serde(flatten)]
+            #[ortho_config(skip_cli, cli_default_as_absent)]
+            #[arg(default_value_t = 3)]
+            extra: Extra,
+        }
+    };
+    let Err(err) = expand_ortho_config(&input) else {
+        return Err(anyhow!("expected the flatten diagnostic"));
+    };
+    let message = err.to_string();
+    ensure!(
+        message.contains("unsupported on field `extra`") && message.contains("inferred default"),
+        "unexpected diagnostic: {message}"
     );
     Ok(())
 }
