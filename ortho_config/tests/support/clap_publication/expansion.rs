@@ -82,21 +82,35 @@ fn shadowed_derives(items: &[Item], crate_locals: &BTreeSet<String>) -> BTreeSet
     // `extern crate … as alloc;` at the crate root joins the extern prelude, so
     // every module resolves the alias even though its own items never name it.
     locals.extend(crate_locals.iter().cloned());
-    let mut shadowed = BTreeSet::new();
-    for (name, roots) in imports.explicit_roots() {
-        if is_builtin_derive(name) && !every_binding_is_compiler(roots, &locals) {
-            shadowed.insert(name.clone());
-        }
-    }
-    // `test` and `derive` are prelude macros, so an explicit `use` binding of
-    // either name takes precedence over the compiler's attribute of that name.
-    // The attribute audit must refuse the path rather than trust the spelling.
+
+    let mut shadowed = rebound_derives(&imports, &locals);
+    mark_rebound_prelude_attributes(&imports, &mut shadowed);
+    shadowed
+}
+
+/// The built-in derive names whose explicit bindings may name a macro.
+fn rebound_derives(imports: &Imports, locals: &BTreeSet<String>) -> BTreeSet<String> {
+    imports
+        .explicit_roots()
+        .iter()
+        .filter(|(name, roots)| {
+            is_builtin_derive(name) && !every_binding_is_compiler(roots, locals)
+        })
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
+/// Mark `test` and `derive` when an explicit import rebinds the prelude macro.
+///
+/// Both are prelude macros, so an explicit `use` binding takes precedence over
+/// the compiler's attribute of that name, and the attribute audit must refuse
+/// the path rather than trust the spelling.
+fn mark_rebound_prelude_attributes(imports: &Imports, shadowed: &mut BTreeSet<String>) {
     for name in ["test", "derive"] {
         if imports.explicit_roots().contains_key(name) {
             shadowed.insert(name.to_owned());
         }
     }
-    shadowed
 }
 
 /// Whether every binding of one name can only name a compiler-supplied derive.
