@@ -189,6 +189,27 @@ _Applications upgrading from v0.11.0 can follow the
 
 ### Added (environment value parsing)
 
+### Added (locale resolution)
+
+- **Locale resolvers for the boot and merged moments (roadmap 11.3.1).** The
+  crate now ships `LocaleResolver`, with `EnvLocaleResolver`,
+  `FixedLocaleResolver`, and `ConfigLocaleResolver`, reachable at the crate
+  root and through `ortho_config::localizer`. `EnvLocaleResolver` reads
+  `LC_ALL`, then `LC_MESSAGES`, then `LANG` from an injected `EnvSource`,
+  discards a codeset or `@modifier` suffix, maps the portable names `C` and
+  `POSIX` to `en-US`, and falls back to `en-US`; a value that names no locale
+  does not decide, so the next variable is consulted. Detection is opt-in:
+  nothing in the crate constructs it on an application's behalf. An explicit
+  override that does not parse is ignored with a `locale.override_rejected`
+  warning that omits the text. The `hello_world` example now uses
+  `EnvLocaleResolver`, so `LC_ALL=C.UTF-8` selects English and a modifier no
+  longer hides the language. See:
+  - [Resolve the user's locale](docs/users-guide.md#resolve-the-users-locale)
+  - [Design §5.1](docs/cli-localization-design.md#51-localeresolver-trait)
+  - [ADR-0029](docs/adrs/adr-0029-locale-resolution-for-command-line-applications.md)
+
+### Changed (clap error behaviour)
+
 - Register a custom value parser for one configuration path in a manually
   composed `CsvEnv` provider. The parser receives the raw value for that path,
   so one field can accept forms such as `1` for a Boolean while other fields

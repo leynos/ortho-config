@@ -202,7 +202,10 @@ When a limit is reached, stop, record options in `Decision log`, and ask.
   implemented and validated. Focused evidence: 26 library tests, 37 integration
   tests, six behavioural scenarios, and 11 doctests pass; ten negative controls
   each failed the named tests (`Artefacts and notes`).
-- [ ] `EP-M3` the example's end-to-end route.
+- [x] (2026-12-01) `EP-M3` the example's end-to-end route implemented and
+  validated: the three new precedence cases failed before the change and pass
+  after it, all 22 `localised_help` tests pass, and every existing snapshot is
+  unchanged.
 - [ ] `EP-M4` ADR, guides, changelog, roadmap, and closure.
 
 ## Surprises & discoveries
@@ -508,6 +511,21 @@ directory was deleted by another process mid-milestone, so the library, test,
 and trybuild builds were repeated cold under a queue that reached 372 waiting
 compilations. The milestone's code needed two compile fixes: `EventLabel` needed
 `Clone`, and clippy required `const fn` on two test helpers.
+
+### `EP-M3` retrospective (2026-12-01)
+
+The example now has one POSIX interpreter, and it is the crate's. All three new
+cases were red before the change and green after it, and no snapshot moved,
+which is the acceptance criterion that mattered: the correction changes the
+locale *selection* for the recorded inputs and nothing else about the rendered
+copy.
+
+The `POSIX.UTF-8` case turned out to be red for a different reason than the
+plan predicted. The old parser read it as the language `posix`, so the
+localizer found no catalogue and the binary rendered stock `clap` text. The
+plan named the fault correctly but expected the English catalogue copy; the
+test asserts the catalogue copy, so it failed. The correction makes the
+expectation true.
 
 ## Context and orientation
 
@@ -1200,6 +1218,11 @@ third trybuild type, and the environment scenarios landed. Two named cases were
 added to make the byte check's evidence direct (`Surprises & discoveries`).
 Remaining work: `EP-M3` and `EP-M4`.
 
+2026-12-01, `EP-M3` complete: `hello_world` detects its locale through
+`EnvLocaleResolver`, its own parser and table test are deleted, the README
+commands name the binary, and `CHANGELOG.md` gains the locale-resolution entry.
+Remaining work: `EP-M4`.
+
 ### `EP-M2` (2026-12-01)
 
 Green evidence, all against the unmodified implementation:
@@ -1264,3 +1287,29 @@ and produced correct output (`/tmp/orthohelp-bridge-proof.out`), and the suite
 then passed 41/41 in 207 seconds. Recovery followed the stale-marker
 instruction: the marker's pid was confirmed dead, the marker deleted, and the
 suite rerun.
+
+### `EP-M3` (2026-12-01)
+
+Red evidence, recorded before the example changed
+(`/tmp/hello-world-red-epm3.out`):
+
+- `LC_ALL=C.UTF-8` with `LANG=ja_JP.UTF-8` produced the Japanese catalogue
+  copy, because the old parser rejected `C.UTF-8` and fell through to `LANG`.
+- `LC_ALL=POSIX.UTF-8` with `LANG=ja_JP.UTF-8` produced stock English `clap`
+  text rather than the English catalogue copy, because the old parser read the
+  value as the language `posix`, which has no catalogue.
+- `LANG=ja_JP@x` produced English, because the old parser kept `@x` inside the
+  tag and the parse failed.
+
+Green evidence after the change (`/tmp/hello-world-green-epm3.out`): all 22
+`localised_help` tests pass, including the three new cases, every existing
+snapshot is unchanged, and both `localised_help_bdd` scenarios pass.
+
+The change is one delegation: `detect_locale` now returns
+`EnvLocaleResolver::from_process_env().boot_locale()`. `LOCALE_ENV_VARS`,
+`parse_locale_from_env`, `parse_posix_locale`, and the parser's table test are
+deleted, so the workspace holds one POSIX interpreter. The example README gains
+`--bin hello_world` on every `cargo run` command it shows, which they needed
+because the package has two binaries, and states the portable and modifier
+rules. `CHANGELOG.md` gains `### Added (locale resolution)` in the position D18
+gives it.
