@@ -4367,8 +4367,10 @@ are all satisfied by a sweep that finds no jobs.
 
 The readers and policy constants live in `sccache_workflows.py`, the assertion
 helpers in `sccache_checks.py`, and the controlled inputs for the self-tests in
-`sccache_fakes.py`. The collector keeps every test declaration, docstring and
-parametrization expression, so the collected node IDs do not move.
+`sccache_fakes.py`. The collector keeps every test declaration, and every
+parametrized case keeps its ID even where its table lives in a support module,
+so the collected node IDs do not move. Helper names inside the docstrings were
+updated to match the renamed readers.
 
 Two of its sweeps are open rather than enumerated, and both had to be widened
 after review found them closed. References are matched by the
