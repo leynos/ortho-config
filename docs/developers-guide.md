@@ -4300,7 +4300,7 @@ particular commit onwards, express that as a comment or a changelog note, not
 as a test assertion on the SHA string.
 
 One narrow exception exists, and it is worth stating because it looks like a
-violation. `sccache_wiring_test.py` names `32c8ea64` in a set of pins that
+violation. The sccache wiring contract names `32c8ea64` in a set of pins that
 install sccache while exporting neither half of its wiring, and fails if the
 workflows return to one of them. That is not a lockstep on the current value:
 it never fails a forward bump, it hard-codes nothing that Dependabot will
@@ -4369,14 +4369,21 @@ one, such as a `rust-build-release-extra`, fails it, because the exemption is
 keyed by the whole path inside the shared-actions tree and matched by equality
 rather than by prefix.
 
-`sccache_wiring_test.py` holds four things: that every reference into the
-shared-actions tree sits at one SHA, so a partial repin cannot pass while the
-guide claims otherwise; that the pin is not one of the revisions known to
-export neither half; that no workflow sets `RUSTC_WRAPPER`; and that every job
-discovered to run the shared Rust setup selects a backend, with the exclusions
-named individually and with their reasons rather than as a blanket allowance.
-The discovery is itself pinned, because the other assertions are all satisfied
-by a sweep that finds no jobs.
+`sccache_wiring_test.py` is the collector for four contract checks: that every
+reference into the shared-actions tree sits at one SHA, so a partial repin
+cannot pass while the guide claims otherwise; that the pin is not one of the
+revisions known to export neither half; that no workflow sets `RUSTC_WRAPPER`;
+and that every job discovered to run the shared Rust setup selects a backend,
+with the exclusions named individually and with their reasons rather than as a
+blanket allowance. The discovery is itself pinned, because the other assertions
+are all satisfied by a sweep that finds no jobs.
+
+The readers and policy constants live in `sccache_workflows.py`, the assertion
+helpers in `sccache_checks.py`, and the controlled inputs for the self-tests in
+`sccache_fakes.py`. The collector keeps every test declaration, and every
+parametrized case keeps its ID even where its table lives in a support module,
+so the collected node IDs do not move. Helper names inside the docstrings were
+updated to match the renamed readers.
 
 Two of its sweeps are open rather than enumerated, and both had to be widened
 after review found them closed. References are matched by the
@@ -6059,11 +6066,14 @@ queries supplied workflow documents and reaches no filesystem and no parser,
 repository's own so the contract can call it with no argument at all while the
 query below it can never reach a file. The pair is named for what each takes,
 because a call site has to say which it is doing. The budget readings are
-driven with Hypothesis as well as with named cases, in
-`timeout_budget_properties_test.py`: the unit table and the duration grammar
-are where a single wrong entry would leave every comparison downstream an
-inequality between two plausible numbers, which a fixed case only catches when
-it happens to be the case somebody wrote.
+driven with Hypothesis as well as with named cases, collected in
+`timeout_budget_properties_test.py`. The independent unit table and the shared
+strategies live in `timeout_property_oracle.py`, the named cases in
+`timeout_duration_cases.py`, and the assertion helpers in
+`timeout_budget_checks.py`; the unit table and the duration grammar are where a
+single wrong entry would leave every comparison downstream an inequality
+between two plausible numbers, which a fixed case only catches when it happens
+to be the case somebody wrote.
 
 The nextest configuration is parsed with `tomllib` rather than matched as text.
 A text match finds a key inside a comment, inside a `filter` string, or in a
@@ -6212,13 +6222,15 @@ is the sum of the watchdogs found, so deleting one of a job's two coverage
 steps lowers that requirement by 3,300 s and every timing assertion still
 passes while the lane measures half of what it did.
 
-`tests/workflow_contracts/timeout_budget_properties_test.py` holds the readings
-themselves, driven with synthetic workflows and synthetic nextest
-configurations rather than the repository's own. Every ceiling here sits well
-above its requirement, so a missing term in the derivation changes nothing
-observable in this tree; against controlled numbers it does not. The lane
-reading requires its documents, so `coverage_jobs_of(documents)` reaches no
-filesystem and no parser; `workflow_documents(directory)` is where the
+`tests/workflow_contracts/timeout_budget_properties_test.py` collects the
+readings themselves, driven with synthetic workflows and synthetic nextest
+configurations rather than the repository's own. `timeout_coverage_checks.py`
+owns the synthetic workflow builder and the coverage assertions, and
+`timeout_duration_cases.py` owns the named configurations. Every ceiling here
+sits well above its requirement, so a missing term in the derivation changes
+nothing observable in this tree; against controlled numbers it does not. The
+lane reading requires its documents, so `coverage_jobs_of(documents)` reaches
+no filesystem and no parser; `workflow_documents(directory)` is where the
 filesystem access and the YAML parsing happen, defaulting its directory to the
 repository's own; and `coverage_jobs_in(directory)` composes the two. The
 boundary is one named function rather than a default inside the derivations.
