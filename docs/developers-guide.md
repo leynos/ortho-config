@@ -3274,8 +3274,8 @@ only these bounded fields:
 - `outcome`: `attempt`, `success`, or `failure`; and
 - `category`: `none`, `opaque_key_transform`, `invalid_nesting`,
   `value_parser`, `cli`, `default_value_conversion`, `file`, `cyclic_extends`,
-  `extends_depth`, `gathering`, `merge`, `validation`, `profile`, or
-  `aggregate`.
+  `extends_depth`, `gathering`, `merge`, `validation`, `profile`, `aggregate`,
+  or `missing_required_values`.
 
 `CsvEnv` emits process-backed events, or injected events when `with_source`
 supplies a scanning source. The source label tracks the environment the entry
@@ -3297,6 +3297,28 @@ contain environment values, keys, paths, configuration data, caller-supplied
 prefixes, or raw error text. Error categories are reduced to the closed
 vocabulary before emission so subscribers can aggregate failures without
 receiving sensitive input.
+
+#### `CsvEnv` lifecycle
+
+`CsvEnv::data` emits one `attempt` event, then exactly one terminal event for
+every normal return. An empty environment layer is a `success`: the event
+describes layer gathering only, so later extraction, validation, or CLI merging
+cannot retroactively change it. Unparsable scalars fall back to strings and
+absent variables are skipped, so neither produces a failure.
+
+Failure categories describe the cause carried from the failure origin, not the
+provider's configuration. The opaque rejection is conservative: `map`,
+`filter_map`, and a provider built by `From<Env>` all hide their transform
+history, so an injected read through any of them is refused. A process-backed
+provider with the same state reads Figment's iterator directly and is not a
+failure on that account. The `invalid_nesting` category is defensive for the
+non-object branch (both Figment's iterator and the injected replay drop empty
+key components before nesting) and is also the cause reported when a scalar
+parent collides with an object child. `CsvEnv` retains the original Figment
+error and returns it unchanged, so the caller's message can still contain the
+offending key; only the cause reaches telemetry. A panic raised by a
+caller-supplied `map`, `filter_map`, or value parser unwinds without a terminal
+event, leaving the attempt as the last emitted event.
 
 A `CsvEnv` provider whose registered per-path parser rejects a value fails the
 collection on the first such error, so a later field's parser never runs for
