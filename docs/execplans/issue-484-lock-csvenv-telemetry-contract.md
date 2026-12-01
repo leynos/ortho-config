@@ -98,6 +98,10 @@ what it must never contain.
       and parser probes assert their returned error text never becomes a field;
       the metrics comparison keeps duplicate label names; and both probes have
       an unmarked-path check.
+- [x] (2026-12-01) Made the lifecycle negative control discriminating: a valid
+      lifecycle plus a `merge.layer` event labelled for another operation is
+      accepted by the old operation filter and rejected by the whole-capture
+      check. Reverting the helper to the filter makes the case fail.
 - [x] (2026-12-01) Ran the full gate set: `make check-fmt`, `make markdownlint`,
       `make lint`, the workspace test suite (non-bridge package, bridge package
       serialized as CI's nextest group does, pytest), and the workspace

@@ -181,12 +181,9 @@ fn parser_error_text_never_becomes_an_event_field() {
     assert_error_text_is_absent(&events, &returned_error);
 }
 
-/// The lifecycle helper rejects an extra event in the same capture.
-///
-/// Without this, a duplicate or malformed event could pass unnoticed because
-/// the positive assertions only look at the two events they expect.
+/// The lifecycle helper rejects a duplicate valid lifecycle in one capture.
 #[test]
-fn lifecycle_helper_rejects_an_extra_event() {
+fn lifecycle_helper_rejects_a_duplicate_lifecycle() {
     let events = capture(|| {
         let source =
             || Arc::new(MapEnv::new().with_var("HOST", "localhost")) as Arc<dyn ScanEnvSource>;
@@ -201,6 +198,38 @@ fn lifecycle_helper_rejects_an_extra_event() {
     assert!(
         outcome.is_err(),
         "the lifecycle helper must reject a capture holding four events"
+    );
+}
+
+/// The lifecycle helper rejects an extra event the old filter would hide.
+///
+/// The extra event is a `merge.layer` event labelled with another operation, so
+/// a helper that filtered to `operation = csv_env` before counting would see
+/// only the two valid events and accept the capture. Checking the whole set
+/// rejects it.
+#[test]
+fn lifecycle_helper_rejects_an_extra_event_with_another_operation() {
+    let events = capture(|| {
+        let result = CsvEnv::raw()
+            .with_source(Arc::new(MapEnv::new().with_var("HOST", "localhost")))
+            .data();
+        assert!(result.is_ok(), "the valid lifecycle should succeed");
+        tracing::debug!(
+            event = "merge.layer",
+            operation = "other",
+            source = "injected",
+            outcome = "success",
+            category = "none",
+            "an extra event from another boundary"
+        );
+    });
+
+    let outcome = std::panic::catch_unwind(|| {
+        assert_csv_env_lifecycle(&events, "injected", "success", "none");
+    });
+    assert!(
+        outcome.is_err(),
+        "the lifecycle helper must reject an extra event from another operation"
     );
 }
 
