@@ -199,6 +199,10 @@ propagates to derived consumers without a macro change.
   `injected_env_source_properties`. The disabled-format regression passes under
   default features:
   `cargo test -p ortho_config --lib load_first_fails_when_selector_format_is_disabled`.
+- Merge of `origin/main` at `99144015` (derive-level CLI spelling opt-outs),
+  head `77d1ea0b`: the merge is clean and `make lint` passes all four phases
+  (cargo doc 3m05s, Clippy 4m02s, Whitaker 4m08s, interrogate 100% of 1055
+  items), with format, Markdown and the affected tests green.
 - CI repair, head `8c0a6c5d`: CI's Windows build-test failed because the
   Windows-only `extends` regression compared a temporary path in its 8.3 short
   spelling while the loader reports the canonical long form; the expectation is
