@@ -193,7 +193,11 @@ When a limit is reached, stop, record options in `Decision log`, and ask.
   #588 at `7b3da836` (D16 to D18).
 - [x] (2026-11-30) Plan approved by the user, with A1 to A9 accepted as
   written and A10 resolved by D19.
-- [ ] `EP-M1` trait, `FixedLocaleResolver`, and `ConfigLocaleResolver`.
+- [x] (2026-12-01) `EP-M1` trait, `FixedLocaleResolver`, and
+  `ConfigLocaleResolver` implemented and validated. Focused evidence: 27
+  integration tests, the trybuild pass fixture, three behavioural scenarios,
+  and eight doctests pass; four negative controls each failed the named tests
+  before being reverted (`Artefacts and notes`).
 - [ ] `EP-M2` `EnvLocaleResolver` and POSIX interpretation.
 - [ ] `EP-M3` the example's end-to-end route.
 - [ ] `EP-M4` ADR, guides, changelog, roadmap, and closure.
@@ -434,10 +438,35 @@ Unless stated otherwise, each decision was made by the planner on 2026-11-24.
   plan's own changes once #588 merges and this branch is rebased onto `main`
   and retargeted. Consequence: this plan does not make `localizer` public
   itself (D17); the both-paths test depends on #588's `pub mod localizer;`.
+- D20. Decision (2026-12-01, `EP-M1`): split the locale telemetry capture
+  harness out of `locale_resolver_cases/telemetry.rs` into
+  `locale_resolver_cases/capture.rs`. Rationale: the plan's two telemetry
+  halves plus a capture layer that records levels and spans exceed the
+  repository's 400-line file cap, so the harness needs its own module. The
+  test-file count rises from five to six, still well inside the 40-file
+  tolerance. The harness stays private to the `locale_resolver` test binary.
 
 ## Outcomes & retrospective
 
-Nothing is implemented. Complete this section at each milestone.
+### `EP-M1` retrospective (2026-12-01)
+
+Delivered the `LocaleResolver` trait with its provided merge rule, the private
+tag parser and override parser, `FixedLocaleResolver`, and
+`ConfigLocaleResolver`, exported at both public paths. The trait is object
+safe, open to downstream implementation, and carries runnable documentation for
+every public item.
+
+The largest unexpected cost was the shared compile queue, not the code: a cold
+library check took 23 minutes and the first trybuild fixture build another 510
+seconds, so the milestone's focused evidence was gathered in several background
+runs. No implementation defect surfaced from those waits; the only red state
+was the deliberately seeded negative controls.
+
+What worked: writing the override rules once in a private helper meant the
+default trait method and the configured resolver could not drift. What needed a
+correction: the initial test steps named their fixture parameter `context`
+while registering `locale_resolver_context`; rstest-bdd matches by name, so the
+scenarios failed until the fixture and parameter agreed.
 
 ## Context and orientation
 
@@ -998,6 +1027,45 @@ infrastructure failure and read the log before re-running.
 
 Record red-run and negative-control transcripts here during implementation.
 
+### `EP-M1` (2026-12-01)
+
+Green evidence, all against the unmodified implementation:
+
+- `cargo test -p ortho_config --test locale_resolver`: 27 passed, 0 failed.
+- `cargo test -p ortho_config --test localization_trybuild`: 1 passed; the
+  fixture compiles through both public paths and as `Arc<dyn LocaleResolver>`.
+- `cargo test -p ortho_config --test rstest_bdd locale`: 3 behavioural
+  scenarios passed.
+- `cargo test -p ortho_config --doc locale_resolver`: 8 doctests passed.
+
+Negative controls, each applied once to `configured.rs`, its failing tests
+observed, and the change reverted:
+
+1. Prefer the configured locale to the explicit override. Failed
+   `a_configured_resolver_prefers_explicit_then_configured_then_primary::case_4_valid_override_configured`
+   and
+   `telemetry::a_configured_resolver_warns_once_and_keeps_the_configured_locale`.
+2. Answer `boot_locale` from the configured locale. Failed
+   `a_configured_resolver_boots_from_its_primary::case_1_configured` and
+   `shipped_resolvers_can_be_held_as_trait_objects`.
+3. Ask the primary's boot moment from `merged_locale`. Failed the three
+   unconfigured fallback cases (`case_5`, `case_6`, `case_7`).
+4. Forward the raw override text to the primary. Failed nine tests, including
+   every configured-precedence case and the rejection warning.
+
+Logs: `/tmp/negative-control-{1,2,3,4}-ortho_config-11-3-1.out`.
+
+Surprises during `EP-M1`:
+
+- rstest-bdd resolves a step's scenario fixture by the step function's
+  parameter *name*, not by the parameter type. A fixture declared as
+  `fixtures = [resolver_context: LocaleResolverContext]` is found only by a
+  parameter named `resolver_context`; naming it `context` reports the fixture
+  as missing even though the type matches.
+- `#[must_use]` on a trait method inside an `impl` block is a future hard
+  error (`unused_attributes`). The attribute belongs on the trait declaration
+  only.
+
 ## Interfaces and dependencies
 
 The complete new public surface of `ortho_config`. Each item is reachable at
@@ -1077,3 +1145,10 @@ migration guide changed the ADR risk and `EP-M4`. Budgets: 32 files and 430
 documentation lines, both within their limits. The verification design and the
 milestones are otherwise unchanged. Remaining work: approval, then `EP-M1` to
 `EP-M4`.
+
+2026-12-01, `EP-M1` complete: the trait, `FixedLocaleResolver`, and
+`ConfigLocaleResolver` landed with their tests, the trybuild fixture, and the
+configuration scenarios. The capture harness gained its own module (D20), so
+the test-file budget is 33 rather than 32. Focused evidence and the four
+negative-control transcripts are recorded under `Artefacts and notes`.
+Remaining work: `EP-M2` to `EP-M4`.

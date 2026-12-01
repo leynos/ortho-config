@@ -149,10 +149,11 @@ pub use error::{
 };
 pub use file::{FileLayerChain, MAX_EXTENDS_DEPTH, load_config_file, load_config_file_as_chain};
 pub use localizer::{
-    ArgLocalizationIds, CLAP_ERROR_IDS, ClapErrorTranslation, FluentBundleSource, FluentLocalizer,
-    FluentLocalizerBuilder, FluentLocalizerError, FluentValue, FormattingIssue,
-    FormattingIssueReporter, LocalizationArgs, LocalizeCmd, LocalizedParse, Localizer,
-    NoOpLocalizer, OrthoConfigLocalization, WithBase, clap_error_formatter, localize_clap_error,
+    ArgLocalizationIds, CLAP_ERROR_IDS, ClapErrorTranslation, ConfigLocaleResolver,
+    FixedLocaleResolver, FluentBundleSource, FluentLocalizer, FluentLocalizerBuilder,
+    FluentLocalizerError, FluentValue, FormattingIssue, FormattingIssueReporter, LocaleResolver,
+    LocalizationArgs, LocalizeCmd, LocalizedParse, Localizer, NoOpLocalizer,
+    OrthoConfigLocalization, WithBase, clap_error_formatter, localize_clap_error,
     localize_clap_error_with_command, message_id_for, parse_localized_command,
 };
 /// Re-export sanitization helpers used to strip `None` fields and produce a
