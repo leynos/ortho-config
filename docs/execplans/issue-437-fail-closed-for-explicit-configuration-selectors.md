@@ -187,6 +187,17 @@ propagates to derived consumers without a macro change.
   `injected_env_source_properties`. The disabled-format regression passes under
   default features:
   `cargo test -p ortho_config --lib load_first_fails_when_selector_format_is_disabled`.
+- Merge of `origin/main` at `e529b610` (which added #791's Windows path
+  policy), head `7c26ee31`: main's `anchor.rs` and restructured
+  `discovery_telemetry.rs` were taken as-is; the selector diagnostic
+  distinction and the `explicit_telemetry` submodule were retained, and the
+  duplicated selector-state cases removed. `make check-fmt`, `make lint` (cargo
+  doc 3m29s, Clippy 8m57s, Whitaker 6m40s, interrogate 100% of 1055 items),
+  `make markdownlint` (including spelling), and `make nixie` pass. The affected
+  suites pass (39 discovery unit tests; 15 `compose_layers`; 15
+  `discovery_attributes`; 49 `discovery_telemetry`), and a Windows-target
+  `cargo check --tests --all-features` passes. Local `cs delta origin/main`
+  reports no issues in the checked changes.
 - Round-4 repair gates, head `1833e2e3`: `make check-fmt`, `make lint`
   (cargo doc 4m06s, Clippy 9m50s, Whitaker 6m30s, interrogate 100% of 1055
   items), `make markdownlint` (including spelling), and `make nixie` pass. The
@@ -275,6 +286,9 @@ propagates to derived consumers without a macro change.
 - [x] Post-publication assessments, round 4: platform-absolute telemetry case,
   and distinct diagnostics for drive-relative versus source-without-directory
   selector failures.
+- [x] Post-publication assessments, round 5: plan wording corrected, and the
+  branch merged with `main`'s #791 Windows path policy, keeping only the
+  selector diagnostic distinction on top of it.
 
 ## Surprises & discoveries
 
