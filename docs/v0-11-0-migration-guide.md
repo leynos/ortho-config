@@ -353,11 +353,11 @@ now use one `MapEnv` behind both layers:
   process source is the process's own, so existing callers see no change. In
   subcommand path discovery a relative `HOME` counts as unset, like an empty
   one. Two Windows shapes are outside this rule in v0.11.0 and are defined in
-  v0.12.0. In derived discovery a drive-less rooted path such as
-  `\config.toml` is kept as written, so it lands on the process's current
-  drive, and a drive-relative path such as `C:config.toml` is left to
-  `Path::join`. Subcommand path discovery already refuses the drive-relative
-  shape, because it has no root, but accepts the drive-less rooted one. See the
+  v0.12.0. In derived discovery a drive-less rooted path such as `\config.toml`
+  is kept as written, so it lands on the process's current drive, and a
+  drive-relative path such as `C:config.toml` is left to `Path::join`.
+  Subcommand path discovery already refuses the drive-relative shape, because
+  it has no root, but accepts the drive-less rooted one. See the
   [v0.12.0 migration guide](v0-12-0-migration-guide.md#4-review-windows-path-shapes-on-an-injected-working-directory).
 
 See the

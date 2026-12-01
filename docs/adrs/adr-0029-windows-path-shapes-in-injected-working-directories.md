@@ -194,9 +194,13 @@ treatment of relative values.
 - Subcommand path discovery: a drive-less rooted or drive-relative home or
   fallback is now unusable and the next rung is consulted. On Unix nothing
   changes, because `/x` is absolute there.
-- No consumer code change is required. A consumer that relied on the old
-  behaviour was reading process state through an injected source, which is the
-  defect this record removes.
+- No consumer code change is required for the defect this record removes: a
+  consumer that relied on the old behaviour was reading process state through
+  an injected source. A consumer that *needs* a drive-less rooted value to keep
+  resolving on a particular drive must now name that drive explicitly. With the
+  process on `C:` and an injected directory on `D:`, `\config.toml` changes from
+  `C:\config.toml` to `D:\config.toml`; writing `C:\config.toml` keeps the old
+  location, and is what the completeness rule asks for anyway.
 
 ## Known risks and limitations
 
