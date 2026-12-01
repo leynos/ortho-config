@@ -290,20 +290,25 @@ contingency. Configuration is two nextest filter entries.
   since this plan was drafted, and other open plans reserve numbers. Severity:
   low. Likelihood: high. Mitigation: take the next free number on `main` at
   implementation time.
-- Realized and dispositioned (2026-12-01): two tolerances are breached. An
-  independent count from the GitHub comparison for the final candidate reports
-  61 non-ExecPlan files and 6,512 net code lines, against limits of 36 files
-  and 3,400 net code lines. The overage is structural rather than scope creep:
-  the 400-line cap forces the rule group's rule, diagnostic, tests, oracle,
-  generators, properties, and mutant controls into separate modules, the
-  glossary's tests into three, and the behavioural harness into three, while
-  the two compiled examples the plan requires add their own registration files.
-  Every module is at or under 398 lines. No interface, dependency,
-  architecture, table, or documented-behaviour tolerance is breached. Reducing
-  either count further would mean deleting required verification (the
-  enumeration, the properties, the mutant controls, the BDD harness, or the
-  end-to-end fixture) or exceeding the line cap, so the breach is accepted and
-  recorded rather than absorbed silently.
+- Realized and dispositioned (2026-12-01): two tolerances are breached. The
+  diff from the current pull-request base, `00d273c3`, to the candidate
+  `a8c48f6d` touches 61 non-ExecPlan files and changes 7,317 lines net. The
+  Rust sources account for 6,502 of those net lines (6,596 added, 94 deleted);
+  the remainder is documentation, snapshots, and the BDD feature file. The
+  limits are 36 files and 3,400 net code lines. An earlier revision recorded
+  6,512 net lines; the figure rose as the round-four evidence and the rebased
+  documentation were added, and it is expected to move whenever the candidate
+  changes. The overage is structural rather than scope creep: the 400-line cap
+  forces the rule group's rule, diagnostic, tests, oracle, generators,
+  properties, and mutant controls into separate modules, the glossary's tests
+  into three, and the behavioural harness into three, while the two compiled
+  examples the plan requires add their own registration files. Every module is
+  at or under 398 lines. No interface, dependency, architecture, table, or
+  documented-behaviour tolerance is breached. Reducing either count further
+  would mean deleting required verification (the enumeration, the properties,
+  the mutant controls, the BDD harness, or the end-to-end fixture) or exceeding
+  the line cap, so the breach is accepted and recorded rather than absorbed
+  silently.
 - Realized and dispositioned (2026-12-01): the end-to-end binary's warm
   measurement, 48.79 s, is 1.8 s above the plan's 47 s headroom figure. The
   budget was not raised. The hosted `build-test` jobs, which are the real
