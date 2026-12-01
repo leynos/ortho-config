@@ -5,6 +5,7 @@ mod clap_attrs;
 mod clap_field_markers;
 mod cli_spellings;
 mod discovery_validation;
+mod flatten_expansion;
 mod lit;
 mod ortho_attrs;
 mod ortho_attrs_unknown_keys;
