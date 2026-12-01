@@ -137,12 +137,13 @@ propagates to derived consumers without a macro change.
   carries the source label of the rung that produced it (`required_explicit`
   versus `selector`) in both the flat and scoped traversals. Verified by
   `explicit_telemetry.rs`.
-- Windows selector forms: a drive-relative selector (`C:chosen.toml`) cannot be
-  anchored to the source and fails closed with a drive-relative diagnostic,
-  while a rooted selector (`\chosen.toml`) is anchored through the source
-  directory's drive; a source that cannot report a working directory fails
-  both, with its own diagnostic. Verified by
-  `tests/selector_anchoring_windows.rs` on the Windows CI leg. The
+- Windows selector forms: a drive-relative selector (`C:chosen.toml`) is
+  rejected before the source is queried and fails closed with a
+  **drive-relative** diagnostic, even when the source could supply a directory.
+  A rooted selector (`\chosen.toml`) is anchored through the source directory's
+  drive; when the source cannot report a working directory, or reports one
+  without a prefix, it fails with the **unavailable-directory** diagnostic.
+  Verified by `tests/selector_anchoring_windows.rs` on the Windows CI leg. The
   selector-state telemetry case that combines a relative selector with a source
   lacking a directory is separate from the absolute case, whose path is chosen
   per platform because `/etc/x` is not absolute on Windows.
