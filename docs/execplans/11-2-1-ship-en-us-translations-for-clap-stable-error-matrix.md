@@ -8,41 +8,42 @@ all in place; M3 is delivered and delivery continues through review and merge.
 The branch was first replayed onto `origin/main` at `0dbd7bd7`, after main
 released v0.11.0 and published its own ADR-0023, so this branch's notes were
 re-versioned to v0.12.0 and its gate ADR was renumbered then to 0024. It now
-sits on `origin/main` at `de5da700`, and the gate ADR is **ADR-0029**: main has
-since published ADR-0024 through ADR-0028, so the renumbers at each replay
-followed, most recently past main's own ADR-0028. Candidate `a0ba5f1b` passed
-the full nine-gate certificate; its two documentation successors `6d421d5f` and
-`5ab1e7e9` are green in hosted CI and were certified for the Markdown gates
-alone, as Progress records. A whole-plan assessment of `5ab1e7e9` then returned
-"not yet complete" with two fail-closed gaps in the source walk, both repaired
-in a candidate that passed its own nine-gate certificate and a hosted run
-including CodeScene. The replayed candidate `02c37347` has since passed the
-same certificate, and the published head `4908409f` — that candidate plus its
-record — is green on every hosted job. A whole-plan assessment of `4908409f`
-then returned "not yet complete" with two further fail-closed gaps in the
-source walk, both repaired with a control apiece in candidate `b3b9d21f`, which
-passed the same certificate and a hosted run. A whole-plan assessment of
-`b3b9d21f` then returned "not yet complete" with two more: a local
-`macro_rules!` that shadows the standard macro an inert list trusts, and a
-conditional inline module whose declared file the walk skipped. Both are
-repaired in code head `2522013d`, which carries a full local certificate, and
-the record head `213fd827` is green on every job of the pull-request lane
-(2026-11-20). The hosted CodeScene check then flagged one advisory duplication
-in the new symlink controls; candidate `bb0fa4a3` extracts their shared
-staging, passed the re-taken certificate, and is green on every hosted job
-including CodeScene (2026-11-20), as Progress records. A further assessment on
-candidate `0895fffc` found two fail-closed gaps in the macro and symlink
-controls. The code head in this branch's next commit repairs both — macro names
-resolve against the definitions textually in scope at each call, the macro
-names a call's arguments invoke are resolved too, and each symlink control's
-target resolves to the inventory it hides — with a control for each and with
-non-vacuity probes (2026-11-20), as Progress records. The code head `09a82c4e`
-carries the full certificate, including the standalone `make boundary` that
-admission saturation had blocked, and is green on every hosted job including
-CodeScene and Gecko (2026-11-20). A whole-plan assessment of `8055cee0` then
-reported that an explicit `use` item can rebind a built-in derive name to a
-procedural macro and that the plan's `Status:` line carried a value outside the
-permitted set; both are repaired in the Round-21 candidate, as Progress records.
+sits on `origin/main` at `e529b610`, and the gate ADR is **ADR-0030**: main has
+since published ADR-0024 through ADR-0029, so the renumbers at each replay
+followed, most recently past main's own ADR-0028 and ADR-0029. Candidate
+`a0ba5f1b` passed the full nine-gate certificate; its two documentation
+successors `6d421d5f` and `5ab1e7e9` are green in hosted CI and were certified
+for the Markdown gates alone, as Progress records. A whole-plan assessment of
+`5ab1e7e9` then returned "not yet complete" with two fail-closed gaps in the
+source walk, both repaired in a candidate that passed its own nine-gate
+certificate and a hosted run including CodeScene. The replayed candidate
+`02c37347` has since passed the same certificate, and the published head
+`4908409f` — that candidate plus its record — is green on every hosted job. A
+whole-plan assessment of `4908409f` then returned "not yet complete" with two
+further fail-closed gaps in the source walk, both repaired with a control
+apiece in candidate `b3b9d21f`, which passed the same certificate and a hosted
+run. A whole-plan assessment of `b3b9d21f` then returned "not yet complete"
+with two more: a local `macro_rules!` that shadows the standard macro an inert
+list trusts, and a conditional inline module whose declared file the walk
+skipped. Both are repaired in code head `2522013d`, which carries a full local
+certificate, and the record head `213fd827` is green on every job of the
+pull-request lane (2026-11-20). The hosted CodeScene check then flagged one
+advisory duplication in the new symlink controls; candidate `bb0fa4a3` extracts
+their shared staging, passed the re-taken certificate, and is green on every
+hosted job including CodeScene (2026-11-20), as Progress records. A further
+assessment on candidate `0895fffc` found two fail-closed gaps in the macro and
+symlink controls. The code head in this branch's next commit repairs both —
+macro names resolve against the definitions textually in scope at each call,
+the macro names a call's arguments invoke are resolved too, and each symlink
+control's target resolves to the inventory it hides — with a control for each
+and with non-vacuity probes (2026-11-20), as Progress records. The code head
+`09a82c4e` carries the full certificate, including the standalone
+`make boundary` that admission saturation had blocked, and is green on every
+hosted job including CodeScene and Gecko (2026-11-20). A whole-plan assessment
+of `8055cee0` then reported that an explicit `use` item can rebind a built-in
+derive name to a procedural macro and that the plan's `Status:` line carried a
+value outside the permitted set; both are repaired in the Round-21 candidate,
+as Progress records.
 
 This ExecPlan is a living document. Keep Constraints, Tolerances, Risks,
 Progress, Surprises & discoveries, Decision log, Outcomes & retrospective,
@@ -1851,6 +1852,19 @@ stopping and reporting.
       full target passes 110 tests on the replayed head, Clippy is clean, and
       the PR reports `MERGEABLE` again.
 
+- [x] (2026-12-01) Round-56 replay onto `origin/main` `e529b610`. Main advanced
+      two commits: #789 (a per-field scalar parser hook for `CsvEnv`) and #791
+      (Windows drive-less rooted and drive-relative injected paths, which
+      publishes main's own **ADR-0029** and a new migration-guide section 4).
+      The 118-commit series was replayed with the Weave bypass. Conflicts: the
+      contents index, the migration guide's impact table, section numbering and
+      intro (main's Windows section 4 ahead of this branch's missing-input and
+      inventory sections, now 5 and 6), the CHANGELOG's Unreleased section, and
+      the previous round's label repair. Because main now owns ADR-0029, the
+      gate ADR moved to **ADR-0030** through the file name, its H1, every
+      inbound reference, the manifest comment and the gate's module docs; main's
+      ADR-0029 links are untouched. The glob audit's function documentation,
+      split by the previous round's helper insertion, is restored.
 - [x] (2026-12-01) Round-55 assessment repairs on the Round-54 replay. The
       whole-plan assessment found that the replay's CHANGELOG conflict
       resolution had truncated the file after the conflict, deleting 556 lines
