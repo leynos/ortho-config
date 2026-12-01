@@ -206,56 +206,82 @@ def test_install_target_installs_the_pinned_release(tools: FakeTools) -> None:
     ]
 
 
-#: Each stopping point: the target, the environment that makes that stage fail,
-#: the number of calls expected before the recipe stops, and any guidance the
-#: failure must print.
+class StoppingPoint(typ.NamedTuple):
+    """One stage at which a formatting recipe must stop.
+
+    Attributes
+    ----------
+    target : str
+        The Make target under test.
+    environment : dict of str to str
+        Environment overrides that make the stage fail.
+    expected_calls : int
+        How many tool calls happen before the recipe stops.
+    guidance : str or None
+        Text the failure must print, when it has a remedy to name.
+    """
+
+    target: str
+    environment: dict[str, str]
+    expected_calls: int
+    guidance: str | None
+
+
+#: Each stopping point, with a distinct identifier so none can be dropped by a
+#: parameterization that shares one.
 STOPPING_POINTS: typ.Final[list[object]] = [
-    pytest.param("fmt", {"FAIL_CARGO": "1"}, 1, None, id="fmt_cargo"),
+    pytest.param(StoppingPoint("fmt", {"FAIL_CARGO": "1"}, 1, None), id="fmt_cargo"),
     pytest.param(
-        "fmt",
-        {"MDTABLEFIX_VERSION_OUTPUT": "mdtablefix 0.0.0"},
-        2,
-        "make install-markdown-tools",
+        StoppingPoint(
+            "fmt",
+            {"MDTABLEFIX_VERSION_OUTPUT": "mdtablefix 0.0.0"},
+            2,
+            "make install-markdown-tools",
+        ),
         id="fmt_version",
     ),
-    pytest.param("fmt", {"FAIL_MDTABLEFIX_FORMAT": "1"}, 3, None, id="fmt_formatter"),
-    pytest.param("fmt", {"FAIL_MDLINT": "1"}, 4, None, id="fmt_linter"),
-    pytest.param("check-fmt", {"FAIL_CARGO": "1"}, 1, None, id="check_cargo"),
     pytest.param(
-        "check-fmt",
-        {"MDTABLEFIX_VERSION_OUTPUT": "mdtablefix 0.0.0"},
-        2,
-        "make install-markdown-tools",
+        StoppingPoint("fmt", {"FAIL_MDTABLEFIX_FORMAT": "1"}, 3, None),
+        id="fmt_formatter",
+    ),
+    pytest.param(
+        StoppingPoint("fmt", {"FAIL_MDLINT": "1"}, 4, None),
+        id="fmt_linter",
+    ),
+    pytest.param(
+        StoppingPoint("check-fmt", {"FAIL_CARGO": "1"}, 1, None),
+        id="check_cargo",
+    ),
+    pytest.param(
+        StoppingPoint(
+            "check-fmt",
+            {"MDTABLEFIX_VERSION_OUTPUT": "mdtablefix 0.0.0"},
+            2,
+            "make install-markdown-tools",
+        ),
         id="check_version",
     ),
     pytest.param(
-        "check-fmt",
-        {"FAIL_MDTABLEFIX_FORMAT": "1"},
-        3,
-        None,
+        StoppingPoint("check-fmt", {"FAIL_MDTABLEFIX_FORMAT": "1"}, 3, None),
         id="check_formatter",
     ),
 ]
 
 
-@pytest.mark.parametrize(
-    ("target", "environment", "expected_calls", "guidance"), STOPPING_POINTS
-)
+@pytest.mark.parametrize("point", STOPPING_POINTS)
 def test_a_failing_stage_stops_the_recipe_there(
-    tools: FakeTools,
-    target: str,
-    environment: dict[str, str],
-    expected_calls: int,
-    guidance: str | None,
+    tools: FakeTools, point: StoppingPoint
 ) -> None:
     """A nonzero stage fails Make and no later tool runs."""
-    result = _run(tools, target, **environment)
-    assert result.returncode != 0, f"make {target} passed with {environment}"
-    assert len(read_records(tools.capture)) == expected_calls, (
-        f"make {target} ran past the failing stage: {result.stdout}"
+    result = _run(tools, point.target, **point.environment)
+    assert result.returncode != 0, (
+        f"make {point.target} passed with {point.environment}"
     )
-    if guidance is not None:
-        assert guidance in result.stderr, (
+    assert len(read_records(tools.capture)) == point.expected_calls, (
+        f"make {point.target} ran past the failing stage: {result.stdout}"
+    )
+    if point.guidance is not None:
+        assert point.guidance in result.stderr, (
             f"the version failure does not name its remedy: {result.stderr!r}"
         )
 
