@@ -84,7 +84,21 @@ what it must never contain.
       cause-based classifier reports `invalid_nesting`. Mutating the collision
       mapping to `OpaqueKeyTransform` makes the probe fail, so it is the
       discriminating witness for the original defect.
-- [ ] (2026-12-01) Run the full gate set and the hosted review.
+- [x] (2026-12-01) Guarded both process probes behind an opt-in marker and
+      tested the unmarked path, so a direct run of an ignored test cannot read
+      ambient variables.
+- [x] (2026-12-01) Compared the complete counter set from the isolated recorder,
+      and asserted the collision message and structured path at the provider
+      boundary.
+- [x] (2026-12-01) Ran the full gate set: `make check-fmt`, `make markdownlint`,
+      `make lint`, the workspace test suite (non-bridge package, bridge package
+      serialized as CI's nextest group does, pytest), and the workspace
+      doctests. Hosted review follows publication.
+
+Milestones: EP-M1 is the `nest_entry` seam; EP-M2 is the telemetry contract
+documentation; EP-M3 is the regression coverage (lifecycle, ordering, privacy,
+metrics, error preservation, and the process-backed witness); EP-M4 is the gate
+set and hosted review above.
 
 ## Surprises & discoveries
 
@@ -113,6 +127,13 @@ what it must never contain.
   `tests/merge_telemetry/contract.rs`. Rationale: the parent suite is already
   near the line ceiling; the submodule keeps one test binary and avoids the
   per-target `dead_code` trap of a second test target. Date: 2026-11-30.
+- Decision: record an approved file-size exception for
+  `ortho_config/tests/merge_telemetry.rs` (449 lines) and
+  `ortho_config/tests/csv_env_parity.rs` (410 lines). Both already exceeded the
+  repository's 400-line limit at the comparison base; this change adds a
+  handful of lines to wire the new submodule and the whole-message assertion.
+  Splitting main's suites is separate work and would enlarge this review, so
+  the exception is recorded here and in the PR. Date: 2026-12-01.
 - Decision: record local `make test` as load-sensitive for the bridge targets,
   with hosted CI authoritative. Rationale: the failures observed were deadline
   expiries in nested builds, never assertion failures, and the same targets
@@ -148,7 +169,10 @@ two closed vocabularies.
 - Invariant EP-INV-3: no event field carries the returned error text. Verified
   by scanning every captured field for the exact returned message.
 - Lemma EP-LEM-1: the cause enum maps one-to-one onto the closed categories.
-  Verified by the mapping table on `main` and the complete-series metrics case.
+  Verified by the integration cases that exercise each category separately
+  (`value_parser`, `invalid_nesting` via the collision, and
+  `opaque_key_transform`) plus the complete-series metrics case. There is no
+  separate mapping-table unit test on `main`.
 - Invariant EP-INV-4 (the original defect): the category reflects the failure
   cause, not the provider state. Verified by the process-backed collision
   probe: the provider holds an opaque transform, so a state-based classifier

@@ -25,6 +25,13 @@ use test_helpers::process::run_with_deadline;
 /// Upper bound for one probe run, including descendant cleanup.
 const PROBE_DEADLINE: Duration = Duration::from_secs(300);
 
+/// Opt-in marker a parent sets before a probe may read the process environment.
+///
+/// Ignored tests can be started directly. Without this guard a direct run
+/// would inspect whatever ambient variables the invoking shell had, and a
+/// failure diagnostic could echo one.
+const PROBE_ALLOW_VARIABLE: &str = "ORTHO_TELEMETRY_PROCESS_PROBE";
+
 /// An injected source that records whether `scan()` was ever reached.
 #[derive(Debug, Default)]
 struct CountingScanSource {
@@ -45,6 +52,15 @@ impl ScanEnvSource for CountingScanSource {
 /// environment out of the probe, and the shared runner bounds the run and
 /// cleans up its descendants.
 fn run_probe(probe: &str, variables: &[(&str, &str)]) -> Result<Output> {
+    run_probe_with_opt_in(probe, variables, true)
+}
+
+/// Run one ignored probe, optionally withholding the opt-in marker.
+fn run_probe_with_opt_in(
+    probe: &str,
+    variables: &[(&str, &str)],
+    is_opted_in: bool,
+) -> Result<Output> {
     let executable = std::env::current_exe().context("locate the integration-test executable")?;
     let mut command = Command::new(executable);
     command
@@ -54,10 +70,18 @@ fn run_probe(probe: &str, variables: &[(&str, &str)]) -> Result<Output> {
     if let Some(system_root) = std::env::var_os("SystemRoot") {
         command.env("SystemRoot", system_root);
     }
+    if is_opted_in {
+        command.env(PROBE_ALLOW_VARIABLE, "1");
+    }
     for (name, value) in variables {
         command.env(name, value);
     }
     run_with_deadline(command, PROBE_DEADLINE, probe)
+}
+
+/// Report whether the parent opted this process into a probe run.
+fn is_probe_allowed() -> bool {
+    std::env::var_os(PROBE_ALLOW_VARIABLE).is_some()
 }
 
 /// An injected success emits exactly the attempt and success events.
@@ -147,6 +171,9 @@ fn returned_error_text_never_becomes_an_event_field() {
 #[test]
 #[ignore = "run by the process-backed telemetry contract"]
 fn process_csv_env_opaque_probe() {
+    if !is_probe_allowed() {
+        return;
+    }
     let events = capture(|| {
         let result = CsvEnv::raw().map(|key| key.into()).data();
         assert!(
@@ -170,12 +197,22 @@ fn process_csv_env_opaque_probe() {
 #[test]
 #[ignore = "run by the process-backed telemetry contract"]
 fn process_csv_env_collision_probe() {
+    if !is_probe_allowed() {
+        return;
+    }
     let events = capture(|| {
         let result = CsvEnv::raw().map(|key| key.into()).split("__").data();
         let error = result.expect_err("a scalar parent and an object child must collide");
-        assert!(
-            error.to_string().contains("conflicts"),
-            "the collision diagnostic must reach the caller: {error}"
+        let conflicting_key = COLLISION_PARENT_SENTINEL.to_ascii_lowercase();
+        assert_eq!(
+            error.to_string(),
+            format!("environment key `{conflicting_key}` conflicts: found object and string"),
+            "the complete collision diagnostic must reach the caller"
+        );
+        assert_eq!(
+            error.path,
+            vec![conflicting_key],
+            "the structured path must name the conflicting key"
         );
     });
     assert_csv_env_lifecycle(&events, "process", "failure", "invalid_nesting");
@@ -221,5 +258,23 @@ fn process_opaque_transform_reports_success_and_collision() {
     assert!(
         collision_stdout.contains(COLLISION_PROBE_MARKER),
         "process-backed collision probe did not execute: {collision_stdout}"
+    );
+
+    // A direct run of an ignored probe must not inspect the ambient
+    // environment, so it emits no marker when the opt-in is absent.
+    let unguarded = run_probe_with_opt_in(
+        "contract::process_csv_env_opaque_probe",
+        &[(NESTING_INPUT_KEY, NESTING_INPUT_VALUE)],
+        false,
+    )
+    .expect("run the unmarked probe");
+    let unguarded_stdout = String::from_utf8_lossy(&unguarded.stdout);
+    assert!(
+        unguarded.status.success(),
+        "the unmarked probe must exit successfully without reading the environment"
+    );
+    assert!(
+        !unguarded_stdout.contains(NESTING_PROBE_MARKER),
+        "the unmarked probe must not run: {unguarded_stdout}"
     );
 }

@@ -197,25 +197,21 @@ fn merge_operations_emit_bounded_counters() {
 /// One recorded counter reduced to its name, complete label set, and count.
 type RecordedSeries = (String, BTreeMap<String, String>, u64);
 
-/// Collect every recorded series belonging to one operation.
+/// Collect every recorded series in a stable order.
 ///
-/// Comparing the whole set catches a duplicate series or an extra label
-/// dimension that a single-series lookup would not notice. The result is
-/// sorted so an assertion can name the expected series in a stable order.
-fn series_for_operation(
-    entries: &[(metrics_util::CompositeKey, u64)],
-    operation: &str,
-) -> Vec<RecordedSeries> {
+/// The recorder is local to one call, so its whole contents are the contract.
+/// Comparing the complete set catches a duplicate series, an extra label
+/// dimension, and a wrong or missing `operation` label.
+fn all_series(entries: &[(metrics_util::CompositeKey, u64)]) -> Vec<RecordedSeries> {
     let mut series = entries
         .iter()
-        .filter_map(|(key, count)| {
+        .map(|(key, count)| {
             let labels = key
                 .key()
                 .labels()
                 .map(|label| (label.key().to_owned(), label.value().to_owned()))
                 .collect::<BTreeMap<_, _>>();
-            (labels.get("operation").map(String::as_str) == Some(operation))
-                .then(|| (key.key().name().to_owned(), labels, *count))
+            (key.key().name().to_owned(), labels, *count)
         })
         .collect::<Vec<_>>();
     series.sort();
@@ -252,7 +248,7 @@ fn csv_env_failure_counts_once_with_the_actual_cause() {
     };
 
     assert_eq!(
-        series_for_operation(&entries, "csv_env"),
+        all_series(&entries),
         vec![
             (
                 "ortho_config.merge.attempts".to_owned(),
