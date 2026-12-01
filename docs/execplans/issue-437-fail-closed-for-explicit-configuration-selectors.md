@@ -199,6 +199,10 @@ propagates to derived consumers without a macro change.
   `injected_env_source_properties`. The disabled-format regression passes under
   default features:
   `cargo test -p ortho_config --lib load_first_fails_when_selector_format_is_disabled`.
+- Round-12 repair gates, head `806bda47`: `make check-fmt`, `make lint` (cargo
+  doc 1m00s, Clippy 38s, Whitaker 14s, interrogate 100% of 1055 items),
+  `make markdownlint` (including spelling), and `make nixie` pass. The
+  telemetry suite passes and local `cs delta` reports no issues.
 - Round-11 repair gates, head `19bca07b`: `make check-fmt`, `make lint` (all
   four phases green), `make markdownlint` (including spelling), and
   `make nixie` pass; the telemetry suite passes and local `cs delta` reports
@@ -352,6 +356,11 @@ propagates to derived consumers without a macro change.
 - [x] Post-publication assessments, round 10: the scoped empty-path telemetry
   test asserts the `required_failure` outcome as well as the source and
   operation.
+- [x] Post-publication assessments, round 11: the flat/scoped empty-path and
+  selector telemetry cases became one table, clearing CodeScene duplication.
+- [x] Post-publication assessments, round 12: the unanchorable-selector
+  telemetry fixture pins `XDG_CONFIG_DIRS`, so host configuration cannot add a
+  second failure event.
 
 ## Surprises & discoveries
 
