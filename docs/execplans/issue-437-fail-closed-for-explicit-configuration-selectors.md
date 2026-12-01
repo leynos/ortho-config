@@ -141,15 +141,19 @@ propagates to derived consumers without a macro change.
   rejected before the source is queried and fails closed with a
   **drive-relative** diagnostic, even when the source could supply a directory.
   A rooted selector (`\chosen.toml`) is anchored through the source directory's
-  drive; when the source cannot report a working directory, or reports one
-  without a prefix, it fails with the **unavailable-directory** diagnostic. A
-  third reason is distinguished when the source reports a drive-less directory
-  such as `\workspace`: a rooted selector cannot take a prefix from it, and the
-  diagnostic says so rather than claiming no directory was reported. Verified by
+  drive. When the source cannot report a working directory it fails with the
+  **unavailable-directory** diagnostic; when it reports a drive-less directory
+  such as `\workspace`, the rooted value cannot take a prefix and fails with
+  the separate **missing-prefix** diagnostic. Verified by
   `tests/selector_anchoring_windows.rs` on the Windows CI leg. The
   selector-state telemetry case that combines a relative selector with a source
   lacking a directory is separate from the absolute case, whose path is chosen
   per platform because `/etc/x` is not absolute on Windows.
+- Windows `extends` values: a drive-relative parent
+  (`extends = "C:base.toml"`) is a required `File` error naming the extending
+  file on both `load_first` and composition, because `Path::join` would leave
+  it drive-relative for Windows to resolve against process state. Verified by
+  `tests/extends_windows_paths.rs` with a valid fallback on each route.
 - `extends` path resolution: a drive-relative parent
   (`extends = "C:base.toml"`) is rejected with a `File` error naming the child,
   because `Path::join` would leave it drive-relative and Windows would resolve
@@ -319,6 +323,11 @@ propagates to derived consumers without a macro change.
 - [x] Post-publication assessments, round 7: drive-relative `extends` values
   fail closed on both routes, and the selector distinguishes a drive-less
   source directory from a missing one.
+- [x] Post-publication assessments, round 8: users' and developers' guides
+  distinguish a selector's required error from optional path handling, the
+  inheritance design records the drive-relative `extends` exception with
+  migration guidance, and the Windows `extends` regressions keep a valid
+  fallback on each route.
 
 ## Surprises & discoveries
 

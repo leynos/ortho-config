@@ -966,10 +966,16 @@ Some projects require a base configuration that can be extended by other files.
 A configuration file may specify an `extends` key whose value is a relative or
 absolute path to another file. When present, the loader first loads the
 referenced file and then merges the current file over it. The path is resolved
-relative to the file containing the `extends` key. Missing files are reported
-with a not-found error that names both the resolved absolute path and the
-extending file. The loader detects cycles and reports a `CyclicExtends` error
-listing the chain of files.
+relative to the file containing the `extends` key. On Windows a drive-relative
+value such as `C:base.toml` is rejected with a `File` error naming the
+extending file: `Path::join` would return it unchanged, leaving Windows to
+resolve it against that drive's process working directory, so the parent could
+come from outside the selected file's tree. A configuration that relied on that
+form was already loading a process-relative file; write the parent as an
+absolute path, or relative to the extending file, to name the target
+explicitly. Missing files are reported with a not-found error that names both
+the resolved absolute path and the extending file. The loader detects cycles
+and reports a `CyclicExtends` error listing the chain of files.
 
 To avoid missing loops on case-insensitive filesystems, such as Windows and the
 default macOS configuration, the loader stores case-folded canonical paths

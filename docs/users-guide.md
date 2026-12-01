@@ -1752,11 +1752,12 @@ relative, and neither consults the process:
   so a drive-less rooted path is refused rather than left to the process's
   drive. (`C:workspace` has a prefix even though it is incomplete, so it does
   supply the drive.)
-- A drive-relative path such as `C:config.toml` is ignored, because Windows
-  would resolve it against that drive's current directory, which is process
-  state the injected directory cannot name. A config-path selector naming one
-  is reported as dropped, and the home directory is left unnamed rather than
-  falling back to `USERPROFILE`.
+- A drive-relative path such as `C:config.toml` cannot be anchored, because
+  Windows would resolve it against that drive's current directory, which is
+  process state the injected directory cannot name. A **configuration-path
+  selector** naming one is a required failure: discovery records a required
+  error, and only the selector-state telemetry calls it `dropped`. A `HOME`
+  naming one is left unnamed rather than falling back to `USERPROFILE`.
 
 Subcommand path discovery has no working directory to anchor against, so it
 treats both shapes as unusable and moves on to the next location in its home

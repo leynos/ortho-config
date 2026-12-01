@@ -2862,9 +2862,11 @@ injected source for its working directory (`EnvSource::current_dir`, pinned on a
 source behind both layers. An unpinned `MapEnv` still reports the process's
 directory, so a hermetic test pins one. A *relative* path the source names — a
 config-path selector, `XDG_CONFIG_HOME`, or `HOME` in derived discovery —
-resolves against that same directory rather than the process's, and is dropped
-when the source cannot report one. In subcommand path discovery a relative
-`HOME` counts as unset, as the XDG variables there already do.
+resolves against that same directory rather than the process's. When it cannot
+be anchored, a **configuration-path selector** produces a required error (its
+selector-state telemetry says `dropped`, but the load still fails), while the
+other named paths contribute no candidate. In subcommand path discovery a
+relative `HOME` counts as unset, as the XDG variables there already do.
 
 ### Windows path shapes in an injected working directory
 
