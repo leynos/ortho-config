@@ -41,11 +41,17 @@ fn child_discovery(child: &Path, fallback: &Path) -> ConfigDiscovery {
 }
 
 /// Assert the error names the child file and the drive-relative reason.
+///
+/// The loader canonicalises before resolving the parent, so on Windows a
+/// temporary directory carrying an 8.3 short name (`RUNNER~1`) is reported in
+/// its long form. Compare canonical forms for the same reason.
 fn assert_drive_relative_extends(error: &ortho_config::OrthoError, child: &Path) -> Result<()> {
+    let expected = ortho_config::file::canonicalise(child)
+        .map_err(|err| anyhow!("canonicalise {}: {err}", child.display()))?;
     ensure!(
-        matches!(error, ortho_config::OrthoError::File { path, .. } if path == child),
+        matches!(error, ortho_config::OrthoError::File { path, .. } if path == &expected),
         "expected a file error naming {}, got {error:?}",
-        child.display()
+        expected.display()
     );
     ensure!(
         format!("{error:?}").contains("drive-relative"),
