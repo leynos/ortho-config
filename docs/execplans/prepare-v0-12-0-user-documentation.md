@@ -42,14 +42,15 @@ The v0.9.0 documentation plan budgeted a broad rewrite and a new harness. This
 work reuses the current harness and the existing three documents. The lading
 dry run accounts for 12 manifests, three documentation files and one lockfile
 before the audit edits. The initial cap was 23 changed files excluding
-ExecPlans. Decision D3 accepts this 27-file candidate, with the original
-separate net addition ceilings of 220 lines of Rust tests and support, 100
-lines of configuration, and 350 lines of documentation. Measure against
-`0fa57cc2` using `git diff --numstat 0fa57cc2` after staging new files. Count
-Rust and executable test tooling as code, TOML and lockfiles as configuration,
-and Markdown as documentation. Exclude `docs/execplans/` from all counts.
-Revisit scope if those bounds, the 400-line per-code-file limit, or the
-production interface boundary would be crossed.
+ExecPlans. Decision D3 accepts a 27-file candidate with separate net addition
+ceilings of 220 lines of Rust tests and support, 100 lines of configuration,
+and 350 lines of documentation. The original estimate used `0fa57cc2`. At the
+current PR base, measure with `git diff --numstat 32c95519 HEAD` after
+committing all intended changes. If the PR is rebased again, use the new
+published base. Count Rust and executable test tooling as code, TOML and
+lockfiles as configuration, and Markdown as documentation. Exclude
+`docs/execplans/` from all counts. Revisit scope if those bounds, the 400-line
+per-code-file limit, or the production interface boundary would be crossed.
 
 ## Risks
 
@@ -252,3 +253,7 @@ review dispositions against this base and the published head.
 Revision note (2026-12-01). Rebased onto `32c95519` and documented how an
 explicit CLI value equal to the default and a higher layer's alternate Serde
 spelling now take precedence.
+
+Revision note (2026-12-01). Formal review prompted restoration of the README
+Cargo derive tutorial and both executable example contracts. The PR scope
+returns to 27 files excluding this plan.
