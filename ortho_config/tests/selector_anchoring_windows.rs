@@ -130,3 +130,22 @@ fn a_rooted_selector_fails_without_a_source_directory() -> Result<()> {
         "cannot report a working directory",
     )
 }
+
+/// A rooted selector fails when the source directory has no prefix.
+///
+/// The source did report a directory, but a drive-less one. Joining a rooted
+/// value to it would leave the value drive-less and therefore dependent on the
+/// process's current drive, so the selector is refused — and the diagnostic
+/// must name the real reason, not claim the source had no directory.
+#[test]
+fn a_rooted_selector_without_a_directory_prefix_reports_that_reason() -> Result<()> {
+    let source = MapEnv::new()
+        .with_current_dir(r"\workspace")
+        .with_var("DEMO_CONFIG", r"\chosen.toml");
+    let discovery = selector_discovery(source);
+    expect_required_error(
+        &discovery,
+        Path::new(r"\chosen.toml"),
+        "no drive or share prefix",
+    )
+}

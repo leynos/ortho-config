@@ -13,7 +13,7 @@ use crate::OrthoError;
 use super::super::ConfigDiscovery;
 use super::super::candidate_set::{AssemblyFailure, CandidateAccumulator, CandidatePolicy};
 use super::super::telemetry;
-use super::anchor::is_drive_relative;
+use super::anchor::AnchorFailure;
 
 /// A configured selector's value, classified.
 enum SelectorValue {
@@ -53,14 +53,17 @@ impl ConfigDiscovery {
             SelectorValue::Empty => (telemetry::SELECTOR_EMPTY, None),
             SelectorValue::Accepted(value) => {
                 let raw = PathBuf::from(value);
-                let Some(path) = self.anchored(raw.clone()) else {
-                    return (
-                        telemetry::SELECTOR_DROPPED,
-                        Some(AssemblyFailure {
-                            source: telemetry::CANDIDATE_SELECTOR,
-                            error: selector_anchor_error(raw),
-                        }),
-                    );
+                let path = match self.anchor(raw.clone()) {
+                    Ok(path) => path,
+                    Err(failure) => {
+                        return (
+                            telemetry::SELECTOR_DROPPED,
+                            Some(AssemblyFailure {
+                                source: telemetry::CANDIDATE_SELECTOR,
+                                error: selector_anchor_error(raw, failure),
+                            }),
+                        );
+                    }
                 };
                 // A non-empty selector is explicit, so its path is required even
                 // though unset and empty values reach no arm here. An accepted
@@ -97,14 +100,15 @@ impl ConfigDiscovery {
 
 /// Builds the required error for a selector the source could not anchor.
 ///
-/// Two different reasons reach this call, and the caller needs to know which:
-/// a source with no working directory, or a Windows drive-relative value that
-/// no single source directory could anchor.
-fn selector_anchor_error(raw: PathBuf) -> Arc<OrthoError> {
-    if is_drive_relative(&raw) {
-        drive_relative_selector_error(raw)
-    } else {
-        unanchored_selector_error(raw)
+/// Three different reasons reach this call, and the caller needs to know
+/// which: a source with no working directory, a Windows drive-relative value
+/// that no single source directory could anchor, or a drive-less directory
+/// that cannot give a rooted value a prefix.
+fn selector_anchor_error(raw: PathBuf, failure: AnchorFailure) -> Arc<OrthoError> {
+    match failure {
+        AnchorFailure::DriveRelative => drive_relative_selector_error(raw),
+        AnchorFailure::NoDirectory => unanchored_selector_error(raw),
+        AnchorFailure::DirectoryWithoutPrefix => prefixless_selector_error(raw),
     }
 }
 
@@ -125,6 +129,26 @@ fn drive_relative_selector_error(path: PathBuf) -> Arc<OrthoError> {
                 "configuration path selector is drive-relative; Windows resolves ",
                 "it against that drive's process working directory, which an ",
                 "injected environment source cannot supply"
+            ),
+        )),
+    })
+}
+
+/// Builds the required error for a rooted selector whose source has no prefix.
+///
+/// The source reported a directory, but a drive-less one such as `\workspace`.
+/// Joining `\chosen.toml` to it keeps the value drive-less, so Windows would
+/// still resolve it on the process's current drive. Saying the source "cannot
+/// report a working directory" would be false; the directory is the problem.
+fn prefixless_selector_error(path: PathBuf) -> Arc<OrthoError> {
+    Arc::new(OrthoError::File {
+        path,
+        source: Box::new(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            concat!(
+                "configuration path selector is rooted but the environment ",
+                "source's working directory has no drive or share prefix, so ",
+                "the path cannot be anchored deterministically"
             ),
         )),
     })

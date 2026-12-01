@@ -142,11 +142,19 @@ propagates to derived consumers without a macro change.
   **drive-relative** diagnostic, even when the source could supply a directory.
   A rooted selector (`\chosen.toml`) is anchored through the source directory's
   drive; when the source cannot report a working directory, or reports one
-  without a prefix, it fails with the **unavailable-directory** diagnostic.
-  Verified by `tests/selector_anchoring_windows.rs` on the Windows CI leg. The
+  without a prefix, it fails with the **unavailable-directory** diagnostic. A
+  third reason is distinguished when the source reports a drive-less directory
+  such as `\workspace`: a rooted selector cannot take a prefix from it, and the
+  diagnostic says so rather than claiming no directory was reported. Verified by
+  `tests/selector_anchoring_windows.rs` on the Windows CI leg. The
   selector-state telemetry case that combines a relative selector with a source
   lacking a directory is separate from the absolute case, whose path is chosen
   per platform because `/etc/x` is not absolute on Windows.
+- `extends` path resolution: a drive-relative parent
+  (`extends = "C:base.toml"`) is rejected with a `File` error naming the child,
+  because `Path::join` would leave it drive-relative and Windows would resolve
+  it against process state. Verified on both loading routes by
+  `tests/extends_windows_paths.rs`.
 - Scoped layer identity: two files whose names differ only in bytes that a
   lossy UTF-8 conversion maps to U+FFFD are distinct files, so both contribute
   a layer and project precedence is preserved. Verified by
@@ -301,6 +309,9 @@ propagates to derived consumers without a macro change.
 - [x] Post-publication assessments, round 6: merged `main`'s #777 bounded
   `extends` walk and re-applied the native-path and deferred-format loader
   guarantees on its new structure.
+- [x] Post-publication assessments, round 7: drive-relative `extends` values
+  fail closed on both routes, and the selector distinguishes a drive-less
+  source directory from a missing one.
 
 ## Surprises & discoveries
 
