@@ -169,9 +169,11 @@ changes.
 
 ### What is not changed
 
-- `ConfigPathSelector` values keep their meaning: the selector is resolved by
-  the caller's chosen policy, and a path it supplies is anchored like any other
-  named path.
+- `ConfigPathSelector` values keep their meaning, including their spelling: the
+  selector is resolved by the caller's chosen policy, which loads the path it
+  supplies as written. Unlike the environment rungs, a policy selector does not
+  pass through the anchoring step, so give it a fully qualified path if it must
+  name a location on a particular Windows drive.
 - Explicit and required explicit paths keep their spelling. They are supplied
   by the caller, who decides what they mean.
 - Project roots are not reinterpreted.

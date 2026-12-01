@@ -28,10 +28,11 @@ relative, and the two resolvers did not agree on either:
 CodeRabbit raised both while reviewing the injected-working-directory change
 (PR #694, review of head `fd22d7f`). Before this decision, derived discovery
 kept drive-less rooted paths as written (it accepted `has_root`) and left
-drive-relative ones to `Path::join`, while subcommand path discovery accepted
-both shapes with the same `has_root` test. A first attempt to anchor *every*
-non-absolute path rewrote the `USERPROFILE` fixture `/users/injected` into
-`D:/users/injected` and failed the Windows CI leg, so the shapes needed a
+drive-relative ones to `Path::join`. Subcommand path discovery applied the same
+`has_root` test, so it already refused a drive-relative value — that shape has
+no root — but it accepted the drive-less rooted one. A first attempt to anchor
+*every* non-absolute path rewrote the `USERPROFILE` fixture `/users/injected`
+into `D:/users/injected` and failed the Windows CI leg, so the shapes needed a
 decision rather than a patch.
 
 ## Decision drivers

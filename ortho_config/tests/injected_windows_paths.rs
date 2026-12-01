@@ -290,17 +290,24 @@ fn a_drive_less_rooted_selector_loads_the_fixture() -> Result<()> {
 /// list makes `build()` resolve the implicit project root from the source's
 /// working directory, which would add `<dir>/.demo.toml`. The assertions below
 /// would then be satisfied by that candidate rather than by the selector, so
-/// the builder names an explicit root and no process directory is consulted.
+/// the builder names one explicit root instead.
+///
+/// The root sits beneath the fixture directory and holds no file. A shared
+/// root such as `/workspace` is drive-less rooted on Windows, so its candidate
+/// would be resolved against whichever drive the runner has current; a real
+/// `.demo.toml` there would load and fail the `is_none` assertion for a reason
+/// that has nothing to do with the selector.
 #[test]
 fn a_drive_relative_selector_falls_back_to_the_defaults() -> Result<()> {
     let dir = tempfile::tempdir().context("create the temporary directory")?;
     let path = write_fixture(dir.path(), "selected.toml")?;
     let drive_relative = drive_relative_to(&path)?;
+    let project_root = dir.path().join("project-root");
 
     let discovery = ConfigDiscovery::builder(APP)
         .env_var(SELECTOR)
         .clear_project_roots()
-        .add_project_root(std::path::Path::new(PROJECT_ROOT))
+        .add_project_root(&project_root)
         .env_source(Arc::new(
             MapEnv::new()
                 .with_var(SELECTOR, &drive_relative)
@@ -312,7 +319,7 @@ fn a_drive_relative_selector_falls_back_to_the_defaults() -> Result<()> {
     // root's dotfile, and that path holds no file, so nothing loads.
     let candidates = discovery.candidates();
     ensure!(
-        candidates == vec![PathBuf::from(PROJECT_ROOT).join(DOTFILE)],
+        candidates == vec![project_root.join(DOTFILE)],
         "a drive-relative selector leaves only the project candidate, got {candidates:?}",
     );
     ensure!(
@@ -370,6 +377,16 @@ fn drive_relative_to(path: &Path) -> Result<PathBuf> {
             path.display()
         ));
     };
+    // Only a disk prefix (`C:`) can be drive-relative. A UNC or verbatim
+    // prefix keeps a root of its own, so dropping `RootDir` would leave a
+    // fully qualified path and the test would assert the wrong shape. A
+    // runner whose `%TEMP%` is a UNC share would otherwise fail here for a
+    // reason unrelated to the rule under test.
+    ensure!(
+        matches!(prefix.kind(), std::path::Prefix::Disk(_)),
+        "the temporary directory must be on a drive, got {}",
+        path.display()
+    );
     ensure!(
         matches!(components.next(), Some(Component::RootDir)),
         "the path must continue with a root: {}",
