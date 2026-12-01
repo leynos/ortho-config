@@ -103,12 +103,35 @@ pub(crate) fn lit_bool(meta: &syn::meta::ParseNestedMeta, key: &str) -> Result<b
     })
 }
 
+/// The literal type a spelling override expects.
+///
+/// Carries the wording for diagnostics, so the shared parser below takes one
+/// string argument (the key) rather than two and both spellings read the same
+/// error text.
+#[derive(Clone, Copy)]
+enum SpellingLiteral {
+    /// A string literal, as used by `cli_long`.
+    Str,
+    /// A character literal, as used by `cli_short`.
+    Char,
+}
+
+impl SpellingLiteral {
+    /// The noun phrase this literal type is called in diagnostics.
+    const fn describe(self) -> &'static str {
+        match self {
+            Self::Str => "a string literal",
+            Self::Char => "a character literal",
+        }
+    }
+}
+
 /// Parses a string literal, or the literal `false` meaning "derive nothing".
 ///
-/// The two accepted values are `Some(Some(name))` for a string literal and
-/// `Some(None)` for `false`. `true` is rejected because it names no spelling:
-/// the way to derive the flag is to omit the key, and saying so explicitly
-/// keeps a guess such as `cli_long = true` from reading as an accepted opt-in.
+/// `Some(value)` is the declared spelling and `None` is the opt-out. `true` is
+/// rejected because it names no spelling: the way to derive the flag is to
+/// omit the key, and saying so explicitly keeps a guess such as
+/// `cli_long = true` from reading as an accepted opt-in.
 ///
 /// # Examples
 ///
@@ -124,20 +147,10 @@ pub(crate) fn lit_str_or_false(
     meta: &syn::meta::ParseNestedMeta,
     key: &str,
 ) -> Result<Option<String>, syn::Error> {
-    let literal = meta.value()?.parse::<Lit>()?;
-    let span = literal.span();
-    match literal {
-        Lit::Str(value) => Ok(Some(value.value())),
-        Lit::Bool(value) if !value.value => Ok(None),
-        Lit::Bool(_) => Err(reject_true(span, key, "a string literal")),
-        _ => Err(syn::Error::new(
-            span,
-            format!(
-                "{key} must be a string literal or `false`; `false` disables the spelling and \
-omitting the key derives it"
-            ),
-        )),
-    }
+    lit_or_false(meta, key, SpellingLiteral::Str, |literal| match literal {
+        Lit::Str(value) => Some(value.value()),
+        _ => None,
+    })
 }
 
 /// Parses a character literal, or the literal `false` meaning "derive nothing".
@@ -158,31 +171,45 @@ pub(crate) fn lit_char_or_false(
     meta: &syn::meta::ParseNestedMeta,
     key: &str,
 ) -> Result<Option<char>, syn::Error> {
+    lit_or_false(meta, key, SpellingLiteral::Char, |literal| match literal {
+        Lit::Char(value) => Some(value.value()),
+        _ => None,
+    })
+}
+
+/// Parses one literal of `kind`, treating `false` as the opt-out.
+///
+/// The two spellings share this body so their diagnostics cannot drift: a
+/// wrong literal type and `true` are both reported at the offending token with
+/// the same wording, differing only in the literal noun.
+fn lit_or_false<T>(
+    meta: &syn::meta::ParseNestedMeta,
+    key: &str,
+    kind: SpellingLiteral,
+    extract: impl FnOnce(Lit) -> Option<T>,
+) -> Result<Option<T>, syn::Error> {
     let literal = meta.value()?.parse::<Lit>()?;
     let span = literal.span();
     match literal {
-        Lit::Char(value) => Ok(Some(value.value())),
         Lit::Bool(value) if !value.value => Ok(None),
-        Lit::Bool(_) => Err(reject_true(span, key, "a character literal")),
-        _ => Err(syn::Error::new(
-            span,
+        Lit::Bool(value) => Err(syn::Error::new(
+            value.span,
             format!(
-                "{key} must be a character literal or `false`; `false` disables the spelling and \
-omitting the key derives it"
+                "{key} must be {} or `false`; omit the key to derive the spelling",
+                kind.describe()
             ),
         )),
+        other => extract(other).map(Some).ok_or_else(|| {
+            syn::Error::new(
+                span,
+                format!(
+                    "{key} must be {} or `false`; `false` disables the spelling and omitting the \
+key derives it",
+                    kind.describe()
+                ),
+            )
+        }),
     }
-}
-
-/// The diagnostic for `true`, which names no spelling.
-///
-/// The message names the expected literal so a wrong type still reads as a
-/// spelling problem rather than a bare "unsupported literal".
-fn reject_true(span: proc_macro2::Span, key: &str, expected: &str) -> syn::Error {
-    syn::Error::new(
-        span,
-        format!("{key} must be {expected} or `false`; omit the key to derive the spelling"),
-    )
 }
 
 /// Parses a `crate = "..."` attribute into a [`syn::Path`].

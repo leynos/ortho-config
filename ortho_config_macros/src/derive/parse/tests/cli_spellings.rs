@@ -34,65 +34,65 @@ fn parse_error(input: &DeriveInput) -> Result<String> {
 }
 
 #[rstest]
-#[case::flat_long(parse_quote! {
-    struct Demo {
-        #[ortho_config(cli_long = false)]
-        field: String,
-    }
-})]
-#[case::nested_long(parse_quote! {
-    struct Demo {
-        #[ortho_config(cli(long = false))]
-        field: String,
-    }
-})]
-fn disables_the_long_spelling(#[case] input: DeriveInput) -> Result<()> {
+#[case::flat_long(
+    parse_quote! {
+        struct Demo {
+            #[ortho_config(cli_long = false)]
+            field: String,
+        }
+    },
+    Spelling::Disabled,
+    Spelling::Derive
+)]
+#[case::nested_long(
+    parse_quote! {
+        struct Demo {
+            #[ortho_config(cli(long = false))]
+            field: String,
+        }
+    },
+    Spelling::Disabled,
+    Spelling::Derive
+)]
+#[case::flat_short(
+    parse_quote! {
+        struct Demo {
+            #[ortho_config(cli_short = false)]
+            field: String,
+        }
+    },
+    Spelling::Derive,
+    Spelling::Disabled
+)]
+#[case::nested_short(
+    parse_quote! {
+        struct Demo {
+            #[ortho_config(cli(short = false))]
+            field: String,
+        }
+    },
+    Spelling::Derive,
+    Spelling::Disabled
+)]
+fn disables_one_spelling(
+    #[case] input: DeriveInput,
+    #[case] expected_long: Spelling<String>,
+    #[case] expected_short: Spelling<char>,
+) -> Result<()> {
     let attrs = parse_one(&input)?;
     ensure!(
-        attrs.cli_long == Spelling::Disabled,
-        "`false` must record the disabled long spelling, got {:?}",
+        attrs.cli_long == expected_long,
+        "long mismatch: expected {expected_long:?}, got {:?}",
         attrs.cli_long
     );
     ensure!(
-        attrs.cli_short == Spelling::Derive,
-        "an untouched short must still derive, got {:?}",
+        attrs.cli_short == expected_short,
+        "short mismatch: expected {expected_short:?}, got {:?}",
         attrs.cli_short
     );
     ensure!(
         attrs.cli == CliFieldMode::Option,
-        "a long-only field still carries a CLI option"
-    );
-    Ok(())
-}
-
-#[rstest]
-#[case::flat_short(parse_quote! {
-    struct Demo {
-        #[ortho_config(cli_short = false)]
-        field: String,
-    }
-})]
-#[case::nested_short(parse_quote! {
-    struct Demo {
-        #[ortho_config(cli(short = false))]
-        field: String,
-    }
-})]
-fn disables_the_short_spelling(#[case] input: DeriveInput) -> Result<()> {
-    let attrs = parse_one(&input)?;
-    ensure!(
-        attrs.cli_short == Spelling::Disabled,
-        "`false` must record the disabled short spelling, got {:?}",
-        attrs.cli_short
-    );
-    ensure!(
-        attrs.cli_long == Spelling::Derive,
-        "an untouched long must still derive, got {:?}",
-        attrs.cli_long
-    );
-    ensure!(
-        attrs.cli == CliFieldMode::Option,
-        "a short-only field still carries a CLI option"
+        "a field with one spelling left still carries a CLI option"
     );
     Ok(())
 }

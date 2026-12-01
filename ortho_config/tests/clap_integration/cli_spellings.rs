@@ -45,155 +45,164 @@ struct NoSpellingConfig {
     value: u32,
 }
 
+/// What one long-only case expects from the parser.
+enum LongOnlyOutcome {
+    /// The long flag parsed and produced this endpoint.
+    Endpoint(Option<&'static str>),
+    /// The parser rejected the invocation.
+    Rejected,
+}
+
+/// The long flag is the only spelling the parser carries.
 #[rstest]
-#[case::long_accepted(&["prog", "--endpoint", "db.example"], Some("db.example"))]
-#[case::absent(&["prog"], None)]
-fn a_long_only_field_accepts_its_long_flag(
+#[case::long_accepted(
+    &["prog", "--endpoint", "db.example"],
+    LongOnlyOutcome::Endpoint(Some("db.example"))
+)]
+#[case::absent(&["prog"], LongOnlyOutcome::Endpoint(None))]
+#[case::withheld_short(
+    &["prog", "-e", "db.example"],
+    LongOnlyOutcome::Rejected
+)]
+fn a_long_only_field_exposes_only_its_long_flag(
     #[case] args: &[&str],
-    #[case] expected: Option<&str>,
+    #[case] outcome: LongOnlyOutcome,
 ) -> Result<()> {
-    run_config_case(&[], &[], args, |config: &LongOnlyConfig| {
-        ensure!(
-            config.endpoint.as_deref() == expected,
-            "expected endpoint {expected:?}, got {:?}",
-            config.endpoint
-        );
-        Ok(())
-    })
-    .map(|_| ())
+    match outcome {
+        LongOnlyOutcome::Endpoint(expected) => {
+            run_config_case(&[], &[], args, |config: &LongOnlyConfig| {
+                ensure!(
+                    config.endpoint.as_deref() == expected,
+                    "expected endpoint {expected:?}, got {:?}",
+                    config.endpoint
+                );
+                Ok(())
+            })
+            .map(|_| ())
+        }
+        LongOnlyOutcome::Rejected => reject::<LongOnlyConfig>(args, "the derived short flag"),
+    }
 }
 
-#[test]
-fn a_long_only_field_rejects_its_withheld_short_flag() -> Result<()> {
-    let result = LongOnlyConfig::load_from_iter(["prog", "-e", "db.example"])
-        .to_anyhow()
-        .map(|config| config.endpoint);
-    ensure!(
-        result.is_err(),
-        "the derived short flag must be rejected once it is disabled, got {result:?}"
-    );
-    Ok(())
+/// What one short-only case expects from the parser.
+enum QuietOutcome {
+    /// The short flag parsed and produced this value.
+    Quiet(Option<bool>),
+    /// The parser rejected the invocation.
+    Rejected,
 }
 
+/// The short flag is the only spelling the parser carries, including when it
+/// clears a lower layer.
 #[rstest]
-#[case::short_accepted(&["prog", "-q"], Some(true))]
-#[case::explicit_false(&["prog", "-q=false"], Some(false))]
-#[case::absent(&["prog"], None)]
-fn a_short_only_boolean_field_accepts_its_short_flag(
+#[case::short_accepted(&[], &[], &["prog", "-q"], QuietOutcome::Quiet(Some(true)))]
+#[case::explicit_false(&[], &[], &["prog", "-q=false"], QuietOutcome::Quiet(Some(false)))]
+#[case::absent(&[], &[], &["prog"], QuietOutcome::Quiet(None))]
+#[case::withheld_long(&[], &[], &["prog", "--quiet=false"], QuietOutcome::Rejected)]
+#[case::clears_lower_layer_true(
+    &[(".short_only.toml", "quiet = true\n")],
+    &[("SHORTONLY_CONFIG_PATH", ".short_only.toml"), ("SHORTONLY_QUIET", "true")],
+    &["prog", "-q=false"],
+    QuietOutcome::Quiet(Some(false))
+)]
+#[case::omission_preserves_lower_layers(
+    &[(".short_only.toml", "quiet = true\n")],
+    &[("SHORTONLY_CONFIG_PATH", ".short_only.toml"), ("SHORTONLY_QUIET", "true")],
+    &["prog"],
+    QuietOutcome::Quiet(Some(true))
+)]
+fn a_short_only_boolean_field_exposes_only_its_short_flag(
+    #[case] files: &[(&str, &str)],
+    #[case] env: &[(&str, &str)],
     #[case] args: &[&str],
-    #[case] expected: Option<bool>,
+    #[case] outcome: QuietOutcome,
 ) -> Result<()> {
-    run_config_case(&[], &[], args, |config: &ShortOnlyConfig| {
-        ensure!(
-            config.quiet == expected,
-            "expected quiet {expected:?}, got {:?}",
-            config.quiet
-        );
-        Ok(())
-    })
-    .map(|_| ())
+    match outcome {
+        QuietOutcome::Quiet(expected) => {
+            run_config_case(files, env, args, |config: &ShortOnlyConfig| {
+                ensure!(
+                    config.quiet == expected,
+                    "expected quiet {expected:?}, got {:?}",
+                    config.quiet
+                );
+                Ok(())
+            })
+            .map(|_| ())
+        }
+        QuietOutcome::Rejected => reject::<ShortOnlyConfig>(args, "the derived long flag"),
+    }
 }
 
-#[test]
-fn a_short_only_field_rejects_its_withheld_long_flag() -> Result<()> {
-    let result = ShortOnlyConfig::load_from_iter(["prog", "--quiet=false"])
-        .to_anyhow()
-        .map(|config| config.quiet);
-    ensure!(
-        result.is_err(),
-        "the derived long flag must be rejected once it is disabled, got {result:?}"
-    );
-    Ok(())
+/// What one configuration-only case expects from the parser.
+enum ConfigOnlyOutcome {
+    /// The field loaded from a file or the environment.
+    Workers(&'static [&'static str]),
+    /// The parser rejected the invocation.
+    Rejected,
 }
 
-#[test]
-fn a_short_only_boolean_clears_a_lower_layer_true() -> Result<()> {
-    run_config_case(
-        &[(".longonly_short.toml", "quiet = true\n")],
-        &[
-            ("SHORTONLY_CONFIG_PATH", ".longonly_short.toml"),
-            ("SHORTONLY_QUIET", "true"),
-        ],
-        &["prog", "-q=false"],
-        |config: &ShortOnlyConfig| {
-            ensure!(
-                config.quiet == Some(false),
-                "an explicit short false must clear a file and environment true, got {:?}",
-                config.quiet
-            );
-            Ok(())
-        },
-    )
-    .map(|_| ())
-}
-
-#[test]
-fn a_short_only_boolean_omission_preserves_lower_layers() -> Result<()> {
-    run_config_case(
-        &[(".longonly_short.toml", "quiet = true\n")],
-        &[
-            ("SHORTONLY_CONFIG_PATH", ".longonly_short.toml"),
-            ("SHORTONLY_QUIET", "true"),
-        ],
-        &["prog"],
-        |config: &ShortOnlyConfig| {
-            ensure!(
-                config.quiet == Some(true),
-                "omitting the flag must preserve the lower-layer true, got {:?}",
-                config.quiet
-            );
-            Ok(())
-        },
-    )
-    .map(|_| ())
-}
-
-#[test]
-fn a_both_disabled_field_loads_from_a_file() -> Result<()> {
-    run_config_case(
-        &[(".nospelling_both.toml", "workers = [\"queue-a\"]\n")],
-        &[("NOSPELLING_CONFIG_PATH", ".nospelling_both.toml")],
-        &["prog"],
-        |config: &NoSpellingConfig| {
-            ensure!(
-                config.workers == vec![String::from("queue-a")],
-                "a configuration-only field must still load from a file, got {:?}",
-                config.workers
-            );
-            Ok(())
-        },
-    )
-    .map(|_| ())
-}
-
-#[test]
-fn a_both_disabled_field_loads_from_the_environment() -> Result<()> {
-    run_config_case(
-        &[],
-        &[("NOSPELLING_WORKERS", "queue-b")],
-        &["prog"],
-        |config: &NoSpellingConfig| {
-            ensure!(
-                config.workers == vec![String::from("queue-b")],
-                "a configuration-only field must still load from the environment, got {:?}",
-                config.workers
-            );
-            Ok(())
-        },
-    )
-    .map(|_| ())
-}
-
+/// A both-disabled field keeps its other sources and gains no flag.
 #[rstest]
-#[case::withheld_long(&["prog", "--workers", "queue-a"])]
-#[case::withheld_short(&["prog", "-w", "queue-a"])]
-fn a_both_disabled_field_accepts_no_flag(#[case] args: &[&str]) -> Result<()> {
-    let result = NoSpellingConfig::load_from_iter(args.iter().copied())
-        .to_anyhow()
-        .map(|config| config.workers);
+#[case::from_file(
+    &[(".nospelling.toml", "workers = [\"queue-a\"]\n")],
+    &[("NOSPELLING_CONFIG_PATH", ".nospelling.toml")],
+    &["prog"],
+    ConfigOnlyOutcome::Workers(&["queue-a"])
+)]
+#[case::from_environment(
+    &[],
+    &[("NOSPELLING_WORKERS", "queue-b")],
+    &["prog"],
+    ConfigOnlyOutcome::Workers(&["queue-b"])
+)]
+#[case::withheld_long(
+    &[],
+    &[],
+    &["prog", "--workers", "queue-a"],
+    ConfigOnlyOutcome::Rejected
+)]
+#[case::withheld_short(
+    &[],
+    &[],
+    &["prog", "-w", "queue-a"],
+    ConfigOnlyOutcome::Rejected
+)]
+fn a_both_disabled_field_loads_only_from_other_sources(
+    #[case] files: &[(&str, &str)],
+    #[case] env: &[(&str, &str)],
+    #[case] args: &[&str],
+    #[case] outcome: ConfigOnlyOutcome,
+) -> Result<()> {
+    match outcome {
+        ConfigOnlyOutcome::Workers(expected) => {
+            run_config_case(files, env, args, |config: &NoSpellingConfig| {
+                let wanted: Vec<String> = expected.iter().map(|item| String::from(*item)).collect();
+                ensure!(
+                    config.workers == wanted,
+                    "a configuration-only field must load from the other sources, got {:?}",
+                    config.workers
+                );
+                Ok(())
+            })
+            .map(|_| ())
+        }
+        ConfigOnlyOutcome::Rejected => reject::<NoSpellingConfig>(args, "a disabled spelling"),
+    }
+}
+
+/// Asserts the parser rejects `args`, naming the spelling under test.
+///
+/// The parse is driven without fixtures: a rejection must happen before any
+/// source is consulted, so an accepted flag would parse successfully and fail
+/// this assertion.
+fn reject<T>(args: &[&str], spelling: &str) -> Result<()>
+where
+    T: OrthoConfig,
+{
+    let result = T::load_from_iter(args.iter().copied()).to_anyhow();
     ensure!(
         result.is_err(),
-        "a field with both spellings disabled must not be reachable from the CLI, got {result:?}"
+        "{spelling} must be rejected, but the parser accepted it"
     );
     Ok(())
 }
