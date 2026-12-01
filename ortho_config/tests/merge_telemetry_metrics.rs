@@ -13,7 +13,6 @@ use ortho_config::{
     CsvEnv, MapEnv, OrthoConfig, SharedEnvSource, SharedScanEnvSource,
     load_and_merge_subcommand_with_sources, subcommand::Prefix,
 };
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 #[path = "support/merge_telemetry_fixtures.rs"]
@@ -194,23 +193,27 @@ fn merge_operations_emit_bounded_counters() {
     assert_opaque_transform_failure(&entries);
 }
 
-/// One recorded counter reduced to its name, complete label set, and count.
-type RecordedSeries = (String, BTreeMap<String, String>, u64);
+/// One recorded counter reduced to its name, complete label list, and count.
+///
+/// The labels are a sorted list rather than a map so a repeated label name is
+/// preserved; collecting into a map would silently drop it.
+type RecordedSeries = (String, Vec<(String, String)>, u64);
 
 /// Collect every recorded series in a stable order.
 ///
 /// The recorder is local to one call, so its whole contents are the contract.
 /// Comparing the complete set catches a duplicate series, an extra label
-/// dimension, and a wrong or missing `operation` label.
+/// dimension, a repeated label name, and a wrong or missing `operation` label.
 fn all_series(entries: &[(metrics_util::CompositeKey, u64)]) -> Vec<RecordedSeries> {
     let mut series = entries
         .iter()
         .map(|(key, count)| {
-            let labels = key
+            let mut labels = key
                 .key()
                 .labels()
                 .map(|label| (label.key().to_owned(), label.value().to_owned()))
-                .collect::<BTreeMap<_, _>>();
+                .collect::<Vec<_>>();
+            labels.sort();
             (key.key().name().to_owned(), labels, *count)
         })
         .collect::<Vec<_>>();
@@ -241,10 +244,12 @@ fn csv_env_failure_counts_once_with_the_actual_cause() {
 
     let entries = counters(snapshotter.snapshot());
     let labels = |pairs: &[(&str, &str)]| {
-        pairs
+        let mut labels = pairs
             .iter()
             .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
-            .collect::<BTreeMap<_, _>>()
+            .collect::<Vec<_>>();
+        labels.sort();
+        labels
     };
 
     assert_eq!(

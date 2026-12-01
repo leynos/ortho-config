@@ -66,33 +66,38 @@ pub fn find_event<'events>(
 
 /// Assert the complete `csv_env` lifecycle recorded for one `data()` call.
 ///
-/// A normal return must emit exactly two events: the attempt, then the
-/// terminal outcome. Searching for a single matching event would accept a
-/// missing attempt or a duplicate terminal event, so this helper checks the
-/// sequence and the whole captured set.
+/// A normal return must emit exactly two events and nothing else: the attempt,
+/// then the terminal outcome. Filtering by operation first would let a
+/// malformed extra event escape, so the whole captured set is checked, and both
+/// events must carry `operation = csv_env`.
 ///
 /// # Panics
 ///
-/// Panics when the capture does not hold exactly one `attempt` event followed
-/// by one terminal event with the expected source, outcome, and category, or
-/// when either event carries a field outside the bounded vocabulary.
+/// Panics when the capture does not hold exactly two `merge.layer` events, both
+/// labelled `csv_env`, with one `attempt` followed by one terminal event with
+/// the expected source, outcome, and category, or when either event carries a
+/// field outside the bounded vocabulary.
 pub fn assert_csv_env_lifecycle<'events>(
     events: &'events [Captured],
     source: &str,
     outcome: &str,
     category: &str,
 ) -> &'events Captured {
-    let csv_env_events = merge_events(events)
-        .filter(|event| event.field("operation") == "csv_env")
-        .collect::<Vec<_>>();
-    let [attempt, terminal] = csv_env_events.as_slice() else {
-        panic!(
-            "expected exactly two csv_env events, got {}",
-            csv_env_events.len()
-        );
+    let [attempt, terminal] = events else {
+        panic!("expected exactly two captured events, got {}", events.len());
     };
 
     for event in [attempt, terminal] {
+        assert_eq!(
+            event.field("event"),
+            "merge.layer",
+            "every captured event must be a merge.layer event"
+        );
+        assert_eq!(
+            event.field("operation"),
+            "csv_env",
+            "every captured event must be labelled csv_env"
+        );
         for (name, _) in event.fields() {
             assert!(
                 ALLOWED_FIELDS.contains(&name),

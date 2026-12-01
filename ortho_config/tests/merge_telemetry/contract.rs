@@ -149,18 +149,59 @@ fn returned_error_text_never_becomes_an_event_field() {
             .to_string();
     });
 
+    assert_error_text_is_absent(&events, &returned_error);
+}
+
+/// A registered parser's rejection text never becomes an event field.
+///
+/// The parser error can name the key path, and `value_parser` is an allowed
+/// category, so the fixed sentinel list alone would not catch a regression
+/// that places the message in another allowed field.
+#[test]
+fn parser_error_text_never_becomes_an_event_field() {
+    let mut returned_error = String::new();
+    let events = capture(|| {
+        let result = CsvEnv::raw()
+            .value_parser("flag", |_: &str| {
+                Err(figment::error::Error::from(
+                    "the test parser rejects this value",
+                ))
+            })
+            .with_source(Arc::new(
+                MapEnv::new().with_var("FLAG", "parser-secret-value"),
+            ))
+            .data();
+        returned_error = result
+            .expect_err("a failing registered parser must fail the provider")
+            .to_string();
+    });
+
+    assert_csv_env_lifecycle(&events, "injected", "failure", "value_parser");
+    assert_bounded_and_redacted(&events);
+    assert_error_text_is_absent(&events, &returned_error);
+}
+
+/// The lifecycle helper rejects an extra event in the same capture.
+///
+/// Without this, a duplicate or malformed event could pass unnoticed because
+/// the positive assertions only look at the two events they expect.
+#[test]
+fn lifecycle_helper_rejects_an_extra_event() {
+    let events = capture(|| {
+        let source =
+            || Arc::new(MapEnv::new().with_var("HOST", "localhost")) as Arc<dyn ScanEnvSource>;
+        let first = CsvEnv::raw().with_source(source()).data();
+        let second = CsvEnv::raw().with_source(source()).data();
+        assert!(first.is_ok() && second.is_ok(), "both calls should succeed");
+    });
+
+    let outcome = std::panic::catch_unwind(|| {
+        assert_csv_env_lifecycle(&events, "injected", "success", "none");
+    });
     assert!(
-        !returned_error.is_empty(),
-        "the rejection message must be observable for this check"
+        outcome.is_err(),
+        "the lifecycle helper must reject a capture holding four events"
     );
-    for event in &events {
-        for (name, value) in event.fields() {
-            assert!(
-                !value.contains(&returned_error),
-                "field `{name}` must not carry the returned error text: {value}"
-            );
-        }
-    }
 }
 
 /// A process-backed opaque transform is a success, not an opaque rejection.
@@ -200,6 +241,7 @@ fn process_csv_env_collision_probe() {
     if !is_probe_allowed() {
         return;
     }
+    let mut returned_error = String::new();
     let events = capture(|| {
         let result = CsvEnv::raw().map(|key| key.into()).split("__").data();
         let error = result.expect_err("a scalar parent and an object child must collide");
@@ -214,12 +256,33 @@ fn process_csv_env_collision_probe() {
             vec![conflicting_key],
             "the structured path must name the conflicting key"
         );
+        returned_error = error.to_string();
     });
     assert_csv_env_lifecycle(&events, "process", "failure", "invalid_nesting");
     assert_bounded_and_redacted(&events);
+    assert_error_text_is_absent(&events, &returned_error);
+    // The collision sentinels are upper-case while the reported path is
+    // lower-case, so the case-sensitive redaction list alone cannot catch this.
+    assert_error_text_is_absent(&events, &COLLISION_PARENT_SENTINEL.to_ascii_lowercase());
 
     writeln!(std::io::stdout().lock(), "{COLLISION_PROBE_MARKER}")
         .expect("write process-backed collision probe marker");
+}
+
+/// Assert no captured field contains `text`.
+fn assert_error_text_is_absent(events: &[super::capture_support::Captured], text: &str) {
+    assert!(
+        !text.is_empty(),
+        "the checked text must be observable for this assertion"
+    );
+    for event in events {
+        for (name, value) in event.fields() {
+            assert!(
+                !value.contains(text),
+                "field `{name}` must not carry `{text}`: {value}"
+            );
+        }
+    }
 }
 
 /// Parent-side check that the collision probe ran in isolation.
@@ -276,5 +339,24 @@ fn process_opaque_transform_reports_success_and_collision() {
     assert!(
         !unguarded_stdout.contains(NESTING_PROBE_MARKER),
         "the unmarked probe must not run: {unguarded_stdout}"
+    );
+
+    let unguarded_collision = run_probe_with_opt_in(
+        "contract::process_csv_env_collision_probe",
+        &[
+            (COLLISION_PARENT_SENTINEL, PARSER_VALUE_SENTINEL),
+            (COLLISION_CHILD_SENTINEL, PARSER_VALUE_SENTINEL),
+        ],
+        false,
+    )
+    .expect("run the unmarked collision probe");
+    let unguarded_collision_stdout = String::from_utf8_lossy(&unguarded_collision.stdout);
+    assert!(
+        unguarded_collision.status.success(),
+        "the unmarked collision probe must exit successfully without reading the environment"
+    );
+    assert!(
+        !unguarded_collision_stdout.contains(COLLISION_PROBE_MARKER),
+        "the unmarked collision probe must not run: {unguarded_collision_stdout}"
     );
 }

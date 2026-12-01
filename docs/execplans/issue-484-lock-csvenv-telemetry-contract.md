@@ -93,6 +93,11 @@ what it must never contain.
 - [x] (2026-12-01) Added the cause-to-category unit table for
       `CsvEnvFailure`, moved to `ortho_config/src/merge_telemetry/tests.rs` so
       `merge_telemetry.rs` stays within the 400-line ceiling.
+- [x] (2026-12-01) Hardened the assertions again: the lifecycle helper checks
+      the complete captured event set and has a negative control; the collision
+      and parser probes assert their returned error text never becomes a field;
+      the metrics comparison keeps duplicate label names; and both probes have
+      an unmarked-path check.
 - [x] (2026-12-01) Ran the full gate set: `make check-fmt`, `make markdownlint`,
       `make lint`, the workspace test suite (non-bridge package, bridge package
       serialized as CI's nextest group does, pytest), and the workspace
