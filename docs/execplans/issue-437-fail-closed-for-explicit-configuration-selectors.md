@@ -182,6 +182,19 @@ propagates to derived consumers without a macro change.
   `injected_env_source_properties`. The disabled-format regression passes under
   default features:
   `cargo test -p ortho_config --lib load_first_fails_when_selector_format_is_disabled`.
+- Round-3 repair gates, head `68ccf721`: `make check-fmt`, `make lint`
+  (cargo doc 9m14s, Clippy 7m01s, Whitaker 6m30s, interrogate 100% of 1055
+  items), `make markdownlint` (including spelling), and `make nixie` pass. A
+  Windows-target `cargo check --tests --all-features` passes, exercising the
+  Windows-only anchoring regressions that Linux compiles out. Affected suites
+  on this head: 36 discovery unit tests, 15 `compose_layers`, 15
+  `discovery_attributes`, 46 `discovery_telemetry` (the unanchorable-selector
+  case runs for both traversals), and the scoped and deferred-format suites.
+  Local `cs delta --staged` reports 10.00 for both files it previously flagged.
+  On the preceding head, CI's advisory Windows beta Clippy passed after the
+  import fix; the Linux packaging dry run failed while downloading
+  `cargo-binstall` (HTTP 618) in the setup step, which is infrastructure, not
+  this change.
 - Round-2 repair gates, head `64a916bb`: `make check-fmt`, `make lint`
   (cargo doc, Clippy, Whitaker 12m35s, interrogate 100% of 1055 items),
   `make markdownlint` (including spelling), and `make nixie` pass. Affected
