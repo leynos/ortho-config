@@ -37,10 +37,11 @@ impl ConfigDiscovery {
     /// is appended to it.
     ///
     /// Returns `None` for a path that cannot honour an injected working
-    /// directory: a drive-relative Windows path, or any incomplete path when
-    /// the source cannot report a working directory. Such a candidate could
-    /// only be read relative to the process, which is exactly what an injected
-    /// source must not allow.
+    /// directory: a drive-relative Windows path, a drive-less rooted path when
+    /// the working directory cannot supply a prefix, or any incomplete path
+    /// when the source cannot report a working directory. Such a candidate
+    /// could only be read relative to the process, which is exactly what an
+    /// injected source must not allow.
     pub(super) fn anchored(&self, path: PathBuf) -> Option<PathBuf> {
         if path.is_absolute() {
             return Some(path);
@@ -48,10 +49,20 @@ impl ConfigDiscovery {
         if is_drive_relative(&path) {
             return None;
         }
-        self.env_source
+        let joined = self
+            .env_source
             .current_dir()
             .ok()
-            .map(|directory| directory.join(path))
+            .map(|directory| directory.join(&path))?;
+        // A drive-less rooted path takes the working directory's prefix, and
+        // joining keeps that prefix only when the directory has one. If the
+        // directory is itself drive-less (say `\workspace`), the result is
+        // still drive-less and would resolve on the process's current drive,
+        // so it is refused rather than silently escaping the injected source.
+        if path.has_root() && !joined.is_absolute() {
+            return None;
+        }
+        Some(joined)
     }
 }
 
@@ -134,6 +145,37 @@ mod tests {
             discovery.anchored(absolute.clone()),
             Some(absolute),
             "a complete path must be returned as written"
+        );
+    }
+
+    /// A drive-less rooted path is refused when the directory cannot supply a
+    /// prefix.
+    ///
+    /// Joining a rooted path keeps the base's prefix, and a drive-less
+    /// directory has none, so the result would still resolve on the process's
+    /// current drive. The candidate is dropped instead.
+    #[cfg(windows)]
+    #[test]
+    fn a_drive_less_path_is_refused_without_a_directory_prefix() {
+        let discovery = discovery_in(r"\workspace");
+
+        assert_eq!(
+            discovery.anchored(PathBuf::from(r"\config.toml")),
+            None,
+            "a drive-less directory must not leave the candidate drive-less"
+        );
+    }
+
+    /// A drive-less rooted path takes the directory's prefix when it has one.
+    #[cfg(windows)]
+    #[test]
+    fn a_drive_less_path_takes_the_directory_prefix() {
+        let discovery = discovery_in(r"C:\workspace");
+
+        assert_eq!(
+            discovery.anchored(PathBuf::from(r"\config.toml")),
+            Some(PathBuf::from(r"C:\config.toml")),
+            "the candidate must inherit the injected directory's drive"
         );
     }
 

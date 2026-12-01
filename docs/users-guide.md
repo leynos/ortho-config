@@ -1699,7 +1699,8 @@ relative, and neither consults the process:
 - A drive-less rooted path such as `\config.toml` or `/users/x` takes the
   injected directory's drive, UNC share, or verbatim prefix. Pin a fully
   qualified directory — `C:\workspace`, not `\workspace` — so the drive is the
-  test's own choice.
+  test's own choice. An incomplete directory cannot supply a prefix, so a
+  drive-less rooted path is refused rather than left to the process's drive.
 - A drive-relative path such as `C:config.toml` is ignored, because Windows
   would resolve it against that drive's current directory, which is process
   state the injected directory cannot name. A config-path selector naming one

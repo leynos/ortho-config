@@ -114,6 +114,15 @@ It detects a drive-relative path with a portable private predicate — a first
 working directory, so no drive-relative value can be anchored by accident.
 Every other incomplete path is joined to the source's working directory.
 
+The prefix inheritance is only as good as the directory it inherits from.
+Joining a drive-less rooted path keeps the base's prefix, and a base that is
+itself drive-less — `\workspace` rather than `C:\workspace` — has none, so the
+result would still resolve on the process's current drive. That result is
+refused rather than accepted. A caller who pins an incomplete working directory
+therefore gets no drive-less rooted candidates at all, instead of candidates
+that silently escape the injected source; pinning a fully qualified directory
+is the documented remedy.
+
 The detection is deliberately not the `has_root()` test in reverse.
 `has_root()` is true for both a drive-less rooted path and a fully qualified
 one, which is why the previous exemption let the first shape through;
