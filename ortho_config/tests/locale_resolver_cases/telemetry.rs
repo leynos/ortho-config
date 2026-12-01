@@ -12,6 +12,7 @@ use ortho_config::{
     ConfigLocaleResolver, EnvLocaleResolver, FixedLocaleResolver, LocaleResolver, MapEnv, langid,
 };
 use pretty_assertions::assert_eq;
+use rstest::rstest;
 use std::sync::Arc;
 use tracing::Level;
 
@@ -223,23 +224,6 @@ fn the_fallback_event_names_no_variable() {
     assert_events(&captured, &[EventLabel::boot("none", "fallback")]);
 }
 
-/// An unrecognized variable is reported, then the next variable decides.
-#[test]
-fn an_unrecognized_variable_is_reported_then_the_next_decides() {
-    let (locale, captured) = capture_during(|| {
-        environment_resolver(&[("LC_ALL", "12345"), ("LANG", "ja-JP")]).boot_locale()
-    });
-
-    assert_eq!(locale, langid!("ja-JP"), "LANG must decide after LC_ALL");
-    assert_events(
-        &captured,
-        &[
-            EventLabel::ignored("LC_ALL", "unrecognized"),
-            EventLabel::boot("LANG", "tag"),
-        ],
-    );
-}
-
 /// A non-Unicode value is reported as such, never decoded lossily.
 #[cfg(any(unix, windows))]
 #[test]
@@ -260,14 +244,16 @@ fn a_non_unicode_variable_is_reported_as_non_unicode() {
     );
 }
 
-/// A variable that names no locale never records the value it held.
-#[test]
-fn an_unrecognized_variable_never_records_its_value() {
+/// An unrecognized variable is reported, never recorded, and the next decides.
+#[rstest]
+#[case::plain("12345")]
+#[case::sensitive(SENTINEL)]
+fn an_unrecognized_variable_is_reported_and_never_recorded(#[case] value: &str) {
     let (locale, captured) = capture_during(|| {
-        environment_resolver(&[("LC_ALL", SENTINEL), ("LANG", "ja-JP")]).boot_locale()
+        environment_resolver(&[("LC_ALL", value), ("LANG", "ja-JP")]).boot_locale()
     });
 
-    assert_eq!(locale, langid!("ja-JP"), "the next variable must decide");
+    assert_eq!(locale, langid!("ja-JP"), "LANG must decide after LC_ALL");
     assert_events(
         &captured,
         &[
@@ -275,5 +261,5 @@ fn an_unrecognized_variable_never_records_its_value() {
             EventLabel::boot("LANG", "tag"),
         ],
     );
-    assert_no_input_leaked(&captured, SENTINEL);
+    assert_no_input_leaked(&captured, value);
 }

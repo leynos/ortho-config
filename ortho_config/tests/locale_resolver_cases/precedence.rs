@@ -158,8 +158,10 @@ fn resolve_state(classes: [Class; 3]) -> (ortho_config::LanguageIdentifier, Vec<
     }
     let recording = Arc::new(RecordingEnv::new(values));
     let resolver = EnvLocaleResolver::new(recording.clone());
-    let locale = resolver.boot_locale();
-    (locale, recording.lookups())
+    super::capture::allow_events(|| {
+        let locale = resolver.boot_locale();
+        (locale, recording.lookups())
+    })
 }
 
 /// Every class combination resolves to the first usable variable, or `en-US`.
@@ -254,15 +256,17 @@ fn a_changed_source_is_observed_by_the_next_call() {
     let env = Arc::new(MutableEnv::new("ja-JP"));
     let resolver = EnvLocaleResolver::new(env.clone());
 
+    let first = super::capture::allow_events(|| resolver.boot_locale());
     assert_eq!(
-        resolver.boot_locale(),
+        first,
         langid!("ja-JP"),
         "the first call must read the current value"
     );
 
     env.set("de-DE");
+    let second = super::capture::allow_events(|| resolver.boot_locale());
     assert_eq!(
-        resolver.boot_locale(),
+        second,
         langid!("de-DE"),
         "a later call must read the source again, not a cached answer"
     );

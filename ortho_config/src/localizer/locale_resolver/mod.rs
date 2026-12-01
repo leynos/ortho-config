@@ -180,5 +180,8 @@ const fn is_tag_byte(byte: u8) -> bool {
 }
 
 #[cfg(test)]
+#[path = "posix_property_tests.rs"]
+mod property_tests;
+#[cfg(test)]
 #[path = "posix_tests.rs"]
 mod tests;

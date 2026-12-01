@@ -1,15 +1,13 @@
 //! Tests for POSIX locale interpretation.
 //!
-//! The text rules are checked three ways. A bounded exhaustive enumeration
+//! The text rules are checked two ways here. A bounded exhaustive enumeration
 //! covers every sequence of up to five tokens from the alphabet that exposed
-//! the review's faults, against the real parser. A property test spells valid
-//! tags with random separators, case, and suffixes, so the rules are not only
-//! checked on the enumerated shapes. A second property feeds arbitrary text to
-//! establish totality and the clean-output promise.
+//! the review's faults, against the real parser, and a named table pins the
+//! interpreter's documented values. `posix_property_tests` samples beyond the
+//! enumeration with generated spellings and arbitrary text.
 
 use super::posix::{interpret_posix_locale, is_portable};
 use crate::{LanguageIdentifier, langid};
-use proptest::prelude::*;
 use rstest::rstest;
 
 /// Tokens whose short sequences expose the interpreter's edge cases.
@@ -60,22 +58,145 @@ fn enumerated_strings() -> Vec<String> {
     strings
 }
 
-/// Return the language-and-territory text of a value, as the interpreter sees it.
-fn base_of(value: &str) -> &str {
-    value.trim().split(['.', '@']).next().map_or("", str::trim)
+/// Report whether the text contains only tag characters.
+///
+/// A rendered identifier never contains `_`, while text the old parser would
+/// have received may. One predicate serves both so the module keeps a single
+/// notion of the tag alphabet.
+pub(super) fn is_tag_text(text: &str, allow_underscore: bool) -> bool {
+    text.bytes().all(|byte| {
+        byte.is_ascii_alphanumeric() || byte == b'-' || (allow_underscore && byte == b'_')
+    })
 }
 
-/// Report whether every byte of the text may appear in a language tag.
-fn is_tag_alphabet(text: &str) -> bool {
-    text.bytes()
-        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+/// Whether the frozen parser accepted an enumerated value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Extension {
+    /// The frozen parser rejected the value, so only the new rules decide.
+    Rejected,
+    /// The frozen parser accepted the value, so its meaning must be kept.
+    Accepted,
 }
 
-/// Report whether the rendered tag contains only tag characters.
-fn is_clean(rendered: &str) -> bool {
-    rendered
-        .bytes()
-        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+/// One enumerated value and the base the interpreter derives from it.
+struct Enumerated<'text> {
+    /// The complete value, as an environment could hold it.
+    value: &'text str,
+    /// The language-and-territory base: trimmed, then cut at `.` or `@`.
+    base: &'text str,
+}
+
+impl<'text> Enumerated<'text> {
+    /// Derive the base the interpreter will use.
+    fn new(value: &'text str) -> Self {
+        let base = value.trim().split(['.', '@']).next().map_or("", str::trim);
+        Self { value, base }
+    }
+
+    /// Interpret the value as the environment resolver does.
+    fn interpret(&self) -> Option<LanguageIdentifier> {
+        interpret_posix_locale(self.value)
+    }
+
+    /// Check INV-clean and the four INV-base spellings.
+    ///
+    /// The suffix, surrounding whitespace, and the separator spelling must
+    /// never decide the answer, and no accepted value may render outside the
+    /// tag alphabet.
+    fn check_clean_and_base(&self, interpreted: Option<&LanguageIdentifier>) {
+        if let Some(locale) = interpreted {
+            let rendered = locale.to_string();
+            assert!(
+                is_tag_text(&rendered, false),
+                "value {:?} produced non-tag output {rendered:?}",
+                self.value
+            );
+        }
+        assert_eq!(
+            interpret_posix_locale(self.base).as_ref(),
+            interpreted,
+            "the codeset or modifier of {:?} changed the result",
+            self.value
+        );
+        assert_eq!(
+            interpret_posix_locale(self.value.trim()).as_ref(),
+            interpreted,
+            "surrounding whitespace in {:?} changed the result",
+            self.value
+        );
+        assert_eq!(
+            interpret_posix_locale(&self.value.replace('_', "-")).as_ref(),
+            interpreted,
+            "exchanging underscores for hyphens in {:?} changed the result",
+            self.value
+        );
+        assert_eq!(
+            interpret_posix_locale(&self.value.replace('-', "_")).as_ref(),
+            interpreted,
+            "exchanging hyphens for underscores in {:?} changed the result",
+            self.value
+        );
+    }
+
+    /// Apply INV-extension, returning whether the frozen parser accepted it.
+    ///
+    /// A value the old parser accepted without punctuation must keep its
+    /// meaning; a POSIX base is the one deliberate correction.
+    fn check_extension(&self, interpreted: Option<&LanguageIdentifier>) -> Extension {
+        let Some(oracle) = example_parse(self.value) else {
+            return Extension::Rejected;
+        };
+        let old_text = self.value.trim().split('.').next().unwrap_or_default();
+        if self.base == "POSIX" {
+            assert_eq!(
+                interpreted,
+                Some(&portable_locale()),
+                "a POSIX base in {:?} must now mean en-US",
+                self.value
+            );
+        } else if is_tag_text(old_text, true) {
+            assert_eq!(
+                interpreted,
+                Some(&oracle),
+                "the interpreter changed the meaning of {:?}",
+                self.value
+            );
+        }
+        Extension::Accepted
+    }
+
+    /// Report whether the base names the portable locale.
+    fn is_portable_name(&self) -> bool {
+        matches!(self.base, "C" | "POSIX")
+    }
+
+    /// Assert the portable rules, reporting one portable value found.
+    fn count_portable(&self, interpreted: Option<&LanguageIdentifier>) -> usize {
+        if !self.is_portable_name() {
+            return 0;
+        }
+        assert_eq!(
+            interpreted,
+            Some(&portable_locale()),
+            "the portable name in {:?} must mean en-US",
+            self.value
+        );
+        assert!(
+            is_portable(self.value),
+            "the portable name in {:?} must be classified as portable",
+            self.value
+        );
+        1
+    }
+
+    /// Count the frozen parser's acceptance and any newly accepted meaning.
+    fn counts(&self, interpreted: Option<&LanguageIdentifier>) -> (usize, usize) {
+        match self.check_extension(interpreted) {
+            Extension::Accepted => (1, 0),
+            Extension::Rejected if interpreted.is_some() => (0, 1),
+            Extension::Rejected => (0, 0),
+        }
+    }
 }
 
 /// Check INV-base, INV-portable, INV-extension, and INV-clean exhaustively.
@@ -99,31 +220,13 @@ fn the_text_rules_hold_over_every_short_token_sequence() {
     let mut portable = 0;
 
     for value in &strings {
-        let interpreted = interpret_posix_locale(value);
-        let base = base_of(value);
-
-        check_clean_and_base(value, base, interpreted.as_ref());
-
-        // INV-portable: the portable names are usable and mean English, so
-        // they shadow any later variable.
-        if matches!(base, "C" | "POSIX") {
-            portable += 1;
-            assert_eq!(
-                interpreted,
-                Some(portable_locale()),
-                "the portable name in {value:?} must mean en-US"
-            );
-            assert!(
-                is_portable(value),
-                "the portable name in {value:?} must be classified as portable"
-            );
-        }
-
-        match check_extension(value, base, interpreted.as_ref()) {
-            Extension::Accepted => example_accepted += 1,
-            Extension::Rejected if interpreted.is_some() => newly_accepted += 1,
-            Extension::Rejected => {}
-        }
+        let case = Enumerated::new(value);
+        let interpreted = case.interpret();
+        case.check_clean_and_base(interpreted.as_ref());
+        portable += case.count_portable(interpreted.as_ref());
+        let (accepted, newly) = case.counts(interpreted.as_ref());
+        example_accepted += accepted;
+        newly_accepted += newly;
     }
 
     // The planning run over the same alphabet found these counts. Pinning
@@ -134,75 +237,6 @@ fn the_text_rules_hold_over_every_short_token_sequence() {
         "the set of newly accepted values changed"
     );
     assert_eq!(portable, 3_078, "the set of portable values changed");
-}
-
-/// Whether the frozen parser accepted an enumerated value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Extension {
-    /// The frozen parser rejected the value, so only the new rules decide.
-    Rejected,
-    /// The frozen parser accepted the value, so its meaning must be kept.
-    Accepted,
-}
-
-/// Check INV-clean and the four INV-base spellings for one enumerated value.
-///
-/// The suffix, surrounding whitespace, and the separator spelling must never
-/// decide the answer, and no accepted value may render outside the tag
-/// alphabet.
-fn check_clean_and_base(value: &str, base: &str, interpreted: Option<&LanguageIdentifier>) {
-    if let Some(locale) = interpreted {
-        let rendered = locale.to_string();
-        assert!(
-            is_clean(&rendered),
-            "value {value:?} produced non-tag output {rendered:?}"
-        );
-    }
-    assert_eq!(
-        interpret_posix_locale(base).as_ref(),
-        interpreted,
-        "the codeset or modifier of {value:?} changed the result"
-    );
-    assert_eq!(
-        interpret_posix_locale(value.trim()).as_ref(),
-        interpreted,
-        "surrounding whitespace in {value:?} changed the result"
-    );
-    assert_eq!(
-        interpret_posix_locale(&value.replace('_', "-")).as_ref(),
-        interpreted,
-        "exchanging underscores for hyphens in {value:?} changed the result"
-    );
-    assert_eq!(
-        interpret_posix_locale(&value.replace('-', "_")).as_ref(),
-        interpreted,
-        "exchanging hyphens for underscores in {value:?} changed the result"
-    );
-}
-
-/// Apply INV-extension, returning whether the frozen parser accepted `value`.
-///
-/// A value the old parser accepted without punctuation must keep its meaning;
-/// a POSIX base is the one deliberate correction.
-fn check_extension(value: &str, base: &str, interpreted: Option<&LanguageIdentifier>) -> Extension {
-    let Some(oracle) = example_parse(value) else {
-        return Extension::Rejected;
-    };
-    let old_text = value.trim().split('.').next().unwrap_or_default();
-    if base == "POSIX" {
-        assert_eq!(
-            interpreted,
-            Some(&portable_locale()),
-            "a POSIX base in {value:?} must now mean en-US"
-        );
-    } else if is_tag_alphabet(old_text) {
-        assert_eq!(
-            interpreted,
-            Some(&oracle),
-            "the interpreter changed the meaning of {value:?}"
-        );
-    }
-    Extension::Accepted
 }
 
 /// Named values cover every row of the decided table and the parser's quirks.
@@ -236,152 +270,4 @@ fn named_values_are_interpreted(#[case] value: &str, #[case] expected: Option<La
         expected,
         "unexpected interpretation of {value:?}"
     );
-}
-
-/// Strategy for a two- or three-letter language subtag.
-fn language_strategy() -> impl Strategy<Value = String> {
-    prop::collection::vec(prop::char::range('a', 'z'), 2..=3)
-        .prop_map(|letters| letters.into_iter().collect())
-}
-
-/// Strategy for a four-letter script subtag, generated in lowercase.
-fn script_strategy() -> impl Strategy<Value = String> {
-    prop::collection::vec(prop::char::range('a', 'z'), 4..=4)
-        .prop_map(|letters| letters.into_iter().collect())
-}
-
-/// Strategy for a region subtag, two letters or three digits.
-fn region_strategy() -> impl Strategy<Value = String> {
-    prop_oneof![
-        prop::collection::vec(prop::char::range('a', 'z'), 2..=2)
-            .prop_map(|letters| letters.into_iter().collect::<String>().to_ascii_uppercase()),
-        prop::collection::vec(prop::char::range('0', '9'), 3..=3)
-            .prop_map(|digits| digits.into_iter().collect()),
-    ]
-}
-
-/// Strategy for a five- to eight-character variant subtag.
-fn variant_strategy() -> impl Strategy<Value = String> {
-    prop::collection::vec(prop::char::range('a', 'z'), 5..=8)
-        .prop_map(|letters| letters.into_iter().collect())
-}
-
-/// Capitalise the first letter of a lowercase script subtag.
-fn titlecase(script: &str) -> String {
-    let mut letters = script.chars();
-    let Some(first) = letters.next() else {
-        return String::new();
-    };
-    format!("{}{}", first.to_ascii_uppercase(), letters.as_str())
-}
-
-/// Build the tag as the parser will display it.
-///
-/// Variants are sorted and deduplicated because the parser does both.
-fn canonical_tag(
-    language: &str,
-    script: Option<&str>,
-    region: Option<&str>,
-    variants: &[String],
-) -> String {
-    let mut tag = language.to_owned();
-    if let Some(script_text) = script {
-        tag.push('-');
-        tag.push_str(&titlecase(script_text));
-    }
-    if let Some(region_text) = region {
-        tag.push('-');
-        tag.push_str(region_text);
-    }
-    let mut sorted_variants = variants.to_vec();
-    sorted_variants.sort();
-    sorted_variants.dedup();
-    for variant in &sorted_variants {
-        tag.push('-');
-        tag.push_str(variant);
-    }
-    tag
-}
-
-/// How a canonical tag is re-spelled for one property case.
-#[derive(Debug, Clone, Copy)]
-struct Spelling<'suffix> {
-    /// Whether every ASCII letter is upper-cased.
-    uppercase: bool,
-    /// Whether `-` separators become `_`.
-    use_underscore: bool,
-    /// Codeset or modifier text appended after the tag.
-    suffix: &'suffix str,
-    /// Whether surrounding whitespace is added.
-    pad: bool,
-}
-
-/// Spell a canonical tag with the requested case, separator, suffix, and padding.
-fn spell(canonical: &str, spelling: Spelling<'_>) -> String {
-    let cased = if spelling.uppercase {
-        canonical.to_ascii_uppercase()
-    } else {
-        canonical.to_owned()
-    };
-    let separated = if spelling.use_underscore {
-        cased.replace('-', "_")
-    } else {
-        cased
-    };
-    let suffixed = format!("{separated}{}", spelling.suffix);
-    if spelling.pad {
-        format!("  {suffixed}  ")
-    } else {
-        suffixed
-    }
-}
-
-proptest! {
-    /// A valid tag spelled with other separators, case, or suffixes keeps its
-    /// meaning. The expected value is built from the generated subtags, so the
-    /// oracle never parses text.
-    #[test]
-    fn spelling_variants_name_the_same_locale(
-        language in language_strategy(),
-        script in prop::option::of(script_strategy()),
-        region in prop::option::of(region_strategy()),
-        variants in prop::collection::vec(variant_strategy(), 0..=2),
-        uppercase in any::<bool>(),
-        use_underscore in any::<bool>(),
-        suffix in prop::sample::select(vec!["", ".UTF-8", "@euro", ".UTF-8@euro"]),
-        pad in any::<bool>(),
-    ) {
-        let expected = canonical_tag(&language, script.as_deref(), region.as_deref(), &variants);
-        let spelled = spell(
-            &expected,
-            Spelling {
-                uppercase,
-                use_underscore,
-                suffix,
-                pad,
-            },
-        );
-
-        prop_assert_eq!(
-            interpret_posix_locale(&spelled).map(|locale| locale.to_string()),
-            Some(expected.clone()),
-            "spelling {:?} should name {}",
-            spelled,
-            expected
-        );
-    }
-
-    /// Arbitrary text never panics, and any accepted value is a clean tag.
-    #[test]
-    fn arbitrary_text_is_total_and_clean(text in any::<String>()) {
-        if let Some(locale) = interpret_posix_locale(&text) {
-            let rendered = locale.to_string();
-            prop_assert!(
-                is_clean(&rendered),
-                "interpreted {:?} produced non-tag output {:?}",
-                text,
-                rendered
-            );
-        }
-    }
 }

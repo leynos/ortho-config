@@ -3,6 +3,8 @@
 //! The scenario state lives with its steps rather than in the shared
 //! `scenario_state` module, as `cargo_steps` does, so this fixture family stays
 //! isolated and the shared module stays within the repository's size limit.
+//! Placeholder values arrive as domain types rather than raw strings, so a
+//! malformed locale fails in the step's own parsing with a named value.
 
 use anyhow::{Result, anyhow, ensure};
 use ortho_config::{
@@ -12,6 +14,7 @@ use ortho_config::{
 use rstest::fixture;
 use rstest_bdd::Slot;
 use rstest_bdd_macros::{ScenarioState, given, then, when};
+use std::str::FromStr;
 use std::sync::Arc;
 
 /// Scenario state for locale-resolution scenarios.
@@ -33,12 +36,63 @@ pub fn resolver_context() -> LocaleResolverContext {
     LocaleResolverContext::default()
 }
 
-/// Parse a step's language tag, naming the offending text in the failure.
-fn parse_locale(value: &str) -> Result<LanguageIdentifier> {
-    value
-        .trim()
-        .parse()
-        .map_err(|_| anyhow!("{value:?} is not a language tag"))
+/// A locale named by a scenario, parsed as a language tag.
+#[derive(Debug, Clone)]
+struct LocaleCode(LanguageIdentifier);
+
+impl FromStr for LocaleCode {
+    type Err = anyhow::Error;
+
+    /// Parse the placeholder as a language tag, naming a bad value.
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        value
+            .trim()
+            .parse()
+            .map(Self)
+            .map_err(|_| anyhow!("{value:?} is not a language tag"))
+    }
+}
+
+/// An environment variable name arranged for a scenario.
+#[derive(Debug, Clone)]
+struct VariableName(String);
+
+impl FromStr for VariableName {
+    type Err = anyhow::Error;
+
+    /// Trim the placeholder and refuse a blank variable name.
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        let name = value.trim();
+        ensure!(!name.is_empty(), "a locale variable name must not be blank");
+        Ok(Self(name.to_owned()))
+    }
+}
+
+/// A value arranged for a locale variable, kept exactly as written.
+#[derive(Debug, Clone)]
+struct VariableValue(String);
+
+impl FromStr for VariableValue {
+    type Err = anyhow::Error;
+
+    /// Keep the placeholder verbatim: the interpreter decides what it means.
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self(value.to_owned()))
+    }
+}
+
+/// Override text passed to the resolver verbatim.
+#[derive(Debug, Clone)]
+struct OverrideText(String);
+
+impl FromStr for OverrideText {
+    type Err = anyhow::Error;
+
+    /// Keep the placeholder verbatim: deciding whether it parses is the
+    /// resolver's job, not the step's.
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self(value.to_owned()))
+    }
 }
 
 /// Build the scenario's configured resolver from the arranged values.
@@ -57,15 +111,13 @@ fn configured_resolver(resolver_context: &LocaleResolverContext) -> Result<Confi
 }
 
 #[given("the primary locale is {locale}")]
-fn primary_locale(resolver_context: &LocaleResolverContext, locale: String) -> Result<()> {
-    resolver_context.primary.set(parse_locale(&locale)?);
-    Ok(())
+fn primary_locale(resolver_context: &LocaleResolverContext, locale: LocaleCode) {
+    resolver_context.primary.set(locale.0);
 }
 
 #[given("the configured locale is {locale}")]
-fn configured_locale(resolver_context: &LocaleResolverContext, locale: String) -> Result<()> {
-    resolver_context.configured.set(parse_locale(&locale)?);
-    Ok(())
+fn configured_locale(resolver_context: &LocaleResolverContext, locale: LocaleCode) {
+    resolver_context.configured.set(locale.0);
 }
 
 #[when("the boot locale is resolved with configuration")]
@@ -85,18 +137,16 @@ fn resolve_merged_without_override(resolver_context: &LocaleResolverContext) -> 
 #[when("the merged locale is resolved with override {explicit}")]
 fn resolve_merged_with_override(
     resolver_context: &LocaleResolverContext,
-    explicit: String,
+    explicit: OverrideText,
 ) -> Result<()> {
-    // The override reaches the resolver verbatim: deciding whether it names a
-    // locale is the resolver's job, not the step's.
-    let resolved = configured_resolver(resolver_context)?.merged_locale(Some(&explicit));
+    let resolved = configured_resolver(resolver_context)?.merged_locale(Some(&explicit.0));
     resolver_context.resolved.set(resolved);
     Ok(())
 }
 
 #[then("the resolved locale is {locale}")]
-fn resolved_locale(resolver_context: &LocaleResolverContext, locale: String) -> Result<()> {
-    let expected = parse_locale(&locale)?;
+fn resolved_locale(resolver_context: &LocaleResolverContext, locale: LocaleCode) -> Result<()> {
+    let expected = locale.0;
     let resolved = resolver_context
         .resolved
         .get()
@@ -109,9 +159,13 @@ fn resolved_locale(resolver_context: &LocaleResolverContext, locale: String) -> 
 }
 
 #[given("the locale variable {name} is {value}")]
-fn locale_variable(resolver_context: &LocaleResolverContext, name: String, value: String) {
+fn locale_variable(
+    resolver_context: &LocaleResolverContext,
+    name: VariableName,
+    value: VariableValue,
+) {
     let mut variables = resolver_context.variables.get().unwrap_or_default();
-    variables.push((name, value));
+    variables.push((name.0, value.0));
     resolver_context.variables.set(variables);
 }
 

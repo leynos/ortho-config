@@ -1359,3 +1359,59 @@ Final gate evidence at the completed tip (`e0c671ac`):
 - `grep -rn 'std::env' ortho_config/src/localizer/locale_resolver` prints
   nothing, and `EnvLocaleResolver` appears outside the module only in the two
   re-export lists.
+
+### Rebase onto the live stack base and review repairs (2026-12-01)
+
+PR #588's branch moved from `7b3da836` to `8a15ad46` while this plan was being
+implemented, so the branch was replayed onto the live base. Range-diff showed
+the four planning commits unchanged and the four implementation commits with
+only context changes. Every authored source and test file is byte-identical to
+the pre-rebase head; the differences are the base's new work plus two
+corrections the move forced:
+
+- The base consumed ADR-0028 through ADR-0030, so the locale-resolution ADR
+  became ADR-0031, with every inbound link updated and the migration guide's
+  adoption section renumbered to 9.
+- The base had removed the 11.2.1 plan entry from the contents index. The
+  conflict was resolved to the base's state, so that entry is not resurrected.
+
+Hosted CodeScene flagged three new files. Each was repaired rather than
+suppressed, and `cs delta --staged` then reported each file at 10.00 with no
+findings:
+
+- `posix_tests.rs`: Bumpy Road and String Heavy Function Arguments. The test
+  now drives an `Enumerated` value type, and the properties moved to
+  `posix_property_tests.rs` around a `TagCase`, which also brought each module
+  back under the 400-line cap.
+- `telemetry.rs`: duplicated unrecognized-variable tests merged into one
+  `rstest` table.
+- `locale_resolver_steps.rs`: step placeholders now parse into `LocaleCode`,
+  `VariableName`, `VariableValue`, and `OverrideText` newtypes, as
+  `cargo_steps` does.
+
+A test flake surfaced while stressing the repaired suite: `tracing` caches each
+event callsite's interest on its first hit, so a test that reaches an event
+without a subscriber can disable that event for the whole process. Every
+event-emitting call in the test binary now runs through
+`capture::allow_events`, and five consecutive full binary runs passed.
+
+Gate evidence at `d1553d23` plus the staged repairs: `make check-fmt`,
+`make markdownlint`, `make nixie`, and `make lint` pass. The test gate was run
+in three stages because the harness stops a command at two hours; together they
+are the same target set as `make test`:
+
+- `test-warmup` and
+  `cargo test -p cargo-orthohelp --all-targets --all-features --no-fail-fast`:
+  green after clearing a stale bridge marker and stopping orphaned test
+  binaries that the capped run had left running.
+- Workspace tests excluding the tool
+  (`cargo test --workspace --all-targets --all-features --no-fail-fast
+  --exclude cargo-orthohelp`):
+  green; one identifier-artefact test exceeded its 913-second nested-build
+  budget by 123 ms and passed in 223 seconds on its own once the target was
+  warm.
+- pytest: 128 passed, 5 skipped.
+
+Logs: `/tmp/lint-rebased2.out`, `/tmp/cs-delta-staged2.out`,
+`/tmp/test-stage1b-cargo-orthohelp.out`, `/tmp/documented-command-clean.out`,
+`/tmp/test-stage2-workspace.out`, `/tmp/identifier-artefact-rerun.out`.

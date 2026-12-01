@@ -12,6 +12,7 @@ mod precedence;
 #[path = "locale_resolver_cases/telemetry.rs"]
 mod telemetry;
 
+use capture::allow_events;
 use ortho_config::{
     ConfigLocaleResolver, EnvLocaleResolver, FixedLocaleResolver, LanguageIdentifier,
     LocaleResolver, langid,
@@ -135,9 +136,9 @@ fn a_custom_resolver_keeps_the_provided_merge_rules(
     #[case] explicit: Option<&str>,
     #[case] expected: LanguageIdentifier,
 ) {
+    let merged = allow_events(|| AlwaysJapanese.merged_locale(explicit));
     assert_eq!(
-        AlwaysJapanese.merged_locale(explicit),
-        expected,
+        merged, expected,
         "the provided merged_locale must apply its documented override rules"
     );
 }
@@ -162,9 +163,9 @@ fn a_fixed_resolver_honours_only_a_valid_override(
     #[case] expected: LanguageIdentifier,
 ) {
     let resolver = FixedLocaleResolver::new(langid!("en-GB"));
+    let merged = allow_events(|| resolver.merged_locale(explicit));
     assert_eq!(
-        resolver.merged_locale(explicit),
-        expected,
+        merged, expected,
         "a fixed boot locale must not change the override rules"
     );
 }
@@ -212,9 +213,9 @@ fn a_configured_resolver_prefers_explicit_then_configured_then_primary(
     let primary = recording_primary();
     let resolver = ConfigLocaleResolver::new(primary.clone(), configured);
 
+    let merged = allow_events(|| resolver.merged_locale(explicit));
     assert_eq!(
-        resolver.merged_locale(explicit),
-        expected,
+        merged, expected,
         "the merged locale must follow explicit, configured, primary"
     );
     assert_eq!(
@@ -235,8 +236,9 @@ fn a_configured_resolver_boots_from_its_primary(#[case] configured: Option<Langu
     let primary = recording_primary();
     let resolver = ConfigLocaleResolver::new(primary.clone(), configured);
 
+    let boot = allow_events(|| resolver.boot_locale());
     assert_eq!(
-        resolver.boot_locale(),
+        boot,
         langid!("en-GB"),
         "the boot locale must come from the primary, not from configuration"
     );
@@ -257,13 +259,14 @@ fn shipped_resolvers_can_be_held_as_trait_objects() {
     let configured = ConfigLocaleResolver::new(fixed, Some(langid!("ja")));
     let shared: Arc<dyn LocaleResolver> = Arc::new(configured);
 
+    let (boot, merged) = allow_events(|| (shared.boot_locale(), shared.merged_locale(None)));
     assert_eq!(
-        shared.boot_locale(),
+        boot,
         langid!("en-GB"),
         "the trait object must keep answering the boot moment"
     );
     assert_eq!(
-        shared.merged_locale(None),
+        merged,
         langid!("ja"),
         "the trait object must keep applying the configured locale"
     );
@@ -289,13 +292,15 @@ fn resolvers_are_exported_through_both_public_paths() {
     let environment: EnvViaModule = EnvLocaleResolver::from_process_env();
     let environment_via_root: EnvLocaleResolver = environment;
 
+    let boot = allow_events(|| configured.boot_locale());
     assert_eq!(
-        configured.boot_locale(),
+        boot,
         langid!("en-GB"),
         "a configured resolver built through the module path must boot normally"
     );
+    let merged = allow_events(|| environment_via_root.merged_locale(Some("fr-CA")));
     assert_eq!(
-        environment_via_root.merged_locale(Some("fr-CA")),
+        merged,
         langid!("fr-CA"),
         "an environment resolver from the module path must share the root rules"
     );

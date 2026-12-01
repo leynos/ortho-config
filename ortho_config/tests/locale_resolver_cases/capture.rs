@@ -212,6 +212,17 @@ pub(super) fn capture_during<R>(action: impl FnOnce() -> R) -> (R, Arc<Captured>
     (result, captured)
 }
 
+/// Run `action` under a permissive subscriber and discard what it records.
+///
+/// `tracing` caches each event callsite's interest the first time the callsite
+/// is reached. A test that reaches an event without a subscriber would cache
+/// the callsite as disabled for the whole process, silently blinding later
+/// captures. Every test that exercises event-emitting code therefore runs it
+/// through this helper, even when it asserts nothing about events.
+pub(super) fn allow_events<R>(action: impl FnOnce() -> R) -> R {
+    capture_during(action).0
+}
+
 /// Assert that no captured event or span echoes the sensitive text.
 pub(super) fn assert_no_input_leaked(captured: &Captured, sensitive: &str) {
     let events = format!("{:?}", captured.events());
