@@ -41,26 +41,15 @@
 use ortho_config::{AgentCommand, AgentContext, AgentInput};
 
 use crate::policy::vocabulary::global_options::{
-    GlobalOptionConcept, concept_for_long_name, near_miss_concept, replacement_hint,
+    GlobalOptionConcept, concept_for_long_name, near_miss_concept,
 };
 use crate::policy::{
     ExceptionKind, ExceptionScope, PolicyMode, PolicyReport, PolicyResult, PolicySeverity,
 };
 
+use super::global_options_finding::{Violation, finding};
 use super::severity_for;
 use crate::policy::Vocabulary;
-
-/// Stable rule identifier for a legacy or improvised glossary spelling.
-const NEAR_MISS_RULE_ID: &str = "agent-native.global-options.near-miss";
-
-/// Machine-readable code emitted by [`NEAR_MISS_RULE_ID`].
-const NEAR_MISS_CODE: &str = "global_option_near_miss";
-
-/// Stable rule identifier for a boolean policy option.
-const VALUE_RULE_ID: &str = "agent-native.global-options.value";
-
-/// Machine-readable code emitted by [`VALUE_RULE_ID`].
-const VALUE_CODE: &str = "global_option_value";
 
 /// The concept whose canonical option is the structured-output flag.
 const STRUCTURED_OUTPUT: &str = "structured-output";
@@ -90,24 +79,6 @@ enum Declared {
     Enumerated(Vec<String>),
     /// Declared as neither a boolean nor an enumeration.
     Other,
-}
-
-/// Why one input is a finding.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Violation {
-    /// A legacy or improvised spelling of `concept`.
-    NearMiss {
-        /// The concept the spelling is a near miss for.
-        concept: &'static GlobalOptionConcept,
-        /// Whether the message must say other declared values may remain.
-        ///
-        /// True for a structured-output spelling that is not declared
-        /// boolean: the author is told to expose `--json`, not to delete a
-        /// domain format that legitimately lives beside it.
-        keeps_values: bool,
-    },
-    /// A concept with a three-valued policy declared as a boolean.
-    BooleanPolicy(&'static GlobalOptionConcept),
 }
 
 /// Runs the global option rules over a compiled agent context.
@@ -361,48 +332,4 @@ fn boolean_policy_verdict(name: &str, place: Place, declared: &Declared) -> Opti
     let is_policy = !concept.accepted_values.is_empty();
     let is_judged = place == Place::Root || concept.concept == "progress";
     (is_policy && is_judged).then_some(Violation::BooleanPolicy(concept))
-}
-
-/// Builds one finding from the path, the spelling, and the violation.
-///
-/// The function deliberately does not receive the declared values: the message
-/// must never echo them (design §5), and the type signature is what keeps that
-/// true rather than a review note.
-fn finding(
-    path: &[String],
-    name: &str,
-    violation: Violation,
-    severity: PolicySeverity,
-) -> PolicyResult {
-    let rendered_path = path.join(" ");
-    match violation {
-        Violation::NearMiss {
-            concept,
-            keeps_values,
-        } => {
-            let message = if keeps_values {
-                format!(
-                    "command `{rendered_path}` declares `--{name}`, a near miss for the structured-output option; expose `--json` (other `--{name}` values may remain if declared)"
-                )
-            } else {
-                format!(
-                    "command `{rendered_path}` declares `--{name}`, a near miss for the {} option; use `{}`",
-                    concept.concept,
-                    replacement_hint(concept)
-                )
-            };
-            PolicyResult::new(NEAR_MISS_RULE_ID, NEAR_MISS_CODE, severity, message)
-                .with_replacement(replacement_hint(concept))
-        }
-        Violation::BooleanPolicy(concept) => PolicyResult::new(
-            VALUE_RULE_ID,
-            VALUE_CODE,
-            severity,
-            format!(
-                "command `{rendered_path}` declares `--{name}` as a boolean; use `{}`",
-                replacement_hint(concept)
-            ),
-        )
-        .with_replacement(replacement_hint(concept)),
-    }
 }

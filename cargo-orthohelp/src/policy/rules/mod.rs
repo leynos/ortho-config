@@ -6,6 +6,8 @@ pub mod behaviour;
 pub mod global_options;
 pub mod output;
 
+mod global_options_finding;
+
 /// Projects the enforcement mode onto the severity of one finding.
 ///
 /// `off` never reaches a finding, because every rule returns an empty report in
