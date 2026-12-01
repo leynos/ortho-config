@@ -900,6 +900,20 @@ the enum replaced. The parser's attribute documentation still accepts the
 `skip_cli` and `is_subcommand` spellings, which it maps to the corresponding
 variants.
 
+`FieldAttrs.cli_long` and `FieldAttrs.cli_short` carry `Spelling<T>` from the
+same module rather than an optional literal. Its variants are `Derive` (the key
+was absent, so the derive computes the spelling), `Explicit(T)` (the author
+declared it), and `Disabled` (the author wrote `false`). A field whose two
+spellings are both `Disabled` normalizes to `CliFieldMode::Skipped` while the
+field attributes are parsed, which gives the configuration-only shape one
+representation; `FieldAttrs::disables_both_spellings` is the predicate for that
+state, and the disabled values stay on the field so a later check can still
+recognize it. `reject_spellingless_config_path` in
+`ortho_config_macros/src/derive/parse/input.rs` owns the root `config_path`
+rejection, because only the `OrthoConfig` derive generates discovery that reads
+the parsed argument. The field parser is shared with `RequiredConfigSchema`,
+which emits no parser, loader, or discovery and therefore accepts the shape.
+
 ## CLI long-flag validation ownership
 
 `LongFlagCandidate` in
@@ -916,6 +930,13 @@ the most specific syntax diagnostic and its source-field span. Duplicate-name
 checks remain in field resolution, where declaration-order reservations are
 available. Keep this context limited to syntax and reserved-name validation;
 short flags and duplicate tracking compose at their existing owners.
+
+A disabled spelling skips all three concerns: it is not validated, it is not
+inserted into the duplicate set, and it reserves no name or letter for a later
+field, because the parser carries no option for it. `resolve_short_flag` in
+`ortho_config_macros/src/derive/build/cli/cli_flags/validation.rs` returns
+`Option<char>` for that reason, and `resolve_long_flag` returns
+`Option<String>`.
 
 ## Schema ownership
 

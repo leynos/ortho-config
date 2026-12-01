@@ -10,6 +10,8 @@
 
 mod cli_flags;
 #[cfg(test)]
+mod cli_spellings_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::HashSet;

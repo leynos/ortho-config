@@ -34,7 +34,7 @@ use derive::generate::localization::{
 };
 use derive::generate::ortho_impl::generate_trait_implementation;
 use derive::generate::required_schema::RequiredSchemaSource;
-use derive::parse::{parse_input, serde_rename_all};
+use derive::parse::{parse_input, reject_spellingless_config_path, serde_rename_all};
 
 /// Derive macro for the
 /// [`OrthoConfig`](https://docs.rs/ortho_config/latest/ortho_config/trait.OrthoConfig.html)
@@ -58,6 +58,11 @@ pub fn derive_ortho_config(input_tokens: TokenStream) -> TokenStream {
 /// convert them into a `compile_error!` invocation.
 fn expand_ortho_config(derive_input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
     let (ident, fields, struct_attrs, field_attrs) = parse_input(derive_input)?;
+    // Only this derive emits discovery, and discovery reads the parsed
+    // `config_path` argument unconditionally. The shared field parser cannot
+    // enforce that: `RequiredConfigSchema` accepts the same struct and
+    // generates no parser.
+    reject_spellingless_config_path(&fields, &field_attrs)?;
     let serde_rename_all = serde_rename_all(&derive_input.attrs)?;
     let krate = derive::crate_path::resolve(struct_attrs.crate_path.as_ref());
     let component_args = MacroComponentArgs {

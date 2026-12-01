@@ -7,7 +7,7 @@
 
 use syn::Token;
 
-use super::literals::{lit_char, lit_str};
+use super::literals::{lit_char_or_false, lit_str, lit_str_or_false};
 use super::localization::reject_localized_default;
 use super::{
     CliFieldMode, FieldAttrs, MergeStrategy, apply_field_doc_attr, clap_default_value,
@@ -90,11 +90,43 @@ pub(crate) fn parse_field_attrs(field: &syn::Field) -> Result<FieldAttrs, syn::E
         }
         Ok(())
     })?;
+    normalize_disabled_spellings(&mut out);
     if out.cli_default_as_absent && out.default.is_none() {
         out.inferred_clap_default = clap_default_value(field)?;
     }
     reject_profiled_flattened_container(field, out.profile_field)?;
     Ok(out)
+}
+
+/// Turns a field with both CLI spellings disabled into a configuration-only
+/// field.
+///
+/// The parser has no argument to attach to a field with neither spelling, so
+/// the field joins the existing `skip_cli` path: it keeps its environment and
+/// file metadata, gains no clap argument, and the generated loader reads it
+/// from the other layers only.
+///
+/// The disabled values stay on the field, so a derive that must refuse the
+/// shape can still recognise it after normalization. `OrthoConfig` does so for
+/// `config_path`; `RequiredConfigSchema` generates no parser or discovery and
+/// therefore accepts the same struct.
+///
+/// # Examples
+///
+/// ```rust,ignore
+/// # use ortho_config_macros::derive::parse::FieldAttrs;
+/// let mut attrs = FieldAttrs {
+///     cli_long: Spelling::Disabled,
+///     cli_short: Spelling::Disabled,
+///     ..FieldAttrs::default()
+/// };
+/// normalize_disabled_spellings(&mut attrs);
+/// assert!(attrs.cli.is_skipped());
+/// ```
+const fn normalize_disabled_spellings(out: &mut FieldAttrs) {
+    if out.disables_both_spellings() {
+        out.cli = CliFieldMode::Skipped;
+    }
 }
 
 /// Rejects `profile_field` on a container whose leaves the derive cannot see.
@@ -171,18 +203,26 @@ fn apply_field_attr(
     recognised.map(|()| true)
 }
 
-/// Records the `cli_long` flag name.
+/// Records the `cli_long` flag name, or its explicit disabling.
+///
+/// `false` stores the "disabled" state rather than clearing the slot, so a
+/// later repetition still wins and the field is distinguishable from one that
+/// never mentioned the key.
 fn set_cli_long(meta: &syn::meta::ParseNestedMeta, out: &mut FieldAttrs) -> Result<(), syn::Error> {
-    out.cli_long = Some(lit_str(meta, "cli_long")?.value());
+    out.cli_long
+        .set_from_opt(lit_str_or_false(meta, "cli_long")?);
     Ok(())
 }
 
-/// Records the `cli_short` flag character.
+/// Records the `cli_short` flag character, or its explicit disabling.
+///
+/// Mirrors [`set_cli_long`].
 fn set_cli_short(
     meta: &syn::meta::ParseNestedMeta,
     out: &mut FieldAttrs,
 ) -> Result<(), syn::Error> {
-    out.cli_short = Some(lit_char(meta, "cli_short")?);
+    out.cli_short
+        .set_from_opt(lit_char_or_false(meta, "cli_short")?);
     Ok(())
 }
 

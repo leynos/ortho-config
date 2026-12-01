@@ -24,6 +24,7 @@ straight to a task.
 | Start   | Read settings from files and environment variables     | [See the configuration surface](#see-the-configuration-surface)                                                                                                   |
 | Start   | Turn a configured boolean off for one run              | [Switch a boolean off](#switch-a-boolean-off-from-the-command-line)                                                                                               |
 | Shape   | Combine lists and maps across sources                  | [Merge lists and maps](#merge-lists-and-maps)                                                                                                                     |
+| Shape   | Document a handwritten parser's flags                  | [Handwritten-parser flags](#document-a-handwritten-parser-without-inventing-flags)                                                                                |
 | Shape   | Choose the flag and filenames used for discovery       | [Make discovery match the application](#make-discovery-match-the-application)                                                                                     |
 | Shape   | Offer `--profile staging` style overlays               | [Switch between named profiles](#switch-between-named-profiles)                                                                                                   |
 | Shape   | Layer system, user, and project files                  | [Control file layers](#control-which-configuration-files-become-layers)                                                                                           |
@@ -273,6 +274,67 @@ source should swap the whole collection rather than add to it. Choose the
 policy deliberately when operators may combine file, environment, and CLI
 values; an unsupported pairing, such as `keyed` on a `Vec`, is a compile-time
 error.
+
+## Document a handwritten parser without inventing flags
+
+The generated parser accepts every flag the derive derives, so for
+`#[derive(OrthoConfig)]` alone a derived spelling is always a real one. The
+documentation-only consumers of the same metadata are a different story: a
+downstream binary usually parses its command line by hand, and the generated
+metadata is then the only description of that parser. When the two disagree,
+the man page advertises flags the binary rejects.
+
+Disable an unwanted spelling by assigning `false`. Both the flat keys and the
+nested `cli(...)` group accept it.
+
+<!-- tested-example: guide-cli-spelling-opt-out -->
+```rust
+use ortho_config::{OrthoConfig, OrthoResult};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Deserialize, Serialize, OrthoConfig)]
+#[ortho_config(prefix = "BUILD_")]
+struct Config {
+    /// Default build targets used when none are specified on the command line.
+    #[ortho_config(cli_long = "default-target", cli_short = false)]
+    default_targets: Option<String>,
+}
+
+fn main() -> OrthoResult<()> {
+    let config = Config::load()?;
+    println!("target={:?}", config.default_targets);
+    Ok(())
+}
+```
+
+The generated parser accepts `--default-target`, and rejects both the
+`--default-targets` it would otherwise derive from the field name and the `-d`
+it would take from that name's first letter. The documentation metadata reports
+`long: Some("default-target")` with `short: None`, so a renderer prints only
+the flag that exists. `cli_long = false` does the same for the long spelling,
+leaving the derived short.
+
+These three states are distinct:
+
+- the key is absent, and the spelling is derived;
+- the key names a literal, and that spelling is used;
+- the key is `false`, and the spelling is disabled.
+
+Omitting the key is how you ask for a derived spelling. `true` is rejected with
+a diagnostic that says so, because one spelling cannot mean "derive it" as well
+as "reject it".
+
+Disabling both spellings makes the field configuration-only, exactly like
+`skip_cli`: the parser carries no argument for it, and files and environment
+variables still supply it. Either spelling is enough to keep the field on the
+command line. The one exception is a root `config_path` field, which must keep
+at least one spelling: discovery reads the parsed argument unconditionally, so
+disabling both is a compile error rather than configuration-only behaviour.
+
+The nested `cli(...)` group accepts a closed set of keys: `long`, `short`,
+`value_name`, and `hide_in_help`. An unknown key such as `cli(no_short)` is a
+compile error naming the accepted set, so a guess at an opt-out spelling cannot
+be accepted and silently ignored.
 
 ## Switch a boolean off from the command line
 

@@ -79,4 +79,16 @@ pub struct DocsConfig {
     /// but the explicit `required = false` override should win.
     #[ortho_config(required = false)]
     explicitly_not_required: String,
+    /// Documents only its long flag, as a handwritten parser with no `-d`
+    /// would.
+    #[ortho_config(cli_long = "default-target", cli_short = false)]
+    long_only: Option<String>,
+    /// Documents only its short flag, as a handwritten parser with no
+    /// `--compact` would.
+    #[ortho_config(cli_long = false)]
+    short_only: Option<bool>,
+    /// Disables both spellings, which is the configuration-only shape
+    /// `skip_cli` already describes.
+    #[ortho_config(cli_long = false, cli_short = false, default = Vec::new())]
+    no_flag: Vec<String>,
 }

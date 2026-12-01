@@ -734,6 +734,26 @@ This is the most complex component. It needs to perform the following using
    configuration fields. The derive omits them from generated CLI/default/merge
    field paths and uses the field type's `OrthoConfigSubcommandDocs`
    implementation to populate recursive `DocMetadata.subcommands` values.
+
+   **Spelling opt-outs.** Both `cli_long` and `cli_short` accept `false`, in
+   the flat keys and in the nested `cli(long = …)` and `cli(short = …)` forms.
+   The parsed value is three-state: absent means "derive", a literal means "use
+   this", and `false` means "disabled". `true` is rejected, because deriving is
+   expressed by omitting the key. A disabled spelling is neither validated nor
+   reserved: the duplicate and reserved-name checks (`help`, `version`, `-h`,
+   `-V`) describe flags the parser accepts, so a field with no long option
+   claims no long name and a field with no short option claims no letter. The
+   opt-outs exist for documentation-only consumers such as `cargo-orthohelp`,
+   whose real parser is usually handwritten. Disabling both spellings
+   normalizes the field onto the existing `skip_cli` path during parsing, so
+   there is one configuration-only shape rather than two: the parser carries no
+   argument, the documentation metadata reports `cli: None`, and the
+   environment and file metadata are retained. A `config_path` field cannot
+   take that path, because discovery reads the parsed `config_path` argument
+   unconditionally. The nested `cli(…)` namespace is a closed set of four keys —
+   `long`, `short`, `value_name`, and `hide_in_help` — and an unknown key is a
+   hard error, so a guessed opt-out spelling fails at compile time instead of
+   being discarded.
 3. **Generate `impl OrthoConfig for UserStruct`:**
    - This block contains the `load_from_iter` method used by the `load`
      convenience function.

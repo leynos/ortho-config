@@ -37,6 +37,7 @@ const EXPECTED_EXAMPLE_IDS: &[&str] = &[
     "guide-check-command",
     "guide-check-report",
     "guide-clap-only-parse",
+    "guide-cli-spelling-opt-out",
     "guide-collection-file",
     "guide-collections",
     "guide-compose-layers-with-sources",
