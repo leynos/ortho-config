@@ -238,7 +238,6 @@ mod tests {
     //! Unit coverage for the flatten classifier branches.
 
     use super::{flatten_conflict, parse_field_attrs};
-    use crate::derive::parse::ClapInferredDefault;
 
     /// A flattened map with an explicit strategy names a workable remedy.
     #[test]
@@ -285,11 +284,15 @@ mod tests {
     fn inferred_clap_default_reaches_the_default_branch() {
         let field: syn::Field = syn::parse_quote! {
             #[serde(flatten)]
-            #[ortho_config(skip_cli)]
+            #[ortho_config(skip_cli, cli_default_as_absent)]
+            #[arg(default_value_t = 3)]
             extra: Extra
         };
-        let mut attrs = parse_field_attrs(&field).expect("the field attributes should parse");
-        attrs.inferred_clap_default = Some(ClapInferredDefault::ValueT(syn::parse_quote!(3)));
+        let attrs = parse_field_attrs(&field).expect("the field attributes should parse");
+        assert!(
+            attrs.inferred_clap_default.is_some(),
+            "the parsed clap attribute should infer a default"
+        );
         let (reason, remedy) = flatten_conflict(&field, &attrs).expect("the field is rejected");
         assert!(
             reason.contains("default would be layered"),
