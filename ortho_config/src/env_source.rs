@@ -94,14 +94,16 @@ pub trait EnvSource: fmt::Debug + Send + Sync {
     /// Return the working directory that anchors implicit project discovery
     /// and environment-named paths.
     ///
-    /// The derived loaders search this directory for project configuration. A
-    /// path the source names — a config-path selector, `XDG_CONFIG_HOME`, or
-    /// `HOME` — resolves against it unless the path is absolute.
+    /// Derived loader discovery searches this directory for project
+    /// configuration, and anchors a path the source names — a config-path
+    /// selector, `XDG_CONFIG_HOME`, or `HOME` — to it unless it is absolute.
     ///
     /// Only [`std::path::Path::is_absolute`] is complete: on Windows a
     /// drive-less rooted path such as `\config.toml` inherits this directory's
     /// drive, UNC share, or verbatim prefix, and a drive-relative path such as
-    /// `C:config.toml` is dropped.
+    /// `C:config.toml` is dropped. This is [`crate::ConfigDiscovery`]'s rule;
+    /// subcommand path discovery has no working directory and instead requires
+    /// every environment-named directory to be absolute.
     ///
     /// The default directory lookup is unchanged: it reads the process working
     /// directory. [`MapEnv::with_current_dir`] pins it instead.

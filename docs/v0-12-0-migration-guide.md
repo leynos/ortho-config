@@ -122,10 +122,12 @@ use ortho_config::MapEnv;
 
 let env = MapEnv::new()
     .with_current_dir(r"C:\workspace")
-    .with_var("DEMO_CONFIG", r"\config.toml");
+    .with_var("DEMO_CONFIG_PATH", r"\config.toml");
 ```
 
-A selector of `\config.toml` now resolves to `C:\config.toml`. On a UNC
+`DEMO_CONFIG_PATH` is the selector `ConfigDiscovery` derives for the prefix
+`DEMO_`; a custom selector set with `env_var` takes its own name. A selector of
+`\config.toml` now resolves to `C:\config.toml`. On a UNC
 (`\\server\share\workspace`) or verbatim (`\\?\C:\workspace`) directory it
 resolves under that same prefix.
 
