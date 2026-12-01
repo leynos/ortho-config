@@ -2711,11 +2711,11 @@ the layout used in Netsuke:
   manifests. It sweeps every TOML fence that depends on `ortho_config` and
   requires the version to equal `CARGO_PKG_VERSION`. The
   `scripts/bump_version.py` helper delegates the version and documentation
-  rewrites to `lading bump`, keeping the README and user's guide in step.
-  The `[bump.documentation]` globs in `lading.toml` also name
-  `ortho_l10n/README.md`, which is a doctest target of `ortho_l10n`.
-  The `MIGRATION_GUIDES` list excludes guides whose version snippets describe
-  a fixed upgrade path. The parameterized cases check the before and after
+  rewrites to `lading bump`, keeping the README and user's guide in step. The
+  `[bump.documentation]` globs in `lading.toml` also name
+  `ortho_l10n/README.md`, which is a doctest target of `ortho_l10n`. The
+  `MIGRATION_GUIDES` list excludes guides whose version snippets describe a
+  fixed upgrade path. The parameterized cases check the before and after
   versions while preserving features, including the
   `migration-v0-12-dependencies-before` and
   `migration-v0-12-dependencies-after` examples. The same target checks that
