@@ -92,16 +92,22 @@ pub(super) fn descendant_groups(root: u32, supervisor_group: Pid) -> io::Result<
         let Some(group) = groups_by_pid.get(&process_id).copied() else {
             continue;
         };
-        // Group 0 and 1 are never signalled, and members of the supervisor's
-        // own group die with it rather than with a nested-group kill.
-        if group > 1
-            && group != supervisor_group.as_raw()
-            && let Ok(number) = u32::try_from(group)
-        {
+        if let Some(number) = nested_group_number(group, supervisor_group.as_raw()) {
             groups.insert(number);
         }
     }
     Ok(groups.into_iter().collect())
+}
+
+/// The group number when `group` is a signallable nested group.
+///
+/// Groups 0 and 1 are never signalled, and members of the supervisor's own
+/// group die with it rather than with a nested-group kill.
+fn nested_group_number(group: i32, supervisor_group: i32) -> Option<u32> {
+    if group <= 1 || group == supervisor_group {
+        return None;
+    }
+    u32::try_from(group).ok()
 }
 
 /// Every process identifier reachable from `root` through parent links.
@@ -219,10 +225,7 @@ pub(super) fn groups_with_live_members(groups: &[u32]) -> io::Result<Vec<u32>> {
             continue;
         };
         let (state, _, group) = super::super::proc_stat_fields(&stat)?;
-        if wanted.contains(&group)
-            && !matches!(state, 'Z' | 'X')
-            && let Ok(number) = u32::try_from(group)
-        {
+        if let Some(number) = live_group_number(group, state, &wanted) {
             live.insert(number);
         }
     }
@@ -246,10 +249,7 @@ pub(super) fn groups_with_live_members(groups: &[u32]) -> io::Result<Vec<u32>> {
         let Some(state) = fields.next().and_then(|value| value.chars().next()) else {
             continue;
         };
-        if wanted.contains(&group)
-            && !matches!(state, 'Z' | 'X')
-            && let Ok(number) = u32::try_from(group)
-        {
+        if let Some(number) = live_group_number(group, state, &wanted) {
             live.insert(number);
         }
     }
@@ -262,6 +262,14 @@ fn wanted_groups(groups: &[u32]) -> HashSet<i32> {
         .iter()
         .filter_map(|group| i32::try_from(*group).ok())
         .collect()
+}
+
+/// The group number when the row names a live member of a wanted group.
+fn live_group_number(group: i32, state: char, wanted: &HashSet<i32>) -> Option<u32> {
+    if !wanted.contains(&group) || matches!(state, 'Z' | 'X') {
+        return None;
+    }
+    u32::try_from(group).ok()
 }
 
 #[cfg(all(test, not(target_os = "linux")))]
