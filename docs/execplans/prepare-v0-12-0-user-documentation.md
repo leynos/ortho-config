@@ -242,3 +242,9 @@ environment keys, localized subcommand diagnostics and the roff escaping API.
 The existing upstream example identifiers are preserved. Validate the new
 candidate before merging, then tag the squash commit and publish the workspace
 crates and GitHub release from that tag.
+
+Revision note (2026-12-01). Rebased again onto `99144015`. The upgrade checks
+now point to the landed Windows path, inheritance-depth and nested CLI
+sections. The release notes also cover the per-field environment parser and
+link to its executable example. Measure the final PR scope and record the
+review dispositions against this base and the published head.

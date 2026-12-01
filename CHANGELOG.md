@@ -133,6 +133,14 @@ _Applications upgrading from v0.11.0 can follow the
 - Document a derive-based template for Cargo external subcommands
   ([#590](https://github.com/leynos/ortho-config/pull/590)).
 
+### Added (environment value parsing)
+
+- Register a custom value parser for one configuration path in a manually
+  composed `CsvEnv` provider. The parser receives the raw value for that path,
+  so one field can accept forms such as `1` for a Boolean while other fields
+  keep the default parsing rules
+  ([#789](https://github.com/leynos/ortho-config/pull/789)).
+
 ### Fixed (documentation generation)
 
 - Escape metadata for its destination in generated man pages so values are

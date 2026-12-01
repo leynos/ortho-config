@@ -2,22 +2,22 @@
 
 Start by updating the OrthoConfig dependencies. An application that derives its
 configuration and handles load errors generically can usually stop there. If it
-uses nested environment variables, tests diagnostic text, builds metadata by
-hand, or consumes generated documentation, check the relevant row before
-upgrading.
+uses nested environment variables, long inheritance chains, custom CLI
+attributes, Windows paths, or generated documentation, check the relevant row
+before upgrading.
 
-| If the application…                                              | Review this change                                                |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Uses nested environment variables                                | [Check nested environment keys](#check-nested-environment-keys)   |
-| Matches a deserialization error to detect missing settings       | [Handle missing required values](#handle-missing-required-values) |
-| Wraps a typed subcommand loader in a generic helper              | [Update subcommand bounds](#update-subcommand-bounds)             |
-| Pins a working directory or supplies Windows paths | [Review Windows path shapes](#4-review-windows-path-shapes-on-an-injected-working-directory) |
-| Loads a deeply nested chain of configuration files | [Check the inheritance limit](#5-optionally-check-very-deep-extends-chains) |
-| Declares options inside the nested `cli(...)` group | [Correct nested CLI keys](#6-correct-nested-cli-keys-and-review-cli-spellings) |
-| Builds documentation or agent metadata with Rust struct literals | [Update metadata construction](#update-metadata-construction)     |
-| Calls the roff escaping helpers directly                         | [Update roff helper calls](#update-roff-helper-calls)             |
-| Generates command documentation or snapshots agent context       | [Review generated documentation](#review-generated-documentation) |
-| Wants more precise metadata or different localized output        | [Adopt new capabilities](#adopt-new-capabilities)                 |
+| If the application…                                              | Review this change                                                                           |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Uses nested environment variables                                | [Check nested environment keys](#check-nested-environment-keys)                              |
+| Matches a deserialization error to detect missing settings       | [Handle missing required values](#handle-missing-required-values)                            |
+| Wraps a typed subcommand loader in a generic helper              | [Update subcommand bounds](#update-subcommand-bounds)                                        |
+| Pins a working directory or supplies Windows paths               | [Review Windows path shapes](#4-review-windows-path-shapes-on-an-injected-working-directory) |
+| Loads a deeply nested chain of configuration files               | [Check the inheritance limit](#5-optionally-check-very-deep-extends-chains)                  |
+| Declares options inside the nested `cli(...)` group              | [Correct nested CLI keys](#6-correct-nested-cli-keys-and-review-cli-spellings)               |
+| Builds documentation or agent metadata with Rust struct literals | [Update metadata construction](#update-metadata-construction)                                |
+| Calls the roff escaping helpers directly                         | [Update roff helper calls](#update-roff-helper-calls)                                        |
+| Generates command documentation or snapshots agent context       | [Review generated documentation](#review-generated-documentation)                            |
+| Wants more precise metadata or different localized output        | [Adopt new capabilities](#adopt-new-capabilities)                                            |
 
 _Table 1: Upgrade checks by application behaviour._
 
@@ -117,21 +117,14 @@ the process's drive.
 
 After: it is joined to the injected directory, and the join keeps that
 directory's drive, UNC share, or verbatim prefix. Pin a fully qualified
-directory, so the drive is the caller's choice rather than the runner's:
-
-```rust
-use ortho_config::MapEnv;
-
-let env = MapEnv::new()
-    .with_current_dir(r"C:\workspace")
-    .with_var("DEMO_CONFIG_PATH", r"\config.toml");
-```
-
-`DEMO_CONFIG_PATH` is the selector `ConfigDiscovery` derives for the prefix
-`DEMO_`; a custom selector set with `env_var` takes its own name. A selector of
-`\config.toml` now resolves to `C:\config.toml`. On a UNC
+directory such as `C:\workspace` with `MapEnv::with_current_dir`. A value of
+`\config.toml` in `DEMO_CONFIG_PATH` then resolves to `C:\config.toml`.
+`ConfigDiscovery` derives that selector name from the prefix `DEMO_`. A
+selector set with `env_var` uses the name supplied there. On a UNC
 (`\\server\share\workspace`) or verbatim (`\\?\C:\workspace`) directory it
-resolves under that same prefix.
+resolves under that same prefix. See
+[the tested discovery example](users-guide.md#test-discovery-without-changing-the-process-environment)
+for the injected environment setup.
 
 ### Drive-relative paths
 
@@ -253,11 +246,7 @@ because discovery reads the parsed argument unconditionally.
 ### `ExtendsDepthExceeded`
 
 A chain that names more than `MAX_EXTENDS_DEPTH` files fails with a message
-that begins:
-
-```plaintext
-extends chain exceeds the maximum depth of 64 files:
-```
+beginning `extends chain exceeds the maximum depth of 64 files:`.
 
 The prefix is followed by the admitted chain, rendered as absolute paths joined
 by ` -> `, ending at the file the loader refused to admit.
@@ -321,6 +310,9 @@ same values. Call `.as_ref()` to pass a string slice from a `Box<str>`,
 
 ## Adopt new capabilities
 
+- [Give one environment field its own value parser](users-guide.md#give-one-environment-field-its-own-value-parser)
+  when composing a `CsvEnv` provider manually. A registered parser receives the
+  raw value for its path and supplies the value stored in the layer.
 - [Declare structured output and exit classes](users-guide.md#declare-structured-output-and-exit-classes)
   when an automation client needs to know which results may be machine
   readable. The declaration describes the CLI's output, while the application
