@@ -332,6 +332,20 @@ nextest filter entry, so 40 lines is generous.
 
 ## Surprises & discoveries
 
+- Observation (2026-12-01): CodeScene reported one critical finding and three
+  advisory ones on this branch. The critical finding — Bumpy Road Ahead in
+  `every_table_replacement_is_canonical` — was real and is fixed: the nested
+  `if let` inside two loops became a flat loop over a probe table calling two
+  single-purpose helpers, with `Option::is_none_or` replacing the branch. The
+  advisory findings are Code Duplication in `policy/config/scope/tests.rs` and
+  String Heavy Function Arguments in `vocabulary_controls.rs`,
+  `vocabulary_models.rs`, and `vocabulary_policy_bdd/steps.rs`. Those are
+  accepted rather than fixed: each is a test module whose repeated shape is the
+  point (one explicit row per case), and the string-heavy helpers take command
+  paths and flag names, which are strings by nature; introducing newtypes for
+  test-only helpers would add more code than it removes. CodeScene is advisory
+  on this repository — the ruleset's required contexts are `build-test (linux)`
+  and `build-test (windows)` — so neither disposition gates the merge.
 - Observation (2026-11-30, EP-M4): the end-to-end test's warm run took 100.3 s
   for its single spawn, measured after the bridge cache was primed. The existing
   `agent_context_output_end_to_end` binary takes 335.6 s for three spawns on

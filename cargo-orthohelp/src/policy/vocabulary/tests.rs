@@ -1,5 +1,6 @@
 //! Tests for the canonical vocabulary defaults.
 
+use super::global_options::{off_policy_flag_replacement, off_policy_verb_replacement};
 use super::*;
 use rstest::rstest;
 
@@ -90,29 +91,45 @@ fn off_policy_flag_table_rows(
 
 #[rstest]
 fn every_table_replacement_is_canonical() {
-    use crate::policy::vocabulary::global_options::{
-        off_policy_flag_replacement, off_policy_verb_replacement,
-    };
-
     // The domain is finite, so this enumerates it rather than sampling it.
     for verb in ["info", "ls", "apply", "get"] {
-        if let Some(replacement) = off_policy_verb_replacement(verb) {
-            assert!(
-                is_canonical_verb(replacement),
-                "verb replacement `{replacement}` for `{verb}` must be canonical"
-            );
-        }
+        assert_verb_replacement_is_canonical(verb);
     }
-    for name in ["--format", "--output", "--skip-confirmations", "--json"] {
-        for value in [None, Some("json"), Some("Json"), Some("text"), Some("yaml")] {
-            if let Some(replacement) = off_policy_flag_replacement(name, value) {
-                assert!(
-                    is_canonical_flag(replacement),
-                    "flag replacement `{replacement}` for `{name}` must be canonical"
-                );
-            }
-        }
+    for (name, value) in FLAG_PROBES {
+        assert_flag_replacement_is_canonical(name, *value);
     }
+}
+
+/// The flag spellings and values the finite off-policy table is enumerated over.
+const FLAG_PROBES: &[(&str, Option<&str>)] = &[
+    ("--format", None),
+    ("--format", Some("json")),
+    ("--format", Some("Json")),
+    ("--format", Some("text")),
+    ("--format", Some("yaml")),
+    ("--output", None),
+    ("--output", Some("json")),
+    ("--output", Some("text")),
+    ("--skip-confirmations", None),
+    ("--json", Some("json")),
+];
+
+/// Asserts that a verb's replacement, when there is one, is canonical.
+fn assert_verb_replacement_is_canonical(verb: &str) {
+    let replacement = off_policy_verb_replacement(verb);
+    assert!(
+        replacement.is_none_or(is_canonical_verb),
+        "verb replacement {replacement:?} for `{verb}` must be canonical or absent"
+    );
+}
+
+/// Asserts that a flag's replacement, when there is one, is canonical.
+fn assert_flag_replacement_is_canonical(name: &str, value: Option<&str>) {
+    let replacement = off_policy_flag_replacement(name, value);
+    assert!(
+        replacement.is_none_or(is_canonical_flag),
+        "flag replacement {replacement:?} for `{name}` with {value:?} must be canonical or absent"
+    );
 }
 
 #[rstest]
