@@ -162,8 +162,9 @@ _Applications upgrading from v0.11.0 can follow the
 ### Fixed (configuration precedence)
 
 - Preserve explicit CLI values that equal the configured default. An omitted
-  flag leaves lower layers in effect. For renamed root fields, a higher layer
-  also overrides a lower layer that used another accepted Serde spelling
+  flag leaves lower layers in effect. For renamed root fields, accepted Serde
+  spellings can differ across layers. Scalars use the higher-layer value and
+  collections follow their configured merge strategy
   ([#723](https://github.com/leynos/ortho-config/pull/723)).
 
 ## [0.11.0] - 2026-11-15

@@ -67,10 +67,11 @@ An explicit CLI option takes precedence even when its value equals the
 configured default. Leave the option out to allow an environment, profile or
 file value to take effect.
 
-For a renamed root field with Serde aliases, the highest layer that supplies
-the field wins even when a lower layer used a different spelling. Check for
-both spellings within a single layer, where ordinary fields still report a
-duplicate. The
+For a renamed root field with Serde aliases, a higher layer can supply a
+different accepted spelling. For a scalar, its value replaces the lower layer's
+value. Collections follow their configured merge strategy, so an append vector
+keeps the lower-layer items before the higher-layer items. Ordinary fields
+still reject duplicate spellings within a single layer. The
 [configuration precedence guide](users-guide.md#build-the-first-layered-cli)
 explains the rules for collections, nested fields and flattened children.
 
