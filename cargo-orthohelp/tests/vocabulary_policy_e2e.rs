@@ -39,6 +39,7 @@ mod process_runner;
 
 use std::process::Command;
 
+use anyhow::{Context as _, Result, ensure};
 use camino::Utf8PathBuf;
 use cap_std::ambient_authority;
 use cap_std::fs_utf8::Dir;
@@ -49,8 +50,6 @@ use ortho_config::agent_context::PolicyException;
 use serde_json::Value;
 use std::io::Read;
 use tempfile::TempDir;
-
-type TestError = Box<dyn std::error::Error + Send + Sync>;
 
 const FIXTURE_PACKAGE: &str = "orthohelp_fixture";
 const AGENT_CONTEXT_FORMAT: &str = "agent-context";
@@ -67,7 +66,7 @@ const ROOT_TYPE: &str = "orthohelp_fixture::vocabulary::VocabularyFixtureConfig"
 /// document; a second subprocess would pay for another bridge build and, worse,
 /// race the same content-addressed build directory from two test threads.
 #[test]
-fn the_real_agent_context_reports_the_off_policy_spellings() -> Result<(), TestError> {
+fn the_real_agent_context_reports_the_off_policy_spellings() -> Result<()> {
     let (_temp, out_dir) = temp_out_dir()?;
     run_orthohelp(&out_dir)?;
     let context = read_context(&out_dir)?;
@@ -79,57 +78,54 @@ fn the_real_agent_context_reports_the_off_policy_spellings() -> Result<(), TestE
 }
 
 /// Warn and deny report the same four findings with different severities.
-fn assert_enforcing_modes(context: &AgentContext) -> Result<(), TestError> {
+fn assert_enforcing_modes(context: &AgentContext) -> Result<()> {
     let warn = check_vocabulary(context, PolicyMode::Warn);
-    assert_eq!(
-        warn.results.len(),
-        4,
+    ensure!(
+        warn.results.len() == 4,
         "the fixture must report the two verbs and the two flags, got {:#?}",
         warn.results
     );
-    assert!(
+    ensure!(
         warn.results
             .iter()
             .all(|finding| finding.severity == PolicySeverity::Warn),
         "warn mode must label every finding a warning"
     );
-    assert_eq!(
-        replacements_of(&warn),
-        vec!["--force", "--json", "get", "list"],
+    ensure!(
+        replacements_of(&warn) == ["--force", "--json", "get", "list"],
         "every replacement must be the canonical spelling"
     );
 
     let deny = check_vocabulary(context, PolicyMode::Deny);
-    assert_eq!(
-        deny.summary.deny, 4,
+    ensure!(
+        deny.summary.deny == 4,
         "deny mode must count all four findings as failures"
     );
-    assert_eq!(
-        deny.results.len(),
-        warn.results.len(),
+    ensure!(
+        deny.results.len() == warn.results.len(),
         "only the severity differs between the enforcing modes"
     );
 
     let off = check_vocabulary(context, PolicyMode::Off);
-    assert!(off.results.is_empty(), "off mode must report nothing");
+    ensure!(off.results.is_empty(), "off mode must report nothing");
     Ok(())
 }
 
 /// A path-typed `--output` is a declared option with no enumerated value.
-fn assert_output_is_left_alone(context: &AgentContext) -> Result<(), TestError> {
+fn assert_output_is_left_alone(context: &AgentContext) -> Result<()> {
     let export = context
         .commands
         .iter()
         .find(|command| command.path.last().is_some_and(|name| name == "export"))
-        .ok_or("the fixture must expose an export command")?;
+        .context("the fixture must expose an export command")?;
     let has_output = export
         .inputs
         .iter()
         .any(|input| input.long.as_deref() == Some("output"));
-    assert!(has_output, "the fixture must declare `--output`");
+    ensure!(has_output, "the fixture must declare `--output`");
 
     let report = check_vocabulary(context, PolicyMode::Deny);
-    assert!(
+    ensure!(
         !report
             .results
             .iter()
@@ -141,22 +137,22 @@ fn assert_output_is_left_alone(context: &AgentContext) -> Result<(), TestError> 
 }
 
 /// A `--format` declaring only domain values earns no advice.
-fn assert_text_values_are_left_alone(context: &AgentContext) -> Result<(), TestError> {
+fn assert_text_values_are_left_alone(context: &AgentContext) -> Result<()> {
     let export = context
         .commands
         .iter()
         .find(|command| command.path.last().is_some_and(|name| name == "export"))
-        .ok_or("the fixture must expose an export command")?;
+        .context("the fixture must expose an export command")?;
     let format = export
         .inputs
         .iter()
         .find(|input| input.long.as_deref() == Some("format"))
-        .ok_or("the fixture must declare `--format`")?;
+        .context("the fixture must declare `--format`")?;
 
     // The fixture declares `Json` and `Yaml`; the rule must fire on `Json`
     // through the case-insensitive comparison, and only once, however many
     // values the option accepts.
-    assert!(
+    ensure!(
         format
             .enum_values
             .iter()
@@ -170,17 +166,15 @@ fn assert_text_values_are_left_alone(context: &AgentContext) -> Result<(), TestE
         .iter()
         .filter(|finding| finding.message.contains("--format"))
         .count();
-    assert_eq!(
-        format_findings, 1,
+    ensure!(
+        format_findings == 1,
         "one input earns one finding however many values declare `json`"
     );
     Ok(())
 }
 
 /// A scoped wire exception removes exactly the finding on its own path.
-fn assert_scoped_exception_removes_only_its_finding(
-    mut context: AgentContext,
-) -> Result<(), TestError> {
+fn assert_scoped_exception_removes_only_its_finding(mut context: AgentContext) -> Result<()> {
     // Copy the path from the generated context, as the users' guide instructs:
     // a scope must equal the command's space-joined path exactly, and the root
     // segment is the fixture's binary name.
@@ -189,7 +183,7 @@ fn assert_scoped_exception_removes_only_its_finding(
         .iter()
         .find(|command| command.path.last().is_some_and(|name| name == "info"))
         .map(|command| command.path.join(" "))
-        .ok_or("the fixture must expose an info command")?;
+        .context("the fixture must expose an info command")?;
     context.policy.exceptions.push(PolicyException {
         kind: "verb".to_owned(),
         name: "info".to_owned(),
@@ -197,20 +191,19 @@ fn assert_scoped_exception_removes_only_its_finding(
     });
 
     let report = check_vocabulary(&context, PolicyMode::Deny);
-    assert_eq!(
-        report.results.len(),
-        3,
+    ensure!(
+        report.results.len() == 3,
         "the exception must remove exactly the `info` finding, got {:#?}",
         report.results
     );
-    assert!(
+    ensure!(
         !report
             .results
             .iter()
             .any(|finding| finding.replacement.as_deref() == Some("get")),
         "the excused verb must not be reported"
     );
-    assert!(
+    ensure!(
         report
             .results
             .iter()
@@ -224,9 +217,11 @@ fn assert_scoped_exception_removes_only_its_finding(
 ///
 /// The generated binary is invoked directly with only its own environment
 /// configured; the parent process's environment is untouched.
-fn run_orthohelp(out_dir: &Utf8PathBuf) -> Result<(), TestError> {
-    let exe = fixtures::cargo_orthohelp_exe()?;
-    let workspace_root = fixtures::workspace_root()?;
+fn run_orthohelp(out_dir: &Utf8PathBuf) -> Result<()> {
+    // The shared loaders return a boxed error, which `anyhow` cannot absorb
+    // through `?` because `dyn Error` is unsized; flatten it here.
+    let exe = fixtures::cargo_orthohelp_exe().map_err(|error| anyhow::anyhow!("{error}"))?;
+    let workspace_root = fixtures::workspace_root().map_err(|error| anyhow::anyhow!("{error}"))?;
 
     let mut command = Command::new(exe.as_str());
     cargo_environment::CargoEnvironment::build().apply(&mut command);
@@ -252,17 +247,16 @@ fn run_orthohelp(out_dir: &Utf8PathBuf) -> Result<(), TestError> {
     if output.status.success() {
         Ok(())
     } else {
-        Err(format!(
+        Err(anyhow::anyhow!(
             "cargo-orthohelp should succeed\n--- stdout ---\n{}\n--- stderr ---\n{}",
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
-        )
-        .into())
+        ))
     }
 }
 
 /// Reads and parses the generated `agent-context.json` artefact.
-fn read_context(out_dir: &Utf8PathBuf) -> Result<AgentContext, TestError> {
+fn read_context(out_dir: &Utf8PathBuf) -> Result<AgentContext> {
     let dir = Dir::open_ambient_dir(out_dir, ambient_authority())?;
     let mut file = dir.open(camino::Utf8Path::new("agent-context.json"))?;
     let mut content = String::new();
@@ -283,9 +277,9 @@ fn replacements_of(report: &cargo_orthohelp::policy::PolicyReport) -> Vec<String
 }
 
 /// Creates an output directory and keeps its temporary owner alive.
-fn temp_out_dir() -> Result<(TempDir, Utf8PathBuf), TestError> {
+fn temp_out_dir() -> Result<(TempDir, Utf8PathBuf)> {
     let temp_dir = tempfile::tempdir()?;
     let out_dir = Utf8PathBuf::from_path_buf(temp_dir.path().to_path_buf())
-        .map_err(|path| format!("temporary path is not UTF-8: {}", path.display()))?;
+        .map_err(|path| anyhow::anyhow!("temporary path is not UTF-8: {}", path.display()))?;
     Ok((temp_dir, out_dir))
 }

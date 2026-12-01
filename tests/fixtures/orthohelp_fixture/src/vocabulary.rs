@@ -30,21 +30,13 @@ pub enum ExportFormat {
 }
 
 /// Root configuration for the off-policy vocabulary scenarios.
-#[derive(Debug, Clone, PartialEq, Eq, Parser, Deserialize, Serialize, OrthoConfig)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Parser, Deserialize, Serialize, OrthoConfig)]
 #[ortho_config(prefix = "VOCABULARY_FIXTURE")]
 pub struct VocabularyFixtureConfig {
     /// Command to run.
     #[serde(skip)]
     #[command(subcommand)]
     pub command: VocabularyFixtureCommand,
-}
-
-impl Default for VocabularyFixtureConfig {
-    fn default() -> Self {
-        Self {
-            command: VocabularyFixtureCommand::default(),
-        }
-    }
 }
 
 /// Commands offered by [`VocabularyFixtureConfig`].

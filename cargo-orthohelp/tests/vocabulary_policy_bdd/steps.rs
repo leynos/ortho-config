@@ -83,7 +83,7 @@ fn declare_exception(context: &VocabularyPolicyContext, kind: String, name: Stri
 
 #[when("the vocabulary rules check the command surface in \"{mode}\" mode")]
 fn check_in_mode(context: &VocabularyPolicyContext, mode: String) -> StepResult<()> {
-    let mode = policy_mode(&mode)?;
+    let enforcement = policy_mode(&mode)?;
     let mut policy_context = AgentContext::new("vocabulary-scenario");
     if let Some(commands) = context.commands.with_ref(Clone::clone) {
         policy_context.commands = commands;
@@ -91,7 +91,9 @@ fn check_in_mode(context: &VocabularyPolicyContext, mode: String) -> StepResult<
     if let Some(exceptions) = context.exceptions.with_ref(Clone::clone) {
         policy_context.policy.exceptions = exceptions;
     }
-    context.report.set(check_vocabulary(&policy_context, mode));
+    context
+        .report
+        .set(check_vocabulary(&policy_context, enforcement));
     Ok(())
 }
 
@@ -102,15 +104,13 @@ fn every_finding_has_severity(
 ) -> StepResult<()> {
     let expected = severity_named(&severity)?;
     let report = report(context)?;
-    assert!(
-        !report.results.is_empty(),
-        "the scenario must produce at least one finding to assert a severity"
-    );
+    if report.results.is_empty() {
+        return Err("the scenario must produce at least one finding to assert a severity".into());
+    }
     for finding in &report.results {
-        assert_eq!(
-            finding.severity, expected,
-            "every finding must carry `{severity}`: {finding:?}"
-        );
+        if finding.severity != expected {
+            return Err(format!("every finding must carry `{severity}`, got {finding:?}").into());
+        }
     }
     Ok(())
 }
@@ -124,25 +124,33 @@ fn replacements_are(
     actual.sort();
     let mut expected = vec![names.first, names.second, names.third, names.fourth];
     expected.sort();
-    assert_eq!(
-        actual, expected,
-        "the replacement set must match the feature"
-    );
+    if actual != expected {
+        return Err(format!(
+            "the replacement set must match the feature: expected {expected:?}, got {actual:?}"
+        )
+        .into());
+    }
     Ok(())
 }
 
 #[then("the report summary counts {count:usize} deny findings")]
 fn summary_counts_deny(context: &VocabularyPolicyContext, count: usize) -> StepResult<()> {
     let report = report(context)?;
-    assert_eq!(
-        report.summary.deny, count,
-        "deny findings in the summary must equal the scenario's expectation"
-    );
-    assert_eq!(
-        report.summary.total,
-        report.results.len(),
-        "the summary total must equal the number of results"
-    );
+    if report.summary.deny != count {
+        return Err(format!(
+            "the summary must count {count} deny findings, got {}",
+            report.summary.deny
+        )
+        .into());
+    }
+    if report.summary.total != report.results.len() {
+        return Err(format!(
+            "the summary total must equal the number of results: {} against {}",
+            report.summary.total,
+            report.results.len()
+        )
+        .into());
+    }
     Ok(())
 }
 
@@ -167,10 +175,13 @@ fn report_has_finding(
         )
         .into());
     };
-    assert_eq!(
-        finding.severity, expected_severity,
-        "the finding must carry the severity the scenario names"
-    );
+    if finding.severity != expected_severity {
+        return Err(format!(
+            "the finding must carry the severity the scenario names, got {:?}",
+            finding.severity
+        )
+        .into());
+    }
     Ok(())
 }
 
@@ -182,21 +193,18 @@ fn report_has_no_finding_for(context: &VocabularyPolicyContext, path: String) ->
         .iter()
         .filter(|finding| path_of(&finding.message) == path)
         .collect::<Vec<_>>();
-    assert!(
-        matching.is_empty(),
-        "`{path}` must have no finding, got {matching:#?}"
-    );
+    if !matching.is_empty() {
+        return Err(format!("`{path}` must have no finding, got {matching:#?}").into());
+    }
     Ok(())
 }
 
 #[then("the report has no findings")]
 fn report_has_no_findings(context: &VocabularyPolicyContext) -> StepResult<()> {
     let report = report(context)?;
-    assert!(
-        report.results.is_empty(),
-        "the report must be empty, got {:#?}",
-        report.results
-    );
+    if !report.results.is_empty() {
+        return Err(format!("the report must be empty, got {:#?}", report.results).into());
+    }
     Ok(())
 }
 
@@ -214,13 +222,12 @@ fn ensure_command(context: &VocabularyPolicyContext, path: &str) {
 fn push_input(context: &VocabularyPolicyContext, path: &str, input: ortho_config::AgentInput) {
     let wanted = segments(path);
     let mut commands = context.commands.get_or_insert_with(Vec::new);
-    match commands.iter_mut().find(|command| command.path == wanted) {
-        Some(command) => command.inputs.push(input),
-        None => {
-            let mut command = build_command(path);
-            command.inputs.push(input);
-            commands.push(command);
-        }
+    if let Some(command) = commands.iter_mut().find(|command| command.path == wanted) {
+        command.inputs.push(input);
+    } else {
+        let mut command = build_command(path);
+        command.inputs.push(input);
+        commands.push(command);
     }
 }
 
