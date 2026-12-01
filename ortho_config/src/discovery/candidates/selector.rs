@@ -57,7 +57,7 @@ impl ConfigDiscovery {
                         telemetry::SELECTOR_DROPPED,
                         Some(AssemblyFailure {
                             source: telemetry::CANDIDATE_SELECTOR,
-                            error: unanchored_selector_error(raw),
+                            error: selector_anchor_error(raw),
                         }),
                     );
                 };
@@ -92,6 +92,41 @@ impl ConfigDiscovery {
             Some(value) => SelectorValue::Accepted(value),
         }
     }
+}
+
+/// Builds the required error for a selector the source could not anchor.
+///
+/// Two different reasons reach this call, and the caller needs to know which:
+/// a source with no working directory, or a Windows drive-relative value that
+/// no single source directory could anchor.
+fn selector_anchor_error(raw: PathBuf) -> Arc<OrthoError> {
+    if ConfigDiscovery::is_drive_relative(&raw) {
+        drive_relative_selector_error(raw)
+    } else {
+        unanchored_selector_error(raw)
+    }
+}
+
+/// Builds the required error for a Windows drive-relative selector.
+///
+/// `C:chosen.toml` has a drive prefix but no root, so Windows resolves it
+/// against that drive's process working directory — not the directory the
+/// source reports, and not any directory the source *could* report, because it
+/// speaks about one working directory rather than one per drive. This is a
+/// different failure from "the source has no working directory", and saying so
+/// keeps the diagnostic actionable.
+fn drive_relative_selector_error(path: PathBuf) -> Arc<OrthoError> {
+    Arc::new(OrthoError::File {
+        path,
+        source: Box::new(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            concat!(
+                "configuration path selector is drive-relative; Windows resolves ",
+                "it against that drive's process working directory, which an ",
+                "injected environment source cannot supply"
+            ),
+        )),
+    })
 }
 
 /// Builds the required error for a relative selector that cannot be anchored.

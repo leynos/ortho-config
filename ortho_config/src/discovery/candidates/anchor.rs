@@ -36,17 +36,36 @@ impl ConfigDiscovery {
         if path.is_absolute() {
             return Some(path);
         }
-        #[cfg(windows)]
-        if path
-            .components()
-            .next()
-            .is_some_and(|component| matches!(component, std::path::Component::Prefix(_)))
-        {
+        if Self::is_drive_relative(&path) {
             return None;
         }
         self.env_source
             .current_dir()
             .ok()
             .map(|directory| directory.join(path))
+    }
+
+    /// Whether `path` is relative to a drive's own process directory.
+    ///
+    /// Only Windows has such paths: `C:chosen.toml` has a prefix but no root,
+    /// so it names a location on `C:` relative to whatever directory the
+    /// process last used there. The source reports a single working directory,
+    /// not one per drive, so this form cannot be anchored.
+    #[cfg(windows)]
+    pub(super) fn is_drive_relative(path: &std::path::Path) -> bool {
+        !path.has_root()
+            && path
+                .components()
+                .next()
+                .is_some_and(|component| matches!(component, std::path::Component::Prefix(_)))
+    }
+
+    /// Whether `path` is relative to a drive's own process directory.
+    ///
+    /// No such form exists off Windows; this keeps the selector's diagnostic
+    /// choice free of platform branches at its call site.
+    #[cfg(not(windows))]
+    pub(super) const fn is_drive_relative(_path: &std::path::Path) -> bool {
+        false
     }
 }

@@ -41,7 +41,11 @@ fn selector_discovery(source: impl ortho_config::EnvSource + 'static) -> ConfigD
 }
 
 /// Assert that `discovery` fails with a file error naming `expected`.
-fn expect_required_error(discovery: &ConfigDiscovery, expected: &Path) -> Result<()> {
+///
+/// The diagnostic must also name the actual reason: "cannot report a working
+/// directory" and "drive-relative" call for different operator responses, and a
+/// drive-relative value is rejected before the source is even queried.
+fn expect_required_error(discovery: &ConfigDiscovery, expected: &Path, reason: &str) -> Result<()> {
     let outcome = discovery.load_first_partitioned();
     ensure!(
         outcome.figment.is_none(),
@@ -63,6 +67,10 @@ fn expect_required_error(discovery: &ConfigDiscovery, expected: &Path) -> Result
                 "expected a file error naming {}, got {error:?}",
                 expected.display()
             );
+            ensure!(
+                format!("{error:?}").contains(reason),
+                "expected the diagnostic to mention {reason}, got {error:?}"
+            );
             Ok(())
         }
     }
@@ -79,7 +87,7 @@ fn a_drive_relative_selector_is_a_required_failure() -> Result<()> {
         .with_current_dir(r"C:\fixture")
         .with_var("DEMO_CONFIG", r"C:chosen.toml");
     let discovery = selector_discovery(source);
-    expect_required_error(&discovery, Path::new(r"C:chosen.toml"))
+    expect_required_error(&discovery, Path::new(r"C:chosen.toml"), "drive-relative")
 }
 
 /// A drive-relative selector still fails when the source has no directory.
@@ -87,7 +95,7 @@ fn a_drive_relative_selector_is_a_required_failure() -> Result<()> {
 fn a_drive_relative_selector_fails_without_a_source_directory() -> Result<()> {
     let source = NoWorkingDirectory(MapEnv::new().with_var("DEMO_CONFIG", r"C:chosen.toml"));
     let discovery = selector_discovery(source);
-    expect_required_error(&discovery, Path::new(r"C:chosen.toml"))
+    expect_required_error(&discovery, Path::new(r"C:chosen.toml"), "drive-relative")
 }
 
 /// `\chosen.toml` is anchored to the source directory's own drive.
@@ -116,5 +124,9 @@ fn a_rooted_selector_uses_the_source_directorys_drive() -> Result<()> {
 fn a_rooted_selector_fails_without_a_source_directory() -> Result<()> {
     let source = NoWorkingDirectory(MapEnv::new().with_var("DEMO_CONFIG", r"\chosen.toml"));
     let discovery = selector_discovery(source);
-    expect_required_error(&discovery, Path::new(r"\chosen.toml"))
+    expect_required_error(
+        &discovery,
+        Path::new(r"\chosen.toml"),
+        "cannot report a working directory",
+    )
 }

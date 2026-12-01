@@ -74,16 +74,38 @@ impl ortho_config::EnvSource for NoWorkingDirectory {
     }
 }
 
-/// A relative selector that cannot be anchored is reported as dropped, not
-/// accepted, while an absolute one is unaffected.
-#[rstest]
-#[case::relative("chosen.toml", true)]
-#[case::absolute("/etc/chosen.toml", false)]
-fn selector_without_a_working_directory_is_reported(
-    #[case] selector: &str,
-    #[case] is_dropped: bool,
-) {
-    let expected = if is_dropped { "dropped" } else { "accepted" };
+/// A relative selector that cannot be anchored is reported as dropped.
+///
+/// The absolute half is a separate case because `/etc/chosen.toml` is *not*
+/// absolute on Windows: it is root-relative and needs a drive from the source,
+/// which this source cannot supply. A Windows-specific root-relative case is
+/// covered in `selector_anchoring_windows.rs`.
+#[test]
+fn a_relative_selector_without_a_working_directory_is_dropped() {
+    let source = NoWorkingDirectory(MapEnv::new().with_var("DEMO_CONFIG", "chosen.toml"));
+    let discovery = ConfigDiscovery::builder("demo")
+        .clear_project_roots()
+        .env_var("DEMO_CONFIG")
+        .env_source(Arc::new(source))
+        .build();
+
+    let events = capture(|| discovery.load_first());
+    assert_eq!(
+        only(&events, "discovery.selector").field("state"),
+        "dropped",
+        "a relative selector without a source directory should be dropped"
+    );
+}
+
+/// An absolute selector needs no working directory and stays accepted.
+#[test]
+fn an_absolute_selector_without_a_working_directory_is_accepted() {
+    let selector = if cfg!(windows) {
+        r"C:\chosen.toml"
+    } else {
+        "/etc/chosen.toml"
+    };
+    let expected = "accepted";
     let source = NoWorkingDirectory(MapEnv::new().with_var("DEMO_CONFIG", selector));
     let discovery = ConfigDiscovery::builder("demo")
         .clear_project_roots()

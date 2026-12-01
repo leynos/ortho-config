@@ -138,10 +138,14 @@ propagates to derived consumers without a macro change.
   versus `selector`) in both the flat and scoped traversals. Verified by
   `explicit_telemetry.rs`.
 - Windows selector forms: a drive-relative selector (`C:chosen.toml`) cannot be
-  anchored to the source and fails closed, while a rooted selector
-  (`\chosen.toml`) is anchored through the source directory's drive; a source
-  that cannot report a working directory fails both. Verified by
-  `tests/selector_anchoring_windows.rs` on the Windows CI leg.
+  anchored to the source and fails closed with a drive-relative diagnostic,
+  while a rooted selector (`\chosen.toml`) is anchored through the source
+  directory's drive; a source that cannot report a working directory fails
+  both, with its own diagnostic. Verified by
+  `tests/selector_anchoring_windows.rs` on the Windows CI leg. The
+  selector-state telemetry case that combines a relative selector with a source
+  lacking a directory is separate from the absolute case, whose path is chosen
+  per platform because `/etc/x` is not absolute on Windows.
 - Scoped layer identity: two files whose names differ only in bytes that a
   lossy UTF-8 conversion maps to U+FFFD are distinct files, so both contribute
   a layer and project precedence is preserved. Verified by
@@ -260,6 +264,9 @@ propagates to derived consumers without a macro change.
 - [x] Post-publication assessments, round 3: Windows drive-relative and
   root-relative selector anchoring, unanchorable-selector telemetry in both
   traversals, and CodeScene duplication removal in the new tests.
+- [x] Post-publication assessments, round 4: platform-absolute telemetry case,
+  and distinct diagnostics for drive-relative versus source-without-directory
+  selector failures.
 
 ## Surprises & discoveries
 
