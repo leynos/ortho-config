@@ -9,8 +9,8 @@ use crate::ir::{LocalizedFieldMetadata, LocalizedHeadings};
 use crate::schema::CliMetadata;
 
 use super::escape::{
-    escape_quoted_arg, escape_text, escape_unquoted_arg, format_flag_with_value,
-    format_option, value_type_placeholder,
+    escape_quoted_arg, escape_text, escape_unquoted_arg, format_flag_with_value, format_option,
+    value_type_placeholder,
 };
 
 /// Generates the SYNOPSIS section content.

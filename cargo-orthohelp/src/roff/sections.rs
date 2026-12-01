@@ -64,7 +64,6 @@ pub fn name_section(headings: &LocalizedHeadings, name: &str, about: &str) -> St
     )
 }
 
-
 /// Generates the DESCRIPTION section content.
 pub fn description_section(headings: &LocalizedHeadings, about: &str) -> String {
     let escaped = escape_text(about);

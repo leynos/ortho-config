@@ -43,15 +43,19 @@ impl ClapArgBuilder {
     /// Records the `raw` convenience flag.
     ///
     /// clap's `raw(true)` implies `last(true)` and an open value count, so the
-    /// synopsis keeps its `--` delimiter and the operand is variadic. A later
-    /// `last`, `num_args`, or `raw` key overrides the effect in source order.
+    /// synopsis keeps its `--` delimiter and the operand is variadic. clap
+    /// fills the value count only when it is unset, so an earlier `num_args`
+    /// keeps its arity; a later `last`, `num_args`, or `raw` key overrides the
+    /// effect in source order.
     pub(super) fn set_raw(&mut self, meta: &ParseNestedMeta) -> syn::Result<()> {
         if self.bool_argument(meta)? {
             self.last = true;
-            self.num_args = Some(ValueRange {
-                min: 1,
-                max: usize::MAX,
-            });
+            if self.num_args.is_none() {
+                self.num_args = Some(ValueRange {
+                    min: 1,
+                    max: usize::MAX,
+                });
+            }
         } else {
             self.last = false;
         }

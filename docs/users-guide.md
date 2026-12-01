@@ -2316,8 +2316,9 @@ Agent context lists a positional operand as an input without a long flag,
 orders operands first by their one-based index, and carries the index, the
 value name, the short spelling of a short-only option, and whether an operand
 needs the `--` delimiter. Those fields are omitted when absent. A value-taking
-named flag can therefore gain `value_name` and `short`; only switches and
-inputs without those values keep the previous encoding.
+named flag can therefore gain `value_name`. Any input with a short spelling
+gains `short`, including a short-only switch. Inputs without `value_name` or
+`short` keep their previous encoding for those fields.
 
 Or use `cargo-orthohelp` to emit intermediate representation (IR), Unix man
 pages, PowerShell help, compact agent context, or all formats. The

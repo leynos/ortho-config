@@ -3,6 +3,8 @@
 //! These cover resettable spellings, `value_names`, and `raw`, which the
 //! documentation derive reads differently from an ordinary literal key.
 
+use rstest::rstest;
+
 use super::declaration;
 
 #[test]
@@ -74,15 +76,15 @@ fn a_spelling_path_leaves_the_shape_unknown() {
     );
 }
 
-#[test]
-fn an_unknown_spelling_suppresses_later_indices() {
-    let decl = declaration(&quote::quote! {
-        #[arg(long = choose())]
-        first: String
-    });
+#[rstest]
+#[case::long_call(quote::quote! { #[arg(long = choose())] first: String })]
+#[case::short_path(quote::quote! { #[arg(short = SHORT_NAME)] first: String })]
+#[case::short_call(quote::quote! { #[arg(short = choose())] first: String })]
+fn an_unknown_spelling_suppresses_later_indices(#[case] field: proc_macro2::TokenStream) {
+    let decl = declaration(&field);
     assert!(
         decl.suppresses_indices,
-        "an expression whose shape is unknown must suppress later indices"
+        "an unknown spelling must suppress later indices"
     );
 }
 
@@ -183,5 +185,17 @@ fn raw_implies_last_and_an_open_value_count() {
             .expect("raw declares a positional")
             .last,
         "a later last key overrides raw"
+    );
+
+    let single_value = declaration(&quote::quote! {
+        #[arg(num_args = 1, raw = true, value_name = "ARGS")]
+        args: Vec<String>
+    });
+    assert!(
+        !single_value
+            .positional
+            .expect("raw declares a positional")
+            .variadic,
+        "an earlier num_args keeps its single-value arity"
     );
 }

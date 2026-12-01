@@ -987,8 +987,8 @@ change.
 `AgentCommand.summary` is intentionally omitted when absent, as are the optional
 `ProfilesDeclaration` fields (`selection` and `list_command`) added by roadmap
 9.1.1, `AgentCommand.output` together with every undeclared member inside a
-present block, and `AgentInput.positional` and `AgentInput.value_name`. Other
-optional schema v1 fields serialize as explicit `null` when absent. This
+present block, and `AgentInput.positional`, `value_name`, `short`, and `last`.
+Other optional schema v1 fields serialize as explicit `null` when absent. This
 asymmetry is part of the wire contract; changing it is breaking.
 
 `AgentInput.positional` is the one-based index clap assigns to a positional
@@ -1027,8 +1027,9 @@ Schema v1 history:
 - `1` (extended by issue 717): `AgentInput.positional`, `value_name`, `short`,
   and `last` describe operands, their placeholders, short-only options, and the
   `--` requirement. All four are optional and omitted when absent. A
-  value-taking named flag can therefore gain `value_name` and `short`; only
-  switches and inputs without those values keep the previous byte encoding.
+  value-taking named flag can therefore gain `value_name`. Any input with a
+  short spelling gains `short`, including a short-only switch. Inputs without
+  `value_name` or `short` keep their previous encoding for those fields.
 
 ## 9. Current gaps to resolve
 
