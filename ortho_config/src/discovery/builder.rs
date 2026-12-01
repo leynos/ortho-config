@@ -172,14 +172,22 @@ impl ConfigDiscoveryBuilder {
     /// use ortho_config::{ConfigDiscovery, MapEnv};
     /// use std::sync::Arc;
     ///
-    /// let env = Arc::new(MapEnv::new().with_var("DEMO_CONFIG", "/etc/demo.toml"));
+    /// // `/etc/demo.toml` is not absolute on Windows: it is rooted on whichever
+    /// // drive the process has current, so the selector is anchored. Name a
+    /// // fully qualified path on each platform instead.
+    /// let selector = if cfg!(windows) {
+    ///     r"C:\etc\demo.toml"
+    /// } else {
+    ///     "/etc/demo.toml"
+    /// };
+    /// let env = Arc::new(MapEnv::new().with_var("DEMO_CONFIG", selector));
     /// let discovery = ConfigDiscovery::builder("demo")
     ///     .env_var("DEMO_CONFIG")
     ///     .env_source(env)
     ///     .build();
     /// assert_eq!(
     ///     discovery.candidates().first().map(std::path::PathBuf::as_path),
-    ///     Some(std::path::Path::new("/etc/demo.toml")),
+    ///     Some(std::path::Path::new(selector)),
     ///     "the selected configuration path must be the first candidate"
     /// );
     /// ```

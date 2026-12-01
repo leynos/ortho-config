@@ -5,6 +5,7 @@ use serde_json::Value as JsonValue;
 
 use crate::{OrthoError, OrthoResult};
 
+use cap_std::{ambient_authority, fs::Dir};
 use figment::Figment;
 
 use std::collections::HashSet;
@@ -99,10 +100,15 @@ fn file_exists_and_is_regular(path: &Path) -> OrthoResult<Option<()>> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(file_error(path, error)),
     };
+    let dir = match Dir::open_ambient_dir(parent, ambient_authority()) {
+        Ok(dir) => dir,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(file_error(path, error)),
+    };
     // `metadata`, not `symlink_metadata`: a candidate that is a symlink to a
     // regular file has always counted as a file, and only the path
     // representation is changing here.
-    match std::fs::metadata(parent.join(name)) {
+    match dir.metadata(name) {
         Ok(metadata) if metadata.is_file() => Ok(Some(())),
         Ok(_) => Err(invalid_input(
             path,
@@ -118,7 +124,11 @@ fn file_exists_and_is_regular(path: &Path) -> OrthoResult<Option<()>> {
 /// The path is used exactly as given: a lossy UTF-8 round trip could read a
 /// different file than the caller selected.
 fn read_file_to_string(path: &Path) -> OrthoResult<String> {
-    std::fs::read_to_string(path).map_err(|error| file_error(path, error))
+    let (parent, name) = parent_dir_and_name(path).map_err(|error| file_error(path, error))?;
+    let dir = Dir::open_ambient_dir(parent, ambient_authority())
+        .map_err(|error| file_error(path, error))?;
+    dir.read_to_string(name)
+        .map_err(|error| file_error(path, error))
 }
 
 /// Read and parse one canonical file into a [`Figment`].
