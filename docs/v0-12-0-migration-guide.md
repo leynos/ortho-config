@@ -180,8 +180,11 @@ changes.
   by the caller, who decides what they mean.
 - Project roots are not reinterpreted.
 - `XDG_CONFIG_DIRS` default selection is unchanged.
-- On the process source, `current_dir()` is the process's own directory, so a
-  drive-less rooted value resolves to the same location as before.
+- In derived discovery on the process source, `current_dir()` is the process's
+  own directory, so a drive-less rooted value resolves to the same location as
+  before. Subcommand path discovery is different: it has no working directory,
+  so a drive-less rooted `HOME` is now unusable even on the process source and
+  the ladder advances to `USERPROFILE` or the fallback.
 
 ### Testing the change
 
