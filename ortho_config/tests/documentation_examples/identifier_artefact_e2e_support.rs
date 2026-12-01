@@ -35,8 +35,8 @@
 //! standard input, so the lock stays held while Cargo itself is still running.
 //! A helper that dies abruptly therefore cannot hand the target to a
 //! replacement process before Cargo exits; Cargo's own children are removed by
-//! the parent's termination of the recorded tree. See [`fixture_cargo`] and the
-//! lease module.
+//! the helper's supervisor-tree teardown. See [`fixture_cargo`] and the lease
+//! module.
 
 #[path = "identifier_artefact_cargo_messages.rs"]
 mod cargo_messages;

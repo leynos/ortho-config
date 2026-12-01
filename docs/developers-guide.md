@@ -2691,6 +2691,21 @@ second copy of the test binary: it proves the second process blocks on a held
 lease, sees the first process's artefact intact, and rebuilds it after the
 lease is released.
 
+Each nested Cargo invocation also inherits a duplicate of the lease handle as
+its standard input, so the target stays refused while Cargo lives even when the
+helper that started it dies first. Cargo passes a null standard input to its
+own children, so the handle stops at Cargo; the build script and rustc are
+removed by the helper's supervisor-tree teardown instead. That teardown,
+recorded in
+[ADR-0033](adrs/adr-0033-tie-nested-build-lifetimes-to-the-supervising-helper.md),
+freezes the helper's group and kills every distinct nested process group on
+Unix, terminates the owned outer Job Object and polls its aggregated
+active-process count on Windows, and confirms the tree is empty before the
+target can be reacquired. The runner's own deadline kill is unchanged, so a
+nested build that outlives its bound still takes its tree with it without
+waiting for the helper to die. A regression kills a helper mid-build and proves
+a second process acquires the lease only after the writer has stopped.
+
 `ORTHO_CONFIG_FIXTURE_TELEMETRY` names a file to which each fixture build phase
 appends one record. The sink is inert unless the variable is set, so an
 ordinary test run writes nothing. The path must name a file: a path with no

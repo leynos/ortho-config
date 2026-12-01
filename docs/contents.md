@@ -138,6 +138,9 @@
 - [ADR-0032: Phase 11 localization reference model](adrs/adr-0032-phase-11-localization-reference-model.md):
   review the proposed use of Netsuke's feature set and consumer evidence within
   the existing runtime, configuration, tooling, and application boundaries.
+- [ADR-0033: Tie nested build lifetimes to the supervising helper](adrs/adr-0033-tie-nested-build-lifetimes-to-the-supervising-helper.md):
+  review the confirmed supervisor-tree teardown, its Unix and Windows
+  mechanisms, and the rejected alternatives for parent-death signalling.
 - [Archived v0.8.0 roadmap](archive/v0-8-0-roadmap.md): review completed
   phases, steps, and tasks from the roadmap that preceded the active
   agent-native plan.

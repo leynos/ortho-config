@@ -6,26 +6,35 @@
 //! is torn down, so the spawning, polling and teardown live here rather than
 //! being repeated in each regression.
 //!
-//! Teardown is deliberately two-staged. On Unix the helper leads its own
-//! process group, so killing it reaches the helper alone; the nested build it
-//! started has its own group. [`Helper::drop`] therefore records the helper's
-//! descendants before it kills anything, then removes both, so a failing
-//! regression cannot leave a compiler tree running against the target. On
-//! Windows the helper's Job Object owns that tree, and killing the helper is
-//! enough.
+//! Every helper is spawned with the same shared supervisor-tree owner the
+//! runner uses. The wrapper gives the helper its own process group (Unix) or
+//! Job Object (Windows), and the returned [`Supervisor`] can terminate the
+//! helper *and* every nested group beneath it. That second half matters: the
+//! helper's own nested Cargo is started through the runner, which gives the
+//! build another group, so killing the helper alone would leave Cargo writing
+//! to a target whose inherited lease died with its supervisor. [`Helper`]
+//! therefore runs the supervisor-tree teardown when its wait bound expires and
+//! from [`Drop`], before any replacement can acquire the target.
 
-#[cfg(unix)]
-use super::identifier_artefact_e2e_support::snapshot_descendants;
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use cap_std::{ambient_authority, fs::Dir};
-#[cfg(windows)]
-use process_wrap::std::JobObject;
-#[cfg(unix)]
-use process_wrap::std::ProcessGroup;
 use process_wrap::std::{ChildWrapper, CommandWrap};
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
+use test_helpers::process::spawn_guard::SpawnGuard;
+use test_helpers::process::tree;
+use test_helpers::process::{Supervisor, TreeTermination};
+
+use super::process_runner;
+
+#[path = "identifier_artefact_lease_waits.rs"]
+mod waits;
+
+pub(super) use waits::{
+    heartbeat_after, heartbeat_length, report_field, wait_for_heartbeat, wait_for_marker,
+};
 
 /// Environment variable naming the scratch directory shared with the child.
 pub(super) const SCRATCH_VARIABLE: &str = "IDENTIFIER_LEASE_SCRATCH";
@@ -54,28 +63,28 @@ pub(super) const HELPER_LEASE_WAIT: Duration = Duration::from_secs(60);
 
 /// The envelope the second process grants itself, inside [`HELPER_DEADLINE`].
 ///
-/// Only the helper supervises its nested Cargo invocations: the runner gives
-/// each child its own process group, so the parent's kill reaches the helper
-/// alone. If the parent's bound expired while Cargo was still building, the
-/// kill would remove the one process that bounds Cargo and leave it running
-/// unsupervised. Capping the helper's own envelope well inside the parent's
-/// bound means its supervised Cargo reaches *its* deadline first, is killed and
-/// reaped by the runner that owns it, and the helper reports the failure and
-/// exits before the parent stops waiting.
+/// Only the helper's own runner can turn a nested build's deadline into that
+/// build's typed failure diagnostic. The parent can tear the whole tree down,
+/// but it cannot report the build's own reason for stopping. Capping the
+/// helper's envelope well inside the parent's bound means its supervised Cargo
+/// reaches *its* deadline first, is killed and reaped by the runner that owns
+/// it, and the helper reports the failure and exits before the parent stops
+/// waiting. The parent's supervisor-tree teardown remains the backstop for a
+/// helper that is itself wedged or has to be killed.
 pub(super) const HELPER_WORK_BOUND: Duration = Duration::from_secs(600);
 
 /// How often the parent polls the second process and its marker files.
 pub(super) const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
-/// How long the parent waits for a killed second process to disappear.
+/// The bound on supervisor-tree teardown and on reaping a killed helper.
 pub(super) const TEARDOWN: Duration = Duration::from_secs(5);
 
 /// How long a replacement keeps trying while an orphan still holds the lease.
 ///
 /// Long enough for the acquisition loop to poll several times, so a refusal is
 /// the lease being held rather than a single unlucky attempt. Only the Unix
-/// teardown observes an orphan: on Windows the helper's Job Object has already
-/// terminated the tree it left behind.
+/// descendant snapshot observes an orphan: on Windows the helper's Job Object
+/// has already terminated the tree it left behind.
 #[cfg(unix)]
 pub(super) const REFUSAL_WINDOW: Duration = Duration::from_millis(500);
 
@@ -94,10 +103,15 @@ pub(super) const HEARTBEAT_INTERVAL: Duration = Duration::from_millis(50);
 
 /// The second process, owned so a failure cannot leave it running.
 pub(super) struct Helper {
+    /// The helper and the platform tree wrapper that owns its group or job.
     child: Box<dyn ChildWrapper>,
+    /// The handle that terminates the helper's whole supervised tree.
+    tree: Supervisor,
     /// Set once the child has been reaped, so teardown does not signal a
     /// process group whose leader's identifier the kernel may have reused.
     status: Option<ExitStatus>,
+    /// Set once supervisor-tree teardown has run, so drop cannot repeat it.
+    teardown_attempted: bool,
 }
 
 impl Helper {
@@ -125,14 +139,18 @@ impl Helper {
             command.stdin(handle);
         }
         let mut wrapped = CommandWrap::from(command);
-        #[cfg(unix)]
-        wrapped.wrap(ProcessGroup::leader());
-        #[cfg(windows)]
-        wrapped.wrap(JobObject);
-        let child = wrapped.spawn().context("start the second test process")?;
+        // Install the guard and the tree owner in the runner's order, so a
+        // wrapper failure cannot leave a spawned root unsupervised.
+        let guard = SpawnGuard::new();
+        guard.install(&mut wrapped);
+        let tree = tree::configure(&mut wrapped);
+        let child = process_runner::finish_wrapped_spawn(&mut wrapped, &guard)
+            .context("start the second test process")?;
         Ok(Self {
             child,
+            tree,
             status: None,
+            teardown_attempted: false,
         })
     }
 
@@ -146,7 +164,14 @@ impl Helper {
     }
 
     /// Reap the child if it has exited, remembering the result.
+    ///
+    /// Once supervisor-tree teardown has reaped the root there is no status
+    /// left to cache, so this reports `None` rather than asking the wrapper to
+    /// reap an identifier that is no longer its child.
     pub(super) fn try_status(&mut self) -> Result<Option<ExitStatus>> {
+        if self.teardown_attempted {
+            return Ok(self.status);
+        }
         if self.status.is_none() {
             self.status = self.child.try_wait()?;
         }
@@ -154,25 +179,61 @@ impl Helper {
     }
 
     /// Wait for the child, refusing to wait unboundedly for a wedged one.
+    ///
+    /// An expired wait tears the whole supervised tree down before it returns.
+    /// The caller's next leaseholder must not find a build still writing to
+    /// the target while the helper's own handle has already closed.
     pub(super) fn await_exit(&mut self, limit: Duration) -> Result<ExitStatus> {
         let deadline = Instant::now() + limit;
         loop {
             if let Some(status) = self.try_status()? {
                 return Ok(status);
             }
-            ensure!(
-                Instant::now() < deadline,
-                "the second test process did not exit within {limit:?}",
-            );
+            if Instant::now() >= deadline {
+                return Err(self.missed_exit(limit));
+            }
             std::thread::sleep(POLL_INTERVAL);
+        }
+    }
+
+    /// Terminate the helper's whole supervised tree and report the confirmation.
+    ///
+    /// Runs at most once. The root must still be unreaped, which is the state
+    /// [`await_exit`](Self::await_exit) is in when its bound expires and the
+    /// state [`Drop`] checks before calling it.
+    pub(super) fn terminate_tree(&mut self) -> Result<TreeTermination> {
+        ensure!(
+            !self.teardown_attempted,
+            "supervisor-tree teardown already ran for the second test process",
+        );
+        self.teardown_attempted = true;
+        self.tree
+            .terminate(self.child.as_mut(), TEARDOWN)
+            .context("terminate the second test process tree")
+    }
+
+    /// Build the timeout error, attaching the teardown outcome.
+    ///
+    /// A confirmed teardown is carried as [`ConfirmedTeardown`], so a caller
+    /// can assert that the target was released only after the tree stopped. A
+    /// teardown that could not confirm completion keeps its evidence and is
+    /// marked through the runner's cleanup-incomplete convention.
+    fn missed_exit(&mut self, limit: Duration) -> anyhow::Error {
+        let timeout = anyhow!("the second test process did not exit within {limit:?}");
+        match self.terminate_tree() {
+            Ok(report) => timeout.context(ConfirmedTeardown(report)),
+            Err(error) => process_runner::incomplete_cleanup(timeout.context(format!(
+                "supervisor-tree teardown was not confirmed: {error}"
+            ))),
         }
     }
 
     /// Kill the helper without waiting for the tree it may have started.
     ///
     /// On Unix the helper leads its own process group, so this reaches the
-    /// helper alone; its nested build survives. On Windows the helper's Job
-    /// Object closes with it, so the nested build is terminated too.
+    /// helper alone; its nested build survives. On Windows the shared wrapper's
+    /// Job Object owns the hierarchy, so terminating the job reaches the
+    /// nested build too.
     pub(super) fn kill_alone(&mut self) -> Result<()> {
         ensure!(
             self.status.is_none(),
@@ -188,126 +249,38 @@ impl Helper {
 
 impl Drop for Helper {
     fn drop(&mut self) {
-        if self.status.is_some() {
+        if self.status.is_some() || self.teardown_attempted {
             return;
         }
-        // Record the descendants while their parent links still exist, then
-        // remove the helper and everything it left behind. Windows needs no
-        // snapshot: the helper's Job Object owns that tree.
-        #[cfg(unix)]
-        let descendants = snapshot_descendants(self.child.id()).unwrap_or_default();
-        let _kill = self.child.start_kill();
-        #[cfg(unix)]
-        let _terminated = descendants.terminate();
-        let deadline = Instant::now() + TEARDOWN;
-        while Instant::now() < deadline
-            && self.child.try_wait().is_ok_and(|status| status.is_none())
-        {
-            std::thread::sleep(POLL_INTERVAL);
+        if let Err(error) = self.terminate_tree() {
+            report_teardown_failure(&error);
         }
     }
 }
 
-/// The two diagnostics a bounded wait can produce.
-#[derive(Clone, Copy)]
-struct WaitDiagnostics<'a> {
-    /// Reported when the helper exits before the condition holds.
-    exited: &'a str,
-    /// Reported when the condition is still false at the limit.
-    timed_out: &'a str,
-}
+/// A timeout error that also carries a confirmed supervisor-tree teardown.
+#[derive(Debug)]
+pub(super) struct ConfirmedTeardown(pub(super) TreeTermination);
 
-/// Poll `is_ready` while the helper is alive, giving up at `limit`.
-///
-/// Each caller names its own observed condition in `diagnostics`, so a
-/// failure still says which wait it was in rather than only that one timed
-/// out.
-fn wait_until<Ready>(
-    helper: &mut Helper,
-    limit: Duration,
-    diagnostics: WaitDiagnostics<'_>,
-    is_ready: Ready,
-) -> Result<()>
-where
-    Ready: Fn() -> bool,
-{
-    let deadline = Instant::now() + limit;
-    loop {
-        ensure!(helper.try_status()?.is_none(), "{}", diagnostics.exited);
-        if is_ready() {
-            return Ok(());
-        }
-        ensure!(Instant::now() < deadline, "{}", diagnostics.timed_out);
-        std::thread::sleep(POLL_INTERVAL);
+impl fmt::Display for ConfirmedTeardown {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "supervisor-tree teardown confirmed: {}", self.0)
     }
 }
 
-/// Wait for the second process to write `marker`, failing if it exits first.
-pub(super) fn wait_for_marker(
-    helper: &mut Helper,
-    scratch: &Dir,
-    marker: &str,
-    limit: Duration,
-) -> Result<()> {
-    wait_until(
-        helper,
-        limit,
-        WaitDiagnostics {
-            exited: &format!("the second test process exited before writing the `{marker}` marker"),
-            timed_out: &format!(
-                "timed out waiting for the second test process to write `{marker}`"
-            ),
-        },
-        || scratch.exists(marker),
-    )
-}
+impl std::error::Error for ConfirmedTeardown {}
 
-/// The heartbeat's current length in the leased target, or zero when absent.
-pub(super) fn heartbeat_length(target: &Dir) -> u64 {
-    target
-        .metadata(HEARTBEAT_FILE)
-        .map_or(0, |metadata| metadata.len())
-}
-
-/// Wait until the nested writer's heartbeat has reached `minimum` bytes.
+/// Say on standard error why a drop-time teardown could not be confirmed.
 ///
-/// The wait fails as soon as the helper exits, so a helper that died before
-/// starting its writer is reported as that, rather than as a timeout.
-pub(super) fn wait_for_heartbeat(
-    helper: &mut Helper,
-    target: &Dir,
-    minimum: u64,
-    limit: Duration,
-) -> Result<()> {
-    wait_until(
-        helper,
-        limit,
-        WaitDiagnostics {
-            exited: &format!(
-                "the second test process exited before its nested writer reached \
-                 {minimum} heartbeat bytes in the leased target"
-            ),
-            timed_out: "timed out waiting for the nested writer's heartbeat in the leased target",
-        },
-        || heartbeat_length(target) >= minimum,
-    )
-}
-
-/// The heartbeat length after `span`, so a caller can compare the two samples.
-pub(super) fn heartbeat_after(target: &Dir, span: Duration) -> u64 {
-    std::thread::sleep(span);
-    heartbeat_length(target)
-}
-
-/// Read one `name=value` line from the second process's report.
-pub(super) fn report_field<'a>(report: &'a str, name: &str) -> Result<&'a str> {
-    report
-        .lines()
-        .find_map(|line| {
-            line.strip_prefix(name)
-                .and_then(|rest| rest.strip_prefix('='))
-        })
-        .with_context(|| format!("the second test process's report omitted `{name}`"))
+/// A failure during drop has no caller left to return to, and the target lease
+/// still protects the build in that case. Reporting it is what keeps the
+/// leftover visible instead of silently claiming a clean teardown.
+#[expect(
+    clippy::print_stderr,
+    reason = "a failure during drop has no caller left to report it to"
+)]
+fn report_teardown_failure(error: &anyhow::Error) {
+    eprintln!("failed to terminate the second test process tree: {error:#}");
 }
 
 /// The scratch directory named by the parent, as a path.

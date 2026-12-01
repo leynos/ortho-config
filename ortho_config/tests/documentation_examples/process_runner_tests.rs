@@ -4,6 +4,8 @@
 mod capture_tests;
 #[path = "process_runner_deadline_tests.rs"]
 mod deadline_tests;
+#[path = "process_liveness.rs"]
+mod liveness;
 #[path = "process_runner_test_probes.rs"]
 mod probes;
 #[path = "process_runner_tail_tests.rs"]
@@ -171,8 +173,8 @@ fn closed_pipe_writer_is_gone_before_success_and_external_process_survives() -> 
             .read_to_string("writer-pid")?
             .parse::<u32>()?;
         Ok((
-            probes::process_is_active(writer_process_id)?,
-            probes::process_is_active(sentinel.id())?,
+            liveness::process_is_active(writer_process_id)?,
+            liveness::process_is_active(sentinel.id())?,
             coordination_dir.try_exists("writer-finished")?,
         ))
     })();

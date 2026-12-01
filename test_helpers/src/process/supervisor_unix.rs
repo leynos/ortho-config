@@ -18,20 +18,16 @@
 //! runner's deadline path. This operation is only for teardown of a supervisor
 //! whose nested groups would otherwise escape.
 
-#[cfg(target_os = "linux")]
-use cap_std::ambient_authority;
-#[cfg(target_os = "linux")]
-use cap_std::fs_utf8::Dir;
 use nix::errno::Errno;
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::{Pid, getpgrp};
-use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::io;
-#[cfg(not(target_os = "linux"))]
-use std::process::Command;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+
+#[path = "supervisor_unix_scan.rs"]
+mod scan;
 
 /// How often a teardown re-checks a recorded group.
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
@@ -131,7 +127,19 @@ impl Supervisor {
         let supervisor_group = supervisor_group(root)?;
         ensure_signalable(supervisor_group)?;
         freeze(supervisor_group)?;
-        let nested_groups = descendant_groups(root, supervisor_group)?;
+        let nested_groups = match scan::descendant_groups(root, supervisor_group) {
+            Ok(groups) => groups,
+            Err(error) => {
+                // The supervisor is frozen. An enumeration failure must not
+                // leave it stopped forever; kill its group and reap it, then
+                // report the enumeration error as the primary failure. The
+                // nested build survives, but its inherited lease keeps the
+                // target refused until it exits.
+                signal_group(supervisor_group);
+                let _reap_result = reap_root(child, deadline);
+                return Err(error);
+            }
+        };
         signal_groups(&nested_groups);
         signal_group(supervisor_group);
         reap_root(child, deadline)?;
@@ -251,130 +259,6 @@ fn signal_groups(groups: &[u32]) {
     }
 }
 
-/// The distinct nested process groups beneath `root`.
-fn descendant_groups(root: u32, supervisor_group: Pid) -> io::Result<Vec<u32>> {
-    let entries = process_snapshot()?;
-    let groups_by_pid: HashMap<u32, i32> = entries
-        .iter()
-        .map(|entry| (entry.process_id, entry.group))
-        .collect();
-    let mut groups = BTreeSet::new();
-    for process_id in descendants(&entries, root) {
-        let Some(group) = groups_by_pid.get(&process_id).copied() else {
-            continue;
-        };
-        // Group 0 and 1 are never signalled, and members of the supervisor's
-        // own group die with it rather than with a nested-group kill.
-        if group > 1
-            && group != supervisor_group.as_raw()
-            && let Ok(number) = u32::try_from(group)
-        {
-            groups.insert(number);
-        }
-    }
-    Ok(groups.into_iter().collect())
-}
-
-/// Every process identifier reachable from `root` through parent links.
-fn descendants(entries: &[ProcessEntry], root: u32) -> Vec<u32> {
-    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
-    for entry in entries {
-        children
-            .entry(entry.parent)
-            .or_default()
-            .push(entry.process_id);
-    }
-    let mut seen = HashSet::new();
-    let mut frontier = vec![root];
-    let mut found = Vec::new();
-    while let Some(parent) = frontier.pop() {
-        for child in children.get(&parent).into_iter().flatten().copied() {
-            if seen.insert(child) {
-                found.push(child);
-                frontier.push(child);
-            }
-        }
-    }
-    found
-}
-
-/// One process-table row: identifier, parent, and process group.
-#[derive(Debug, Clone, Copy)]
-struct ProcessEntry {
-    /// The process identifier.
-    process_id: u32,
-    /// The parent process identifier.
-    parent: u32,
-    /// The process-group identifier; kernel threads report zero.
-    group: i32,
-}
-
-/// Read the process table while the supervisor is frozen.
-#[cfg(target_os = "linux")]
-fn process_snapshot() -> io::Result<Vec<ProcessEntry>> {
-    let proc_directory = Dir::open_ambient_dir("/proc", ambient_authority())?;
-    let mut entries = Vec::new();
-    for entry_result in proc_directory.read_dir(".")? {
-        let entry = entry_result?;
-        let Ok(process_id) = entry.file_name()?.parse::<u32>() else {
-            continue;
-        };
-        let relative_stat = format!("{process_id}/stat");
-        let Some(stat) =
-            super::read_proc_stat(|| proc_directory.read_to_string(relative_stat.as_str()))?
-        else {
-            continue;
-        };
-        let (_, parent, group) = super::proc_stat_fields(&stat)?;
-        entries.push(ProcessEntry {
-            process_id,
-            parent,
-            group,
-        });
-    }
-    Ok(entries)
-}
-
-/// Read the process table through `ps` on Unix targets without `/proc`.
-#[cfg(not(target_os = "linux"))]
-fn process_snapshot() -> io::Result<Vec<ProcessEntry>> {
-    let table = run_ps(&["-A", "-o", "pid=,ppid=,pgid="])?;
-    table
-        .lines()
-        .filter_map(parse_process_entry)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .map(Ok)
-        .collect()
-}
-
-/// Parse one `pid ppid pgid` row.
-#[cfg(not(target_os = "linux"))]
-fn parse_process_entry(line: &str) -> Option<ProcessEntry> {
-    let mut fields = line.split_whitespace();
-    let process_id = fields.next()?.parse().ok()?;
-    let parent = fields.next()?.parse().ok()?;
-    let group = fields.next()?.parse().ok()?;
-    Some(ProcessEntry {
-        process_id,
-        parent,
-        group,
-    })
-}
-
-/// Run `ps` with `arguments` and return its standard output.
-#[cfg(not(target_os = "linux"))]
-fn run_ps(arguments: &[&str]) -> io::Result<String> {
-    let output = Command::new("ps").args(arguments).output()?;
-    if !output.status.success() {
-        return Err(io::Error::other(format!(
-            "reading the process table failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim(),
-        )));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-}
-
 /// Reap the root, giving up at `deadline`.
 fn reap_root(child: &mut dyn process_wrap::std::ChildWrapper, deadline: Instant) -> io::Result<()> {
     loop {
@@ -394,76 +278,12 @@ fn reap_root(child: &mut dyn process_wrap::std::ChildWrapper, deadline: Instant)
 /// Poll the recorded groups until none has a live member or the budget ends.
 fn wait_for_groups(groups: &[u32], deadline: Instant) -> io::Result<Vec<u32>> {
     loop {
-        let survivors = groups_with_live_members(groups)?;
+        let survivors = scan::groups_with_live_members(groups)?;
         if survivors.is_empty() || Instant::now() >= deadline {
             return Ok(survivors);
         }
         sleep_until(deadline);
     }
-}
-
-/// The recorded groups that still have a live (non-zombie) member.
-#[cfg(target_os = "linux")]
-fn groups_with_live_members(groups: &[u32]) -> io::Result<Vec<u32>> {
-    if groups.is_empty() {
-        return Ok(Vec::new());
-    }
-    let wanted: HashSet<i32> = groups
-        .iter()
-        .filter_map(|group| i32::try_from(*group).ok())
-        .collect();
-    let proc_directory = Dir::open_ambient_dir("/proc", ambient_authority())?;
-    let mut live = BTreeSet::new();
-    for entry_result in proc_directory.read_dir(".")? {
-        let entry = entry_result?;
-        let Ok(process_id) = entry.file_name()?.parse::<u32>() else {
-            continue;
-        };
-        let relative_stat = format!("{process_id}/stat");
-        let Some(stat) =
-            super::read_proc_stat(|| proc_directory.read_to_string(relative_stat.as_str()))?
-        else {
-            continue;
-        };
-        let (state, _, group) = super::proc_stat_fields(&stat)?;
-        if wanted.contains(&group)
-            && !matches!(state, 'Z' | 'X')
-            && let Ok(number) = u32::try_from(group)
-        {
-            live.insert(number);
-        }
-    }
-    Ok(live.into_iter().collect())
-}
-
-/// The recorded groups that still have a live (non-zombie) member.
-#[cfg(not(target_os = "linux"))]
-fn groups_with_live_members(groups: &[u32]) -> io::Result<Vec<u32>> {
-    if groups.is_empty() {
-        return Ok(Vec::new());
-    }
-    let wanted: HashSet<i32> = groups
-        .iter()
-        .filter_map(|group| i32::try_from(*group).ok())
-        .collect();
-    let table = run_ps(&["-A", "-o", "pgid=,stat="])?;
-    let mut live = BTreeSet::new();
-    for line in table.lines() {
-        let mut fields = line.split_whitespace();
-        let Some(group) = fields.next().and_then(|value| value.parse::<i32>().ok()) else {
-            continue;
-        };
-        let Some(state) = fields.next().and_then(|value| value.chars().next()) else {
-            continue;
-        };
-        if wanted.contains(&group)
-            && !matches!(state, 'Z' | 'X')
-            && let Ok(number) = u32::try_from(group)
-        {
-            live.insert(number);
-        }
-    }
-    Ok(live.into_iter().collect())
 }
 
 /// Sleep for one poll interval without overrunning `deadline`.

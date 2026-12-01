@@ -20,9 +20,9 @@
 //!
 //! On Unix the helper leads its own process group and its nested writer is in
 //! another, so [`Descendants`] records and terminates the tree that survives
-//! the kill. On Windows the helper's Job Object owns that tree, so closing it
-//! with the helper terminates the writer and the target is released without a
-//! snapshot.
+//! the kill. On Windows the shared Job Object wrapper owns the helper and every
+//! nested job beneath it, so terminating the helper's job terminates the
+//! writer too and the target is released without a snapshot.
 //!
 //! [`nested_writer_probe`]: super::identifier_artefact_lease_inheritance_tests::nested_writer_probe
 
@@ -192,9 +192,10 @@ impl Observation {
     /// Closing the helper's job must terminate the writer and free the target.
     #[cfg(not(unix))]
     fn assert_nested_writer_was_removed(&self) -> Result<()> {
-        // No snapshot is taken on Windows: the helper's Job Object was created
-        // with `KILL_ON_JOB_CLOSE`, so terminating the helper already
-        // terminated the tree beneath it.
+        // No snapshot is taken on Windows: the shared Job Object wrapper was
+        // created with `KILL_ON_JOB_CLOSE` and no breakaway limit, so
+        // terminating the helper's job already terminated the nested job
+        // beneath it.
         let _replacement = acquire(&self.target, Instant::now() + REPLACEMENT_WINDOW)
             .context("closing the helper's job object should release the inherited lease")?;
         self.ensure_heartbeat_is_frozen()

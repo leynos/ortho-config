@@ -1,0 +1,226 @@
+# Architectural decision record (ADR) 0033: Tie nested build lifetimes to the supervising helper
+
+## Status
+
+Accepted.
+
+Date: 2026-12-01.
+
+This record amends the "Descendants of an interrupted helper" subsection of
+[ADR-0014](adr-0014-documentation-build-ownership.md).
+
+## Context and problem statement
+
+The identifier-artefact fixture leases a private Cargo target and hands each
+nested Cargo invocation a duplicate of the lease handle as its standard input.
+That keeps the target refused for as long as Cargo lives, even when the helper
+that started it dies. It does not, by itself, stop Cargo from writing: the
+lease only excludes other holders, and Cargo's own children — build scripts and
+rustc — never receive the handle.
+
+The test runner gives every child its own process group (Unix) or Job Object
+(Windows). That is what lets the runner kill a whole build at its deadline, but
+it also means the parent test's kill of the helper reaches the helper alone. On
+Unix the nested Cargo build is in a different group, so it survives its
+supervisor. The helper's own lease handle closes when the helper dies, and a
+replacement test process can then acquire the target and run
+`cargo clean -p orthohelp_fixture` while the orphan is still writing to it.
+This is the shared-target race the lease exists to prevent, reached through a
+failure path.
+
+Review of PR #664 argued that the parent's kill could only land in the last 60
+seconds of the helper's own envelope. That bound is not established. The
+scenario envelope starts before the lease wait, while the parent starts its
+deadline only after releasing its own lease, so the two clocks do not coincide.
+A parent error can also drop the helper before either envelope is spent, and an
+expired `await_exit` is reachable while the helper is inside a nested build or
+its reader cleanup. A killed helper cannot enforce Cargo's own deadline either:
+nothing signals the nested Cargo group, so work outlives the bound that was
+supposed to contain it.
+
+## Decision drivers
+
+- Teardown of a helper must terminate the build it supervises before the
+  target lease can be reacquired.
+- The runner's own deadline kill must remain independent of the helper: a
+  nested Cargo that outlives its bound still takes its whole tree with it
+  without waiting for the helper to die first.
+- The mechanism must work on the workspace's supported test platforms, Unix
+  and Windows, without weakening the existing supervision of the runner's
+  direct child.
+- A teardown that cannot confirm completion must fail loudly rather than
+  report a clean tree.
+- The change belongs in shared process-runner infrastructure, not in the lease
+  or in one regression's harness.
+
+## Requirements
+
+### Functional requirements
+
+- A helper's supervisor-tree teardown terminates the helper's group and every
+  distinct nested process group beneath it, or the helper's job and every
+  nested job in its hierarchy.
+- Teardown confirms that no recorded group still has a live member before it
+  reports success.
+- Teardown refuses to signal after the root has been reaped, because the
+  process-group identifier may then name an unrelated group.
+- The per-tree deadline kill keeps its existing behaviour for the runner's
+  direct child.
+- A regression kills the helper mid-build and proves no process is still
+  writing to the target before a new leaseholder acquires it.
+- A second regression proves the runner's own deadline kill still removes the
+  build tree while the helper is alive.
+
+### Technical requirements
+
+- Unix teardown is available only where non-reaping root observation exists:
+  Linux, Android, FreeBSD, Haiku, and macOS. Other Unix targets report
+  `Unsupported` rather than observing the root by reaping it.
+- Linux reads parent, process group, and state from `/proc/<pid>/stat`; other
+  supported Unix targets take a `ps -A -o pid=,ppid=,pgid=` snapshot while the
+  supervisor is frozen.
+- Teardown never signals the caller's group, group 0, or group 1.
+- Windows teardown uses `TerminateJobObject` on the owned outer job and polls
+  `QueryInformationJobObject` until the aggregated `ActiveProcesses` count
+  reaches zero. Completion ports are deliberately unused because their
+  notifications are not guaranteed.
+- Neither the outer job nor any nested job sets `JOB_OBJECT_LIMIT_BREAKAWAY_OK`
+  or `JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK`, and spawning passes no
+  `CREATE_BREAKAWAY_FROM_JOB` flag.
+- Both mechanisms are bounded by the caller's teardown budget and report
+  survivors or a non-zero active count instead of claiming success.
+
+## Options considered
+
+### Option A: Supervisor-tree teardown from the supervising process
+
+The parent that owns the helper records the helper's groups, kills nested
+groups before the helper's own group, and confirms that the recorded groups are
+empty. On Windows the outer Job Object already contains the nested job, so
+terminating it and polling the aggregated accounting is the same decision.
+Accepted.
+
+### Option B: `PR_SET_PDEATHSIG` on the nested child
+
+Rejected. The signal is Linux-only and would need an `unsafe` `pre_exec`. It is
+also per-process: it would have to be set on Cargo, and Cargo's own children —
+build scripts and rustc — would not inherit it, so it cannot remove the whole
+tree. It also ties the build to the helper's death rather than preserving the
+runner's own, earlier deadline kill.
+
+### Option C: Put the nested build in the helper's process group
+
+Rejected. The helper's runner kills its child's group at the deadline. If Cargo
+shared the helper's group, that kill would signal the helper itself, and a
+shared group cannot be arranged before the helper has been spawned into its own
+group. A shared session has the same problem.
+
+### Option D: Rely on escaped groups or sessions
+
+Rejected as the primary mechanism. A descendant that calls `setpgid` or
+`setsid` leaves the enumerated groups, so teardown cannot promise to reach it.
+The lease still protects the target while every inherited handle is open, and
+teardown reports survivors it can observe. Escaped descendants are recorded as
+a known limitation rather than silently treated as covered.
+
+_Table 1: Comparison of teardown mechanisms._
+
+| Topic                    | Supervisor tree  | PDEATHSIG  | Shared group     |
+| ------------------------ | ---------------- | ---------- | ---------------- |
+| Reaches Cargo's children | Yes              | No         | Yes              |
+| Preserves deadline kill  | Yes              | Yes        | No               |
+| Platform coverage        | Unix and Windows | Linux only | Unix and Windows |
+| Needs `unsafe`           | Only Windows API | Yes        | No               |
+| Confirms empty tree      | Yes              | No         | No               |
+
+## Decision outcome / proposed direction
+
+`test_helpers::process::tree::configure` now returns a `Supervisor` handle that
+records the spawned group leader (Unix) or a duplicate of the owned job handle
+(Windows). Its `terminate` operation performs a confirmed teardown:
+
+- **Unix.** Refuse if the root was reaped. Send `SIGSTOP` to the supervisor's
+  group so it cannot start another descendant during enumeration. Walk parent
+  links from the root, collect the distinct process-group identifiers of its
+  descendants, and `SIGKILL` each nested group before the supervisor's own
+  group. Reap the root, then poll the recorded groups. A group counts as live
+  only while a non-zombie member exists. A root that exited before enumeration
+  is reported rather than treated as a clean teardown, because its children
+  were re-parented when it exited.
+- **Windows.** Terminate the owned outer job. `TerminateJobObject` includes
+  every child job in the hierarchy, and the outer job's accounting aggregates
+  each child job's processes, so polling `ActiveProcesses` to zero confirms the
+  whole tree. Nested assignment is available from Windows 8; on older hosts
+  `AssignProcessToJobObject` fails and the spawn fails closed.
+
+The identifier-artefact helper is spawned through these wrappers. Its
+`await_exit` expiry and `Drop` both run the teardown before returning or
+unwinding. A confirmed teardown is attached to the timeout error so a
+regression can assert it; an unconfirmed one is marked through the runner's
+cleanup-incomplete convention. The helper's own `kill_alone` still signals only
+its own group (Unix) or job (Windows), which the interruption tests rely on.
+
+The runner's per-tree kill is unchanged. On Unix the runner still kills the
+group of the direct child it started; on Windows it still terminates that
+child's job. This decision adds a second operation for a supervisor's whole
+tree; it does not replace the deadline path.
+
+## Goals and non-goals
+
+- Goals:
+  - Close the failure-path race between a helper's death and the target
+    lease becoming acquirable again.
+  - Confirm teardown instead of inferring it from a single signal.
+  - Keep the runner's deadline kill independent and working.
+- Non-goals:
+  - Tying production supervisors, such as the documentation bridge build, to
+    their own death. That remains the existing cleanup-marker contract.
+  - Reaching a descendant that deliberately escapes its process group or
+    session.
+  - Reclaiming the bridge-build marker automatically. The precondition for
+    safe reclamation — production supervisor death terminating the tree — is
+    not met by this record, so the marker stays fail-closed.
+
+## Migration plan
+
+1. Add the `Supervisor` handle and confirmed teardown to the shared Unix and
+   Windows tree wrappers, leaving the wrapper's existing kill untouched.
+2. Move the identifier-artefact helper onto those wrappers and run teardown
+   from `await_exit` expiry and `Drop`.
+3. Add real-Cargo regressions for lease handoff and for the independent
+   runner deadline, gated to Windows and to Unix targets with non-reaping root
+   observation.
+4. Record the Windows and Unix mechanisms, the rejected options, and the
+   remaining limitations in this ADR and amend ADR-0014.
+
+## Known risks and limitations
+
+- A `SIGSTOP` freezes the supervisor's group before enumeration, but a
+  descendant can still spawn a new group in the interval between enumeration
+  and the group kills. The window is small and the lease still protects the
+  target; teardown reports what it observed.
+- A root that exited before enumeration has already re-parented its children.
+  Teardown reports that state as unconfirmed rather than pretending it stopped
+  the tree.
+- An abrupt death of the supervising _test_ process, without `Drop` running,
+  leaves no agent to perform teardown. No kernel tie is established here.
+- A descendant that calls `setpgid` or `setsid` escapes group enumeration.
+- Windows hosts before Windows 8 cannot nest jobs, so the helper's spawn fails
+  closed rather than running an unowned tree.
+- The bridge-build cleanup marker remains fail-closed because a production
+  supervisor's death still does not terminate the tree it started.
+
+## Architectural rationale
+
+Ownership belongs with the process that can observe and confirm it. The runner
+already owns each child's tree for its deadline; the new supervisor handle
+extends that ownership to the tree a helper's own runner created, without
+collapsing the two. Both platforms express the same decision — terminate the
+hierarchy, then observe it empty — through the mechanism each provides. The
+teardown is shared infrastructure so the lease, the regressions, and future
+supervised helpers all use one implementation rather than one `ps` snapshot per
+call site.
+
+## Amendments
+
+None.

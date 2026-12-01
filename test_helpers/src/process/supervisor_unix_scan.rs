@@ -1,0 +1,223 @@
+//! Process-table scans for Unix supervisor-tree teardown.
+//!
+//! Enumeration happens while the supervisor's group is frozen. Linux reads
+//! `/proc/<pid>/stat`; other supported Unix targets take `ps` snapshots. Both
+//! answer the same questions: which process groups are beneath the root, and
+//! which of those groups still has a live (non-zombie) member.
+
+#[cfg(target_os = "linux")]
+use cap_std::ambient_authority;
+#[cfg(target_os = "linux")]
+use cap_std::fs_utf8::Dir;
+use nix::unistd::Pid;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::io;
+#[cfg(not(target_os = "linux"))]
+use std::process::Command;
+
+/// The distinct nested process groups beneath `root`.
+pub(super) fn descendant_groups(root: u32, supervisor_group: Pid) -> io::Result<Vec<u32>> {
+    let entries = process_snapshot()?;
+    let groups_by_pid: HashMap<u32, i32> = entries
+        .iter()
+        .map(|entry| (entry.process_id, entry.group))
+        .collect();
+    let mut groups = BTreeSet::new();
+    for process_id in descendants(&entries, root) {
+        let Some(group) = groups_by_pid.get(&process_id).copied() else {
+            continue;
+        };
+        // Group 0 and 1 are never signalled, and members of the supervisor's
+        // own group die with it rather than with a nested-group kill.
+        if group > 1
+            && group != supervisor_group.as_raw()
+            && let Ok(number) = u32::try_from(group)
+        {
+            groups.insert(number);
+        }
+    }
+    Ok(groups.into_iter().collect())
+}
+
+/// Every process identifier reachable from `root` through parent links.
+fn descendants(entries: &[ProcessEntry], root: u32) -> Vec<u32> {
+    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+    for entry in entries {
+        children
+            .entry(entry.parent)
+            .or_default()
+            .push(entry.process_id);
+    }
+    let mut seen = HashSet::new();
+    let mut frontier = vec![root];
+    let mut found = Vec::new();
+    while let Some(parent) = frontier.pop() {
+        for child in children.get(&parent).into_iter().flatten().copied() {
+            if seen.insert(child) {
+                found.push(child);
+                frontier.push(child);
+            }
+        }
+    }
+    found
+}
+
+/// One process-table row: identifier, parent, and process group.
+#[derive(Debug, Clone, Copy)]
+struct ProcessEntry {
+    /// The process identifier.
+    process_id: u32,
+    /// The parent process identifier.
+    parent: u32,
+    /// The process-group identifier; kernel threads report zero.
+    group: i32,
+}
+
+/// Read the process table while the supervisor is frozen.
+#[cfg(target_os = "linux")]
+fn process_snapshot() -> io::Result<Vec<ProcessEntry>> {
+    let proc_directory = Dir::open_ambient_dir("/proc", ambient_authority())?;
+    let mut entries = Vec::new();
+    for entry_result in proc_directory.read_dir(".")? {
+        let entry = entry_result?;
+        let Ok(process_id) = entry.file_name()?.parse::<u32>() else {
+            continue;
+        };
+        let relative_stat = format!("{process_id}/stat");
+        let Some(stat) =
+            super::super::read_proc_stat(|| proc_directory.read_to_string(relative_stat.as_str()))?
+        else {
+            continue;
+        };
+        let (_, parent, group) = super::super::proc_stat_fields(&stat)?;
+        entries.push(ProcessEntry {
+            process_id,
+            parent,
+            group,
+        });
+    }
+    Ok(entries)
+}
+
+/// Read the process table through `ps` on Unix targets without `/proc`.
+#[cfg(not(target_os = "linux"))]
+fn process_snapshot() -> io::Result<Vec<ProcessEntry>> {
+    let table = run_ps(&["-A", "-o", "pid=,ppid=,pgid="])?;
+    Ok(table.lines().filter_map(parse_process_entry).collect())
+}
+
+/// Parse one `pid ppid pgid` row.
+#[cfg(not(target_os = "linux"))]
+fn parse_process_entry(line: &str) -> Option<ProcessEntry> {
+    let mut fields = line.split_whitespace();
+    let process_id = fields.next()?.parse().ok()?;
+    let parent = fields.next()?.parse().ok()?;
+    let group = fields.next()?.parse().ok()?;
+    Some(ProcessEntry {
+        process_id,
+        parent,
+        group,
+    })
+}
+
+/// Run `ps` with `arguments` and return its standard output.
+#[cfg(not(target_os = "linux"))]
+fn run_ps(arguments: &[&str]) -> io::Result<String> {
+    let output = Command::new("ps").args(arguments).output()?;
+    if !output.status.success() {
+        return Err(io::Error::other(format!(
+            "reading the process table failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim(),
+        )));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// The recorded groups that still have a live (non-zombie) member.
+#[cfg(target_os = "linux")]
+pub(super) fn groups_with_live_members(groups: &[u32]) -> io::Result<Vec<u32>> {
+    if groups.is_empty() {
+        return Ok(Vec::new());
+    }
+    let wanted = wanted_groups(groups);
+    let proc_directory = Dir::open_ambient_dir("/proc", ambient_authority())?;
+    let mut live = BTreeSet::new();
+    for entry_result in proc_directory.read_dir(".")? {
+        let entry = entry_result?;
+        let Ok(process_id) = entry.file_name()?.parse::<u32>() else {
+            continue;
+        };
+        let relative_stat = format!("{process_id}/stat");
+        let Some(stat) =
+            super::super::read_proc_stat(|| proc_directory.read_to_string(relative_stat.as_str()))?
+        else {
+            continue;
+        };
+        let (state, _, group) = super::super::proc_stat_fields(&stat)?;
+        if wanted.contains(&group)
+            && !matches!(state, 'Z' | 'X')
+            && let Ok(number) = u32::try_from(group)
+        {
+            live.insert(number);
+        }
+    }
+    Ok(live.into_iter().collect())
+}
+
+/// The recorded groups that still have a live (non-zombie) member.
+#[cfg(not(target_os = "linux"))]
+pub(super) fn groups_with_live_members(groups: &[u32]) -> io::Result<Vec<u32>> {
+    if groups.is_empty() {
+        return Ok(Vec::new());
+    }
+    let wanted = wanted_groups(groups);
+    let table = run_ps(&["-A", "-o", "pgid=,stat="])?;
+    let mut live = BTreeSet::new();
+    for line in table.lines() {
+        let mut fields = line.split_whitespace();
+        let Some(group) = fields.next().and_then(|value| value.parse::<i32>().ok()) else {
+            continue;
+        };
+        let Some(state) = fields.next().and_then(|value| value.chars().next()) else {
+            continue;
+        };
+        if wanted.contains(&group)
+            && !matches!(state, 'Z' | 'X')
+            && let Ok(number) = u32::try_from(group)
+        {
+            live.insert(number);
+        }
+    }
+    Ok(live.into_iter().collect())
+}
+
+/// The recorded group numbers as the numeric form the process table reports.
+fn wanted_groups(groups: &[u32]) -> HashSet<i32> {
+    groups
+        .iter()
+        .filter_map(|group| i32::try_from(*group).ok())
+        .collect()
+}
+
+#[cfg(all(test, not(target_os = "linux")))]
+mod tests {
+    //! The `ps` row parser used on Unix targets without `/proc`.
+
+    use super::parse_process_entry;
+
+    /// A three-field row yields one process entry.
+    #[test]
+    fn a_process_row_yields_its_parent_and_group() {
+        let entry = parse_process_entry("  123  45  45").expect("the row should parse");
+        assert_eq!(entry.process_id, 123, "the row keeps its process ID");
+        assert_eq!(entry.parent, 45, "the row keeps its parent ID");
+        assert_eq!(entry.group, 45, "the row keeps its group ID");
+    }
+
+    /// A row without all three fields is ignored.
+    #[test]
+    fn an_incomplete_row_is_ignored() {
+        assert!(parse_process_entry("123 45").is_none());
+        assert!(parse_process_entry("garbage").is_none());
+    }
+}
