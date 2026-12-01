@@ -1530,10 +1530,10 @@ use ortho_config::{ConfigDiscovery, MapEnv};
 use std::sync::Arc;
 
 fn main() {
-    // A selector must be fully qualified: discovery anchors an incomplete
-    // path to the source's working directory, and on Windows a drive-less
-    // rooted path such as `/srv/acme/server.toml` would take the drive of
-    // whichever directory that is.
+    // A fully qualified selector names one fixed location. A relative one
+    // would also work, anchored to the source's working directory, but on
+    // Windows a drive-less rooted path such as `/srv/acme/server.toml`
+    // would take the drive of whichever directory that is.
     let selector = if cfg!(windows) {
         r"C:\srv\acme\server.toml"
     } else {
