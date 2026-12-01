@@ -45,7 +45,7 @@ before the audit edits. The initial cap was 23 changed files excluding
 ExecPlans. Decision D3 accepts a 27-file candidate with separate net addition
 ceilings of 220 lines of Rust tests and support, 100 lines of configuration,
 and 350 lines of documentation. The original estimate used `0fa57cc2`. At the
-current PR base, measure with `git diff --numstat 32c95519 HEAD` after
+current PR base, measure with `git diff --numstat bce68e91 HEAD` after
 committing all intended changes. If the PR is rebased again, use the new
 published base. Count Rust and executable test tooling as code, TOML and
 lockfiles as configuration, and Markdown as documentation. Exclude
@@ -257,3 +257,6 @@ spelling now take precedence.
 Revision note (2026-12-01). Formal review prompted restoration of the README
 Cargo derive tutorial and both executable example contracts. The PR scope
 returns to 27 files excluding this plan.
+
+Revision note (2026-12-01). Rebased onto `bce68e91` and included the `CsvEnv`
+telemetry contract in the release notes.

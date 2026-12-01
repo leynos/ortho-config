@@ -141,6 +141,11 @@ _Applications upgrading from v0.11.0 can follow the
   keep the default parsing rules
   ([#789](https://github.com/leynos/ortho-config/pull/789)).
 
+- Document and test the `CsvEnv` telemetry contract. Each normal collection
+  emits one attempt and one terminal event. Its bounded failure category
+  carries neither the environment key nor its value
+  ([#781](https://github.com/leynos/ortho-config/pull/781)).
+
 ### Fixed (documentation generation)
 
 - Escape metadata for its destination in generated man pages so values are
