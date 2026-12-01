@@ -86,6 +86,9 @@ const CATEGORY_DEFAULT_VALUE_CONVERSION: &str = "default_value_conversion";
 /// A configuration `extends` cycle prevented loading.
 const CATEGORY_CYCLIC_EXTENDS: &str = "cyclic_extends";
 
+/// A configuration `extends` chain was deeper than the loader permits.
+const CATEGORY_EXTENDS_DEPTH: &str = "extends_depth";
+
 /// Profile selection or profile-table validation prevented loading.
 ///
 /// Subcommand loading ignores profiles (decision D11 of the 9.1.1 execplan),
@@ -267,6 +270,7 @@ const fn error_category(error: &OrthoError) -> &'static str {
         OrthoError::DefaultValueConversion { .. } => CATEGORY_DEFAULT_VALUE_CONVERSION,
         OrthoError::File { .. } => CATEGORY_FILE,
         OrthoError::CyclicExtends { .. } => CATEGORY_CYCLIC_EXTENDS,
+        OrthoError::ExtendsDepthExceeded { .. } => CATEGORY_EXTENDS_DEPTH,
         OrthoError::Gathering(_) => CATEGORY_GATHERING,
         OrthoError::Merge { .. } => CATEGORY_MERGE,
         OrthoError::Validation { .. } => CATEGORY_VALIDATION,

@@ -9,7 +9,7 @@ mod path;
 #[cfg(feature = "yaml")]
 mod yaml;
 
-pub use loader::{FileLayerChain, load_config_file, load_config_file_as_chain};
+pub use loader::{FileLayerChain, MAX_EXTENDS_DEPTH, load_config_file, load_config_file_as_chain};
 pub use path::canonicalise;
 #[cfg(feature = "yaml")]
 pub use yaml::SaphyrYaml;

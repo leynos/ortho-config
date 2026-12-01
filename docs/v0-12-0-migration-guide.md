@@ -18,6 +18,7 @@ section 3.
 | **Check**    | Windows path shapes       | Read section 4 if any source names or pins a Windows path, injected or process-backed. |
 | **Optional** | `Fluent` isolation marks  | Call `with_use_isolating(false)` in terminals that must not show them.                 |
 | **Optional** | Prebuilt consumer bundles | Passing an explicit `true` or `false` now overrides the bundle's choice.               |
+| **Optional** | `extends` chain depth     | Check that no chain exceeds `MAX_EXTENDS_DEPTH` files; deeper chains error.            |
 
 _Table 1: Application-facing work when moving from v0.11.0 to v0.12.0._
 
@@ -201,3 +202,44 @@ for the decision and its rejected alternatives, and "Use one environment and
 inject the working directory" in the
 [user's guide](users-guide.md#use-one-environment-and-inject-the-working-directory)
 for the interface.
+
+## 5. Optionally check very deep `extends` chains
+
+`ortho_config::MAX_EXTENDS_DEPTH` documents the largest number of files a single
+`extends` chain may name, counting the file that starts the chain. The limit
+is 64.
+
+A chain within the limit that parses and resolves successfully loads exactly as
+before. A chain that would name more than the limit now returns
+`OrthoError::ExtendsDepthExceeded`, whose payload names the limit and the chain
+resolved so far, before the file that would exceed the limit is read, unless
+parsing, path resolution, or cycle detection stops the walk first. The loader
+walks chains iteratively, so a long chain no longer risks the process stack.
+
+A repeat among admitted files is still reported as `OrthoError::CyclicExtends`,
+including at the limit. A loop whose closing edge would only be reachable
+beyond the limit is reported as the depth error instead, because the extra file
+is rejected before its `extends` value is read. Ancestor-first layer ordering
+is unchanged.
+
+Most applications need no action. If you maintain a generated or unusually deep
+configuration chain, confirm it stays within the limit, or flatten it so that
+no single chain names more than 64 files.
+
+## Common errors and fixes
+
+### `ExtendsDepthExceeded`
+
+A chain that names more than `MAX_EXTENDS_DEPTH` files fails with a message
+that begins:
+
+```plaintext
+extends chain exceeds the maximum depth of 64 files:
+```
+
+The prefix is followed by the admitted chain, rendered as absolute paths joined
+by ` -> `, ending at the file the loader refused to admit.
+
+**Fix:** flatten the chain so that no single chain names more than 64 files. If
+the files form a loop rather than a long chain, break the loop; a repeat among
+admitted files is reported as `CyclicExtends` instead.

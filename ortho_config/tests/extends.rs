@@ -19,6 +19,14 @@ use profile_chain_assertions::ensure_eq;
 #[path = "extends/replace_strategy.rs"]
 mod replace_strategy;
 
+// Long chains and the depth bound are a self-contained slice too: the builder
+// and the boundary cases share no state with precedence and validation.
+#[path = "support/extends_chain.rs"]
+mod extends_chain;
+
+#[path = "extends/depth_bound.rs"]
+mod depth_bound;
+
 use extends_fixture::ConfigFixture;
 
 #[derive(Debug, Deserialize, Serialize, OrthoConfig)]
