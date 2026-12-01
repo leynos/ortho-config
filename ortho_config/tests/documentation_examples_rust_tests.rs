@@ -76,6 +76,7 @@ const STANDARD_RUST_EXAMPLES: &[&str] = &[
     "guide-missing-values",
     "guide-nested-requirements",
     "guide-localization",
+    "guide-locale-resolver",
     "guide-localization-ids",
     "guide-localization-isolation",
     "guide-tracing",

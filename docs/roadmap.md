@@ -842,15 +842,15 @@ without duplicating lifecycle plumbing or surrendering policy ownership. The
 result supplies the native adoption path and an independent composition seam
 for other loaders. See RFC 0004 R1-R4.
 
-- [ ] 11.3.1. Add the `LocaleResolver` trait and shipped implementations.
+- [x] 11.3.1. Add the `LocaleResolver` trait and shipped implementations.
   - Requires 11.1.1.
   - See cli-localization-design.md §5.1.
-  - [ ] Define `LocaleResolver` with `boot_locale()` and
+  - [x] Define `LocaleResolver` with `boot_locale()` and
     `merged_locale(explicit)`.
-  - [ ] Ship `EnvLocaleResolver` (LC_ALL → LC_MESSAGES → LANG, with POSIX
+  - [x] Ship `EnvLocaleResolver` (LC_ALL → LC_MESSAGES → LANG, with POSIX
     normalization and `C`/`POSIX` special-cases), `FixedLocaleResolver`,
     and `ConfigLocaleResolver`.
-  - [ ] Document `EnvLocaleResolver` as opt-in: daemons and embedded
+  - [x] Document `EnvLocaleResolver` as opt-in: daemons and embedded
     interfaces are entitled to write their own resolver.
 
 - [ ] 11.3.2. Add the `BootLocalizer` factory and the `BootHandle`

@@ -56,6 +56,7 @@ const EXPECTED_EXAMPLE_IDS: &[&str] = &[
     "guide-injected-working-directory",
     "guide-install",
     "guide-load-first-outcomes",
+    "guide-locale-resolver",
     "guide-localization",
     "guide-localization-ids",
     "guide-localization-ids-output",

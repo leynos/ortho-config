@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: APPROVED (implementing; stacked on PR #588 per D19)
+Status: COMPLETE (implemented and validated; stacked on PR #588 per D19)
 
 Branch: `11-3-1-locale-resolver-trait-and-shipped-implementations`
 
@@ -206,7 +206,10 @@ When a limit is reached, stop, record options in `Decision log`, and ask.
   validated: the three new precedence cases failed before the change and pass
   after it, all 22 `localised_help` tests pass, and every existing snapshot is
   unchanged.
-- [ ] `EP-M4` ADR, guides, changelog, roadmap, and closure.
+- [x] (2026-12-01) `EP-M4` ADR-0031, both guides, the design document, the
+  migration guide, the changelog, the contents index, and the roadmap are
+  updated; the documentation-example suite compiles and runs the new guide
+  program, and the end-to-end acceptance commands produce the promised copy.
 
 ## Surprises & discoveries
 
@@ -526,6 +529,29 @@ localizer found no catalogue and the binary rendered stock `clap` text. The
 plan named the fault correctly but expected the English catalogue copy; the
 test asserts the catalogue copy, so it failed. The correction makes the
 expectation true.
+
+### `EP-M4` retrospective (2026-12-01)
+
+The documentation now matches the code. `ADR-0031` records the decisions and is
+referenced from design §5.1 and both guides; the users' guide gains "Resolve
+the user's locale" as the section's first H3; the developers' guide permits the
+third `EnvSource` reader and states the reuse rule; the design document gains a
+locale-resolution bullet; and the v0.12.0 migration guide gains an optional row
+and a numbered adoption section. The contents index lists the ADR and this
+plan, and roadmap 11.3.1 and its three sub-items are checked.
+
+The tested guide example is registered in all three lists and both
+documentation-example binaries pass (65 and 15 tests). The two acceptance
+commands produce the promised copy through the built binary: `LC_ALL=C.UTF-8`
+with a Japanese `LANG` renders the English catalogue copy, and `LANG` alone
+renders Japanese. The structural checks are clean: no `std::env` call appears
+in the locale-resolution module, and `EnvLocaleResolver` appears outside that
+module only in the two re-export lists.
+
+All requirements in the conformance basis are discharged: REQ-trait, REQ-env,
+REQ-fixed, REQ-config, and REQ-opt-in by the shipped types and their tests; and
+GAP-portable, GAP-malformed, GAP-observable, and GAP-scope by D4, D13,
+D5/D6/D14, and D11 respectively.
 
 ## Context and orientation
 
@@ -1223,6 +1249,10 @@ Remaining work: `EP-M3` and `EP-M4`.
 commands name the binary, and `CHANGELOG.md` gains the locale-resolution entry.
 Remaining work: `EP-M4`.
 
+2026-12-01, `EP-M4` complete: ADR-0031 and every guide, index, migration, and
+roadmap entry landed, the guide example is registered and exercised, and the
+end-to-end acceptance commands passed. The plan is complete.
+
 ### `EP-M2` (2026-12-01)
 
 Green evidence, all against the unmodified implementation:
@@ -1313,3 +1343,19 @@ deleted, so the workspace holds one POSIX interpreter. The example README gains
 because the package has two binaries, and states the portable and modifier
 rules. `CHANGELOG.md` gains `### Added (locale resolution)` in the position D18
 gives it.
+
+Final gate evidence at the completed tip (`e0c671ac`):
+
+- `make check-fmt`, `make markdownlint` (including the spelling gate), and
+  `make nixie` pass.
+- `make lint` passes: rustdoc, Clippy, Whitaker, and 100% docstring coverage.
+- `make test` passes end to end: 136 test binaries and pytest's 128 passed, 5
+  skipped, with zero failures. The `locale_resolver` binary ran its 37 tests.
+  Logs: `/tmp/lint-final.out`, `/tmp/test-final.out`, `/tmp/checkfmt-final.out`,
+  `/tmp/markdownlint-final.out`, `/tmp/nixie-final.out`.
+- The end-to-end acceptance commands, run against the built binary, print the
+  English catalogue copy for `LC_ALL=C.UTF-8` with a Japanese `LANG`, and the
+  Japanese copy for `LANG=ja_JP.UTF-8` alone.
+- `grep -rn 'std::env' ortho_config/src/localizer/locale_resolver` prints
+  nothing, and `EnvLocaleResolver` appears outside the module only in the two
+  re-export lists.

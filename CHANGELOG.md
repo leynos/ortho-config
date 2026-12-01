@@ -206,7 +206,7 @@ _Applications upgrading from v0.11.0 can follow the
   longer hides the language. See:
   - [Resolve the user's locale](docs/users-guide.md#resolve-the-users-locale)
   - [Design §5.1](docs/cli-localization-design.md#51-localeresolver-trait)
-  - [ADR-0029](docs/adrs/adr-0029-locale-resolution-for-command-line-applications.md)
+  - [ADR-0031](docs/adrs/adr-0031-locale-resolution-for-command-line-applications.md)
 
 ### Changed (clap error behaviour)
 

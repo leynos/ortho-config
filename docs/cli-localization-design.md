@@ -329,6 +329,10 @@ script/region/alias rules are test policies, not universal defaults. Resolve
 preferences before selecting registered catalogues; build each bundle under its
 own catalogue locale.
 
+The interpretation rules above, the rejected-override warning, the tag byte
+check, and the decision to keep detection opt-in are recorded in
+[ADR-0031](adrs/adr-0031-locale-resolution-for-command-line-applications.md).
+
 ### 5.2 `BootLocalizer` factory and `BootHandle` typestate
 
 The factory accepts a resolver and an application-supplied construction seam

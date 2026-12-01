@@ -141,6 +141,9 @@
 - [ADR-0033: Pre-publication clap coverage gate](adrs/adr-0033-pre-publication-clap-coverage-gate.md):
   review the test-only workspace gate for `ErrorKind` growth, the build-time
   identity mechanism it supersedes, and the limits of the guarantee.
+- [ADR-0031: Locale resolution for command-line applications](adrs/adr-0031-locale-resolution-for-command-line-applications.md):
+  review the boot and merged moments, the POSIX interpretation, the override
+  warning, the tag byte check, and why the trait stays open and opt-in.
 - [Archived v0.8.0 roadmap](archive/v0-8-0-roadmap.md): review completed
   phases, steps, and tasks from the roadmap that preceded the active
   agent-native plan.
@@ -254,7 +257,9 @@
 - [Ship the en-US clap error matrix](execplans/11-2-1-ship-en-us-translations-for-clap-stable-error-matrix.md):
   approval-gated plan for roadmap task 11.2.1, exhaustive translation coverage,
   and the mechanical clap variant-count gate.
-
+- [Add the locale resolver trait](execplans/11-3-1-locale-resolver-trait-and-shipped-implementations.md):
+  plan for roadmap task 11.3.1, the boot and merged locale moments, the POSIX
+  interpreter, the injected-environment coverage, and the example's adoption.
 - [Import Kani and Verus tooling](execplans/import-prover-tools.md): review
   the proposed pinned prover integration and its feature-adoption boundary.
 

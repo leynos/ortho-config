@@ -1506,6 +1506,93 @@ is `clap`'s own output, which this crate does not rewrite. When neither source
 yields a name, the placeholder is absent, the catalogue cannot format the
 message, and the original `clap` error is returned.
 
+### Resolve the user's locale
+
+Choosing a locale is its own problem: a `--locale` flag has to be parsed before
+its value can be used, so a parse error in that flag must already be translated.
+`LocaleResolver` names both moments. `boot_locale` answers before any flag is
+read, and `merged_locale` answers after configuration has merged, taking an
+explicit override.
+
+Environment detection is opt-in. Nothing constructs `EnvLocaleResolver`
+automatically, and it has no `Default`. It reads `LC_ALL`, then `LC_MESSAGES`,
+then `LANG`, and falls back to `en-US` when none names a locale. A value is
+read as a POSIX locale: `ja_JP.UTF-8` means `ja-JP`, a codeset or `@modifier`
+suffix is discarded, and the portable names `C` and `POSIX` mean English. An
+unusable value does not decide, so `LC_ALL=12345` still lets `LANG` choose.
+Because `LC_ALL` outranks `LANG`, a container that exports `LC_ALL=C.UTF-8`
+selects English even when the user set only `LANG`.
+
+That default suits an interactive command and not a daemon that serves several
+users, an embedded interface without a process environment, or a Windows
+service whose environment belongs to the service manager. Those applications
+implement `LocaleResolver` against their own source of truth; normally they
+override only `boot_locale`, because the provided `merged_locale` already
+honours a valid override and reports a rejected one.
+
+The merged locale is passed to `merged_locale` as the override. An override is
+trimmed and parsed as a language tag; POSIX suffixes are environment syntax,
+not override syntax. A blank override is no override. An unparsable override is
+also no override, and it emits a warning event that does not carry the text, so
+an application that promises JSON-only standard error must filter library
+events or validate the flag first. A Clap argument can use
+`value_parser!(LanguageIdentifier)` to reject a bad value with Clap's own
+diagnostic instead of falling back.
+
+<!-- tested-example: guide-locale-resolver -->
+```rust
+use ortho_config::{
+    ConfigLocaleResolver, EnvLocaleResolver, FixedLocaleResolver, LocaleResolver, MapEnv, langid,
+};
+use std::sync::Arc;
+
+fn main() {
+    // The portable name outranks the Japanese tag, so this boots in English.
+    let env = Arc::new(
+        MapEnv::new()
+            .with_var("LC_ALL", "C.UTF-8")
+            .with_var("LANG", "ja_JP.UTF-8"),
+    );
+    let from_environment = EnvLocaleResolver::new(env);
+    assert_eq!(
+        from_environment.boot_locale().to_string(),
+        "en-US",
+        "the portable name must shadow LANG"
+    );
+
+    // Use this shape when the flag and the file value are carried separately.
+    let primary: Arc<dyn LocaleResolver> = Arc::new(FixedLocaleResolver::new(langid!("en-GB")));
+    let with_configuration = ConfigLocaleResolver::new(primary, Some(langid!("ja")));
+    assert_eq!(
+        with_configuration.boot_locale().to_string(),
+        "en-GB",
+        "configuration must not decide the boot locale"
+    );
+    assert_eq!(
+        with_configuration.merged_locale(None).to_string(),
+        "ja",
+        "the configured locale must apply after the merge"
+    );
+    assert_eq!(
+        with_configuration.merged_locale(Some("fr-CA")).to_string(),
+        "fr-CA",
+        "a valid override must win"
+    );
+}
+```
+
+A command-line application that reads one merged value and passes it to
+`merged_locale` does not need `ConfigLocaleResolver`. It exists for the cases
+where the flag and the configured value must stay apart, where the same
+precedence rule is shared by several components, and where a resolver is
+supplied after construction but a configured locale must still apply. Its
+configured locale is an already-parsed value, so the caller owns validating
+what was read from configuration.
+
+`EnvLocaleResolver` reads its source on every `boot_locale` call, so a changed
+environment is observed by the next call. Resolve the boot locale once per
+handle rather than assuming two calls agree.
+
 ### Remove Unicode isolation marks from localized output
 
 Fluent isolates substituted values with two invisible characters: U+2068 FIRST
