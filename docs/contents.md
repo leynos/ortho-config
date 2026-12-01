@@ -133,6 +133,7 @@
   source policy, and the removal of whole-object default comparisons.
 - [ADR-0031: Cargo configuration trust boundary for the release helper](adrs/adr-0031-cargo-configuration-trust-boundary-for-the-release-helper.md):
   review the accepted residual risk when the pinned Lading bump runs Cargo, the
+<<<<<<< HEAD
   complete list of configuration sources a maintainer must check, and the
   upstream lading issue that owns any isolation.
 - [ADR-0032: Phase 11 localization reference model](adrs/adr-0032-phase-11-localization-reference-model.md):
@@ -142,8 +143,27 @@
 - [ADR-0022: Pre-publication clap coverage gate](adrs/adr-0022-pre-publication-clap-coverage-gate.md):
 <<<<<<< HEAD
 - [ADR-0030: Pre-publication clap coverage gate](adrs/adr-0030-pre-publication-clap-coverage-gate.md):
+||||||| parent of 4a935fe02 (Replay onto the v0.12.0 release tree)
+  complete list of configuration sources a maintainer must check, and the
+  upstream lading issue that owns any isolation.
+- [ADR-0020: Pre-publication clap coverage gate](adrs/adr-0020-pre-publication-clap-coverage-gate.md):
+- [ADR-0022: Pre-publication clap coverage gate](adrs/adr-0022-pre-publication-clap-coverage-gate.md):
+<<<<<<< HEAD
+||||||| parent of 2d10055b (Re-version the clap notes and renumber the gate ADR)
+||||||| parent of 4b3106262 (Renumber the gate ADR to 0030)
+- [ADR-0022: Pre-publication clap coverage gate](adrs/adr-0022-pre-publication-clap-coverage-gate.md):
+<<<<<<< HEAD
+||||||| parent of 2d10055b (Re-version the clap notes and renumber the gate ADR)
+=======
+- [ADR-0030: Pre-publication clap coverage gate](adrs/adr-0030-pre-publication-clap-coverage-gate.md):
+>>>>>>> 4b3106262 (Renumber the gate ADR to 0030)
+=======
+- [ADR-0032: Pre-publication clap coverage gate](adrs/adr-0032-pre-publication-clap-coverage-gate.md):
+>>>>>>> 4a935fe02 (Replay onto the v0.12.0 release tree)
   review the test-only workspace gate for `ErrorKind` growth, the build-time
-  identity mechanism it supersedes, and the limits of the guarantee.
+  identity mechanism it supersedes, and the limits of the guarantee. complete
+  list of configuration sources a maintainer must check, and the upstream
+  lading issue that owns any isolation.
 - [Archived v0.8.0 roadmap](archive/v0-8-0-roadmap.md): review completed
   phases, steps, and tasks from the roadmap that preceded the active
   agent-native plan.
@@ -201,33 +221,9 @@
   `renderer` field when building documentation IR or `AgentCommand` literals,
   optionally declare how a command renders, collect bridge-cache metrics from
   the CLI, and adopt the shared test subprocess helpers.
-<<<<<<< HEAD
-<<<<<<< HEAD
 - [v0.12.0 migration guide](v0-12-0-migration-guide.md): review nested
   environment keys, missing-value errors, subcommand bounds, and generated
   documentation when upgrading from v0.11.0.
-||||||| parent of d2169a3df (Re-version the clap notes and renumber the gate ADR)
-- [v0.12.0 migration guide](v0-12-0-migration-guide.md): no required code
-  changes; optionally call `with_use_isolating(false)` to remove the Unicode
-  isolation marks `Fluent` writes around interpolated values.
-=======
-- [v0.12.0 migration guide](v0-12-0-migration-guide.md): optionally call
-  `with_use_isolating(false)` to remove the Unicode isolation marks `Fluent`
-  writes around interpolated values; re-check a `clap-error-missing-subcommand`
-  override; and enumerate `CLAP_ERROR_IDS` rather than hard-coding the
-  translated error kinds.
->>>>>>> d2169a3df (Re-version the clap notes and renumber the gate ADR)
-||||||| parent of 4b3106262 (Renumber the gate ADR to 0030)
-- [v0.12.0 migration guide](v0-12-0-migration-guide.md): optionally call
-  `with_use_isolating(false)` to remove the Unicode isolation marks `Fluent`
-  writes around interpolated values; re-check a `clap-error-missing-subcommand`
-  override; and enumerate `CLAP_ERROR_IDS` rather than hard-coding the
-  translated error kinds.
-=======
-- [v0.12.0 migration guide](v0-12-0-migration-guide.md): no required code
-  changes; optionally call `with_use_isolating(false)` to remove the Unicode
-  isolation marks `Fluent` writes around interpolated values.
->>>>>>> 4b3106262 (Renumber the gate ADR to 0030)
 
 ## Testing and documentation references
 

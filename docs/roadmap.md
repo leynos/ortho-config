@@ -743,13 +743,12 @@ workarounds consumers can remove. See RFC 0005 C1 and its acceptance matrix.
     host's saturated compile-admission queue, so the plan's sequential local
     certificate is not yet obtainable; the pull-request CI run on each candidate
     is the evidence for those suites, and standalone `make boundary` is re-run
-    per candidate. Two conditions therefore remain: that sequential local
-    certificate, and `Publish dry run`. The packaged 0.11.0
-    library is verified against the published 0.11.0 macro crate while the
-    tree carries the unpublished derive from #589, and #761 records both that
-    mismatch and a verification-workflow change that could restore the step
-    before a release. Recheck this box once both dispatch dry runs pass, on
-    that change or on the next coordinated release.
+    per candidate. The earlier publication-ordering blocker is gone: v0.12.0
+    has been published for both `ortho_config` and `ortho_config_macros`, so
+    the packaged library is verified against a macro crate that carries the
+    derive, and #761's mismatch no longer applies. Recheck this box once the
+    sequential local certificate is obtainable and both dispatch `Publish dry
+    run` jobs pass on the final candidate.
   - [x] Add Fluent strings for `NoEquals`, `ValueValidation`, `TooManyValues`,
     `TooFewValues`, `WrongNumberOfValues`, `ArgumentConflict`,
     `InvalidUtf8`, `Io`, and `Format` (alongside the four existing

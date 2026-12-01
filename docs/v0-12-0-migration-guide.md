@@ -3,8 +3,8 @@
 Start by updating the OrthoConfig dependencies. An application that derives its
 configuration and handles load errors generically can usually stop there. If it
 uses nested environment variables, long inheritance chains, custom CLI
-attributes, Windows paths, or generated documentation, check the relevant row
-before upgrading.
+attributes, Windows paths, generated documentation, or translated clap errors,
+check the relevant row before upgrading.
 
 | If the application…                                              | Review this change                                                                           |
 | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
@@ -20,6 +20,8 @@ before upgrading.
 | Calls the roff escaping helpers directly                         | [Update roff helper calls](#update-roff-helper-calls)                                        |
 | Generates command documentation or snapshots agent context       | [Review generated documentation](#review-generated-documentation)                            |
 | Wants more precise metadata or different localized output        | [Adopt new capabilities](#adopt-new-capabilities)                                            |
+| Overrides `clap-error-missing-subcommand`                        | [Re-check the missing-input help override](#re-check-an-override-for-missing-input-help)     |
+| Enumerates the translated `clap` error kinds                     | [Enumerate the translated kinds](#enumerate-the-translated-clap-error-kinds)                 |
 
 _Table 1: Upgrade checks by application behaviour._
 
@@ -273,7 +275,7 @@ Disabling both spellings makes a field configuration-only, like `skip_cli`. The
 exception is a root `config_path` field, which must keep at least one spelling
 because discovery reads the parsed argument unconditionally.
 
-## 7. Re-check an override for missing-input help
+## Re-check an override for missing-input help
 
 v0.12.0 classifies three `clap` error kinds as display-only: `DisplayHelp`,
 `DisplayVersion`, and `DisplayHelpOnMissingArgumentOrSubcommand`. The
@@ -292,7 +294,7 @@ never looked up, and every translated identifier in the
 [user's guide](users-guide.md#translate-or-override-clap-parse-errors) keeps
 its earlier behaviour.
 
-## 8. Enumerate the translated clap error kinds
+## Enumerate the translated clap error kinds
 
 v0.12.0 publishes its clap error inventory as data.
 `ortho_config::CLAP_ERROR_IDS` lists every `clap::error::ErrorKind` this
@@ -329,7 +331,7 @@ A consumer that resolves a different `clap` release keeps this matrix. When
 defines it — neither the embedded one nor an override — does the error keep
 `clap`'s own text, with a warning event. See the
 [pre-publication coverage gate](developers-guide.md#the-pre-publication-clap-coverage-gate)
-and [ADR-0030](adrs/adr-0030-pre-publication-clap-coverage-gate.md) for how
+and [ADR-0032](adrs/adr-0032-pre-publication-clap-coverage-gate.md) for how
 the table stays bound to the resolved version.
 
 ## Common errors and fixes
