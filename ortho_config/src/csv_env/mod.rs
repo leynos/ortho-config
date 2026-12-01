@@ -301,10 +301,15 @@ impl Provider for CsvEnv {
     /// `From<Env>` all hide their transform history, so an injected read
     /// through any of them is refused. A process-backed provider with the same
     /// state reads Figment's iterator directly and is not a failure on that
-    /// account. `invalid_nesting` is defensive: every key reaching collection
-    /// has already been filtered to a populated path. Unparsable scalars fall
-    /// back to strings and absent variables are simply skipped, so neither is
-    /// a failure.
+    /// account.
+    ///
+    /// `invalid_nesting` has two origins. One is reachable: a scalar parent
+    /// and an object child at the same path, such as `APP_DATABASE` and
+    /// `APP_DATABASE__HOST`, cannot form one object layer. The other is
+    /// defensive: a key that produces a non-object value, which builder
+    /// configurations cannot produce because every key is already filtered to
+    /// a populated path. Unparsable scalars fall back to strings and absent
+    /// variables are simply skipped, so neither is a failure.
     ///
     /// The event never records an environment key, value, prefix, path, or raw
     /// provider error. The returned error is the original Figment error,

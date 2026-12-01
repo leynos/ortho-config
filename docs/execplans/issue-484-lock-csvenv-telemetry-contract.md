@@ -78,7 +78,13 @@ what it must never contain.
 - [x] (2026-11-30) Documented the lifecycle, the conservative opaque rejection,
       the defensive nesting branch, privacy, and the panic limitation; added
       `missing_required_values` to the closed category list.
-- [ ] (2026-11-30) Run the full gate set and the hosted review.
+- [x] (2026-12-01) Added the process-backed collision probe: a provider holding
+      an opaque transform whose collection fails on a scalar/object collision.
+      A state-based classifier labels it `opaque_key_transform`; the
+      cause-based classifier reports `invalid_nesting`. Mutating the collision
+      mapping to `OpaqueKeyTransform` makes the probe fail, so it is the
+      discriminating witness for the original defect.
+- [ ] (2026-12-01) Run the full gate set and the hosted review.
 
 ## Surprises & discoveries
 
@@ -143,6 +149,12 @@ two closed vocabularies.
   by scanning every captured field for the exact returned message.
 - Lemma EP-LEM-1: the cause enum maps one-to-one onto the closed categories.
   Verified by the mapping table on `main` and the complete-series metrics case.
+- Invariant EP-INV-4 (the original defect): the category reflects the failure
+  cause, not the provider state. Verified by the process-backed collision
+  probe: the provider holds an opaque transform, so a state-based classifier
+  would report `opaque_key_transform`, while the collision is
+  `invalid_nesting`. Non-vacuity: mutating the collision mapping to
+  `OpaqueKeyTransform` makes the probe fail.
 - Axiom: `tracing::debug!` reaches a thread-local subscriber, established by the
   existing capture harness; axiom: Figment drops empty key components before
   nesting, established by the pinned source and exercised through the seam.

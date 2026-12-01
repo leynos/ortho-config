@@ -7,7 +7,10 @@
 
 use super::capture_support::capture;
 use super::merge_telemetry_assertions::{assert_bounded_and_redacted, assert_csv_env_lifecycle};
-use super::{NESTING_INPUT_KEY, NESTING_INPUT_VALUE, NESTING_PROBE_MARKER};
+use super::{
+    COLLISION_CHILD_SENTINEL, COLLISION_PARENT_SENTINEL, COLLISION_PROBE_MARKER, NESTING_INPUT_KEY,
+    NESTING_INPUT_VALUE, NESTING_PROBE_MARKER, PARSER_VALUE_SENTINEL,
+};
 use anyhow::{Context, Result};
 use figment::Provider;
 use ortho_config::{CsvEnv, MapEnv, ScanEnvSource};
@@ -158,9 +161,33 @@ fn process_csv_env_opaque_probe() {
         .expect("write process-backed opaque-transform probe marker");
 }
 
-/// Parent-side check that the opaque-transform probe ran in isolation.
+/// A process-backed opaque transform that fails is labelled by its cause.
+///
+/// This is the discriminating case for the original defect. The provider holds
+/// an opaque transform, so a state-based classifier reports
+/// `opaque_key_transform`; the actual failure is a scalar/object collision, so
+/// the cause-based classifier must report `invalid_nesting`.
 #[test]
-fn process_opaque_transform_reports_success() {
+#[ignore = "run by the process-backed telemetry contract"]
+fn process_csv_env_collision_probe() {
+    let events = capture(|| {
+        let result = CsvEnv::raw().map(|key| key.into()).split("__").data();
+        let error = result.expect_err("a scalar parent and an object child must collide");
+        assert!(
+            error.to_string().contains("conflicts"),
+            "the collision diagnostic must reach the caller: {error}"
+        );
+    });
+    assert_csv_env_lifecycle(&events, "process", "failure", "invalid_nesting");
+    assert_bounded_and_redacted(&events);
+
+    writeln!(std::io::stdout().lock(), "{COLLISION_PROBE_MARKER}")
+        .expect("write process-backed collision probe marker");
+}
+
+/// Parent-side check that the collision probe ran in isolation.
+#[test]
+fn process_opaque_transform_reports_success_and_collision() {
     let output = run_probe(
         "contract::process_csv_env_opaque_probe",
         &[(NESTING_INPUT_KEY, NESTING_INPUT_VALUE)],
@@ -175,5 +202,24 @@ fn process_opaque_transform_reports_success() {
     assert!(
         child_stdout.contains(NESTING_PROBE_MARKER),
         "process-backed opaque-transform probe did not execute: {child_stdout}"
+    );
+
+    let collision = run_probe(
+        "contract::process_csv_env_collision_probe",
+        &[
+            (COLLISION_PARENT_SENTINEL, PARSER_VALUE_SENTINEL),
+            (COLLISION_CHILD_SENTINEL, PARSER_VALUE_SENTINEL),
+        ],
+    )
+    .expect("run the process-backed collision probe");
+    let collision_stdout = String::from_utf8_lossy(&collision.stdout);
+    let collision_stderr = String::from_utf8_lossy(&collision.stderr);
+    assert!(
+        collision.status.success(),
+        "process-backed collision probe failed: {collision_stdout}\n{collision_stderr}"
+    );
+    assert!(
+        collision_stdout.contains(COLLISION_PROBE_MARKER),
+        "process-backed collision probe did not execute: {collision_stdout}"
     );
 }

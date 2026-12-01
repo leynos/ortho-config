@@ -28,6 +28,8 @@ const NESTING_PROBE_MARKER: &str = "ORTHO_TELEMETRY_NESTING_PROBE_OK";
 const NESTING_INPUT_KEY: &str = "ORTHO_NESTING_SENTINEL_KEY";
 /// Sensitive variable value that must never reach an event field.
 const NESTING_INPUT_VALUE: &str = "sentinel-nesting-value";
+/// Marker the process-backed collision probe prints for its parent to check.
+const COLLISION_PROBE_MARKER: &str = "ORTHO_TELEMETRY_COLLISION_PROBE_OK";
 
 #[path = "support/tracing_capture.rs"]
 #[expect(
