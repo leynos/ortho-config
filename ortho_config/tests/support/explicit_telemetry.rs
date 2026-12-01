@@ -310,3 +310,63 @@ fn an_empty_required_path_is_labelled_required_explicit_when_scoped() {
         "the scoped walk should report its own operation"
     );
 }
+
+/// Capture the candidate event for an unanchorable selector in one traversal.
+///
+/// The selector is relative and the source cannot report a working directory,
+/// so assembly produces a required error and no candidate.
+fn unanchorable_selector_events(is_scoped: bool) -> Vec<super::capture_support::Captured> {
+    let source = NoWorkingDirectory(MapEnv::new().with_var("DEMO_CONFIG", "chosen.toml"));
+    let discovery = ConfigDiscovery::builder("demo")
+        .clear_project_roots()
+        .env_var("DEMO_CONFIG")
+        .env_source(Arc::new(source))
+        .build();
+    capture(|| {
+        if is_scoped {
+            drop(
+                discovery
+                    .compose_scoped_layers(AutomaticMode::StackScopes, &[DiscoveryScope::User]),
+            );
+        } else {
+            drop(discovery.load_first());
+        }
+    })
+}
+
+/// An unanchorable selector is a required failure labelled `selector`.
+///
+/// This is an assembly failure, not a candidate the walk opened, so its event
+/// is the only evidence that the selector was attempted and refused. The
+/// `required` field tells an operator the run failed rather than simply found
+/// nothing. Both traversals have their own assembly-error loop, so both are
+/// exercised; the scoped one additionally reports its own operation.
+#[rstest]
+#[case::flat(false)]
+#[case::scoped(true)]
+fn an_unanchorable_selector_is_a_required_failure(#[case] is_scoped: bool) {
+    let events = unanchorable_selector_events(is_scoped);
+    let candidate = only(&events, "discovery.candidate");
+    assert_eq!(
+        candidate.field("source"),
+        "selector",
+        "the unanchorable selector should be labelled selector"
+    );
+    assert_eq!(
+        candidate.field("outcome"),
+        "required_failure",
+        "the unanchorable selector should be a required failure"
+    );
+    assert_eq!(
+        candidate.field("category"),
+        "file",
+        "the unanchorable selector should still be a file failure"
+    );
+    if is_scoped {
+        assert_eq!(
+            candidate.field("operation"),
+            "compose_layers",
+            "the scoped walk should report its own operation"
+        );
+    }
+}

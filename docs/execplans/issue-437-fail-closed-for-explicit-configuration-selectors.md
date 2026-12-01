@@ -137,6 +137,11 @@ propagates to derived consumers without a macro change.
   carries the source label of the rung that produced it (`required_explicit`
   versus `selector`) in both the flat and scoped traversals. Verified by
   `explicit_telemetry.rs`.
+- Windows selector forms: a drive-relative selector (`C:chosen.toml`) cannot be
+  anchored to the source and fails closed, while a rooted selector
+  (`\chosen.toml`) is anchored through the source directory's drive; a source
+  that cannot report a working directory fails both. Verified by
+  `tests/selector_anchoring_windows.rs` on the Windows CI leg.
 - Scoped layer identity: two files whose names differ only in bytes that a
   lossy UTF-8 conversion maps to U+FFFD are distinct files, so both contribute
   a layer and project precedence is preserved. Verified by
@@ -239,6 +244,9 @@ propagates to derived consumers without a macro change.
 - [x] Post-publication assessments, round 2: assembly-error source labels,
   native layer identity for non-Unicode scoped files, YAML composition
   coverage, and a derive-level deferred-format regression.
+- [x] Post-publication assessments, round 3: Windows drive-relative and
+  root-relative selector anchoring, unanchorable-selector telemetry in both
+  traversals, and CodeScene duplication removal in the new tests.
 
 ## Surprises & discoveries
 

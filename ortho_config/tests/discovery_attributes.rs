@@ -227,12 +227,16 @@ fn env_selector_missing_file_fails_despite_automatic_candidate() -> Result<()> {
 }
 
 /// A malformed selector file fails closed despite a valid automatic candidate.
-#[test]
-fn env_selector_malformed_file_fails_despite_automatic_candidate() -> Result<()> {
+///
+/// The loader canonicalises before parsing, so the assertion compares the file
+/// name rather than a spelling that differs between `std::fs` and `dunce` on
+/// Windows. The check is shared with the deferred-format case because both must
+/// prove the same contract through the public derive entry point.
+fn assert_malformed_selector_fails(name: &str, contents: &str) -> Result<()> {
     let dir = TempDir::new().context("create temp dir")?;
     let xdg_home = stage_xdg_candidate(dir.path(), 64)?;
-    let broken = dir.path().join("broken.toml");
-    write_file(&broken, "value = ???")?;
+    let broken = dir.path().join(name);
+    write_file(&broken, contents)?;
     let env = isolated_env(dir.path())
         .with_var("XDG_CONFIG_HOME", &xdg_home)
         .with_var("APP_CONFIG_PATH", &broken);
@@ -241,13 +245,16 @@ fn env_selector_malformed_file_fails_despite_automatic_candidate() -> Result<()>
         Ok(cfg) => return Err(anyhow!("expected selector error, got config {cfg:?}")),
         Err(err) => err,
     };
-    // The loader canonicalises before parsing, so compare the file name rather
-    // than a spelling that differs between `std::fs` and `dunce` on Windows.
     ensure!(
-        matches!(&*err, OrthoError::File { path, .. } if path.ends_with("broken.toml")),
-        "expected a file error for the malformed selector, got {err:?}"
+        matches!(&*err, OrthoError::File { path, .. } if path.ends_with(name)),
+        "expected a file error for the malformed selector {name}, got {err:?}"
     );
     Ok(())
+}
+
+#[test]
+fn env_selector_malformed_file_fails_despite_automatic_candidate() -> Result<()> {
+    assert_malformed_selector_fails("broken.toml", "value = ???")
 }
 
 /// A malformed deferred-format selector is a file error through the derive.
@@ -259,23 +266,7 @@ fn env_selector_malformed_file_fails_despite_automatic_candidate() -> Result<()>
 #[cfg(feature = "json5")]
 #[test]
 fn env_selector_malformed_json5_fails_despite_automatic_candidate() -> Result<()> {
-    let dir = TempDir::new().context("create temp dir")?;
-    let xdg_home = stage_xdg_candidate(dir.path(), 64)?;
-    let broken = dir.path().join("broken.json5");
-    write_file(&broken, "{ value: ")?;
-    let env = isolated_env(dir.path())
-        .with_var("XDG_CONFIG_HOME", &xdg_home)
-        .with_var("APP_CONFIG_PATH", &broken);
-
-    let err = match load::<DiscoveryConfig>(&["prog"], env) {
-        Ok(cfg) => return Err(anyhow!("expected selector error, got config {cfg:?}")),
-        Err(err) => err,
-    };
-    ensure!(
-        matches!(&*err, OrthoError::File { path, .. } if path.ends_with("broken.json5")),
-        "expected a file error for the malformed JSON5 selector, got {err:?}"
-    );
-    Ok(())
+    assert_malformed_selector_fails("broken.json5", "{ value: ")
 }
 
 /// An empty selector selects nothing, so automatic discovery still loads.
