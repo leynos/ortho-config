@@ -19,6 +19,21 @@ fn a_self_group_binds_the_parent_module() {
 }
 
 #[test]
+fn a_deep_self_group_binds_its_immediate_parent() {
+    let file = parse_file("use evil::inner::anstyle::{self};").expect("test source should parse");
+    let imports = Imports::of(&file.items);
+    let names: Vec<&String> = imports.explicit_names().collect();
+    assert!(
+        names.iter().any(|name| name.as_str() == "anstyle"),
+        "the segment immediately before `{{self}}` is the binding, found {names:?}",
+    );
+    assert!(
+        !names.iter().any(|name| name.as_str() == "inner"),
+        "an earlier segment is not the binding, found {names:?}",
+    );
+}
+
+#[test]
 fn a_crate_root_alias_glob_refuses_every_name() {
     let file = parse_file("use crate::alias::*;").expect("test source should parse");
     let imports = Imports::of(&file.items);

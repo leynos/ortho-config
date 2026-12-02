@@ -3461,6 +3461,8 @@ required changes from improvements that can be adopted later:
   Review nested environment keys, required-value diagnostics, missing-input
   help overrides, the translated clap inventory, metadata construction, and
   generated documentation.
+- [Unreleased migration notes](unreleased-migration-notes.md) — after
+  v0.12.0.
 - [v0.11.0 migration guide](v0-11-0-migration-guide.md) — from v0.10.0.
   Review renderer metadata, test helpers, and environment injection.
 - [v0.10.0 migration guide](v0-10-0-migration-guide.md) — from v0.9.0. Most

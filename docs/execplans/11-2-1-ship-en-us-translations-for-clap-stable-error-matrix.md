@@ -1852,6 +1852,21 @@ stopping and reporting.
       full target passes 110 tests on the replayed head, Clippy is clean, and
       the PR reports `MERGEABLE` again.
 
+- [x] (2026-12-02) Round-62 assessment repairs on the release replay. The
+      assessment found that a deeper grouped import, `use
+      evil::inner::anstyle::{self};`, was recorded under the second segment
+      rather than the immediate parent, so the reviewed-glob guard could miss
+      the binding; `Segments` now tracks the parent explicitly and a unit
+      control covers the three-segment shape. Because published v0.12.0 does
+      not export `CLAP_ERROR_IDS`, the clap entries moved out of the dated
+      `[0.12.0]` CHANGELOG section into `## Unreleased`, and the migration
+      guidance moved to a new `docs/unreleased-migration-notes.md` linked from
+      the contents index and the users' guide; the v0.12.0 guide no longer
+      claims the behaviour. The contents index's ADR-0031 description is whole
+      again after the ADR-0032 row was placed after it. The PR description
+      names ADR-0032 and records the published 0.12.0 crates. Gates:
+      check-fmt, typecheck, lint, markdownlint, nixie, focused target (154
+      tests) and standalone boundary (72 passed, 0 failed, 11 ignored).
 - [x] (2026-12-01) Round-61 publication verification re-check. Main's
       release-prepared tree coincides with the published v0.12.0: crates.io
       reports `ortho_config` and `ortho_config_macros` at 0.12.0, so the

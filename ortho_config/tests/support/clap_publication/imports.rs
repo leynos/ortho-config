@@ -29,22 +29,39 @@ use syn::{Attribute, Ident, Item, ItemMod, UseTree};
 use super::audit::applies_attribute;
 use super::tokens::identifier_name;
 
-/// The first two segments a `use` path names.
+/// The path segments a `use` tree has seen so far.
 ///
-/// A `crate`/`self`/`super` glob is classified by the segment after the
-/// keyword, so that segment has to survive the recursion when the first one is
-/// already known.
-const fn next_segments<'a>(
-    path: &'a syn::UsePath,
+/// `first` and `second` classify a glob, while `parent` is the segment
+/// immediately before the current tree, which a grouped `self` leaf binds.
+#[derive(Clone, Copy, Default)]
+struct Segments<'a> {
     first: Option<&'a Ident>,
     second: Option<&'a Ident>,
-) -> (Option<&'a Ident>, Option<&'a Ident>) {
-    if first.is_none() {
-        (Some(&path.ident), None)
-    } else if second.is_none() {
-        (first, Some(&path.ident))
-    } else {
-        (first, second)
+    parent: Option<&'a Ident>,
+}
+
+impl<'a> Segments<'a> {
+    /// The segments after descending through `path`.
+    const fn through(self, path: &'a syn::UsePath) -> Self {
+        if self.first.is_none() {
+            Self {
+                first: Some(&path.ident),
+                second: None,
+                parent: Some(&path.ident),
+            }
+        } else if self.second.is_none() {
+            Self {
+                first: self.first,
+                second: Some(&path.ident),
+                parent: Some(&path.ident),
+            }
+        } else {
+            Self {
+                first: self.first,
+                second: self.second,
+                parent: Some(&path.ident),
+            }
+        }
     }
 }
 
@@ -88,7 +105,7 @@ impl Imports {
         let mut imports = Self::default();
         for item in items {
             match item {
-                Item::Use(declaration) => imports.add_tree(&declaration.tree, None, None),
+                Item::Use(declaration) => imports.add_tree(&declaration.tree, Segments::default()),
                 Item::Mod(module) => {
                     imports.modules.insert(identifier_name(&module.ident));
                 }
@@ -147,20 +164,17 @@ impl Imports {
     /// `use evil::anstyle::{self};` binds the module `anstyle`, which is the
     /// segment before the braces, so a `self` leaf is recorded under `second`
     /// rather than under the literal name `self`.
-    fn add_tree(&mut self, tree: &UseTree, first: Option<&Ident>, second: Option<&Ident>) {
+    fn add_tree(&mut self, tree: &UseTree, segments: Segments<'_>) {
         match tree {
-            UseTree::Path(path) => {
-                let (next_first, next_second) = next_segments(path, first, second);
-                self.add_tree(&path.tree, next_first, next_second);
-            }
-            UseTree::Name(name) => self.record_leaf(name, first, second),
+            UseTree::Path(path) => self.add_tree(&path.tree, segments.through(path)),
+            UseTree::Name(name) => self.record_leaf(name, segments),
             UseTree::Rename(rename) => {
-                self.record_binding(identifier_name(&rename.rename), first);
+                self.record_binding(identifier_name(&rename.rename), segments.first);
             }
-            UseTree::Glob(_) => self.record_glob(first, second),
+            UseTree::Glob(_) => self.record_glob(segments),
             UseTree::Group(group) => {
                 for item in &group.items {
-                    self.add_tree(item, first, second);
+                    self.add_tree(item, segments);
                 }
             }
         }
@@ -168,25 +182,26 @@ impl Imports {
 
     /// Record one `use` leaf, binding the parent module for a `self` leaf.
     ///
-    /// `use evil::anstyle::{self};` binds the module `anstyle`, which is the
-    /// segment before the braces, so a `self` leaf is recorded under `second`
-    /// rather than under the literal name `self`.
-    fn record_leaf(&mut self, name: &syn::UseName, first: Option<&Ident>, second: Option<&Ident>) {
+    /// `use evil::inner::anstyle::{self};` binds the module `anstyle`, the
+    /// segment immediately before the braces, so a `self` leaf is recorded
+    /// under the *parent* segment rather than under the second segment or the
+    /// literal name `self`.
+    fn record_leaf(&mut self, name: &syn::UseName, segments: Segments<'_>) {
         let rendered = identifier_name(&name.ident);
         let binding = if rendered == "self" {
-            second.map(identifier_name)
+            segments.parent.map(identifier_name)
         } else {
             Some(rendered)
         };
         if let Some(resolved) = binding {
-            self.record_binding(resolved, first);
+            self.record_binding(resolved, segments.first);
         }
     }
 
     /// Record a glob, separating internal globs by the module they name.
-    fn record_glob(&mut self, first: Option<&Ident>, second: Option<&Ident>) {
-        match first.map(ToString::to_string).as_deref() {
-            Some("crate" | "self" | "super") => match second {
+    fn record_glob(&mut self, segments: Segments<'_>) {
+        match segments.first.map(ToString::to_string).as_deref() {
+            Some("crate" | "self" | "super") => match segments.second {
                 Some(segment) => {
                     self.internal_glob_segments.insert(identifier_name(segment));
                 }
