@@ -844,12 +844,16 @@ submodules in `ortho_config/tests/locale_resolver_cases/` included by
   found 2,740, 4,236, and 3,078. Negative controls: strip only at `.`; compare
   the portable names before stripping; trim once; remove the byte check.
 - INV-base over valid tags, INV-total, INV-clean. Method: `proptest`. One
-  property builds an identifier with `LanguageIdentifier::from_parts` from
-  generated subtags, spells it with a random mixture of separators, case, and
-  suffixes, and asserts equality with the constructed value, so the oracle does
-  not use `from_str`. A second feeds arbitrary strings and asserts only
-  INV-total and INV-clean. Artefact: `posix_tests.rs`. Negative controls: return
-  `None` always; return the uppercase text.
+  property generates the subtags, builds the tag's canonical display text from
+  them, spells it with a random mixture of separators, case, and suffixes, and
+  asserts that the interpreted value's display equals that text, so the oracle
+  never parses anything. `LanguageIdentifier::from_parts` would be the natural
+  constructor, but `ortho_l10n` does not re-export the subtag types and this
+  plan may add no dependency; the display-text oracle gives the same
+  independence from `from_str`. A second feeds arbitrary strings and asserts
+  only INV-total and INV-clean. Artefact: `posix_property_tests.rs`. Negative
+  controls: an interpreter that returns `None` always; an interpreter that
+  accepts only uppercase text, parsing its uppercased form.
 - Named cases: one `rstest` table holds every row of D4's table, the
   well-formed non-languages (`und`, `english`, `unset`), `en-1.ab`, `en-@abc`,
   and an escape sequence. Artefact: `posix_tests.rs`.
@@ -1465,20 +1469,22 @@ decision recorded as D22.
 
 Each was applied once, its failing tests observed, and the change reverted.
 
-| Control        | Seed                                                                                                           | Failing evidence                                                                                                                                                           |
-| -------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| P1             | `interpret_posix_locale` accepts only the portable names                                                       | `spelling_variants_name_the_same_locale` and the enumeration (`/tmp/control-P1.out`)                                                                                       |
-| P-none         | `interpret_posix_locale` returns `None` always, the plan's first named control                                 | `spelling_variants_name_the_same_locale`, the enumeration, and 17 named cases (`/tmp/control-PNone.out`)                                                                   |
-| P2             | the byte check rejects ASCII uppercase                                                                         | `spelling_variants_name_the_same_locale`, the enumeration, and named cases (`/tmp/control-P2.out`)                                                                         |
-| P-upper        | the property oracle returns the uppercased tag, the plan's second named control                                | `spelling_variants_name_the_same_locale` (`/tmp/control-PUpper.out`)                                                                                                       |
-| L              | `EnvLocaleResolver` caches its first answer                                                                    | `precedence::a_changed_source_is_observed_by_the_next_call` (`/tmp/control-L.out`)                                                                                         |
-| L-construction | `EnvLocaleResolver::new` resolves once and stores the answer, the plan's exact "cache at construction" control | `precedence::a_changed_source_is_observed_by_the_next_call` (`/tmp/control-L2.out`)                                                                                        |
-| T1             | the boot event records the accepted environment value                                                          | six telemetry tests, including `the_boot_event_names_the_deciding_variable_and_form` and `a_portable_variable_decides_and_is_reported_as_portable` (`/tmp/control-T1.out`) |
-| T2             | the boot event is emitted at `info`                                                                            | the boot-event test (`/tmp/control-T2.out`)                                                                                                                                |
-| T3             | `#[tracing::instrument]` is added to `boot_locale`                                                             | the boot-event test, on the span assertion (`/tmp/control-T3.out`)                                                                                                         |
-| E              | `EnvLocaleResolver` is dropped from the module re-export                                                       | compile error `E0432: unresolved import localizer::EnvLocaleResolver` (`/tmp/control-E.out`)                                                                               |
-| B1             | `FixedLocaleResolver::boot_locale` returns `und`                                                               | the configured-locale behavioural scenario (`/tmp/control-B1-bdd.out`)                                                                                                     |
-| B2             | `EnvLocaleResolver::boot_locale` returns `und`                                                                 | the 512-state precedence test and three environment scenarios (`/tmp/control-B2-precedence.out`, `/tmp/control-B2-bdd.out`)                                                |
+| Control             | Seed                                                                                                            | Failing evidence                                                                                                                                                           |
+| ------------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1                  | `interpret_posix_locale` accepts only the portable names                                                        | `spelling_variants_name_the_same_locale` and the enumeration (`/tmp/control-P1.out`)                                                                                       |
+| P-none              | `interpret_posix_locale` returns `None` always, the plan's first named control                                  | `spelling_variants_name_the_same_locale`, the enumeration, and 17 named cases (`/tmp/control-PNone.out`)                                                                   |
+| P2                  | the byte check rejects ASCII uppercase                                                                          | `spelling_variants_name_the_same_locale`, the enumeration, and named cases (`/tmp/control-P2.out`)                                                                         |
+| P-upper             | the property oracle returns the uppercased tag                                                                  | `spelling_variants_name_the_same_locale` (`/tmp/control-PUpper.out`)                                                                                                       |
+| P-upper-interpreter | the interpreter accepts only uppercase text, parsing its uppercased form, the plan's exact second named control | `spelling_variants_name_the_same_locale` (`/tmp/control-PUpperInterpreter.out`)                                                                                            |
+| T4                  | a boot event carries an extra `reason` field whose value is in the vocabulary                                   | the boot-event test, on the complete-map comparison (`/tmp/control-T4.out`)                                                                                                |
+| L                   | `EnvLocaleResolver` caches its first answer                                                                     | `precedence::a_changed_source_is_observed_by_the_next_call` (`/tmp/control-L.out`)                                                                                         |
+| L-construction      | `EnvLocaleResolver::new` resolves once and stores the answer, the plan's exact "cache at construction" control  | `precedence::a_changed_source_is_observed_by_the_next_call` (`/tmp/control-L2.out`)                                                                                        |
+| T1                  | the boot event records the accepted environment value                                                           | six telemetry tests, including `the_boot_event_names_the_deciding_variable_and_form` and `a_portable_variable_decides_and_is_reported_as_portable` (`/tmp/control-T1.out`) |
+| T2                  | the boot event is emitted at `info`                                                                             | the boot-event test (`/tmp/control-T2.out`)                                                                                                                                |
+| T3                  | `#[tracing::instrument]` is added to `boot_locale`                                                              | the boot-event test, on the span assertion (`/tmp/control-T3.out`)                                                                                                         |
+| E                   | `EnvLocaleResolver` is dropped from the module re-export                                                        | compile error `E0432: unresolved import localizer::EnvLocaleResolver` (`/tmp/control-E.out`)                                                                               |
+| B1                  | `FixedLocaleResolver::boot_locale` returns `und`                                                                | the configured-locale behavioural scenario (`/tmp/control-B1-bdd.out`)                                                                                                     |
+| B2                  | `EnvLocaleResolver::boot_locale` returns `und`                                                                  | the 512-state precedence test and three environment scenarios (`/tmp/control-B2-precedence.out`, `/tmp/control-B2-bdd.out`)                                                |
 
 The trybuild fixture defines `ExternalResolver`, an implementor outside the
 crate; holds `FixedLocaleResolver`, `EnvLocaleResolver`, and
