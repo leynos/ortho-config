@@ -54,8 +54,10 @@ let finding = PolicyResult::new(
 whitespace-delimited token is the canonical spelling, and any remainder
 describes the value, as in `--json` or `--emoji auto|always|never`. It is
 absent from the serialized report when no replacement applies, so the
-policy-report schema stays version `1` and an existing reader is unaffected. A
-report written before this release still deserializes.
+policy-report schema stays version `1` and a reader that accepts unknown fields
+is unaffected. A reader that rejects unknown fields may reject a report whose
+findings carry `replacement`. A report written before this release still
+deserializes.
 
 Applications that read the skill-manifest validator's messages see one further
 change: advice for a global `--columns`, `--terminal-width`, `--lang`, or

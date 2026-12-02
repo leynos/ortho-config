@@ -78,8 +78,9 @@ spelling is reported only when the declaration itself is evidence for the
 concept: it declares enumerated values containing every identifying value of
 the concept, or it is boolean for a concept with no free value and its spelling
 is compound (contains `-`) or is `accessible`, which §5 names. A
-structured-output spelling whose declared values exclude `json` is silent,
-because the declaration rules the concept out.
+structured-output spelling declared with enumerated values that exclude `json`
+is silent because the declaration rules the concept out; a boolean declaration
+is not counter-evidence, whatever values it records.
 
 | Topic                       | A: everywhere | B: root only | C: caller list   | D: schema marker | E: placement |
 | --------------------------- | ------------- | ------------ | ---------------- | ---------------- | ------------ |
@@ -119,9 +120,9 @@ Spellings do not change. Lint _scoping_ lives in the rule module, not in the
 table, so the skill validator's behaviour cannot change by accident.
 
 **Exceptions.** A `flag` exception with the same name and an absent or equal
-`command_path` suppresses a finding. `ExceptionScope` is the only matcher, and
-`PolicyResult` the only diagnostic type, for this group and the skill validator
-alike.
+`command_path` suppresses a finding. `ExceptionScope` is the only matcher for
+this group and the skill validator alike. `PolicyResult` is the only diagnostic
+type for this group; the skill validator keeps its `ValidationFinding` type.
 
 **What is not checked.** Declared value sets are not compared with the
 glossary: §5 says accepted values match exactly, but the derive records the
