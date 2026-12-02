@@ -6459,6 +6459,13 @@ pin, and fails with the expected version and that install target rather than
 reformatting documents to a different width. `--check` and `--git` first
 appeared in 0.6.0, so the pin cannot fall below that release.
 
+If the guard still reports a different release immediately after installing,
+the shell is resolving another executable. `command -v mdtablefix` names the
+file that runs, and `mdtablefix --version` reports its release. Cargo installs
+into `$(CARGO_HOME)/bin`, by default `~/.cargo/bin`; put that directory before
+any system copy on `PATH`, or remove the older copy, so both recipes see the
+pinned release.
+
 `markdownlint-cli2` is not pinned this way. `make markdownlint` is the CI
 authority on lint rules, and the `--fix` pass at the end of `make fmt` applies
 the same configuration.

@@ -196,6 +196,9 @@ without mutating the working directory.
 
 ## Getting started
 
+Run these commands from the repository root; this example has no Makefile of
+its own.
+
 - Prerequisites: Rust toolchain (via rustup), Cargo, make, the pinned
   `mdtablefix` release (`make install-markdown-tools`), and `markdownlint-cli2`.
 - Build: `cargo build`.
