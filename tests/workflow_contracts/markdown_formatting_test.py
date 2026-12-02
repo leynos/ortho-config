@@ -227,6 +227,32 @@ class StoppingPoint(typ.NamedTuple):
     guidance: str | None
 
 
+#: Releases a substring or prefix match would wrongly accept. The guard compares
+#: the whole field, so each of these must stop the recipe before formatting.
+NEAR_MISS_VERSIONS: typ.Final[dict[str, str]] = {
+    "prefix": "0.6.10",
+    "suffix": "10.6.1",
+    "prerelease": "0.6.1-rc1",
+}
+
+
+def _near_miss_version_cases() -> list[object]:
+    """Return each near-miss release as a stopping point for both recipes."""
+    return [
+        pytest.param(
+            StoppingPoint(
+                target,
+                {"MDTABLEFIX_VERSION_OUTPUT": f"mdtablefix {version}"},
+                2,
+                "make install-markdown-tools",
+            ),
+            id=f"{target.replace('-', '_')}_version_{label}",
+        )
+        for target in ("fmt", "check-fmt")
+        for label, version in NEAR_MISS_VERSIONS.items()
+    ]
+
+
 #: Each stopping point, with a distinct identifier so none can be dropped by a
 #: parameterization that shares one.
 STOPPING_POINTS: typ.Final[list[object]] = [
@@ -265,6 +291,7 @@ STOPPING_POINTS: typ.Final[list[object]] = [
         StoppingPoint("check-fmt", {"FAIL_MDTABLEFIX_FORMAT": "1"}, 3, None),
         id="check_formatter",
     ),
+    *_near_miss_version_cases(),
 ]
 
 
