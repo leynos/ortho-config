@@ -189,6 +189,17 @@ _Applications upgrading from v0.11.0 can follow the
 
 ### Added (environment value parsing)
 
+- Register a custom value parser for one configuration path in a manually
+  composed `CsvEnv` provider. The parser receives the raw value for that path,
+  so one field can accept forms such as `1` for a Boolean while other fields
+  keep the default parsing rules
+  ([#789](https://github.com/leynos/ortho-config/pull/789)).
+
+- Document and test the `CsvEnv` telemetry contract. Each normal collection
+  emits one attempt and one terminal event. Its bounded failure category
+  carries neither the environment key nor its value
+  ([#781](https://github.com/leynos/ortho-config/pull/781)).
+
 ### Added (locale resolution)
 
 - **Locale resolvers for the boot and merged moments (roadmap 11.3.1).** The
@@ -206,20 +217,7 @@ _Applications upgrading from v0.11.0 can follow the
   longer hides the language. See:
   - [Resolve the user's locale](docs/users-guide.md#resolve-the-users-locale)
   - [Design §5.1](docs/cli-localization-design.md#51-localeresolver-trait)
-  - [ADR-0031](docs/adrs/adr-0031-locale-resolution-for-command-line-applications.md)
-
-### Changed (clap error behaviour)
-
-- Register a custom value parser for one configuration path in a manually
-  composed `CsvEnv` provider. The parser receives the raw value for that path,
-  so one field can accept forms such as `1` for a Boolean while other fields
-  keep the default parsing rules
-  ([#789](https://github.com/leynos/ortho-config/pull/789)).
-
-- Document and test the `CsvEnv` telemetry contract. Each normal collection
-  emits one attempt and one terminal event. Its bounded failure category
-  carries neither the environment key nor its value
-  ([#781](https://github.com/leynos/ortho-config/pull/781)).
+  - [ADR-0034](docs/adrs/adr-0034-locale-resolution-for-command-line-applications.md)
 
 ### Fixed (documentation generation)
 

@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0031: Locale resolution for command-line applications
+# Architectural decision record (ADR) 0034: Locale resolution for command-line applications
 
 ## Status
 

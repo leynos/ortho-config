@@ -19,7 +19,7 @@ resolution, check the relevant row before upgrading.
 | Builds documentation or agent metadata with Rust struct literals | [Update metadata construction](#update-metadata-construction)                                |
 | Calls the roff escaping helpers directly                         | [Update roff helper calls](#update-roff-helper-calls)                                        |
 | Generates command documentation or snapshots agent context       | [Review generated documentation](#review-generated-documentation)                            |
-| Resolves its user interface locale                              | [Adopt a locale resolver](#adopt-a-locale-resolver)                                         |
+| Resolves its user interface locale                               | [Adopt a locale resolver](#adopt-a-locale-resolver)                                          |
 | Wants more precise metadata or different localized output        | [Adopt new capabilities](#adopt-new-capabilities)                                            |
 
 _Table 1: Upgrade checks by application behaviour._
@@ -392,7 +392,7 @@ A daemon, an embedded interface without a process environment, or a Windows
 service should implement `LocaleResolver` against its own source of truth
 rather than read the process environment. See
 [Resolve the user's locale](users-guide.md#resolve-the-users-locale) and
-[ADR-0031](adrs/adr-0031-locale-resolution-for-command-line-applications.md).
+[ADR-0034](adrs/adr-0034-locale-resolution-for-command-line-applications.md).
 
 ### Choose whether Fluent adds Unicode isolation marks
 

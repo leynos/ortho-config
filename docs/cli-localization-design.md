@@ -331,7 +331,7 @@ own catalogue locale.
 
 The interpretation rules above, the rejected-override warning, the tag byte
 check, and the decision to keep detection opt-in are recorded in
-[ADR-0031](adrs/adr-0031-locale-resolution-for-command-line-applications.md).
+[ADR-0034](adrs/adr-0034-locale-resolution-for-command-line-applications.md).
 
 ### 5.2 `BootLocalizer` factory and `BootHandle` typestate
 

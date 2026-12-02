@@ -1709,7 +1709,7 @@ the boot moment before parsing and the merged moment after configuration merges.
 merged configuration. Detection is opt-in, and
 `EnvLocaleResolver::from_process_env` is its only process-backed constructor.
 See
-[ADR-0031](adrs/adr-0031-locale-resolution-for-command-line-applications.md)
+[ADR-0034](adrs/adr-0034-locale-resolution-for-command-line-applications.md)
 for the interpretation and override rules, and the
 [users' guide](users-guide.md#resolve-the-users-locale) for the adoption
 pattern.

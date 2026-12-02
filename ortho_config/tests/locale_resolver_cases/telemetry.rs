@@ -21,6 +21,15 @@ use tracing::Level;
 /// Text that cannot be a language tag, used to trace input leakage.
 const SENTINEL: &str = "sentinel!value";
 
+/// The detail a debug-level locale event carries.
+#[derive(Debug, Clone, Copy)]
+enum Detail<'label> {
+    /// A boot decision and the form the deciding value held.
+    Boot(&'label str),
+    /// An ignored variable and the reason it was ignored.
+    Ignored(&'label str),
+}
+
 /// One expected event: its level and its complete field map.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ExpectedEvent {
@@ -42,28 +51,24 @@ impl ExpectedEvent {
         }
     }
 
-    /// The boot-decision event, emitted at debug.
-    fn boot(variable: &str, form: &str) -> Self {
+    /// A debug-level event with one deciding variable and one detail field.
+    fn debug(variable: &str, detail: Detail<'_>) -> Self {
+        let (name, message, field, value) = match detail {
+            Detail::Boot(form) => ("locale.boot_resolved", "boot locale resolved", "form", form),
+            Detail::Ignored(reason) => (
+                "locale.variable_ignored",
+                "locale variable ignored",
+                "reason",
+                reason,
+            ),
+        };
         Self::new(
             Level::DEBUG,
             &[
-                ("event", "locale.boot_resolved"),
-                ("message", "boot locale resolved"),
+                ("event", name),
+                ("message", message),
                 ("variable", variable),
-                ("form", form),
-            ],
-        )
-    }
-
-    /// The ignored-variable event, emitted at debug.
-    fn ignored(variable: &str, reason: &str) -> Self {
-        Self::new(
-            Level::DEBUG,
-            &[
-                ("event", "locale.variable_ignored"),
-                ("message", "locale variable ignored"),
-                ("variable", variable),
-                ("reason", reason),
+                (field, value),
             ],
         )
     }
@@ -206,7 +211,7 @@ fn the_boot_event_names_the_deciding_variable_and_form() {
     assert_eq!(locale, langid!("ja-JP"), "the tag must be normalized");
     assert_events(
         &captured,
-        &[ExpectedEvent::boot("LANG", "tag")],
+        &[ExpectedEvent::debug("LANG", Detail::Boot("tag"))],
         &["ja_JP.UTF-8"],
     );
 }
@@ -225,7 +230,7 @@ fn a_portable_variable_decides_and_is_reported_as_portable() {
     );
     assert_events(
         &captured,
-        &[ExpectedEvent::boot("LC_ALL", "portable")],
+        &[ExpectedEvent::debug("LC_ALL", Detail::Boot("portable"))],
         &["C.UTF-8", "ja_JP.UTF-8"],
     );
 }
@@ -239,7 +244,11 @@ fn an_empty_or_blank_variable_is_not_reported() {
     });
 
     assert_eq!(locale, langid!("ja"), "LANG must still decide");
-    assert_events(&captured, &[ExpectedEvent::boot("LANG", "tag")], &["ja"]);
+    assert_events(
+        &captured,
+        &[ExpectedEvent::debug("LANG", Detail::Boot("tag"))],
+        &["ja"],
+    );
 }
 
 /// The fallback event names no variable and reports the fallback form.
@@ -248,7 +257,11 @@ fn the_fallback_event_names_no_variable() {
     let (locale, captured) = capture_during(|| environment_resolver(&[]).boot_locale());
 
     assert_eq!(locale, langid!("en-US"), "the fallback locale is English");
-    assert_events(&captured, &[ExpectedEvent::boot("none", "fallback")], &[]);
+    assert_events(
+        &captured,
+        &[ExpectedEvent::debug("none", Detail::Boot("fallback"))],
+        &[],
+    );
 }
 
 /// A non-Unicode value is reported as such, never decoded lossily.
@@ -265,8 +278,8 @@ fn a_non_unicode_variable_is_reported_as_non_unicode() {
     assert_events(
         &captured,
         &[
-            ExpectedEvent::ignored("LC_MESSAGES", "non_unicode"),
-            ExpectedEvent::boot("LANG", "tag"),
+            ExpectedEvent::debug("LC_MESSAGES", Detail::Ignored("non_unicode")),
+            ExpectedEvent::debug("LANG", Detail::Boot("tag")),
         ],
         &["ja-JP"],
     );
@@ -285,8 +298,8 @@ fn an_unrecognized_variable_is_reported_and_never_recorded(#[case] value: &str) 
     assert_events(
         &captured,
         &[
-            ExpectedEvent::ignored("LC_ALL", "unrecognized"),
-            ExpectedEvent::boot("LANG", "tag"),
+            ExpectedEvent::debug("LC_ALL", Detail::Ignored("unrecognized")),
+            ExpectedEvent::debug("LANG", Detail::Boot("tag")),
         ],
         &[value, "ja-JP"],
     );

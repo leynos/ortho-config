@@ -464,11 +464,11 @@ Unless stated otherwise, each decision was made by the planner on 2026-11-24.
   plan's own changes once #588 merges and this branch is rebased onto `main`
   and retargeted. Consequence: this plan does not make `localizer` public
   itself (D17); the both-paths test depends on #588's `pub mod localizer;`.
-- D22. Decision (2026-12-02, review rounds 1 and 2): propose an exception for
+- D22. Decision (2026-12-02, review rounds 1 to 3): propose an exception for
   the size tolerances rather than remove verification, pending the user's
-  decision. Measured against the accepted stack base `8a15ad46`, excluding
+  decision. Measured against the live stack base `870730b5`, excluding
   ExecPlans, at the final repair round: production 621 net lines against a 500
-  limit, tests 1,931 against 1,400, documentation 361 against 550,
+  limit, tests 1,843 against 1,400, documentation 348 against 550,
   configuration 0 against 10, files 34 against 40, and example source -53 where
   no growth is permitted. Earlier rounds measured 617/1,833/351 and
   621/1,878/361; the growth is the review's own repair work. The plan's
@@ -476,7 +476,7 @@ Unless stated otherwise, each decision was made by the planner on 2026-11-24.
   branch is `cbba0d03` and would count #588's inherited work; the stack base
   isolates this plan's own changes and is the proposed comparison, subject to
   confirmation. Options recorded: (a) grant the exception; (b) trim about 121
-  production Rustdoc lines and 531 test lines, which would remove the
+  production Rustdoc lines and 443 test lines, which would remove the
   enumeration, precedence, telemetry, or behavioural evidence the plan's review
   required; (c) split the plan, delaying completion. All three options are the
   user's decision. The required question could not be delivered from this
@@ -554,7 +554,7 @@ expectation true.
 
 ### `EP-M4` retrospective (2026-12-01)
 
-The documentation now matches the code. `ADR-0031` records the decisions and is
+The documentation now matches the code. `ADR-0034` records the decisions and is
 referenced from design §5.1 and both guides; the users' guide gains "Resolve
 the user's locale" as the section's first H3; the developers' guide permits the
 third `EnvSource` reader and states the reuse rule; the design document gains a
@@ -1464,6 +1464,30 @@ decision recorded as D22.
 - Verification record: the trybuild fixture now implements `LocaleResolver`
   for an external type, and the controls the plan names but the record lacked
   were run and are listed under `Artefacts and notes`.
+
+### Second stack-base move (2026-12-02)
+
+PR #588's branch moved from `8a15ad46` to `870730b5`, so the branch was
+replayed again. The base now rewrites design §5.1 and §5.2 into RFC 0004
+proposal language, restructures the v0.12.0 migration guide, and adds its own
+ADR-0031 and ADR-0032. Consequences recorded here:
+
+- Our ADR was renumbered from 0031 to ADR-0034, the next free number after the
+  base's 0033, with every inbound link updated. This is the second number the
+  same ADR has needed because the base kept consuming numbers.
+- The plan's design §5.1 and §5.2 amendments were superseded by the base's
+  rewrite. The shipped interpretation rules are stated in ADR-0034, the users'
+  guide, the developers' guide, and the design document's §4.12 bullet, and the
+  one normative sentence that still belongs in §5.1 (pointing at ADR-0034)
+  remains there.
+- The migration guide's locale adoption text became an "Adopt a locale
+  resolver" subsection under "Adopt new capabilities", with a matching row in
+  the guide's check table, because the base replaced the old numbered sections
+  and priority table.
+- CodeScene flagged the first complete-map telemetry rewrite for Code
+  Duplication between the boot and ignored constructors and for String Heavy
+  Arguments. One typed `Detail` dispatch now serves both events, and
+  `cs delta --staged` reports the module at 10.00 with no findings.
 
 ### Negative controls from the assessment round (2026-12-02)
 

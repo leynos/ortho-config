@@ -1104,7 +1104,7 @@ on configuration, derives, Figment, or Clap. This is the accepted boundary in
   read from merged configuration, then its primary resolver's answer.
   Environment detection is opt-in, and the provided `merged_locale` keeps the
   override rules and the rejection warning for every implementation. See
-  [ADR-0031](adrs/adr-0031-locale-resolution-for-command-line-applications.md).
+  [ADR-0034](adrs/adr-0034-locale-resolution-for-command-line-applications.md).
 
 - **Fluent-backed implementation:** `FluentLocalizer` wraps a default bundle of
   library strings and an optional consumer bundle. Lookups favour the consumer
