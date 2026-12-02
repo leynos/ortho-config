@@ -468,7 +468,7 @@ Unless stated otherwise, each decision was made by the planner on 2026-11-24.
   the size tolerances rather than remove verification, pending the user's
   decision. Measured against the live stack base `870730b5`, excluding
   ExecPlans, at the final repair round: production 621 net lines against a 500
-  limit, tests 1,843 against 1,400, documentation 348 against 550,
+  limit, tests 1,843 against 1,400, documentation 346 against 550,
   configuration 0 against 10, files 34 against 40, and example source -53 where
   no growth is permitted. Earlier rounds measured 617/1,833/351 and
   621/1,878/361; the growth is the review's own repair work. The plan's
