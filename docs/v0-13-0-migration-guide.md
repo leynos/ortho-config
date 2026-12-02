@@ -95,10 +95,14 @@ off-policy table with the new vocabulary rule group:
 - `--skip-confirmations` is advised towards `--force` rather than `--no-input`.
   `--no-input` means "never prompt, and fail if input is needed", so following
   the old advice would make a previously auto-confirming script start failing.
-- A declared `json` value is compared ignoring ASCII case, so `--format Json`
-  and `--format JSON` are advised towards `--json` exactly as `--format json`
-  is. The `value(type = "enum(...)")` override records the author's spelling
-  verbatim.
+- The value an example _invokes_ is compared ignoring ASCII case, so an example
+  using `--format Json` or `--format JSON` is advised towards `--json` exactly
+  as `--format json` is. Skill validation reads the invocation, not the
+  option's declared possible values: an example using `--format text` earns no
+  advice even when the option also declares `json`, and a reference that only
+  declares the option receives none either. The vocabulary rule group is
+  different — it reads the declared values from agent context, so there
+  `--format` is reported when the option declares `json`.
 - `--format text` no longer earns advice. `--plain` is a plain-text fallback
   for when human formatting breaks machine use, not the canonical form of a
   text format.

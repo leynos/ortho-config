@@ -240,13 +240,21 @@ fn report(context: &VocabularyPolicyContext) -> StepResult<PolicyReport> {
 }
 
 /// Returns the replacements the report names, in report order.
+///
+/// A finding without a replacement is an error rather than a skipped row: the
+/// contract is that every vocabulary finding names one, so silently dropping
+/// `None` would let a report that violates it satisfy the replacement set.
 fn replacements(context: &VocabularyPolicyContext) -> StepResult<Vec<String>> {
     let report = report(context)?;
-    Ok(report
+    report
         .results
         .iter()
-        .filter_map(|finding| finding.replacement.clone())
-        .collect())
+        .map(|finding| {
+            finding.replacement.clone().ok_or_else(|| {
+                format!("every vocabulary finding must name a replacement, got {finding:?}").into()
+            })
+        })
+        .collect()
 }
 
 /// Returns the command path a message names, or the empty string.

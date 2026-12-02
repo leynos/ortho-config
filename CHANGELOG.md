@@ -67,8 +67,9 @@ All notable changes to this project will be documented in this file.
 
 - **Off-policy verbs and flags are linted over agent context.**
   `cargo_orthohelp::policy::rules::vocabulary::check_vocabulary(context, mode)`
-  reports `agent-native.vocabulary.noncanonical-verb` for a leaf command named
-  `info` or `ls`, and `agent-native.vocabulary.noncanonical-flag` for
+  reports `agent-native.vocabulary.noncanonical-verb` for a leaf _subcommand_
+  named `info` or `ls` (the root segment is the binary name, so a program called
+  `info` is not reported), and `agent-native.vocabulary.noncanonical-flag` for
   `--skip-confirmations`, and for `--format` or `--output` declaring the value
   `json`. Every finding names its canonical replacement in the message and in
   the new machine-readable `replacement` field. `off` reports nothing, `warn`

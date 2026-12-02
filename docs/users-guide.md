@@ -3569,6 +3569,7 @@ enum Format {
 #[ortho_config(prefix = "DEMO")]
 struct ExportArgs {
     /// Output encoding.
+    #[arg(long)]
     #[ortho_config(default = Format::Yaml, value(type = "enum(Json, Yaml)"))]
     format: Format,
 }
@@ -3680,9 +3681,11 @@ how JSON mode frames its streams is roadmap 7.2.4.
 Each release with compatibility notes has a migration guide that separates
 required changes from improvements that can be adopted later:
 
-- [v0.13.0 migration guide](v0-13-0-migration-guide.md) — from v0.12.0.
-  Review the `PolicyResult` constructors, the `replacement` field, and the
-  corrected skill-manifest vocabulary advice.
+- v0.13.0 migration guide — from v0.12.0, **unreleased**. It will describe the
+  changes on `main` since v0.12.0: the `PolicyResult` constructors, the
+  `replacement` field, and the corrected skill-manifest vocabulary advice. The
+  link is withheld until that release exists, because the guide's dependency
+  example names a version that cannot yet be installed.
 - [v0.12.0 migration guide](v0-12-0-migration-guide.md) — from v0.11.0.
   Review nested environment keys, required-value diagnostics, metadata
   construction, and generated documentation.

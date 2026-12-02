@@ -361,6 +361,21 @@ nextest filter entry, so 40 lines is generous.
   race, and the marker was cleared only after confirming its recorded pid had
   exited. Figure recorded for the headroom check: the per-test allowance is 960
   s and the measured warm cost is 100 s.
+- Escalation (2026-12-01, EP-M4): the recorded 100.3 s warm run exceeds the
+  47 s headroom the `Risks` section names, so EP-M4's own stop rule was
+  triggered rather than silently absorbed. Disposition: escalated to the user
+  in the branch summary, with the decision left on the recorded evidence. The
+  47 s figure bounds a cancelled cold run of the whole suite, not a warm
+  per-test cost. The same class of binary, `agent_context_output_end_to_end`,
+  measures 335.6 s for three spawns, about 110 s each, so the new test adds one
+  spawn at the established unit cost rather than a new cost class. The three
+  runs after that bound finished at 1,519.9 s, 1,507.4 s, and 1,186.5 s against
+  2,300 s. The documented fallback, moving the test into
+  `agent_context_output_end_to_end.rs`, was not taken, because it would still
+  pay a bridge build for the new root type and so would not recover the time;
+  the per-test allowance is 960 s either way. If the whole-run budget later
+  proves binding, the correction is to re-open this stop rule, not to raise the
+  budget.
 - Observation (2026-12-01, final): measured against the merge base
   `e529b610` after rebasing onto `main`, the change touches 46 non-ExecPlan
   files and 3,586 net code lines. Both exceed the plan's tolerances (34 files,

@@ -74,13 +74,16 @@ pub struct LsCommand {}
 #[ortho_config(prefix = "VOCABULARY_FIXTURE")]
 pub struct ExportCommand {
     /// Output encoding.
+    #[arg(long)]
     #[ortho_config(default = ExportFormat::Yaml, value(type = "enum(Json, Yaml)"))]
     pub format: ExportFormat,
 
     /// Destination path for the exported widgets.
+    #[arg(long)]
     pub output: Option<PathBuf>,
 
     /// Proceed without asking for confirmation.
+    #[arg(long)]
     #[ortho_config(default = false)]
     pub skip_confirmations: bool,
 }

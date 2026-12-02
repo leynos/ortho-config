@@ -480,9 +480,9 @@ The canonical human-facing global option glossary is:
 - `--locale <locale>` for localized human output;
 - `--quiet` and `--verbose` for diagnostic verbosity.
 
-The off-convention aliases are linted by two rule groups, each a reusable
-library function over a compiled agent context. Roadmap 7.1.2 delivers the
-vocabulary group, `check_vocabulary`:
+The off-convention aliases are linted by two rule groups, each planned as a
+reusable library function over a compiled agent context. Roadmap 7.1.2 delivers
+the vocabulary group, `check_vocabulary`:
 
 - `agent-native.vocabulary.noncanonical-verb` (`noncanonical_verb`) fires for a
   *leaf* command whose final path segment is `info` or `ls`, and names `get` or
@@ -511,13 +511,14 @@ explicit and visible in generated context.
 The glossary above is implemented once, as data, in
 `cargo_orthohelp::policy::vocabulary::global_options`. The skill-manifest
 validator reads it today, so a new canonical option or accepted value is added
-in one place rather than re-stated per check. The roadmap 7.1.3 policy group,
-`check_global_options`, reads the same table and covers the near-miss names
-such as `--output-format`, `--colour-policy`, `--diag-json`, boolean
-`--progress`, `--no-emoji`, and boolean `--accessible`; it is a separate group
-from `check_vocabulary` so the composed report can say which rules ran.
-Accepted glossary values are matched exactly; an unaccepted value produces
-advice that names the accepted set and never echoes the supplied value.
+in one place rather than re-stated per check. The planned roadmap 7.1.3 policy
+group, `check_global_options`, will read the same table and will cover the
+near-miss names such as `--output-format`, `--colour-policy`, `--diag-json`,
+boolean `--progress`, `--no-emoji`, and boolean `--accessible`. It is a
+separate group from `check_vocabulary` so the composed report can say which
+rules ran. Accepted glossary values are matched exactly; an unaccepted value
+will produce advice that names the accepted set and never echoes the supplied
+value. None of that group is implemented yet.
 
 ## 6. Required command semantics
 
