@@ -1461,3 +1461,8 @@ second consumer that needs them must first move them to a shared module under
   `main`, so the verification decision addresses that precedent, and ADR
   numbers 0026 to 0028 are taken. Remaining work: approval of A2, A3, and A5 to
   A9, then EP-M0.
+- 2026-12-02: closed. Every milestone (EP-M0 to EP-M5) is delivered and
+  gate-verified; the ADR is renumbered to 0033 after main took 0032; the
+  Status, Progress, and Outcomes sections agree. No remaining work is planned
+  for this item. Gate evidence, assessment identifiers, and the delivery ledger
+  live in the pull request.
