@@ -117,11 +117,12 @@ impl Imports {
 
     /// Whether the module may bind `name` to an import rather than the prelude.
     ///
-    /// An explicit binding is exact. A glob and a `#[macro_use]` module are
-    /// judged against the crate-wide name set, because neither can introduce a
-    /// name the crate does not declare. An external glob or a `#[macro_use]`
-    /// of another crate can supply a macro of any name, so either refuses every
-    /// unresolved name in the crate.
+    /// An explicit binding is exact. A `#[macro_use]` module, or a glob whose
+    /// segment is a module the crate declares, is judged against the crate-wide
+    /// name set, because neither can introduce a name the crate does not
+    /// declare. An external glob, a `#[macro_use]` of another crate, or a glob
+    /// through a crate-root `extern crate` alias can supply a macro of any
+    /// name, so each refuses every unresolved name in the crate.
     pub(super) fn may_bind(&self, name: &str, crate_scope: &CrateScope) -> bool {
         self.explicit.contains_key(name)
             || self.has_external_glob

@@ -8,7 +8,7 @@
 use syn::Item;
 
 use super::tokens::{Rendered, identifier_name};
-use super::transcription_attrs::attributes_are_inert;
+use super::transcription_attrs::{attributes_are_inert, bindings_are_inert};
 
 /// Whether an item macro's transcription could declare the inventory.
 ///
@@ -30,13 +30,24 @@ pub(super) fn macro_may_produce_inventory(invocation: &syn::ItemMacro, items: &[
     if invocation.mac.path.is_ident("include") || arguments.contains("ErrorKind") {
         return true;
     }
-    // An attribute the expansion applies can replace the annotated item, which
-    // the file-level audit never sees; the arguments can paste one into an
-    // item-position parameter, so both are audited.
-    if !attributes_are_inert(&arguments, &|_: &str| false) {
+    // An attribute or a `use` the expansion applies can replace or extend the
+    // annotated item, and the arguments can paste either into an item-position
+    // parameter, so both are audited. A nested invocation in the arguments is
+    // a macro body this walk never reads.
+    if !arguments_are_proven(&arguments) {
         return true;
     }
     local_transcription(invocation, items).is_none_or(|tokens| transcription_is_unproven(&tokens))
+}
+
+/// Whether an invocation's arguments can contribute nothing the walk cannot read.
+///
+/// An applied attribute or `use` can replace or extend the annotated item, and
+/// a nested invocation is a macro body this walk never reads.
+fn arguments_are_proven(arguments: &str) -> bool {
+    attributes_are_inert(arguments, &|_: &str| false)
+        && bindings_are_inert(arguments)
+        && Rendered::of(arguments).invoked_macro_names().is_empty()
 }
 
 /// The tokens of the `macro_rules!` definition in scope at `invocation`.
@@ -76,6 +87,7 @@ fn transcription_is_unproven(tokens: &str) -> bool {
     tokens.contains("ErrorKind")
         || !Rendered::of(tokens).invoked_macro_names().is_empty()
         || !attributes_are_inert(tokens, &|_: &str| false)
+        || !bindings_are_inert(tokens)
 }
 
 #[cfg(test)]
@@ -118,6 +130,30 @@ mod macro_tests {
             verdicts,
             vec![true],
             "an emitted attribute macro can replace the annotated item, found {verdicts:?}",
+        );
+    }
+
+    #[test]
+    fn a_nested_argument_invocation_is_unproven() {
+        let verdicts = macro_calls(
+            "macro_rules! paste { ($($t:tt)*) => { $($t)* }; } paste!(include!(\"inventory.inc\"));",
+        );
+        assert_eq!(
+            verdicts,
+            vec![true],
+            "an invocation pasted in as an argument reads a body this walk never sees, found {verdicts:?}",
+        );
+    }
+
+    #[test]
+    fn an_emitted_binding_is_unproven() {
+        let verdicts = macro_calls(
+            "macro_rules! wrapper { () => { use inventory_macros::Inject as Debug; #[derive(Debug)] pub struct Marker; }; } wrapper!();",
+        );
+        assert_eq!(
+            verdicts,
+            vec![true],
+            "an emitted import can rebind a built-in derive name, found {verdicts:?}",
         );
     }
 
