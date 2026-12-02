@@ -22,6 +22,37 @@ pub(super) fn freeze(group: Pid) -> io::Result<()> {
     signal_group_with(group, Signal::SIGSTOP)
 }
 
+/// The root and groups one supervisor teardown scans.
+pub(super) struct TreeScan {
+    /// The unreaped supervisor root.
+    root: ProcessId,
+    /// The supervisor's own group, excluded from nested results.
+    supervisor_group: Pid,
+    /// The caller's group, never signalled.
+    caller_group: GroupId,
+}
+
+impl TreeScan {
+    /// Describe one supervisor-tree scan.
+    pub(super) const fn new(root: ProcessId, supervisor_group: Pid, caller_group: GroupId) -> Self {
+        Self {
+            root,
+            supervisor_group,
+            caller_group,
+        }
+    }
+
+    /// The distinct nested groups beneath the root.
+    fn descendant_groups(&self, deadline: Instant) -> io::Result<Vec<u32>> {
+        scan::descendant_groups(
+            self.root,
+            self.supervisor_group,
+            self.caller_group,
+            deadline,
+        )
+    }
+}
+
 /// Freeze every distinct nested group beneath the stopped supervisor.
 ///
 /// The scan repeats until a pass adds no new group and every recorded group
@@ -32,44 +63,60 @@ pub(super) fn freeze(group: Pid) -> io::Result<()> {
 ///
 /// Returns an error when a scan cannot be read, a group cannot be stopped, or
 /// the set has not stabilised within `deadline`.
-pub(super) fn freeze_descendant_groups(
-    root: ProcessId,
-    supervisor_group: Pid,
-    caller_group: GroupId,
-    deadline: Instant,
-) -> io::Result<Vec<u32>> {
+pub(super) fn freeze_descendant_groups(tree: &TreeScan, deadline: Instant) -> io::Result<Vec<u32>> {
     let mut frozen = BTreeSet::new();
     loop {
-        let observed = scan::descendant_groups(root, supervisor_group, caller_group, deadline)?;
-        let new_groups: Vec<u32> = observed
-            .into_iter()
-            .filter(|group| !frozen.contains(group))
-            .collect();
-        for group in new_groups {
-            freeze_group_number(group)?;
-            frozen.insert(group);
-        }
-        let recorded: Vec<u32> = frozen.iter().copied().collect();
-        if scan::groups_with_running_members(&recorded, deadline)?.is_empty() {
-            // Every recorded member is stopped or dead, so it cannot create a
-            // child while this final scan runs. A group it created before it
-            // stopped is still visible here and is frozen by the next pass.
-            let stable = scan::descendant_groups(root, supervisor_group, caller_group, deadline)?;
-            if stable.iter().all(|group| frozen.contains(group)) {
-                return Ok(recorded);
-            }
+        let observed = tree.descendant_groups(deadline)?;
+        freeze_new_groups(&mut frozen, observed)?;
+        if is_frozen_stable(tree, &frozen, deadline)? {
+            return Ok(frozen.into_iter().collect());
         }
         if Instant::now() >= deadline {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                concat!(
-                    "the supervisor's descendant groups did not stop ",
-                    "before the teardown budget expired",
-                ),
-            ));
+            return Err(freeze_timeout());
         }
         sleep_until(deadline);
     }
+}
+
+/// Freeze and record every observed group not already in `frozen`.
+fn freeze_new_groups(frozen: &mut BTreeSet<u32>, observed: Vec<u32>) -> io::Result<()> {
+    let new_groups: Vec<u32> = observed
+        .into_iter()
+        .filter(|group| !frozen.contains(group))
+        .collect();
+    for group in new_groups {
+        freeze_group_number(group)?;
+        frozen.insert(group);
+    }
+    Ok(())
+}
+
+/// Whether the frozen set is complete and every recorded member has stopped.
+fn is_frozen_stable(
+    tree: &TreeScan,
+    frozen: &BTreeSet<u32>,
+    deadline: Instant,
+) -> io::Result<bool> {
+    let recorded: Vec<u32> = frozen.iter().copied().collect();
+    if !scan::groups_with_running_members(&recorded, deadline)?.is_empty() {
+        return Ok(false);
+    }
+    // Every recorded member is stopped or dead, so it cannot create a child
+    // while this final scan runs. A group it created before it stopped is
+    // still visible here and is frozen by the next pass.
+    let stable = tree.descendant_groups(deadline)?;
+    Ok(stable.iter().all(|group| frozen.contains(group)))
+}
+
+/// The timeout diagnostic for a descendant set that did not stabilise.
+fn freeze_timeout() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::TimedOut,
+        concat!(
+            "the supervisor's descendant groups did not stop ",
+            "before the teardown budget expired",
+        ),
+    )
 }
 
 /// Send `SIGSTOP` to one nested group.

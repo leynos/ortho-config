@@ -36,8 +36,8 @@ mod groups;
 mod scan;
 
 use groups::{
-    confirm_supervisor_group, freeze, freeze_descendant_groups, group_number, signal_group,
-    signal_groups, survivor_error, wait_for_groups,
+    TreeScan, confirm_supervisor_group, freeze, freeze_descendant_groups, group_number,
+    signal_group, signal_groups, survivor_error, wait_for_groups,
 };
 
 /// How often a teardown re-checks a recorded group.
@@ -154,9 +154,11 @@ impl Supervisor {
         confirm_stopped(root, deadline)?;
         let caller_group = getpgrp().as_raw();
         let nested_groups = freeze_descendant_groups(
-            scan::ProcessId::new(root),
-            supervisor_group,
-            scan::GroupId::new(caller_group),
+            &TreeScan::new(
+                scan::ProcessId::new(root),
+                supervisor_group,
+                scan::GroupId::new(caller_group),
+            ),
             deadline,
         )?;
         signal_groups(&nested_groups);
