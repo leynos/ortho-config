@@ -9,6 +9,7 @@
 
 use super::super::configure;
 use super::Supervisor;
+use super::scan::ProcessId;
 use nix::sys::signal::{Signal, kill, killpg};
 use nix::unistd::{Pid, getpgid};
 use process_wrap::std::{ChildWrapper, CommandWrap};
@@ -190,7 +191,7 @@ fn teardown_kills_a_nested_process_group() {
         "the nested writer should lead the group it names",
     );
     assert!(
-        process_is_active(probe.writer, Instant::now() + BUDGET)
+        process_is_active(ProcessId::new(probe.writer), Instant::now() + BUDGET)
             .expect("the nested writer should be observable"),
         "the nested writer should be running before teardown",
     );
@@ -213,8 +214,9 @@ fn teardown_kills_a_nested_process_group() {
         Some(&probe.root),
         "the supervisor group is signalled last: {report}",
     );
-    wait_until_inactive(probe.writer, BUDGET).expect("the nested writer should be gone");
-    wait_until_inactive(probe.root, BUDGET).expect("the supervisor should be gone");
+    wait_until_inactive(ProcessId::new(probe.writer), BUDGET)
+        .expect("the nested writer should be gone");
+    wait_until_inactive(ProcessId::new(probe.root), BUDGET).expect("the supervisor should be gone");
     probe.guard.disarm();
 }
 
@@ -223,7 +225,7 @@ fn teardown_kills_a_stopped_nested_writer() {
     let mut probe = supervised_probe();
     let raw = i32::try_from(probe.writer).expect("the writer PID fits a Unix process ID");
     kill(Pid::from_raw(raw), Signal::SIGSTOP).expect("the nested writer should stop");
-    wait_until_stopped(probe.writer, BUDGET)
+    wait_until_stopped(ProcessId::new(probe.writer), BUDGET)
         .expect("the nested writer should stop before teardown");
 
     let report = probe
@@ -235,7 +237,8 @@ fn teardown_kills_a_stopped_nested_writer() {
         report.survivors().is_empty(),
         "a stopped group still dies to SIGKILL: {report}",
     );
-    wait_until_inactive(probe.writer, BUDGET).expect("the stopped writer should be gone");
+    wait_until_inactive(ProcessId::new(probe.writer), BUDGET)
+        .expect("the stopped writer should be gone");
     probe.guard.disarm();
 }
 
@@ -255,11 +258,12 @@ fn teardown_leaves_an_unrelated_process_running() {
         .expect("teardown should confirm the whole tree");
 
     assert!(
-        process_is_active(sentinel_id, Instant::now() + BUDGET)
+        process_is_active(ProcessId::new(sentinel_id), Instant::now() + BUDGET)
             .expect("the sentinel should be observable"),
         "teardown must not signal a process outside the supervised tree",
     );
-    wait_until_inactive(probe.writer, BUDGET).expect("the nested writer should be gone");
+    wait_until_inactive(ProcessId::new(probe.writer), BUDGET)
+        .expect("the nested writer should be gone");
     probe.guard.disarm();
 }
 
@@ -275,12 +279,12 @@ fn a_per_tree_kill_does_not_reach_a_nested_group() {
         .expect("the root should be reaped after its group dies");
 
     assert!(
-        !process_is_active(probe.root, Instant::now() + BUDGET)
+        !process_is_active(ProcessId::new(probe.root), Instant::now() + BUDGET)
             .expect("the root should be observable"),
         "the wrapper's kill should remove its own group",
     );
     assert!(
-        process_is_active(probe.writer, Instant::now() + BUDGET)
+        process_is_active(ProcessId::new(probe.writer), Instant::now() + BUDGET)
             .expect("the nested writer should be observable"),
         "the wrapper's kill cannot reach a nested group; that is why teardown exists",
     );
@@ -295,6 +299,7 @@ fn a_per_tree_kill_does_not_reach_a_nested_group() {
     );
     let raw = i32::try_from(probe.writer).expect("the writer PID fits a Unix process ID");
     killpg(Pid::from_raw(raw), Signal::SIGKILL).expect("the nested group should be killable");
-    wait_until_inactive(probe.writer, BUDGET).expect("the nested writer should be gone");
+    wait_until_inactive(ProcessId::new(probe.writer), BUDGET)
+        .expect("the nested writer should be gone");
     probe.guard.disarm();
 }

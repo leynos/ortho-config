@@ -12,11 +12,76 @@ use cap_std::fs_utf8::Dir;
 use nix::unistd::Pid;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io;
-#[cfg(not(target_os = "linux"))]
-use std::process::{Command, Output};
 use std::time::Instant;
 
+#[cfg(not(target_os = "linux"))]
+#[path = "supervisor_unix_ps.rs"]
+mod ps;
+
 use super::sleep_until;
+
+/// A process identifier used by the scans.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(super) struct ProcessId(u32);
+
+impl ProcessId {
+    /// Wrap a raw process identifier.
+    pub(super) const fn new(raw: u32) -> Self {
+        Self(raw)
+    }
+
+    /// The raw identifier the process table reports.
+    pub(super) const fn raw(self) -> u32 {
+        self.0
+    }
+}
+
+/// A process-group identifier signalled by teardown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(super) struct GroupId(i32);
+
+impl GroupId {
+    /// Wrap a raw process-group identifier.
+    pub(super) const fn new(raw: i32) -> Self {
+        Self(raw)
+    }
+
+    /// The raw identifier the process table reports.
+    const fn raw(self) -> i32 {
+        self.0
+    }
+
+    /// A positive group number fit for a report.
+    fn number(self) -> Option<u32> {
+        u32::try_from(self.0).ok()
+    }
+}
+
+/// One process-table state character.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ProcessState(char);
+
+impl ProcessState {
+    /// Wrap a state character from the process table.
+    const fn new(state: char) -> Self {
+        Self(state)
+    }
+
+    /// Whether the process can still run and write.
+    pub(super) const fn is_live(self) -> bool {
+        !matches!(self.0, 'Z' | 'X')
+    }
+
+    /// Whether the process is stopped.
+    pub(super) const fn is_stopped(self) -> bool {
+        matches!(self.0, 'T' | 't')
+    }
+
+    /// Whether the process has exited but has not been reaped.
+    const fn is_dead(self) -> bool {
+        matches!(self.0, 'Z' | 'X')
+    }
+}
 
 /// What the freeze step observed about the supervised root.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,11 +98,12 @@ pub(super) enum RootState {
 /// Confirming the stop closes the window in which the root could exit between
 /// the pre-check and enumeration: once the root is stopped, its children keep
 /// their parent links until the teardown kills them.
-pub(super) fn await_stopped(root: u32, deadline: Instant) -> io::Result<RootState> {
+pub(super) fn await_stopped(root: ProcessId, deadline: Instant) -> io::Result<RootState> {
     loop {
         match process_state(root, deadline)? {
-            Some('T' | 't') => return Ok(RootState::Stopped),
-            Some('Z' | 'X') | None => return Ok(RootState::Exited),
+            Some(state) if state.is_stopped() => return Ok(RootState::Stopped),
+            Some(state) if state.is_dead() => return Ok(RootState::Exited),
+            None => return Ok(RootState::Exited),
             Some(_) => {}
         }
         if Instant::now() >= deadline {
@@ -50,47 +116,53 @@ pub(super) fn await_stopped(root: u32, deadline: Instant) -> io::Result<RootStat
     }
 }
 
-/// The process state character for `root`, or `None` once it has vanished.
+/// The process state for `root`, or `None` once it has vanished.
 #[cfg(target_os = "linux")]
-pub(super) fn process_state(process_id: u32, _deadline: Instant) -> io::Result<Option<char>> {
+pub(super) fn process_state(
+    process_id: ProcessId,
+    _deadline: Instant,
+) -> io::Result<Option<ProcessState>> {
     let proc_directory = Dir::open_ambient_dir("/proc", ambient_authority())?;
-    let relative_stat = format!("{process_id}/stat");
+    let relative_stat = format!("{}/stat", process_id.raw());
     let Some(stat) =
         super::super::read_proc_stat(|| proc_directory.read_to_string(relative_stat.as_str()))?
     else {
         return Ok(None);
     };
     let (state, _, _) = super::super::proc_stat_fields(&stat)?;
-    Ok(Some(state))
+    Ok(Some(ProcessState::new(state)))
 }
 
-/// The process state character for `root`, or `None` once it has vanished.
+/// The process state for `root`, or `None` once it has vanished.
 ///
 /// A normal non-zero exit with no output is the established no-match result.
 /// A signal-terminated query or a query carrying a diagnostic is an error, so
 /// it cannot be mistaken for a vanished process.
 #[cfg(not(target_os = "linux"))]
-pub(super) fn process_state(process_id: u32, deadline: Instant) -> io::Result<Option<char>> {
-    let process_id = process_id.to_string();
-    let output = run_ps(&["-o", "stat=", "-p", process_id.as_str()], deadline)?;
-    if output.status.code() == Some(1) && output.stdout.is_empty() && output.stderr.is_empty() {
+pub(super) fn process_state(
+    process_id: ProcessId,
+    deadline: Instant,
+) -> io::Result<Option<ProcessState>> {
+    let process_id = process_id.raw().to_string();
+    let output = ps::run_ps(&["-o", "stat=", "-p", process_id.as_str()], deadline)?;
+    if ps::is_no_match(&output) {
         return Ok(None);
     }
-    let table = ps_table(output)?;
+    let table = ps::ps_table(output)?;
     let state = table.trim();
     if state.is_empty() {
         return Err(io::Error::other(
             "the platform's process-state query returned no state",
         ));
     }
-    Ok(state.chars().next())
+    Ok(state.chars().next().map(ProcessState::new))
 }
 
 /// The distinct nested process groups beneath `root`.
 pub(super) fn descendant_groups(
-    root: u32,
+    root: ProcessId,
     supervisor_group: Pid,
-    caller_group: i32,
+    caller_group: GroupId,
     deadline: Instant,
 ) -> io::Result<Vec<u32>> {
     let entries = process_snapshot(deadline)?;
@@ -98,12 +170,15 @@ pub(super) fn descendant_groups(
         .iter()
         .map(|entry| (entry.process_id, entry.group))
         .collect();
+    let supervisor_number = GroupId::new(supervisor_group.as_raw());
     let mut groups = BTreeSet::new();
     for process_id in descendants(&entries, root) {
         let Some(group) = groups_by_pid.get(&process_id).copied() else {
             continue;
         };
-        if let Some(number) = nested_group_number(group, supervisor_group.as_raw(), caller_group) {
+        if let Some(number) =
+            nested_group_number(GroupId::new(group), supervisor_number, caller_group)
+        {
             groups.insert(number);
         }
     }
@@ -115,18 +190,22 @@ pub(super) fn descendant_groups(
 /// Groups 0 and 1 are never signalled, members of the supervisor's own group
 /// die with it rather than with a nested-group kill, and the caller's own
 /// group is never signalled.
-fn nested_group_number(group: i32, supervisor_group: i32, caller_group: i32) -> Option<u32> {
-    if group <= 1 {
+fn nested_group_number(
+    group: GroupId,
+    supervisor_group: GroupId,
+    caller_group: GroupId,
+) -> Option<u32> {
+    if group.raw() <= 1 {
         return None;
     }
     if group == supervisor_group || group == caller_group {
         return None;
     }
-    u32::try_from(group).ok()
+    group.number()
 }
 
 /// Every process identifier reachable from `root` through parent links.
-fn descendants(entries: &[ProcessEntry], root: u32) -> Vec<u32> {
+fn descendants(entries: &[ProcessEntry], root: ProcessId) -> Vec<u32> {
     let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
     for entry in entries {
         children
@@ -135,7 +214,7 @@ fn descendants(entries: &[ProcessEntry], root: u32) -> Vec<u32> {
             .push(entry.process_id);
     }
     let mut seen = HashSet::new();
-    let mut frontier = vec![root];
+    let mut frontier = vec![root.raw()];
     let mut found = Vec::new();
     while let Some(parent) = frontier.pop() {
         for child in children.get(&parent).into_iter().flatten().copied() {
@@ -188,56 +267,7 @@ fn process_snapshot(_deadline: Instant) -> io::Result<Vec<ProcessEntry>> {
 /// Read the process table through `ps` on Unix targets without `/proc`.
 #[cfg(not(target_os = "linux"))]
 fn process_snapshot(deadline: Instant) -> io::Result<Vec<ProcessEntry>> {
-    let output = run_ps(&["-A", "-o", "pid=,ppid=,pgid="], deadline)?;
-    let table = ps_table(output)?;
-    Ok(table.lines().filter_map(parse_process_entry).collect())
-}
-
-/// Parse one `pid ppid pgid` row.
-#[cfg(not(target_os = "linux"))]
-fn parse_process_entry(line: &str) -> Option<ProcessEntry> {
-    let mut fields = line.split_whitespace();
-    let process_id = fields.next()?.parse().ok()?;
-    let parent = fields.next()?.parse().ok()?;
-    let group = fields.next()?.parse().ok()?;
-    Some(ProcessEntry {
-        process_id,
-        parent,
-        group,
-    })
-}
-
-/// Run `ps` with `arguments` under the remaining teardown budget.
-///
-/// The shared runner enforces the deadline, so a wedged `ps` cannot hold
-/// teardown past its budget. The caller decides whether a non-zero status is a
-/// no-match result or an error.
-#[cfg(not(target_os = "linux"))]
-fn run_ps(arguments: &[&str], deadline: Instant) -> io::Result<Output> {
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
-        return Err(io::Error::new(
-            io::ErrorKind::TimedOut,
-            "process-table query had no budget left",
-        ));
-    }
-    let mut command = Command::new("ps");
-    command.args(arguments);
-    crate::process::run_with_deadline_until(command, remaining, deadline, "read the process table")
-        .map_err(|error| io::Error::other(format!("{error:#}")))
-}
-
-/// Read a complete process table, rejecting a failed query.
-#[cfg(not(target_os = "linux"))]
-fn ps_table(output: Output) -> io::Result<String> {
-    if output.status.success() {
-        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
-    }
-    Err(io::Error::other(format!(
-        "reading the process table failed with {}: {}",
-        output.status,
-        String::from_utf8_lossy(&output.stderr).trim(),
-    )))
+    ps::snapshot(deadline)
 }
 
 /// The recorded groups that still have a live (non-zombie) member.
@@ -261,7 +291,9 @@ pub(super) fn groups_with_live_members(groups: &[u32], _deadline: Instant) -> io
             continue;
         };
         let (state, _, group) = super::super::proc_stat_fields(&stat)?;
-        if let Some(number) = live_group_number(group, state, &wanted) {
+        if let Some(number) =
+            live_group_number(GroupId::new(group), ProcessState::new(state), &wanted)
+        {
             live.insert(number);
         }
     }
@@ -286,7 +318,9 @@ pub(super) fn groups_with_live_members(groups: &[u32], deadline: Instant) -> io:
         let Some(state) = fields.next().and_then(|value| value.chars().next()) else {
             continue;
         };
-        if let Some(number) = live_group_number(group, state, &wanted) {
+        if let Some(number) =
+            live_group_number(GroupId::new(group), ProcessState::new(state), &wanted)
+        {
             live.insert(number);
         }
     }
@@ -294,46 +328,21 @@ pub(super) fn groups_with_live_members(groups: &[u32], deadline: Instant) -> io:
 }
 
 /// The recorded group numbers as the numeric form the process table reports.
-fn wanted_groups(groups: &[u32]) -> HashSet<i32> {
+fn wanted_groups(groups: &[u32]) -> HashSet<GroupId> {
     groups
         .iter()
-        .filter_map(|group| i32::try_from(*group).ok())
+        .filter_map(|group| i32::try_from(*group).ok().map(GroupId::new))
         .collect()
 }
 
 /// The group number when the row names a live member of a wanted group.
-fn live_group_number(group: i32, state: char, wanted: &HashSet<i32>) -> Option<u32> {
-    if !wanted.contains(&group) || matches!(state, 'Z' | 'X') {
+fn live_group_number(
+    group: GroupId,
+    state: ProcessState,
+    wanted: &HashSet<GroupId>,
+) -> Option<u32> {
+    if !wanted.contains(&group) || !state.is_live() {
         return None;
     }
-    u32::try_from(group).ok()
-}
-
-#[cfg(all(test, not(target_os = "linux")))]
-mod tests {
-    //! The `ps` row parser used on Unix targets without `/proc`.
-
-    use super::parse_process_entry;
-
-    /// A three-field row yields one process entry.
-    #[test]
-    fn a_process_row_yields_its_parent_and_group() {
-        let entry = parse_process_entry("  123  45  45").expect("the row should parse");
-        assert_eq!(entry.process_id, 123, "the row keeps its process ID");
-        assert_eq!(entry.parent, 45, "the row keeps its parent ID");
-        assert_eq!(entry.group, 45, "the row keeps its group ID");
-    }
-
-    /// A row without all three fields is ignored.
-    #[test]
-    fn an_incomplete_row_is_ignored() {
-        assert!(
-            parse_process_entry("123 45").is_none(),
-            "a row without a group ID should be ignored",
-        );
-        assert!(
-            parse_process_entry("garbage").is_none(),
-            "a row without numeric fields should be ignored",
-        );
-    }
+    group.number()
 }

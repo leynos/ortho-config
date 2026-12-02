@@ -91,24 +91,20 @@ impl Supervisor {
     /// kill the supervisor's own group and confirm that the recorded groups
     /// are empty.
     ///
-    /// The root must not have been reaped: once it is, its process-group
-    /// identifier may be reused by an unrelated group. A root that exited but
-    /// is still unreaped also defeats enumeration, because its children were
-    /// re-parented when it exited; that state is reported rather than treated
-    /// as a clean teardown.
+    /// The root must not have been reaped: its group identifier may then name
+    /// an unrelated group. A root that exited but is unreaped has already
+    /// re-parented its children, so that state is reported rather than treated
+    /// as clean.
     ///
-    /// Confirmation covers only the groups enumerated here. A nested runner
-    /// that the freeze does not cover can start a new process group between
-    /// enumeration and the kills; that group is not recorded, so it is not
-    /// part of the confirmation. ADR-0031 records the window, and the
-    /// inherited lease still protects the target it writes to.
+    /// Confirmation covers only the groups enumerated here; a group a
+    /// descendant creates during teardown is not recorded. ADR-0033 records
+    /// the window, and the inherited lease still protects a holder.
     ///
     /// # Errors
     ///
-    /// Returns an error when the root was already reaped, the process table
-    /// cannot be read, the root cannot be reaped within `budget`, a recorded
-    /// group still has a live member when `budget` expires, or non-reaping
-    /// root observation is unavailable on this target.
+    /// Returns an error when the root was reaped, the process table cannot be
+    /// read, the root cannot be reaped within `budget`, a recorded group
+    /// survives the budget, or non-reaping observation is unavailable.
     pub fn terminate(
         &self,
         child: &mut dyn process_wrap::std::ChildWrapper,
@@ -148,7 +144,12 @@ impl Supervisor {
             child,
             supervisor_group,
             deadline,
-            scan::descendant_groups(root, supervisor_group, caller_group, deadline),
+            scan::descendant_groups(
+                scan::ProcessId::new(root),
+                supervisor_group,
+                scan::GroupId::new(caller_group),
+                deadline,
+            ),
         )?;
         signal_groups(&nested_groups);
         // Confirm the nested groups are empty while the supervisor still
@@ -296,7 +297,7 @@ fn exited_before_enumeration() -> io::Error {
 
 /// Confirm the freeze took effect on the root before enumeration.
 fn confirm_stopped(root: u32, deadline: Instant) -> io::Result<()> {
-    match scan::await_stopped(root, deadline)? {
+    match scan::await_stopped(scan::ProcessId::new(root), deadline)? {
         scan::RootState::Stopped => Ok(()),
         scan::RootState::Exited => Err(exited_before_enumeration()),
     }

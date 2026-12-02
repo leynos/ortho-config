@@ -57,12 +57,18 @@ const REPORT_FILE: &str = "report.txt";
 /// The temporary name a report is written under before it is published.
 const REPORT_PARTIAL: &str = "report.partial";
 
-/// A parent's expired wait must stop the writer before the lease is reacquired.
-#[test]
-// Serial for the shared fixture crate's build tree and artefact lease, not for the environment.
-#[serial]
-fn tearing_down_a_wedged_helper_stops_the_writer_before_the_lease_is_reacquired() -> Result<()> {
-    let scratch = TempDir::new().context("create the teardown scratch directory")?;
+/// The probe and the handles its parent observes it through.
+struct ProbeFixture {
+    /// The probe process and its supervised tree.
+    probe: Helper,
+    /// The scratch directory shared with the probe.
+    scratch: Dir,
+    /// A capability handle on the leased target.
+    target_directory: Dir,
+}
+
+/// Start the probe and wait until its nested writer is producing heartbeats.
+fn start_probe(scratch: &TempDir) -> Result<ProbeFixture> {
     let scratch_directory = Dir::open_ambient_dir(scratch.path(), ambient_authority())
         .context("open the teardown scratch directory")?;
     let mut probe = Helper::spawn_for(NESTED_CARGO_HELPER, scratch.path())?;
@@ -71,94 +77,100 @@ fn tearing_down_a_wedged_helper_stops_the_writer_before_the_lease_is_reacquired(
     let target_directory =
         Dir::open_ambient_dir(&target, ambient_authority()).context("open the leased target")?;
     wait_for_heartbeat(&mut probe, &target_directory, 2, HELPER_STARTUP)?;
+    Ok(ProbeFixture {
+        probe,
+        scratch: scratch_directory,
+        target_directory,
+    })
+}
 
+/// Start the contender and wait until it reports that it is contending.
+fn start_contender(scratch: &TempDir, fixture: &ProbeFixture) -> Result<Helper> {
     let mut contender = Helper::spawn_for(LEASE_CONTENDER, scratch.path())?;
-    wait_for_marker(
-        &mut contender,
-        &scratch_directory,
-        "waiting",
-        HELPER_STARTUP,
-    )?;
-    // The probe still holds the lease, so the contender cannot have acquired
-    // it, and the writer is still able to write.
+    wait_for_marker(&mut contender, &fixture.scratch, "waiting", HELPER_STARTUP)?;
+    Ok(contender)
+}
+
+/// Assert the probe holds the lease and its writer is still writing.
+fn assert_contention(fixture: &ProbeFixture) -> Result<()> {
     std::thread::sleep(CONTENTION_WINDOW);
     ensure!(
-        !scratch_directory.exists("acquired"),
+        !fixture.scratch.exists("acquired"),
         "the contender acquired the target while the probe still held its lease",
     );
-    let before = heartbeat_length(&target_directory)?;
+    let before = heartbeat_length(&fixture.target_directory)?;
     ensure!(
-        heartbeat_after(&target_directory, CONTENTION_WINDOW)? > before,
+        heartbeat_after(&fixture.target_directory, CONTENTION_WINDOW)? > before,
         "the probe's writer should still be writing while the probe holds the lease",
     );
+    Ok(())
+}
 
-    // A zero bound forces the timeout path, which runs the supervisor-tree
-    // teardown before returning.
-    let error = probe
-        .await_exit(Duration::ZERO)
-        .err()
-        .context("a zero-limit wait should report a timeout")?;
+/// Assert the timeout carries a confirmed supervisor-tree teardown.
+fn assert_teardown_confirmed(error: &anyhow::Error) -> Result<()> {
     let teardown = error
         .downcast_ref::<ConfirmedTeardown>()
         .context("the timeout should carry a confirmed teardown report")?;
     #[cfg(unix)]
-    ensure!(
-        teardown.0.survivors().is_empty(),
-        "a confirmed teardown reports no survivors: {}",
-        teardown.0,
-    );
-    #[cfg(unix)]
-    ensure!(
-        teardown.0.signalled_groups().len() >= 2,
-        "teardown signals the nested Cargo group and the probe group: {}",
-        teardown.0,
-    );
+    {
+        ensure!(
+            teardown.0.survivors().is_empty(),
+            "a confirmed teardown reports no survivors: {}",
+            teardown.0,
+        );
+        ensure!(
+            teardown.0.signalled_groups().len() >= 2,
+            "teardown signals the nested Cargo group and the probe group: {}",
+            teardown.0,
+        );
+    }
     #[cfg(windows)]
     ensure!(
         teardown.0.active_processes() == 0,
         "the outer job should have no active processes after teardown: {}",
         teardown.0,
     );
+    Ok(())
+}
 
-    // The target becomes acquirable only after the inherited lease closes.
-    wait_for_marker(
-        &mut contender,
-        &scratch_directory,
-        REPORT_FILE,
-        REPORT_WINDOW,
-    )?;
-    let report = scratch_directory
-        .read_to_string(REPORT_FILE)
-        .context("read the contender's report")?;
-    let lease_wait_ms = report_field(&report, "lease_wait_ms")?
+/// Assert the contender observed the writer alive, then stopped at acquisition.
+fn assert_contender_report(report: &str) -> Result<()> {
+    let lease_wait_ms = report_field(report, "lease_wait_ms")?
         .parse::<u128>()
         .context("parse the contender's lease wait")?;
     ensure!(
         lease_wait_ms >= CONTENTION_WINDOW.as_millis(),
-        "the contender waited only {lease_wait_ms} ms for the lease, so it did not \
-         contend with the probe",
+        concat!(
+            "the contender waited only {} ms for the lease, ",
+            "so it did not contend with the probe",
+        ),
+        lease_wait_ms,
     );
     ensure!(
-        report_field(&report, "writer_alive_before_wait")? == "true",
+        report_field(report, "writer_alive_before_wait")? == "true",
         "the writer should have been alive while the contender began waiting:\n{report}",
     );
-    let before_wait_heartbeat = report_field(&report, "heartbeat_before_wait")?
+    let before_wait_heartbeat = report_field(report, "heartbeat_before_wait")?
         .parse::<u64>()
         .context("parse the contender's pre-wait heartbeat sample")?;
     ensure!(
-        report_field(&report, "writer_alive_at_acquire")? == "false",
+        report_field(report, "writer_alive_at_acquire")? == "false",
         "the contender found the writer still alive at acquisition:\n{report}",
     );
-    let acquired_heartbeat = report_field(&report, "heartbeat_at_acquire")?
+    let acquired_heartbeat = report_field(report, "heartbeat_at_acquire")?
         .parse::<u64>()
         .context("parse the contender's first heartbeat sample")?;
-    let settled_heartbeat = report_field(&report, "heartbeat_after_window")?
+    let settled_heartbeat = report_field(report, "heartbeat_after_window")?
         .parse::<u64>()
         .context("parse the contender's second heartbeat sample")?;
     ensure!(
         acquired_heartbeat >= before_wait_heartbeat,
-        "the heartbeat went backwards across the acquisition: {before_wait_heartbeat} \
-         before the wait, {acquired_heartbeat} after",
+        concat!(
+            "the heartbeat went backwards across the acquisition: ",
+            "{} before the wait, {} after",
+        ),
+        before_wait_heartbeat,
+        acquired_heartbeat,
     );
     ensure!(
         acquired_heartbeat == settled_heartbeat,
@@ -169,8 +181,38 @@ fn tearing_down_a_wedged_helper_stops_the_writer_before_the_lease_is_reacquired(
         acquired_heartbeat,
         settled_heartbeat,
     );
+    Ok(())
+}
 
-    scratch_directory
+/// A parent's expired wait must stop the writer before the lease is reacquired.
+#[test]
+// Serial for the shared fixture crate's build tree and artefact lease, not for the environment.
+#[serial]
+fn tearing_down_a_wedged_helper_stops_the_writer_before_the_lease_is_reacquired() -> Result<()> {
+    let scratch = TempDir::new().context("create the teardown scratch directory")?;
+    let mut fixture = start_probe(&scratch)?;
+    let mut contender = start_contender(&scratch, &fixture)?;
+    assert_contention(&fixture)?;
+
+    // A zero bound forces the timeout path, which runs the supervisor-tree
+    // teardown before returning.
+    let error = fixture
+        .probe
+        .await_exit(Duration::ZERO)
+        .err()
+        .context("a zero-limit wait should report a timeout")?;
+    assert_teardown_confirmed(&error)?;
+
+    // The target becomes acquirable only after the inherited lease closes.
+    wait_for_marker(&mut contender, &fixture.scratch, REPORT_FILE, REPORT_WINDOW)?;
+    let report = fixture
+        .scratch
+        .read_to_string(REPORT_FILE)
+        .context("read the contender's report")?;
+    assert_contender_report(&report)?;
+
+    fixture
+        .scratch
         .write("ack", b"ack")
         .context("acknowledge the contender's report")?;
     let status = contender
