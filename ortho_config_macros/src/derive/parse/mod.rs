@@ -81,6 +81,10 @@ pub(crate) use type_utils::{
     vec_inner,
 };
 
+/// Parsed struct options shared by derive validation and code generation.
+///
+/// Values are kept as syntax-level metadata until generation validates and
+/// emits the corresponding runtime contract.
 #[derive(Default, Clone)]
 pub(crate) struct StructAttrs {
     /// Environment-variable prefix, normalized to end in `_` when non-empty.
