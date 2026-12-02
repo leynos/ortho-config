@@ -217,7 +217,11 @@ project:
     ```
 
     validating Rust formatting across the workspace and Markdown table and
-    wrapping formatting, without modifying files.
+    wrapping formatting, without modifying files. Both Markdown recipes
+    require the exact `mdtablefix` release named in
+    `tools/mdtablefix/VERSION` and fail before formatting with any other;
+    `make install-markdown-tools` installs it, and CI's `Install mdtablefix`
+    step carries the same version.
   - `make lint` runs `make lint-clippy`, `make lint-whitaker`, and
     `make docstring-coverage` in turn, with warnings denied:
 
@@ -265,7 +269,8 @@ project:
     certified. It then runs the Python tests with pytest. The Cargo test
     command does not run Rust doctests.
   - Use `make fmt` to apply the formatting fixes that `make check-fmt` reports.
-    It runs `cargo fmt --all`, `mdtablefix`, and the Markdown lint fixer.
+    It runs `cargo fmt --all`, `mdtablefix` at the pinned version, and the
+    Markdown lint fixer.
 - Clippy warnings MUST be disallowed.
 - Fix any warnings emitted during tests in the code itself rather than
   silencing them.
