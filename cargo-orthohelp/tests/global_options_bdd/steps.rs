@@ -153,6 +153,12 @@ fn every_finding_warns(state: &mut GlobalOptionsState) {
 #[then("the replacements are {first:string}, {second:string}, and {third:string}")]
 fn replacements_are(state: &mut GlobalOptionsState, first: String, second: String, third: String) {
     let report = stored_report(state);
+    assert_eq!(
+        report.results.len(),
+        3,
+        "the scenario expects three findings, got {:#?}",
+        report.results
+    );
     let replacements: Vec<&str> = report
         .results
         .iter()

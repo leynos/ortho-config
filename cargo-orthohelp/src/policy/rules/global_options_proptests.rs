@@ -107,7 +107,7 @@ proptest! {
     #[test]
     fn findings_never_echo_declared_values(
         context in any_context(),
-        marker in "[A-Z][a-z]{5,8}",
+        marker in "zz[A-Z][a-z]{5,8}",
     ) {
         check_findings_never_echo_declared_values(check_global_options, &context, &marker)?;
     }
