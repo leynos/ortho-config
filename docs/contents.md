@@ -135,7 +135,7 @@
   review the accepted residual risk when the pinned Lading bump runs Cargo, the
   complete list of configuration sources a maintainer must check, and the
   upstream lading issue that owns any isolation.
-- [ADR-0032: Phase 11 localization reference model](adrs/adr-0032-phase-11-localization-reference-model.md):
+- [ADR-0033: Phase 11 localization reference model](adrs/adr-0032-phase-11-localization-reference-model.md):
   review the proposed use of Netsuke's feature set and consumer evidence within
   the existing runtime, configuration, tooling, and application boundaries.
 - [ADR-0033: Pre-publication clap coverage gate](adrs/adr-0033-pre-publication-clap-coverage-gate.md):

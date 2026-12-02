@@ -17,7 +17,7 @@ adoption cases; §3 distinguishes their current state from planned work.
 runtime and lifecycle requirements (R1-R4).
 [RFC 0005](rfcs/rfc-0005-localization-catalogue-and-cli-contracts.md) defines
 the CLI and catalogue contracts (C1-C4).
-[Proposed ADR-0032](adrs/adr-0032-phase-11-localization-reference-model.md)
+[Proposed ADR-0033](adrs/adr-0032-phase-11-localization-reference-model.md)
 records how this model applies ADR-0015's existing ownership boundary. Those
 RFCs provide the immutable consumer evidence and acceptance matrices for this
 design; they do not make the proposed interfaces shipped API.
@@ -427,7 +427,7 @@ pre-publication check in this repository. It is not a build script, and it
 makes no claim about consumer builds. A dependency's build script cannot
 observe its dependent's dependency resolution, so the build-time variant
 originally proposed here cannot be implemented; see
-[ADR-0032](adrs/adr-0032-pre-publication-clap-coverage-gate.md) for the
+[ADR-0033](adrs/adr-0033-pre-publication-clap-coverage-gate.md) for the
 evidence and the rejected alternatives.
 
 The workspace lockfile does not prove a downstream workspace's resolution. A

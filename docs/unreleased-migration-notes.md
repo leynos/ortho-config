@@ -60,5 +60,5 @@ A consumer that resolves a different `clap` release keeps this matrix. When
 defines it — neither the embedded one nor an override — does the error keep
 `clap`'s own text, with a warning event. See the
 [pre-publication coverage gate](developers-guide.md#the-pre-publication-clap-coverage-gate)
-and [ADR-0032](adrs/adr-0032-pre-publication-clap-coverage-gate.md) for how
+and [ADR-0033](adrs/adr-0033-pre-publication-clap-coverage-gate.md) for how
 the table stays bound to the resolved version.

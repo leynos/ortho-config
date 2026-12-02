@@ -1223,7 +1223,7 @@ catalogue audits, plural and bidirectional behaviour, and stable machine
 fields. Their evidence tables distinguish shipped consumer features from
 planned ones.
 
-The [proposed ADR-0032](adrs/adr-0032-phase-11-localization-reference-model.md)
+The [proposed ADR-0033](adrs/adr-0032-phase-11-localization-reference-model.md)
 applies the accepted ADR-0015 boundary: reusable composition and outcome
 reporting belong in `ortho_l10n`; Clap and configuration lifecycle adapters
 belong in `ortho_config`; mounted inventory and direct-catalogue audits belong

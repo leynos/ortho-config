@@ -8,9 +8,9 @@ all in place; M3 is delivered and delivery continues through review and merge.
 The branch was first replayed onto `origin/main` at `0dbd7bd7`, after main
 released v0.11.0 and published its own ADR-0023, so this branch's notes were
 re-versioned to v0.12.0 and its gate ADR was renumbered then to 0024. It now
-sits on `origin/main` at `380fd222`, and the gate ADR is **ADR-0032**: main has
-since published ADR-0024 through ADR-0031, so the renumbers at each replay
-followed, most recently past main's own ADR-0030 and ADR-0031. Candidate
+sits on `origin/main` at `7c9f34ab`, and the gate ADR is **ADR-0033**: main has
+since published ADR-0024 through ADR-0032, so the renumbers at each replay
+followed, most recently past main's ADR-0030, ADR-0031 and ADR-0032. Candidate
 `a0ba5f1b` passed the full nine-gate certificate; its two documentation
 successors `6d421d5f` and `5ab1e7e9` are green in hosted CI and were certified
 for the Markdown gates alone, as Progress records. A whole-plan assessment of
@@ -63,7 +63,7 @@ The deliverable of this branch is the feature, its pre-publication gate, and
 the governing documents that describe them. M0 established that the approved
 build-time mechanism cannot bind consumers to their governing Clap resolution.
 At the user's request the pre-publication workspace gate replaced it, and M0.1
-amended the design, recorded ADR-0032, and reconciled the roadmap and the
+amended the design, recorded ADR-0033, and reconciled the roadmap and the
 developers' guide. M1 onward implements the matrix, strings, runtime
 integration, and gate.
 
@@ -192,7 +192,7 @@ stopping and reporting.
       feasibility; original build-time mechanism reached its stop condition.
 - [x] (2026-11-09) Select the pre-publication workspace gate after M0.
 - [x] (2026-11-09) M0.1: amended design §6.1.1, §6.1, and §12; recorded
-      [ADR-0032](../adrs/adr-0032-pre-publication-clap-coverage-gate.md);
+      [ADR-0033](../adrs/adr-0033-pre-publication-clap-coverage-gate.md);
       reconciled roadmap 11.2.1 and the developers' guide; indexed the ADR.
 - [x] (2026-11-10) M1: implemented the canonical matrix, the ten new en-US
       strings, runtime consultation, and the V1–V3 tests. The matrix,
@@ -533,7 +533,7 @@ stopping and reporting.
         declarations, and a file declaring no `ErrorKind` are refused with a
         named reason. Deterministic witnesses replace the drawn-sample record
         the assessor offered as an alternative.
-      - Documentation: the design's §6.1.1, ADR-0032 item 6, and the
+      - Documentation: the design's §6.1.1, ADR-0033 item 6, and the
         developers' guide's module split, contract, fixtures, and
         troubleshooting row all state the nested-declaration refusal. The
         decision log records that the crate root Cargo reports supersedes the
@@ -813,7 +813,7 @@ stopping and reporting.
         control still passes. Both probes were reversed byte-identically.
       - Documentation follows the behaviour: the developers' guide describes
         the item-macro and module-file refusals and the new fixture, design
-        §6.1.1 records both shapes, and ADR-0032's negative-control paragraph
+        §6.1.1 records both shapes, and ADR-0033's negative-control paragraph
         names the new controls.
       - The nine commit gates pass in one sequential run on this repair
         candidate, each started once and none retried.
@@ -880,7 +880,7 @@ stopping and reporting.
         clap sections become `docs/v0-12-0-migration-guide.md` again; and
         `docs/contents.md` and the users' guide's upgrade list index it.
       - The gate ADR moves to
-        `adr-0032-pre-publication-clap-coverage-gate.md`, with its heading and
+        `adr-0033-pre-publication-clap-coverage-gate.md`, with its heading and
         every inbound reference renumbered in the same commit: the design,
         `docs/contents.md`, the developers' guide, both migration guides, the
         `CHANGELOG`, the `ortho_config` manifest comment, the gate and fixture
@@ -1852,13 +1852,22 @@ stopping and reporting.
       full target passes 110 tests on the replayed head, Clippy is clean, and
       the PR reports `MERGEABLE` again.
 
+- [x] (2026-12-02) Round-64 replay onto `origin/main` `7c9f34ab`. Main landed
+      #782 (the Phase 11 localization reference model), which publishes its own
+      **ADR-0032** and rewrites design §6.1.1 and the roadmap's 11.2
+      introduction as a reference-model contract. The 129-commit series was
+      replayed with the Weave bypass; conflicts were the contents index, the
+      design section, the roadmap introduction and several record commits. This
+      branch's implementation notes stay in §6.1.1 where the implemented gate
+      is described, and the gate ADR moved to **ADR-0033**, past main's
+      ADR-0032, through its file name, H1 and every reference.
 - [x] (2026-12-02) Round-63 replay onto `origin/main` `380fd222`. Main landed
       #795 (workflow-contract file split) and #725 (serde-visible keys in
       generated CLI and collection merges). The 127-commit series replayed with
       no conflicts, and `git range-diff` matches it exactly. This round also
       completes the release attribution: the clap entries and guide sections
       live in the unreleased records, the deep grouped-import refusal control
-      was added, and the PR description's numbering ends at ADR-0032.
+      was added, and the PR description's numbering ends at ADR-0033.
 - [x] (2026-12-02) Round-62 assessment repairs on the release replay. The
       assessment found that a deeper grouped import, `use
       evil::inner::anstyle::{self};`, was recorded under the second segment
@@ -1870,8 +1879,8 @@ stopping and reporting.
       guidance moved to a new `docs/unreleased-migration-notes.md` linked from
       the contents index and the users' guide; the v0.12.0 guide no longer
       claims the behaviour. The contents index's ADR-0031 description is whole
-      again after the ADR-0032 row was placed after it. The PR description
-      names ADR-0032 and records the published 0.12.0 crates. Gates:
+      again after the ADR-0033 row was placed after it. The PR description
+      names ADR-0033 and records the published 0.12.0 crates. Gates:
       check-fmt, typecheck, lint, markdownlint, nixie, focused target (154
       tests) and standalone boundary (72 passed, 0 failed, 11 ignored).
 - [x] (2026-12-01) Round-61 publication verification re-check. Main's
@@ -1893,7 +1902,7 @@ stopping and reporting.
       main plus this branch's content: the two clap CHANGELOG sections, the
       missing-input and inventory sections of the migration guide (as
       unnumbered headings with table rows in main's new task table), and the
-      gate's index row. The gate ADR is now **ADR-0032**, past main's ADR-0030
+      gate's index row. The gate ADR is now **ADR-0033**, past main's ADR-0030
       and ADR-0031. Main's release also restores the `Bump confinement tests`
       CI step this branch had accidentally reverted in an earlier replay, and
       the workflow now carries it again.
@@ -1907,7 +1916,7 @@ stopping and reporting.
       rather than the rendering, so a benign local wrapper is provably clean.
       Each has a unit control, and disabling its fix makes that control fail.
       Documentation corrections: the developers' guide no longer assumes
-      `lib.rs`, two gate references name ADR-0032, and the boundary summary
+      `lib.rs`, two gate references name ADR-0033, and the boundary summary
       names the Round-53 result. Maintainability: the three lock-identity tests
       are one `rstest` table, the transcription-attribute tests are two
       `rstest` tables with nested `cfg_attr` cases added, the inert lists and
@@ -1924,7 +1933,7 @@ stopping and reporting.
       CHANGELOG's Unreleased section and the guide's impact table and section
       block; this branch's missing-input and inventory sections moved to 7 and
       8, the intro's cross-reference followed, and the "Common errors and
-      fixes" appendix stays last. The gate ADR remains **ADR-0032**.
+      fixes" appendix stays last. The gate ADR remains **ADR-0033**.
 - [x] (2026-12-01) Round-57 replay onto `origin/main` `1391620c`. Main landed
       #777 (bounded recursive configuration inheritance), which adds the
       `MAX_EXTENDS_DEPTH` limit, the `ExtendsDepthExceeded` error and a new
@@ -1934,7 +1943,7 @@ stopping and reporting.
       missing-input and inventory sections moved to 6 and 7, and the guide's
       "Common errors and fixes" appendix stays last), and one trailing blank
       line at EOF. No gate renumbering was needed: main's ADR-0028 and
-      ADR-0029 remain, and the gate ADR stays **ADR-0032**.
+      ADR-0029 remain, and the gate ADR stays **ADR-0033**.
 - [x] (2026-12-01) Round-56 replay onto `origin/main` `e529b610`. Main advanced
       two commits: #789 (a per-field scalar parser hook for `CsvEnv`) and #791
       (Windows drive-less rooted and drive-relative injected paths, which
@@ -1944,7 +1953,7 @@ stopping and reporting.
       intro (main's Windows section 4 ahead of this branch's missing-input and
       inventory sections, now 5 and 6), the CHANGELOG's Unreleased section, and
       the previous round's label repair. Because main now owns ADR-0029, the
-      gate ADR moved to **ADR-0032** through the file name, its H1, every
+      gate ADR moved to **ADR-0033** through the file name, its H1, every
       inbound reference, the manifest comment and the gate's module docs; main's
       ADR-0029 links are untouched. The glob audit's function documentation,
       split by the previous round's helper insertion, is restored.
@@ -1954,7 +1963,7 @@ stopping and reporting.
       of main's Unreleased fixes and release history; the file was rebuilt from
       `de5da700` with only this branch's two clap sections added. Three stale
       ADR labels (design §6.1.1, the developers' guide and this plan) were
-      corrected to ADR-0032. The reviewed-glob audit gained a boundary control
+      corrected to ADR-0033. The reviewed-glob audit gained a boundary control
       that drives the whole audit: a crate-root `extern crate … as alloc;` with
       a child's `use alloc::Inject as Debug;` is refused as a rebound derive,
       a genuine `std` import stays accepted, and disabling the crate-root scope
@@ -1970,7 +1979,7 @@ stopping and reporting.
       inventory sections, renumbered to 4 and 5), and the CHANGELOG's Unreleased
       section. A committed diff3 marker region in `docs/contents.md` was
       resolved rather than replayed. Because main now owns ADR-0028, the gate
-      ADR moved on to ADR-0032 through the file name, its H1, every inbound
+      ADR moved on to ADR-0033 through the file name, its H1, every inbound
       reference, the Cargo manifest comment and the gate's module docs. The
       glob audit's crate-root lookup was also corrected: it compared Cargo's
       absolute crate-root path with source-relative parse keys, leaving the
@@ -2047,7 +2056,7 @@ stopping and reporting.
       main's dependency-version and isolation-marks sections first, then the
       clap missing-input-help and inventory sections renumbered, with the intro
       and impact table widened to cover both changes. The gate ADR is now
-      **ADR-0032**, re-targeted through the file, its H1, every inbound
+      **ADR-0033**, re-targeted through the file, its H1, every inbound
       reference and that commit's message. The full target passes 110 tests on
       the replayed head and the PR reports `MERGEABLE`.
 - [x] (2026-11-26) Round-49 hosted certificate and the two remaining blockers.
@@ -2540,7 +2549,7 @@ direction to be wrong in.
   compile time. No build-script fixture or generated build output is needed.
 - 2026-11-09: M0.1 complete. Design §6.1.1 is retitled "Pre-publication
   coverage gate" and states the workspace-only limit; §6.1 and §12 point at it;
-  ADR-0032 records the decision and the rejected alternatives; roadmap 11.2.1
+  ADR-0033 records the decision and the rejected alternatives; roadmap 11.2.1
   and the developers' guide no longer claim a build script or a consumer
   guarantee; `docs/contents.md` indexes the ADR.
 - 2026-10-14: include `InvalidSubcommand` and all three sentinels, following the
@@ -2691,7 +2700,7 @@ enumerates the matrix, names the override identifiers, and documents the
 display-only and missing-input behaviour; the developers' guide owns the gate's
 troubleshooting procedure and its variant-intake steps; the roadmap keeps
 11.2.1 unchecked until the final candidate carries a full certificate, with its
-finding and validation notes; and ADR-0032 records the mechanism.
+finding and validation notes; and ADR-0033 records the mechanism.
 
 The gate is not claimed to have reached its final shape. Twelve whole-plan
 assessment rounds have each removed a way for the count to describe a build the
@@ -2889,7 +2898,7 @@ Trace the three requirements as follows:
 - R2, design §6.2 exhaustive public matrix: M1, independent inventory,
   uniqueness, public-import, override, and pass-through tests.
 - R3, design §6.1.1 total-count mechanism, as amended by
-  [ADR-0032](../adrs/adr-0032-pre-publication-clap-coverage-gate.md): M0
+  [ADR-0033](../adrs/adr-0033-pre-publication-clap-coverage-gate.md): M0
   evidence and selected deviation; M0.1, design/ADR/roadmap reconciliation; M2,
   workspace identity gate, source count comparison, matrix const assertion, and
   deliberate drift controls.
@@ -2917,7 +2926,7 @@ Read these references before implementation; they own the surrounding rules:
 - [ADR 0015](../adrs/adr-0015-localization-runtime-boundary.md) and the
   [users' guide](../users-guide.md) describe the extracted runtime boundary;
   keep Clap-specific APIs in `ortho_config`.
-- [ADR 0032](../adrs/adr-0032-pre-publication-clap-coverage-gate.md) owns the
+- [ADR 0033](../adrs/adr-0033-pre-publication-clap-coverage-gate.md) owns the
   pre-publication coverage gate and supersedes the build-time identity
   mechanism design §6.1.1 previously proposed.
 - [ADR 0017](../adrs/adr-0017-consumer-side-prover-tooling.md), the

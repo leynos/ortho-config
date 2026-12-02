@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0032: Pre-publication clap coverage gate
+# Architectural decision record (ADR) 0033: Pre-publication clap coverage gate
 
 ## Status
 
