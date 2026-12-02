@@ -28,8 +28,9 @@
 //!   evidence: it declares enumerated values containing every identifying value
 //!   of the concept, or it is boolean for a concept with no value where the
 //!   spelling is compound or is `accessible`.
-//! - A structured-output spelling whose declared values exclude `json` is
-//!   silent, because the declaration rules the concept out.
+//! - A structured-output spelling declared with enumerated values that exclude
+//!   `json` is silent because the declaration rules the concept out; a boolean
+//!   declaration is not counter-evidence, whatever values it records.
 //! - Boolean `--progress` is reported on every command; boolean `--color`,
 //!   `--emoji`, and `--accessibility` only on the root, so a domain command's
 //!   own `--color` is left alone.
