@@ -42,15 +42,7 @@ fn command_boolean_option(
     command: String,
     spelling: String,
 ) -> StepResult<()> {
-    declare_on_command(
-        state,
-        &command,
-        Declaration {
-            spelling: &spelling,
-            value_type: Some("bool"),
-            values: &[],
-        },
-    )
+    declare_on_command(state, &command, Declaration::boolean(&spelling))
 }
 
 /// Declares one option with no value information on a named command.
@@ -60,15 +52,7 @@ fn command_option_without_values(
     command: String,
     spelling: String,
 ) -> StepResult<()> {
-    declare_on_command(
-        state,
-        &command,
-        Declaration {
-            spelling: &spelling,
-            value_type: None,
-            values: &[],
-        },
-    )
+    declare_on_command(state, &command, Declaration::without_values(&spelling))
 }
 
 /// Declares one option with enumerated values on a named command.
@@ -85,11 +69,7 @@ fn command_option_with_values(
     declare_on_command(
         state,
         &command,
-        Declaration {
-            spelling: &spelling,
-            value_type: Some("string"),
-            values: &declared_values,
-        },
+        Declaration::enumerated(&spelling, &declared_values),
     )
 }
 

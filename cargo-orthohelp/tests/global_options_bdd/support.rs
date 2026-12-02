@@ -95,6 +95,35 @@ pub(crate) struct Declaration<'a> {
     pub(crate) values: &'a [String],
 }
 
+impl<'a> Declaration<'a> {
+    /// A boolean declaration with no enumerated values.
+    pub(crate) const fn boolean(spelling: &'a str) -> Self {
+        Self {
+            spelling,
+            value_type: Some("bool"),
+            values: &[],
+        }
+    }
+
+    /// A declaration whose value type the fixture does not state.
+    pub(crate) const fn without_values(spelling: &'a str) -> Self {
+        Self {
+            spelling,
+            value_type: None,
+            values: &[],
+        }
+    }
+
+    /// A string declaration carrying enumerated values.
+    pub(crate) const fn enumerated(spelling: &'a str, values: &'a [String]) -> Self {
+        Self {
+            spelling,
+            value_type: Some("string"),
+            values,
+        }
+    }
+}
+
 /// Builds an agent input from a declaration.
 pub(crate) fn input_for(declaration: Declaration<'_>) -> AgentInput {
     AgentInput {
