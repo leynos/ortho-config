@@ -321,10 +321,10 @@ nextest filter entry, so 40 lines is generous.
 - [x] (2026-11-30) `EP-M0` Entry check: merged base is `bacb1a10`; neither
   `ExceptionScope` nor `PolicyResult::replacement` exists on `main`, and PR
   #740 is still a draft, so this item delivers the shared foundation.
-- [ ] `EP-M1` Shared foundation (required on this base).
-- [ ] `EP-M2` Shared table corrections.
-- [ ] `EP-M3` `check_vocabulary` rule group with unit, snapshot, and property
-  tests.
+- [x] (2026-11-30) `EP-M1` Shared foundation (required on this base).
+- [x] (2026-11-30) `EP-M2` Shared table corrections.
+- [x] (2026-11-30) `EP-M3` `check_vocabulary` rule group with unit, snapshot,
+  and property tests.
 - [x] (2026-11-30) `EP-M4` Behavioural feature and bridge-backed end-to-end
   test: 5 scenarios and one spawn pass; `make test-workflow-contracts` passes
   with the new `vocabulary_policy_e2e` entry.

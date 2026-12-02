@@ -918,12 +918,25 @@ contract and do not imply that those fields exist today.
 
 `PolicyInputs` is empty and the evaluator does not inspect bridge metadata. The
 bridge-metadata rules are separate library groups over a compiled agent context
-— `check_behaviour`, `check_output`, and `check_vocabulary` — and omitted
-metadata produces no finding from any of them. Each group is total in the same
-way: `off` returns an empty report, `warn` reports findings without failing the
-command, and `deny` marks them as failures. None of these groups is wired into
-the deprecated `--check-agent-native` path, which evaluates configuration only
-and builds no bridge; roadmap 7.2.8's `cargo orthohelp check` composes them.
+— `check_behaviour`, `check_output`, and `check_vocabulary`. Whether omitted
+metadata is a finding depends on the group, and the difference is deliberate:
+
+- `check_behaviour` reports `agent-native.behaviour.undeclared` when a
+  command's interaction or mutation metadata is omitted, because the absent
+  declaration is exactly the safety property the rule asks for.
+- `check_output` reports `agent-native.output.json-missing` for a command
+  declared `stdout = "data"` whose JSON support is false or undeclared; the
+  omission is the missing capability, and only a declared
+  `supports_json = true` satisfies it.
+- `check_vocabulary` reports nothing for undeclared values, because it can
+  judge only a spelling the metadata states; an unannotated clap `ValueEnum`
+  therefore produces no finding.
+
+Each group is total in the same way: `off` returns an empty report, `warn`
+reports findings without failing the command, and `deny` marks them as
+failures. None of these groups is wired into the deprecated
+`--check-agent-native` path, which evaluates configuration only and builds no
+bridge; roadmap 7.2.8's `cargo orthohelp check` composes them.
 
 The first implementation phase should introduce agent-native support behind
 explicit formats, commands, or metadata attributes. Existing generated

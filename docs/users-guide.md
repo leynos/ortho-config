@@ -3460,15 +3460,20 @@ The keys to reading the report are:
 - **Policy findings** carry vocabulary or global-option advice from the
   7.1 rules. They follow `off`, `warn`, and `deny`, and configured exceptions
   suppress them, matched through the same `ExceptionScope` the rule groups use.
-  `--skip-confirmations` is advised towards `--force`, a declared `json` value
-  is advised towards `--json` whatever its ASCII case, and `--format text`
-  earns no advice. Vocabulary advice covers a command verb as the reference
-  spells it, as well as any canonical verb the surface declares, so an alias
-  such as `info` is advised even though a bridge only classifies canonical
-  segments. A one-segment path names the executable rather than a verb, so its
-  spelling contributes no verb to advise: renaming a program called `info` is
-  not the advice this rule gives. A surface that declares a canonical verb for
-  such a command is still advised on that metadata.
+  `--skip-confirmations` is advised towards `--force`, and an example that
+  invokes `--format json` — or `--format Json`, matched ignoring ASCII case —
+  is advised towards `--json`. For `--format` and `--output` the validator
+  judges the value the example is _invoked_ with: merely declaring `json` as
+  one of the option's possible values is not enough, and an example using
+  `--format text` earns no advice even when the option also accepts `json`. A
+  manifest that only declares the option, without an invocation, therefore
+  receives no value advice. Vocabulary advice covers a command verb as the
+  reference spells it, as well as any canonical verb the surface declares, so
+  an alias such as `info` is advised even though a bridge only classifies
+  canonical segments. A one-segment path names the executable rather than a
+  verb, so its spelling contributes no verb to advise: renaming a program called
+  `info` is not the advice this rule gives. A surface that declares a
+  canonical verb for such a command is still advised on that metadata.
 - **Coverage** counts what was actually checked. `examples_checked` counts the
   examples the consumer extracted; `examples_bound` counts those that then
   reached their option checks. An example the consumer could not extract is
