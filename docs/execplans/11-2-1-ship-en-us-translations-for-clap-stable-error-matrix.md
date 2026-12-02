@@ -8,9 +8,9 @@ all in place; M3 is delivered and delivery continues through review and merge.
 The branch was first replayed onto `origin/main` at `0dbd7bd7`, after main
 released v0.11.0 and published its own ADR-0023, so this branch's notes were
 re-versioned to v0.12.0 and its gate ADR was renumbered then to 0024. It now
-sits on `origin/main` at `00d273c3`, and the gate ADR is **ADR-0032**: main has
-since published ADR-0024 through ADR-0029, so the renumbers at each replay
-followed, most recently past main's own ADR-0028 and ADR-0029. Candidate
+sits on `origin/main` at `380fd222`, and the gate ADR is **ADR-0032**: main has
+since published ADR-0024 through ADR-0031, so the renumbers at each replay
+followed, most recently past main's own ADR-0030 and ADR-0031. Candidate
 `a0ba5f1b` passed the full nine-gate certificate; its two documentation
 successors `6d421d5f` and `5ab1e7e9` are green in hosted CI and were certified
 for the Markdown gates alone, as Progress records. A whole-plan assessment of
@@ -1852,6 +1852,13 @@ stopping and reporting.
       full target passes 110 tests on the replayed head, Clippy is clean, and
       the PR reports `MERGEABLE` again.
 
+- [x] (2026-12-02) Round-63 replay onto `origin/main` `380fd222`. Main landed
+      #795 (workflow-contract file split) and #725 (serde-visible keys in
+      generated CLI and collection merges). The 127-commit series replayed with
+      no conflicts, and `git range-diff` matches it exactly. This round also
+      completes the release attribution: the clap entries and guide sections
+      live in the unreleased records, the deep grouped-import refusal control
+      was added, and the PR description's numbering ends at ADR-0032.
 - [x] (2026-12-02) Round-62 assessment repairs on the release replay. The
       assessment found that a deeper grouped import, `use
       evil::inner::anstyle::{self};`, was recorded under the second segment
