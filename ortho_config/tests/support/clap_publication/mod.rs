@@ -23,6 +23,7 @@ mod audit;
 mod bindings;
 mod expansion;
 mod files;
+mod glob_classification;
 mod glob_exports;
 mod identity;
 mod imports;

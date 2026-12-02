@@ -17,11 +17,11 @@ use syn::Item;
 
 use super::audit::{declares_module_path, is_error_kind_name};
 use super::expansion::refuse_unverified_attributes;
+use super::glob_classification::{unproven_glob, written_use_binds_error_kind};
 use super::imports::CrateScope;
 use super::library::library_crate_root;
 use super::macro_transcriptions::macro_may_produce_inventory;
 use super::source::{parse_sources, rust_sources};
-use super::tokens::identifier_name;
 
 /// Build the crate scope from the parsed crate root, which must be present.
 ///
@@ -136,8 +136,14 @@ fn unproven_item(item: &Item, items: &[Item]) -> Option<&'static str> {
         Item::Union(union) => names_inventory(&union.ident),
         Item::Type(alias) => names_inventory(&alias.ident),
         Item::Trait(trait_item) => names_inventory(&trait_item.ident),
-        Item::Use(declaration) if written_use_binds_error_kind(&declaration.tree) => Some(""),
-        Item::Use(declaration) if unproven_glob(&declaration.tree, items) => {
+        Item::Use(declaration) if written_use_binds_error_kind(&declaration.tree, None) => Some(""),
+        Item::Use(declaration)
+            if unproven_glob(
+                &declaration.tree,
+                declaration.leading_colon.is_some(),
+                items,
+            ) =>
+        {
             Some(" a glob re-export")
         }
         Item::Macro(invocation) if macro_may_produce_inventory(invocation, items) => {
@@ -178,31 +184,6 @@ fn in_place(prefix: &str) -> String {
 ///
 /// A glob of a sibling module declared in the same item list cannot: the walk
 /// reads that module's own source next. Anything else — a deeper path, an
-/// external crate, or a glob inside a group — is unproven.
-fn unproven_glob(tree: &syn::UseTree, items: &[Item]) -> bool {
-    if !contains_glob(tree) {
-        return false;
-    }
-    match tree {
-        syn::UseTree::Glob(_) | syn::UseTree::Group(_) => true,
-        syn::UseTree::Rename(_) | syn::UseTree::Name(_) => false,
-        syn::UseTree::Path(path) => {
-            let root = identifier_name(&path.ident);
-            // `self` and `super` reach only the enclosing modules this walk
-            // reads — but only at one segment. `self::alias::*` resolves
-            // `alias` in this module, where it can be a `use` alias for
-            // another crate, exactly as a multi-segment `crate::` path can.
-            if matches!(root.as_str(), "self" | "super" | "crate") {
-                return !matches!(&*path.tree, syn::UseTree::Glob(_));
-            }
-            // A sibling-module glob carries only names read from that module's
-            // own source, which is the reviewed `anstyle` shape.
-            let is_sibling = matches!(&*path.tree, syn::UseTree::Glob(_));
-            !(is_sibling && declares_module(items, &root))
-        }
-    }
-}
-
 /// Where one item list redirects a module through `#[path]`, if it does.
 fn path_redirect(items: &[Item]) -> Option<String> {
     items.iter().find_map(|item| {
@@ -213,36 +194,6 @@ fn path_redirect(items: &[Item]) -> Option<String> {
         // applied through it is caught as well as a directly written one.
         declares_module_path(&module.attrs).then(|| format!("at `mod {}`", module.ident))
     })
-}
-
-/// Whether one `use` tree contains a glob anywhere.
-fn contains_glob(tree: &syn::UseTree) -> bool {
-    match tree {
-        syn::UseTree::Glob(_) => true,
-        syn::UseTree::Path(path) => contains_glob(&path.tree),
-        syn::UseTree::Group(group) => group.items.iter().any(contains_glob),
-        syn::UseTree::Name(_) | syn::UseTree::Rename(_) => false,
-    }
-}
-
-/// Whether one item list declares a module with this name.
-fn declares_module(items: &[Item], name: &str) -> bool {
-    items
-        .iter()
-        .any(|item| matches!(item, Item::Mod(module) if identifier_name(&module.ident) == name))
-}
-
-/// Whether one `use` tree names `ErrorKind` at any leaf.
-fn written_use_binds_error_kind(tree: &syn::UseTree) -> bool {
-    match tree {
-        syn::UseTree::Name(name) => is_error_kind_name(&name.ident),
-        syn::UseTree::Rename(rename) => {
-            is_error_kind_name(&rename.ident) || is_error_kind_name(&rename.rename)
-        }
-        syn::UseTree::Path(path) => written_use_binds_error_kind(&path.tree),
-        syn::UseTree::Group(group) => group.items.iter().any(written_use_binds_error_kind),
-        syn::UseTree::Glob(_) => false,
-    }
 }
 
 #[cfg(test)]

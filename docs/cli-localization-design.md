@@ -17,7 +17,7 @@ adoption cases; §3 distinguishes their current state from planned work.
 runtime and lifecycle requirements (R1-R4).
 [RFC 0005](rfcs/rfc-0005-localization-catalogue-and-cli-contracts.md) defines
 the CLI and catalogue contracts (C1-C4).
-[Proposed ADR-0033](adrs/adr-0032-phase-11-localization-reference-model.md)
+[Proposed ADR-0032](adrs/adr-0032-phase-11-localization-reference-model.md)
 records how this model applies ADR-0015's existing ownership boundary. Those
 RFCs provide the immutable consumer evidence and acceptance matrices for this
 design; they do not make the proposed interfaces shipped API.

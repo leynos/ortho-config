@@ -108,11 +108,28 @@ fn meta_is_inert(meta: &Meta, may_bind: &dyn Fn(&str) -> bool) -> bool {
     if expands_module_scope(meta.path()) {
         return false;
     }
+    if is_rebound_prelude(meta, may_bind) {
+        return false;
+    }
     match meta {
         Meta::Path(path) => is_inert_attribute(path),
         Meta::NameValue(value) => is_inert_attribute(&value.path),
         Meta::List(list) => list_is_inert(list, may_bind),
     }
+}
+
+/// Whether an import rebinds a prelude attribute macro this meta names.
+///
+/// `test` and `derive` are prelude macros, so an import that rebinds either
+/// makes the attribute an imported macro the audit cannot read.
+fn is_rebound_prelude(meta: &Meta, may_bind: &dyn Fn(&str) -> bool) -> bool {
+    sole_ident(meta.path())
+        .is_some_and(|name| matches!(name.as_str(), "test" | "derive") && may_bind(&name))
+}
+
+/// The single identifier one path spells, with a raw prefix removed.
+fn sole_ident(path: &Path) -> Option<String> {
+    path.get_ident().map(identifier_name)
 }
 
 /// Whether one attribute changes which items a module contains.
@@ -208,6 +225,10 @@ mod tests {
         None,
         false
     )]
+    // An imported `test` macro rebinds the prelude attribute of that name.
+    #[case::rebound_test("# [test] fn probe () {}", Some("test"), false)]
+    // The same rebinding applies to `derive`.
+    #[case::rebound_derive("# [derive (Debug)] struct Marker ;", Some("derive"), false)]
     // A nested `cfg_attr` applies `path` too.
     #[case::nested_cfg_attr_path(
         "# [cfg_attr (all (), path = \"inventory.inc\")] pub mod error ;",

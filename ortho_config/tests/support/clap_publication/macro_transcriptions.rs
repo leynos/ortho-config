@@ -7,7 +7,8 @@
 
 use syn::Item;
 
-use super::tokens::identifier_name;
+use super::tokens::{Rendered, identifier_name};
+use super::transcription_attrs::attributes_are_inert;
 
 /// Whether an item macro's transcription could declare the inventory.
 ///
@@ -25,34 +26,56 @@ pub(super) fn macro_may_produce_inventory(invocation: &syn::ItemMacro, items: &[
     // `macro_rules!` of the same name is declared here and its whole
     // transcription — including a wrapper that re-emits another macro — spells
     // no `ErrorKind` and calls nothing this walk cannot read.
-    if invocation.mac.path.is_ident("include")
-        || invocation.mac.tokens.to_string().contains("ErrorKind")
-    {
+    let arguments = invocation.mac.tokens.to_string();
+    if invocation.mac.path.is_ident("include") || arguments.contains("ErrorKind") {
         return true;
     }
-    local_transcription(items, &invocation.mac.path)
-        .is_none_or(|tokens| transcription_is_unproven(&tokens))
+    // An attribute the expansion applies can replace the annotated item, which
+    // the file-level audit never sees; the arguments can paste one into an
+    // item-position parameter, so both are audited.
+    if !attributes_are_inert(&arguments, &|_: &str| false) {
+        return true;
+    }
+    local_transcription(invocation, items).is_none_or(|tokens| transcription_is_unproven(&tokens))
 }
 
-/// The tokens of a local `macro_rules!` definition with this name, if any.
-fn local_transcription(items: &[Item], path: &syn::Path) -> Option<String> {
-    let name = path.get_ident()?;
-    items.iter().find_map(|item| {
-        let Item::Macro(definition) = item else {
-            return None;
+/// The tokens of the `macro_rules!` definition in scope at `invocation`.
+///
+/// Definitions are walked in source order, so a later redefinition does not
+/// describe an earlier call. `invocation` is the same item the caller borrowed
+/// from `items`, which the pointer comparison relies on.
+fn local_transcription(invocation: &syn::ItemMacro, items: &[Item]) -> Option<String> {
+    let name = invocation.mac.path.get_ident()?;
+    let mut current: Option<String> = None;
+    for item in items {
+        let Item::Macro(candidate) = item else {
+            continue;
         };
-        if !definition.mac.path.is_ident("macro_rules") {
-            return None;
+        if std::ptr::eq(candidate, invocation) {
+            return current;
         }
-        let defined = definition.ident.as_ref()?;
-        (identifier_name(defined) == identifier_name(name))
-            .then(|| definition.mac.tokens.to_string())
-    })
+        if !candidate.mac.path.is_ident("macro_rules") {
+            continue;
+        }
+        if candidate
+            .ident
+            .as_ref()
+            .is_some_and(|defined| identifier_name(defined) == identifier_name(name))
+        {
+            current = Some(candidate.mac.tokens.to_string());
+        }
+    }
+    None
 }
 
 /// Whether a local transcription's tokens can reach an unproven shape.
 fn transcription_is_unproven(tokens: &str) -> bool {
-    tokens.contains("ErrorKind") || tokens.contains("include") || tokens.contains("!(")
+    // Any invocation reaches a body this walk never reads, whatever its name;
+    // rendered calls appear as `name ! (...)`, so the invocation reader rather
+    // than a substring test decides.
+    tokens.contains("ErrorKind")
+        || !Rendered::of(tokens).invoked_macro_names().is_empty()
+        || !attributes_are_inert(tokens, &|_: &str| false)
 }
 
 #[cfg(test)]
@@ -83,6 +106,41 @@ mod macro_tests {
             verdicts,
             vec![false],
             "a locally defined wrapper with a clean transcription must be accepted, found {verdicts:?}",
+        );
+    }
+
+    #[test]
+    fn an_attributed_wrapper_is_unproven() {
+        let verdicts = macro_calls(
+            "macro_rules! wrapper { () => { #[foreign::inject] pub struct Marker; }; } wrapper!();",
+        );
+        assert_eq!(
+            verdicts,
+            vec![true],
+            "an emitted attribute macro can replace the annotated item, found {verdicts:?}",
+        );
+    }
+
+    #[test]
+    fn a_nested_invocation_is_unproven() {
+        let verdicts = macro_calls("macro_rules! wrapper { () => { inner!(); }; } wrapper!();");
+        assert_eq!(
+            verdicts,
+            vec![true],
+            "a wrapper that invokes another macro reads a body this walk never sees, found {verdicts:?}",
+        );
+    }
+
+    #[test]
+    fn a_redefinition_describes_the_call_after_it() {
+        let verdicts = macro_calls(
+            "macro_rules! wrapper { () => { pub struct Marker; }; } \
+             macro_rules! wrapper { () => { include!(\"inventory.inc\"); }; } wrapper!();",
+        );
+        assert_eq!(
+            verdicts,
+            vec![true],
+            "the call after a redefinition expands the later body, found {verdicts:?}",
         );
     }
 
