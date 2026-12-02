@@ -35,7 +35,6 @@ mod struct_attrs;
 mod tests;
 mod type_utils;
 
-
 pub(crate) use behaviour_attrs::parse_behaviour_meta;
 pub(crate) use clap_arg::{
     ClapArgDecl, ClapPositionalDecl, inferred_argument_shape, parse_clap_arg_decl, value_name,

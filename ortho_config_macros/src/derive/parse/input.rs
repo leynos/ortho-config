@@ -7,16 +7,7 @@ use syn::{Data, DeriveInput, Fields};
 
 use super::{
     FieldAttrs, StructAttrs, clap_rename_all, option_inner, parse_field_attrs,
-    parse_schema_field_attrs, parse_struct_attrs,
-    FieldAttrs, StructAttrs, option_inner, parse_field_attrs, parse_struct_attrs,
-    serde_field_is_flattened, vec_inner,
-};
-
-
-//! Input parsing for the `OrthoConfig` derive macro.
-//!
-//! This module gathers the struct identifier, fields, and relevant attribute
-//! metadata in one pass so macro expansion can fail fast with useful errors.
+    parse_schema_field_attrs, parse_struct_attrs, serde_field_is_flattened, vec_inner,
 };
 
 /// Gathers information from the user-provided struct.
@@ -139,7 +130,6 @@ fn flatten_conflict(
         None
     }
 }
-
 
 /// Rejects a `config_path` field that disabled both CLI spellings.
 ///
@@ -268,6 +258,7 @@ mod tests {
     //! Unit coverage for the flatten classifier branches.
 
     use super::{flatten_conflict, parse_field_attrs};
+    use crate::derive::parse::ClapRenameAll;
 
     /// A flattened map with an explicit strategy names a workable remedy.
     #[test]
@@ -277,7 +268,8 @@ mod tests {
             #[ortho_config(skip_cli, merge_strategy = "replace")]
             rules: std::collections::BTreeMap<String, u32>
         };
-        let attrs = parse_field_attrs(&field).expect("the field attributes should parse");
+        let attrs = parse_field_attrs(&field, ClapRenameAll::default())
+            .expect("the field attributes should parse");
         let (reason, remedy) = flatten_conflict(&field, &attrs).expect("the field is rejected");
         assert!(
             reason.contains("collection merge strategy"),
@@ -297,7 +289,8 @@ mod tests {
             #[ortho_config(skip_cli)]
             values: Vec<String>
         };
-        let attrs = parse_field_attrs(&field).expect("the field attributes should parse");
+        let attrs = parse_field_attrs(&field, ClapRenameAll::default())
+            .expect("the field attributes should parse");
         let (reason, remedy) = flatten_conflict(&field, &attrs).expect("the field is rejected");
         assert!(
             reason.contains("Vec field"),
@@ -318,7 +311,8 @@ mod tests {
             #[arg(default_value_t = 3)]
             extra: Extra
         };
-        let attrs = parse_field_attrs(&field).expect("the field attributes should parse");
+        let attrs = parse_field_attrs(&field, ClapRenameAll::default())
+            .expect("the field attributes should parse");
         assert!(
             attrs.inferred_clap_default.is_some(),
             "the parsed clap attribute should infer a default"
