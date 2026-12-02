@@ -32,8 +32,9 @@ struct JobObjectOwner {
     /// The job shared with the supervisor and the child wrapper.
     ///
     /// One kernel handle is kept in this `Arc`, not one per owner. The job's
-    /// `KILL_ON_JOB_CLOSE` backstop therefore fires when the child wrapper and
-    /// the supervisor have both been dropped, rather than when either one is.
+    /// `KILL_ON_JOB_CLOSE` backstop therefore fires when the command wrapper,
+    /// the child wrapper, and the supervisor have all been dropped, rather
+    /// than when any one of them is.
     job: Arc<Mutex<Option<OwnedHandle>>>,
 }
 
@@ -52,7 +53,18 @@ impl CommandWrapper for JobObjectOwner {
         // On Windows 8 and later the nested assignment succeeds; on older
         // hosts `AssignProcessToJobObject` fails and the spawn fails closed
         // rather than leaving a tree nobody owns.
-        *lock_job(&self.job) = Some(create_kill_on_close_job()?);
+        let mut slot = lock_job(&self.job);
+        if slot.is_some() {
+            // A second spawn would replace the first child's job identity and
+            // close its job. A configured command owns one tree; callers that
+            // need another tree create another `CommandWrap`.
+            return Err(io::Error::other(
+                "a configured command already owns a Job Object; create a new \
+                 CommandWrap for each spawn",
+            ));
+        }
+        *slot = Some(create_kill_on_close_job()?);
+        drop(slot);
         command.creation_flags(CREATE_SUSPENDED.0);
         Ok(())
     }
@@ -98,8 +110,9 @@ impl CommandWrapper for JobObjectOwner {
 /// Configure a wrapped command to own a Windows Job Object.
 ///
 /// The returned [`Supervisor`] shares the single owned job handle with the
-/// child wrapper. It can later terminate the job and confirm through the job's
-/// aggregated accounting that no process in the hierarchy remains.
+/// command wrapper and the child wrapper. It can later terminate the job and
+/// confirm through the job's aggregated accounting that no process in the
+/// hierarchy remains.
 pub fn configure(command: &mut CommandWrap) -> Supervisor {
     let supervisor = Supervisor::new();
     command.wrap(JobObjectOwner::new(supervisor.shared_job()));

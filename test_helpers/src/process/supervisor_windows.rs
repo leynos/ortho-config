@@ -55,8 +55,9 @@ impl fmt::Display for TreeTermination {
 /// A handle that terminates the whole tree of one spawned command.
 ///
 /// [`configure`](super::configure) returns this value before the command is
-/// spawned. It shares the single owned job handle with the child wrapper, so
-/// the job's kill-on-close backstop fires when both are dropped.
+/// spawned. It shares the single owned job handle with the command wrapper and
+/// the child wrapper, so the job's kill-on-close backstop fires when all three
+/// owners are dropped.
 #[derive(Debug, Clone, Default)]
 pub struct Supervisor {
     /// The outer job handle, shared with the child wrapper.

@@ -198,8 +198,10 @@ tree; it does not replace the deadline path.
 
 - A `SIGSTOP` freezes the supervisor's group before enumeration, but a
   descendant can still spawn a new group in the interval between enumeration
-  and the group kills. The window is small and the lease still protects the
-  target; teardown reports what it observed.
+  and the group kills. Teardown reports what it observed. The inherited lease
+  protects the target only while a holder remains: a build script or `rustc`
+  that escapes enumeration never inherited the handle, so the target can become
+  acquirable while it still writes.
 - A root that exited before enumeration has already re-parented its children.
   Teardown reports that state as unconfirmed rather than pretending it stopped
   the tree.

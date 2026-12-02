@@ -136,36 +136,30 @@ impl Supervisor {
         // asynchronous, and a root that exits in the meantime has already
         // re-parented its children, so a scan from the root would find
         // nothing and report a clean teardown it did not achieve.
-        if let Err(error) = confirm_stopped(root, deadline) {
-            abort_frozen_root(child, supervisor_group, deadline);
-            return Err(error);
-        }
+        or_abort_frozen(
+            child,
+            supervisor_group,
+            deadline,
+            confirm_stopped(root, deadline),
+        )?;
         let caller_group = getpgrp().as_raw();
-        let nested_groups =
-            match scan::descendant_groups(root, supervisor_group, caller_group, deadline) {
-                Ok(groups) => groups,
-                Err(error) => {
-                    // The supervisor is frozen. An enumeration failure must not
-                    // leave it stopped forever; kill its group and reap it, then
-                    // report the enumeration error as the primary failure. The
-                    // nested build survives, but its inherited lease keeps the
-                    // target refused until it exits.
-                    abort_frozen_root(child, supervisor_group, deadline);
-                    return Err(error);
-                }
-            };
+        let nested_groups = or_abort_frozen(
+            child,
+            supervisor_group,
+            deadline,
+            scan::descendant_groups(root, supervisor_group, caller_group, deadline),
+        )?;
         signal_groups(&nested_groups);
         // Confirm the nested groups are empty while the supervisor still
         // holds its own lease handle. Killing the supervisor group first
         // would release that handle while a signalled writer could still be
         // exiting.
-        let nested_survivors = match wait_for_groups(&nested_groups, deadline) {
-            Ok(survivors) => survivors,
-            Err(error) => {
-                abort_frozen_root(child, supervisor_group, deadline);
-                return Err(error);
-            }
-        };
+        let nested_survivors = or_abort_frozen(
+            child,
+            supervisor_group,
+            deadline,
+            wait_for_groups(&nested_groups, deadline),
+        )?;
         if !nested_survivors.is_empty() {
             abort_frozen_root(child, supervisor_group, deadline);
             return Err(survivor_error(
@@ -304,6 +298,26 @@ fn confirm_stopped(root: u32, deadline: Instant) -> io::Result<()> {
     match scan::await_stopped(root, deadline)? {
         scan::RootState::Stopped => Ok(()),
         scan::RootState::Exited => Err(exited_before_enumeration()),
+    }
+}
+
+/// Run one fallible teardown step, aborting the frozen root if it fails.
+///
+/// An enumeration, stop-confirmation, or group-wait failure must not leave
+/// the frozen supervisor alive; the abort kills its group and reaps it while
+/// the original error stays primary.
+fn or_abort_frozen<T>(
+    child: &mut dyn process_wrap::std::ChildWrapper,
+    supervisor_group: Pid,
+    deadline: Instant,
+    step: io::Result<T>,
+) -> io::Result<T> {
+    match step {
+        Ok(value) => Ok(value),
+        Err(error) => {
+            abort_frozen_root(child, supervisor_group, deadline);
+            Err(error)
+        }
     }
 }
 
