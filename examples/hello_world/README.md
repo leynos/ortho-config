@@ -196,8 +196,8 @@ without mutating the working directory.
 
 ## Getting started
 
-- Prerequisites: Rust toolchain (via rustup), Cargo, make, and
-  markdownlint-cli2.
+- Prerequisites: Rust toolchain (via rustup), Cargo, make, the pinned
+  `mdtablefix` release (`make install-markdown-tools`), and `markdownlint-cli2`.
 - Build: `cargo build`.
 - Run formatting and Markdown lint checks: `make fmt && make markdownlint`.
 - Validate Mermaid diagrams (if present): `make nixie`.
