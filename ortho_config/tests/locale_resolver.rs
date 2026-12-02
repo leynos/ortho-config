@@ -37,12 +37,24 @@ fn non_unicode_value() -> OsString {
     OsString::from_vec(vec![b'j', b'a', b'_', b'J', b'P', b'.', 0xFF])
 }
 
-/// Build the Windows non-Unicode value: an unpaired surrogate.
+/// Build the Windows non-Unicode value: a usable prefix and an unpaired
+/// surrogate.
+///
+/// The surrogate follows the `.`, so a lossy decode would leave `ja_JP` and
+/// turn the value usable, which the precedence oracle would catch.
 #[cfg(windows)]
 fn non_unicode_value() -> OsString {
     use std::os::windows::ffi::OsStringExt as _;
 
-    OsString::from_wide(&[0xD800])
+    OsString::from_wide(&[
+        u16::from(b'j'),
+        u16::from(b'a'),
+        u16::from(b'_'),
+        u16::from(b'J'),
+        u16::from(b'P'),
+        u16::from(b'.'),
+        0xD800,
+    ])
 }
 
 /// Fall back to an empty value where no non-Unicode string can be built.

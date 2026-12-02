@@ -7,9 +7,13 @@ use std::sync::Arc;
 
 /// Applies a locale read from configuration after the merge phase.
 ///
-/// The configured locale is already parsed, so it cannot be a malformed flag
-/// value: the caller that read it from configuration owns that validation and
-/// can name the source in its own diagnostics.
+/// The configured locale is already a typed value, so this resolver never
+/// parses it and reports no parse warning. That removes one failure mode, not
+/// all validation: the language-tag parser accepts some text, such as a
+/// four-character variant beginning with a digit, that the environment and
+/// override paths reject with their byte check. A caller whose configured tag
+/// reaches a catalogue path, log, or terminal therefore owns applying that
+/// restriction itself, and can name the value's source in its diagnostics.
 ///
 /// Preference order, highest first:
 ///

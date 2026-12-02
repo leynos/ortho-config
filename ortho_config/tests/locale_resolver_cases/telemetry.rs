@@ -152,8 +152,13 @@ fn environment_resolver(variables: &[(&str, &str)]) -> EnvLocaleResolver {
     EnvLocaleResolver::new(Arc::new(env))
 }
 
-/// Assert the capture holds exactly the expected event sequence and no spans.
-fn assert_events(captured: &Captured, expected: &[EventLabel]) {
+/// Assert the capture holds exactly the expected events and nothing else.
+///
+/// The whole capture is checked, not only the reduced labels: every field name
+/// must belong to the closed vocabulary, and none of the `sensitive` inputs may
+/// appear in any field or span, so an accepted value cannot leak through a new
+/// field.
+fn assert_events(captured: &Captured, expected: &[EventLabel], sensitive: &[&str]) {
     let actual = captured.labels();
     assert_eq!(
         actual,
@@ -172,6 +177,10 @@ fn assert_events(captured: &Captured, expected: &[EventLabel]) {
             label.detail
         );
     }
+    assert_closed_field_vocabulary(&captured.events());
+    for value in sensitive {
+        assert_no_input_leaked(captured, value);
+    }
     assert!(
         captured.spans().is_empty(),
         "resolvers must not open spans, which would record arguments"
@@ -185,7 +194,11 @@ fn the_boot_event_names_the_deciding_variable_and_form() {
         capture_during(|| environment_resolver(&[("LANG", "ja_JP.UTF-8")]).boot_locale());
 
     assert_eq!(locale, langid!("ja-JP"), "the tag must be normalized");
-    assert_events(&captured, &[EventLabel::boot("LANG", "tag")]);
+    assert_events(
+        &captured,
+        &[EventLabel::boot("LANG", "tag")],
+        &["ja_JP.UTF-8"],
+    );
 }
 
 /// A portable variable decides, and the event says which form it held.
@@ -200,7 +213,11 @@ fn a_portable_variable_decides_and_is_reported_as_portable() {
         langid!("en-US"),
         "the portable name must shadow every later variable"
     );
-    assert_events(&captured, &[EventLabel::boot("LC_ALL", "portable")]);
+    assert_events(
+        &captured,
+        &[EventLabel::boot("LC_ALL", "portable")],
+        &["C.UTF-8", "ja_JP.UTF-8"],
+    );
 }
 
 /// An empty or blank variable asked for nothing, so it is not reported.
@@ -212,7 +229,7 @@ fn an_empty_or_blank_variable_is_not_reported() {
     });
 
     assert_eq!(locale, langid!("ja"), "LANG must still decide");
-    assert_events(&captured, &[EventLabel::boot("LANG", "tag")]);
+    assert_events(&captured, &[EventLabel::boot("LANG", "tag")], &["ja"]);
 }
 
 /// The fallback event names no variable and reports the fallback form.
@@ -221,7 +238,7 @@ fn the_fallback_event_names_no_variable() {
     let (locale, captured) = capture_during(|| environment_resolver(&[]).boot_locale());
 
     assert_eq!(locale, langid!("en-US"), "the fallback locale is English");
-    assert_events(&captured, &[EventLabel::boot("none", "fallback")]);
+    assert_events(&captured, &[EventLabel::boot("none", "fallback")], &[]);
 }
 
 /// A non-Unicode value is reported as such, never decoded lossily.
@@ -241,6 +258,7 @@ fn a_non_unicode_variable_is_reported_as_non_unicode() {
             EventLabel::ignored("LC_MESSAGES", "non_unicode"),
             EventLabel::boot("LANG", "tag"),
         ],
+        &[],
     );
 }
 
@@ -260,6 +278,6 @@ fn an_unrecognized_variable_is_reported_and_never_recorded(#[case] value: &str) 
             EventLabel::ignored("LC_ALL", "unrecognized"),
             EventLabel::boot("LANG", "tag"),
         ],
+        &[value],
     );
-    assert_no_input_leaked(&captured, value);
 }

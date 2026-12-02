@@ -1537,7 +1537,10 @@ also no override, and it emits a warning event that does not carry the text, so
 an application that promises JSON-only standard error must filter library
 events or validate the flag first. A Clap argument can use
 `value_parser!(LanguageIdentifier)` to reject a bad value with Clap's own
-diagnostic instead of falling back.
+diagnostic instead of falling back. That parser rejects text that is not a
+language tag, but it accepts some subtags the resolver's byte restriction
+rejects; an application that passes a typed tag into a catalogue path, log, or
+terminal should apply its own check for that.
 
 <!-- tested-example: guide-locale-resolver -->
 ```rust

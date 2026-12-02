@@ -11,9 +11,19 @@ use ortho_config::localizer::{
     FixedLocaleResolver as FixedViaModule, LocaleResolver as ResolverViaModule,
 };
 use ortho_config::{
-    ConfigLocaleResolver, EnvLocaleResolver, FixedLocaleResolver, LocaleResolver, langid,
+    ConfigLocaleResolver, EnvLocaleResolver, FixedLocaleResolver, LanguageIdentifier,
+    LocaleResolver, langid,
 };
 use std::sync::Arc;
+
+/// An external implementor: the trait must be implementable outside the crate.
+struct ExternalResolver;
+
+impl LocaleResolver for ExternalResolver {
+    fn boot_locale(&self) -> LanguageIdentifier {
+        langid!("en-GB")
+    }
+}
 
 /// Holds a value built through one path where the other path is expected.
 fn requires_root_type(value: FixedLocaleResolver) -> FixedLocaleResolver {
@@ -43,4 +53,9 @@ fn main() {
     let environment: EnvLocaleResolver = EnvViaModule::from_process_env();
     let environment: Arc<dyn ResolverViaModule> = Arc::new(environment);
     let _ = environment.boot_locale();
+
+    // An application-defined resolver keeps the provided merge rules.
+    let external: Arc<dyn LocaleResolver> = Arc::new(ExternalResolver);
+    let _ = external.merged_locale(Some("fr-CA"));
+    let _ = ConfigLocaleResolver::new(external, None);
 }

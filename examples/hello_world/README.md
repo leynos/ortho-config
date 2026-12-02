@@ -119,18 +119,25 @@ To run the example with Japanese help text:
 
 ```sh
 # View top-level help in Japanese
-LANG=ja_JP.UTF-8 cargo run -p hello_world --bin hello_world -- --help
+env -u LC_ALL -u LC_MESSAGES LANG=ja_JP.UTF-8 \
+  cargo run -p hello_world --bin hello_world -- --help
 
 # View greet subcommand help in Japanese
-LANG=ja_JP.UTF-8 cargo run -p hello_world --bin hello_world -- greet --help
+env -u LC_ALL -u LC_MESSAGES LANG=ja_JP.UTF-8 \
+  cargo run -p hello_world --bin hello_world -- greet --help
 
 # Trigger a localised error message (missing required argument)
-LANG=ja_JP.UTF-8 cargo run -p hello_world --bin hello_world -- greet
+env -u LC_ALL -u LC_MESSAGES LANG=ja_JP.UTF-8 \
+  cargo run -p hello_world --bin hello_world -- greet
 ```
 
-On Windows Command Prompt, set the variable before the command:
+Each command clears `LC_ALL` and `LC_MESSAGES` first, because either one
+outranks `LANG` and an inherited value would select another locale. On Windows
+Command Prompt, clear the two higher-priority variables before setting `LANG`:
 
 ```cmd
+set LC_ALL=
+set LC_MESSAGES=
 set LANG=ja_JP.UTF-8
 cargo run -p hello_world --bin hello_world -- --help
 ```
