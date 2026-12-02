@@ -6572,17 +6572,75 @@ cs delta main --output-format json --pretty
 which rule set a path matches, and `cs delta` reports only the issues the
 change introduces.
 
+## Markdown formatting tools
+
+`make fmt` and `make check-fmt` run `mdtablefix` over every tracked and
+untracked Markdown file. `--wrap` decides where prose breaks, and two releases
+of the formatter disagree about that, so the repository pins one release in
+`tools/mdtablefix/VERSION`. CI's `Install mdtablefix` step carries the same
+version as its `version` input, `markdown_formatting_test.py` holds the two
+files equal, and both recipes refuse a formatter that reports anything else.
+
+Install the pinned release before running either target:
+
+```bash
+make install-markdown-tools
+```
+
+The target runs `cargo install mdtablefix --version <pin> --locked`. The guard
+in each recipe runs `mdtablefix --version`, compares its last field with the
+pin, and fails with the expected version and that install target rather than
+reformatting documents to a different width. `--check` and `--git` first
+appeared in 0.6.0, so the pin cannot fall below that release.
+
+If the guard still reports a different release immediately after installing,
+the shell is resolving another executable. `command -v mdtablefix` names the
+file a login shell runs, and `mdtablefix --version` reports its release. Cargo
+installs into its effective installation root, `$(CARGO_HOME)/bin` by default
+but moved by `CARGO_INSTALL_ROOT` or Cargo's `install.root`; put that directory
+before any system copy on `PATH`, or remove the older copy.
+
+Inside Make the resolution can differ again. On non-Windows hosts the Makefile
+prepends `$(BUILD_TOOLS_PREFIX)/bin` (default `~/.local/bin`) to `PATH`, so an
+older copy there outranks the contributor's shell. Check that directory as
+well, or name the executable explicitly:
+
+```bash
+make MDTABLEFIX="$(command -v mdtablefix)" fmt
+```
+
+The guard rejects a different release either way; these steps only explain
+which executable it saw.
+
+`markdownlint-cli2` is not pinned this way. `make markdownlint` is the CI
+authority on lint rules, and the `--fix` pass at the end of `make fmt` applies
+the same configuration.
+
+To bump the formatter:
+
+1. Change `tools/mdtablefix/VERSION` and the `version` input of the
+   `Install mdtablefix` step in `.github/workflows/ci.yml` in one commit.
+2. Run `make install-markdown-tools`, then `make fmt`.
+3. Commit any Markdown rewrapping as its own reformat commit, separate from the
+   pin bump and from functional changes, so it can be reviewed and reverted on
+   its own.
+
+A bump that changes wrapping is expected to produce such a commit; a bump that
+changes nothing needs none. Never mix the reformat with another change.
+
 ## Command checklist
 
 Run from repository root.
 
 For first-time setup, install the pinned `mold` linker and the pinned
-toolchain, then confirm them (see
-[Installing and checking the build tools](#installing-and-checking-the-build-tools)):
+toolchain, confirm them, and install the pinned Markdown formatter (see
+[Installing and checking the build tools](#installing-and-checking-the-build-tools)
+and [Markdown formatting tools](#markdown-formatting-tools)):
 
 ```bash
 make install-build-tools
 make check-build-tools
+make install-markdown-tools
 ```
 
 Then run the gates:

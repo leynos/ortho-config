@@ -147,7 +147,9 @@ and no v0.7 lifecycle or borrowing guarantee may be relied upon.
 and would break the byte-for-byte guarantee recorded above if it had anything
 to rewrite. These files need no exclusion, because upstream's own formatting
 already satisfies the rule set this repository applies. Verified against
-`mdtablefix 0.6.1`, the version CI pins, using the Makefile's exact rules:
+`mdtablefix 0.6.1` from `tools/mdtablefix/VERSION`, the release both formatting
+recipes require and CI's `Install mdtablefix` step carries, using the
+Makefile's exact rules:
 
 ```sh
 mdtablefix --check --wrap --renumber --breaks --ellipsis --fences \
