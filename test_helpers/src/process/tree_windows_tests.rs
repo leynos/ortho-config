@@ -235,3 +235,27 @@ fn closing_the_last_job_handle_terminates_the_tree() {
     wait_until_inactive(root, BOUND).expect("the root should be terminated by the last close");
     wait_until_inactive(nested, BOUND).expect("the nested member should be terminated too");
 }
+
+/// A supervisor with no recorded job cannot terminate anything.
+#[test]
+fn an_unrecorded_job_is_an_error() {
+    let mut command = Command::new("cmd");
+    command.args(["/C", "exit"]);
+    let mut wrapped = process_wrap::std::CommandWrap::from(command);
+    let mut child = wrapped.spawn().expect("the probe child should start");
+    let supervisor = super::Supervisor::new();
+    let error = supervisor
+        .terminate(child.as_mut(), Duration::from_secs(5))
+        .expect_err("a supervisor without a job cannot terminate a tree");
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::Other,
+        "the failure is an unrecorded-job error: {error}",
+    );
+    assert!(
+        error.to_string().contains("never recorded"),
+        "the failure names the missing job: {error}",
+    );
+    let _kill = child.start_kill();
+    let _status = child.try_wait();
+}

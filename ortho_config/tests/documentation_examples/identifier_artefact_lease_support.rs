@@ -102,6 +102,12 @@ pub(super) const HEARTBEAT_FILE: &str = ".identifier-artefact.heartbeat";
 pub(super) const HEARTBEAT_INTERVAL: Duration = Duration::from_millis(50);
 
 /// The second process, owned so a failure cannot leave it running.
+///
+/// A helper that exits before teardown, for example after an external kill,
+/// has already re-parented its nested children; ADR-0032 records that this
+/// harness cannot enumerate them afterwards. The target lease still protects
+/// a holder, and the supervisor-tree teardown covers every path this harness
+/// initiates.
 pub(super) struct Helper {
     /// The helper and the platform tree wrapper that owns its group or job.
     child: Box<dyn ChildWrapper>,
