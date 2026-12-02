@@ -14,7 +14,7 @@ pub(crate) fn is_clap_attribute(attr: &syn::Attribute) -> bool {
 
 /// Returns `true` when the attribute is a clap container helper.
 ///
-/// `#[group(...)]` proves the container is built by clap_derive in the same
+/// `#[group(...)]` proves the container is built by `clap_derive` in the same
 /// way `#[command(...)]` and `#[clap(...)]` do, so an unannotated sibling field
 /// is a positional operand rather than a generated flag.
 pub(crate) fn is_clap_command_attribute(attr: &syn::Attribute) -> bool {
