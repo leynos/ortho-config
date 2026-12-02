@@ -135,6 +135,9 @@
   review the accepted residual risk when the pinned Lading bump runs Cargo, the
   complete list of configuration sources a maintainer must check, and the
   upstream lading issue that owns any isolation.
+- [ADR-0032: Phase 11 localization reference model](adrs/adr-0032-phase-11-localization-reference-model.md):
+  review the proposed use of Netsuke's feature set and consumer evidence within
+  the existing runtime, configuration, tooling, and application boundaries.
 - [Archived v0.8.0 roadmap](archive/v0-8-0-roadmap.md): review completed
   phases, steps, and tasks from the roadmap that preceded the active
   agent-native plan.
@@ -154,6 +157,14 @@
   review the proposed separation of preference precedence from
   application-defined policy authority, with monotonic policy families,
   explicit delegation, and bounded provenance diagnostics.
+- [RFC 0004: Localization lifecycle and composition](rfcs/rfc-0004-localization-lifecycle-and-composition.md):
+  review Phase 11's proposed locale selection, boot and terminal outcomes,
+  snapshot composition, and reporting requirements against Netsuke, Weaver,
+  Spycatcher harness, podbot, and theoremc evidence.
+- [RFC 0005: Localization catalogue and CLI contracts](rfcs/rfc-0005-localization-catalogue-and-cli-contracts.md):
+  review Phase 11's proposed rich diagnostics, mounted identifiers,
+  interpolation contracts, strict catalogue audits, plural behaviour, and
+  bidirectional and machine-output invariants.
 
 ## Feature and migration notes
 
@@ -205,10 +216,10 @@
   requirements.
 - [Localizable Rust libraries with Fluent](localizable-rust-libraries-with-fluent.md):
   understand the Fluent localization approach used by OrthoConfig.
-- [CLI localization surface design](cli-localization-design.md): proposed
-  promotion of the load-bearing localization helpers (`LocalizeCmd`,
-  `BootLocalizer`, widened clap-error coverage, `i18n-embed` bridge,
-  derive-emitted identifiers) from the `hello_world` example to crate API.
+- [CLI localization surface design](cli-localization-design.md): distinguish
+  the shipped parser and identifier helpers from the proposed lifecycle,
+  composition, rich diagnostics, optional bridge, and catalogue tooling
+  informed by Netsuke's reference model.
 - [Reliable testing in Rust via dependency injection](reliable-testing-in-rust-via-dependency-injection.md):
   apply dependency injection patterns in tests.
 - [Rstest BDD users guide](rstest-bdd-users-guide.md): use the current
@@ -231,6 +242,10 @@
   usage of the Whitaker lint suite
 
 ## Execution plans
+
+- [Phase 11 Netsuke reference model](execplans/phase-11-netsuke-reference-model.md):
+  review the evidence, scope, and validation plan for the localization RFC,
+  design, and roadmap documentation change.
 
 - [Import Kani and Verus tooling](execplans/import-prover-tools.md): review
   the proposed pinned prover integration and its feature-adoption boundary.

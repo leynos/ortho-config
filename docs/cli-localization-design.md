@@ -1,15 +1,26 @@
 # CLI localization surface design
 
-Status: proposed.
+Status: living design. Phase 11.1 and the ADR-0015 runtime extraction form the
+implemented baseline. The wider lifecycle, composition, catalogue tooling, and
+adapter contracts below remain proposed work unless explicitly identified as
+shipped.
 
-This document promotes the localization helpers currently shipped in the
-`hello_world` example to first-class OrthoConfig crate surface. It also widens
-the existing clap-error translation coverage, names a locale-resolution
-lifecycle, and bridges OrthoConfig with `i18n-embed` so applications need not
-maintain two Fluent bundles. The detailed product rationale is informed by the
-review summarized in
-[feedback-from-hello-world-example.md](feedback-from-hello-world-example.md)
-and by the consumer evidence in §3 below.
+Netsuke's localization and internationalization feature set is the proposed
+reference model for the remaining Phase 11 requirements. Its catalogue
+selection, two-phase startup, typed messages, audit checks, and release-help
+integration extend the original
+[example feedback](feedback-from-hello-world-example.md). Weaver, Spycatcher
+harness, podbot, and theoremc supply compatibility constraints and prospective
+adoption cases; §3 distinguishes their current state from planned work.
+
+[RFC 0004](rfcs/rfc-0004-localization-lifecycle-and-composition.md) defines the
+runtime and lifecycle requirements (R1-R4).
+[RFC 0005](rfcs/rfc-0005-localization-catalogue-and-cli-contracts.md) defines
+the CLI and catalogue contracts (C1-C4).
+[Proposed ADR-0032](adrs/adr-0032-phase-11-localization-reference-model.md)
+records how this model applies ADR-0015's existing ownership boundary. Those
+RFCs provide the immutable consumer evidence and acceptance matrices for this
+design; they do not make the proposed interfaces shipped API.
 
 The companion roadmap entries live in [roadmap.md](roadmap.md) phase 11.
 Related background:
@@ -21,35 +32,22 @@ Related background:
 
 ## 1. Purpose and scope
 
-OrthoConfig already ships a `Localizer` trait, a `FluentLocalizer` backed by
-embedded en-US resources, and `localize_clap_error` / `clap_error_formatter`
-helpers that surface translated parse errors. Two downstream consumers (Weaver
-and Netsuke) rely on those types as load-bearing public surface. Netsuke
-already extends `Localizer` with a layered wrapper. Spycatcher-harness, by
-contrast, bypasses the crate's helpers and consumes `i18n-embed` directly
-because the supplied surface does not yet cover library-message use cases.
-Podbot has not adopted any localization surface yet.
+The reusable `ortho_l10n` runtime owns `Localizer`, `FluentLocalizer`, typed
+arguments, formatting reports, and shared identifiers. `ortho_config`
+re-exports those types and owns `LocalizeCmd`, localized parsing, configuration
+integration, and Clap error adapters. Phase 11.1 already promoted the command
+and parser helpers and generated identifiers for own configuration fields.
 
-The same review identified a second class of friction. The pieces an
-application reaches for first — the `LocalizeCmd` extension trait on
-`clap::Command`, the `try_parse_localized*` helpers, locale detection from
-environment variables, and the warn-then-NoOp fallback — live in the example
-crate. Every adopter copies and adapts them. The same pattern is being
-reinvented in Weaver and Netsuke today and will be reinvented by every future
-consumer.
-
-This design promotes those load-bearing pieces to crate API, widens the
-`clap-error-*` translation matrix so coverage tracks clap stable releases,
-stops the error pipeline from discarding clap's coloured suggestion text,
-defines a locale-resolution lifecycle that survives the chicken-and-egg between
-locale flags and parse errors, bridges OrthoConfig with `i18n-embed`'s
-`FluentLanguageLoader`, and extends the derive so localization identifiers are
-generated rather than hand-authored.
+Remaining work must support selected catalogues with explicit fallback, startup
+and merged snapshots, complete error contracts, mounted parser metadata, and
+direct catalogue audits. The optional `i18n-embed` bridge lets an existing
+application loader serve the same lookup boundary. It is not a prerequisite for
+native Fluent composition, reporting, or migration.
 
 ### 1.1 Out of scope
 
-The crate must remain a layered-configuration plus localization-adapter crate.
-The following are explicitly out of scope:
+Preserve the runtime/configuration split in ADR-0015. The following remain out
+of scope:
 
 - a translation editor or Translation Management System (TMS) integration;
 - a runtime locale swapper that mutates a process-wide Fluent bundle in place;
@@ -57,97 +55,96 @@ The following are explicitly out of scope:
   an opt-in policy, not a default that ships with the crate);
 - replacing `i18n-embed` rather than bridging with it.
 
-The crate continues to ship a `LocaleResolver` implementation for environment
-detection, and applications may opt into it. Daemons, embedded interfaces, and
-Windows services need different policies; they are entitled to write their own
-resolver.
+Applications retain product vocabulary, catalogue resources, regional and alias
+preferences, global diagnostics, configuration discovery, and output routing.
+The proposal does not require OrthoConfig to ship Netsuke's translations or
+translate command tokens, configuration keys, or machine protocol identifiers.
+Environment detection remains an opt-in resolver policy with injected inputs.
 
 ### 1.2 Snapshot-per-parse contract
 
-The `Localizer` an application holds is a **snapshot**, not a live binding.
-Translations resolved during a parse correspond to the locale at the moment
-`try_parse_localized*` returned. Long-lived services that swap locales at
-runtime must hold the localizer behind their own swap primitive
-(`arc_swap::ArcSwap<dyn Localizer>` is the documented baseline) and re-read on
-every request boundary; the crate does not own that swap because the correct
-rebuild policy is service-shaped, not library-shaped.
+Select one localizer snapshot at the start of a parse or request. The supplied
+implementations must retain that locale and resource state until the operation
+ends, even if the application publishes a replacement for later requests.
+Applications own the swap primitive and re-read it only at request boundaries.
 
-For command-line interface (CLI) processes, which is the dominant case in §3,
-snapshot semantics match the lifecycle exactly: one parse, one merge, one
-rebuild, then the localizer is stable for the rest of the process.
+An `Arc` provides shared ownership, not immutability. Custom localizers and
+loader adapters must satisfy an explicit no-mutation contract for published
+snapshots (§7). A boot snapshot may be cloned and retained after finalization;
+typestate controls handle completion, not the lifetime of every clone.
+Command-line processes normally build before parsing, finalize after merging,
+or complete a terminal startup outcome without loading configuration.
 
 ### 1.3 Adopter quick-start
 
-The minimum viable adoption uses five public concepts:
+The current adoption path builds a `FluentLocalizer` or supplies another
+`Localizer`, localizes a `clap::Command`, and calls `LocalizedParse` or
+`parse_localized_command`. Applications currently own bootstrap policy and
+fallback composition. Configuration derives are optional for parser use.
 
-1. `EnvLocaleResolver` — detect the user's locale from the environment.
-2. `BootLocalizer::new` and `BootHandle::finalize` — build the localizer and
-   record the merged locale (§5.2).
-3. `LocalizeCmd::localize` — translate the `clap::Command` tree (§4).
-4. `LocalizedParse::try_parse_localized_from` — parse with localized errors
-   (§4.2).
-5. The `#[derive(OrthoConfig)]` derive, which generates the identifier
-   constants for free (§8).
-
-Everything else in this document is either an extension point (§5.1 custom
-resolvers, §7 `i18n-embed` bridge, §9 translator diagnostics) or a backwards
-compatibility shim (§6.4 eager localization as the supported path, with a
-formatter-swap escape hatch). New adopters should not need to reach for them on
-day one.
+The proposed path adds an injected resolver, selected-catalogue factory, and
+boot handle (§5). Finalize after merging or explicitly complete a terminal
+outcome. Add custom metadata mappings for existing namespaces (§8), and use the
+bridge only when the application already owns an `i18n-embed` loader (§7). The
+RFC acceptance matrices determine when consumers can replace their current
+adapters; this quick-start is not a compilable example of unshipped APIs.
 
 ## 2. Design principles
 
-1. **The load-bearing pieces live in the crate, not the example.** If two of
-   four consumers already reach for a helper, the helper is API, not
-   illustration.
+1. **Consumer evidence determines shared mechanics.** Netsuke is the
+   reference model; the other consumers test its generality.
 2. **Preserve clap's rich diagnostics.** Localization must not strip the
    coloured usage tail, suggested alternatives, or context that clap renders.
-   Replace messages in place; do not rebuild errors with `Error::raw`.
+   Prove the replacement strategy against Clap's public API before promising
+   structured-context preservation (§6.4).
 3. **Make coverage observable.** When a translation is missing or a clap
    `ErrorKind` is not in the matrix, the gap should be visible in tracing
    output and in tests, not silently masked by the en-US fallback.
-4. **Composable lifecycles, not monolithic builders.** The crate ships
-   primitives (`LocaleResolver`, `BootLocalizer`, `FluentEmbedLocalizer`) that
-   applications combine. It does not ship a single God-builder that hides the
-   two-phase parse pattern.
-5. **One Fluent bundle per application.** When an application already owns a
-   `FluentLanguageLoader` for its library messages, OrthoConfig delegates to it
-   rather than parsing the same Fluent Translation List (FTL) twice.
+4. **Composable lifecycles.** The proposal introduces resolver, factory, and
+   optional adapter primitives that applications combine. Their interfaces
+   expose the boot, merged, and terminal outcomes explicitly.
+5. **Reuse application-owned resources.** An existing loader can serve both
+   library and CLI messages through an optional adapter. Ordered fallback may
+   require several bundles, each with its own catalogue locale.
 6. **Scope discipline.** Stateful locale-switching APIs, hot reload, and
    bundle merging across processes are different problems and stay out of this
    crate.
 
 ## 3. Evidence base
 
-Promotion is driven by concrete repository evidence, not anticipation.
+RFC 0004 §2 and RFC 0005 §2 pin the source revisions reviewed on 2026-11-30.
+The relevant state is:
 
-- `weaver` (`crates/weaver-cli/src/localizer.rs`): consumes
-  `ortho_config::{FluentLocalizer, Localizer, NoOpLocalizer}`. Embeds its own
-  `locales/en-US/messages.ftl`. References `localize_clap_error` from its
-  design and execution-plan documents.
-- `netsuke` (`src/cli_localization.rs`): consumes `FluentLocalizer`,
-  `FluentLocalizerBuilder`, `Localizer`, `NoOpLocalizer`, and
-  `LanguageIdentifier`. Ships `locales/en-US/` and `locales/es-ES/`. Implements
-  a `LayeredLocalizer` wrapper that provides primary-then-fallback chaining,
-  evidence that the trait is being extended in the field.
-- `spycatcher-harness` (`src/i18n.rs`): depends on `i18n-embed` directly with
-  the `fluent-system` feature, embeds via `RustEmbed`, and writes its own
-  `localize_harness_error` free function. The module's own doc comment notes
-  that OrthoConfig's surface does not cover library messages well enough for
-  it. This is the case for the `FluentEmbedLocalizer` bridge in §6.
-- `podbot`: depends on `ortho_config` and `clap` but has no `locales/`
-  directory yet. A future consumer of the promoted helpers.
+- Netsuke separates `src/locale/resolution.rs` from
+  `src/locale/catalogues.rs`, selects among 35 catalogues, and composes
+  fallback in `src/cli/localization/mod.rs`. Its parser, release-help adapter,
+  typed plural tests, direction tests, and build audit supply the reference
+  cases. Its global localizer and catalogue preferences remain application
+  policy; its subset audit and lost wrapper locale metadata are limitations.
+- Weaver uses native Fluent lookup and en-US resources. Its configuration
+  locale preserves Best Current Practice 47 (BCP 47) extensions, and its
+  command metadata supplies custom help identifiers. Wider locale bootstrap
+  remains planned.
+- Spycatcher harness already uses promoted parser/command helpers through a
+  compatibility adapter. It retains custom identifiers and per-command
+  arguments, while library rendering accepts an application-owned
+  `FluentLanguageLoader`. The bridge must preserve those contracts.
+- podbot separates its feature-gated parser from its configuration model and
+  has no Fluent catalogue at the reviewed revision. It is a prospective
+  localization consumer, with stable enum tokens and forwarded arguments.
+- theoremc already uses the promoted parser helpers with `NoOpLocalizer`,
+  flattened globals, and a Cargo wrapper. Its library-first Fluent design and
+  translated catalogues remain proposed work. They motivate injected context
+  and stable machine diagnostics without establishing implemented translation.
 
-In none of these four projects does a `LocalizeCmd` extension trait on
-`clap::Command` exist; only the `hello_world` example provides one. The example
-is the reference implementation that every consumer either copies inline or
-omits.
+These cases extend the example-promotion baseline. RFC 0004 requirements R1-R4
+and RFC 0005 requirements C1-C4 define the behavioural contracts to generalize.
 
 ## 4. `LocalizeCmd`: a promoted extension trait
 
-The example trait localizes `about`, `long_about`, and `override_usage` at the
-root and recurses through `Command::get_subcommands_mut`. The crate version
-generalizes that to the full clap surface:
+The promoted trait localizes command and argument metadata and recurses through
+the mounted command tree. The following sketch summarizes its core methods;
+§4.1 also describes the configurable base:
 
 ```rust
 pub trait LocalizeCmd: Sized {
@@ -174,7 +171,7 @@ The recursion covers, for every command in the tree:
 - the help template footer (replacing the ad-hoc `after_long_help` pattern
   that downstream code uses today).
 
-For each argument visited via `Command::get_arguments_mut`:
+For each argument inspected and updated through `Command::mut_arg`:
 
 - `help` and `long_help`, keyed `<command-path>.args.<arg-id>.help` and
   `<command-path>.args.<arg-id>.long_help`;
@@ -300,221 +297,152 @@ example-only `_env` suffix is not part of the promoted API.
 
 ## 5. Locale-resolution lifecycle
 
-There is a chicken-and-egg problem in every CLI: the requested locale is itself
-a CLI flag, but parse errors must be localized before that flag is read. Today,
-every consumer reinvents the same two-phase dance. The crate ships the
-primitives.
+Locale preferences can arrive before parsing, during configuration merging, or
+from application policy. RFC 0004 R1-R3 separates preference resolution,
+catalogue negotiation, and snapshot construction. The interfaces in this
+section are proposals whose final additive shape must satisfy those contracts.
 
 ### 5.1 `LocaleResolver` trait
 
-```rust
-pub trait LocaleResolver: Send + Sync {
-    /// Returns the locale to use before any CLI flags are parsed.
-    fn boot_locale(&self) -> LanguageIdentifier;
+The proposed resolver exposes boot and merged preference resolution. Preserve
+three distinct values: the application's full configured locale, its base
+language identifier for negotiation, and the effective catalogue locale. A
+`LanguageIdentifier` alone does not preserve Weaver's Unicode locale
+extensions. Applications may retain their existing full-locale type and project
+it explicitly; the resolver must not silently truncate that configuration.
 
-    /// Returns the locale to use after configuration has been merged, given
-    /// any explicit override supplied via flag or file. Implementations may
-    /// return the boot locale unchanged if no override applies.
-    fn merged_locale(&self, explicit: Option<&str>) -> LanguageIdentifier {
-        explicit
-            .and_then(|raw| raw.parse().ok())
-            .unwrap_or_else(|| self.boot_locale())
-    }
-}
-```
+The proposed implementations are:
 
-The crate ships three implementations:
+- `EnvLocaleResolver`: opt-in, injected `LC_ALL`, `LC_MESSAGES`, then `LANG`
+  lookup. Specify absent, empty, malformed, `C`/`POSIX`, encoding suffix, and
+  modifier behaviour. Tolerant POSIX normalization is separate from strict
+  explicit-tag validation; unsupported meaningful modifiers remain observable.
+- `FixedLocaleResolver`: a supplied preference for deterministic tests or
+  deployments without ambient locale policy.
+- `ConfigLocaleResolver`: composition with the application's merged override.
+  It neither loads configuration nor decides application-specific precedence.
 
-- `EnvLocaleResolver` — checks `LC_ALL`, `LC_MESSAGES`, and `LANG` in that
-  order, normalizing POSIX values like `ja_JP.UTF-8` into Best Common Practices
-  47 (BCP 47) tags. Special-cases `C` and `POSIX` as `en-US`. Mirrors the
-  example's `parse_posix_locale` rules exactly.
-- `FixedLocaleResolver` — wraps a single `LanguageIdentifier` for tests and
-  for non-locale-aware deployments.
-- `ConfigLocaleResolver` — composes a primary resolver with an override read
-  from configuration after the merge phase. This is the resolver applications
-  most commonly want once a `--locale` flag exists.
+Reuse `EnvSource` and a narrow injected system-locale seam. Applications supply
+any early CLI hint and application-specific environment names. A hint must not
+consume arguments or hide Clap validation errors. Netsuke's precedence and
+script/region/alias rules are test policies, not universal defaults. Resolve
+preferences before selecting registered catalogues; build each bundle under its
+own catalogue locale.
 
 ### 5.2 `BootLocalizer` factory and `BootHandle` typestate
 
-The factory is split from the handle so non-invocation of the merge-phase step
-is detectable rather than silent. `BootLocalizer::build` returns a
-**typestate** handle — `BootHandle<Boot>` — that callers must transition to
-`BootHandle<Final>` via `finalize` before extracting a usable
-`Arc<dyn Localizer>`. Dropping a `BootHandle<Boot>` without finalizing emits a
-`warn`-level tracing event so operators see the missed lifecycle step.
+The factory accepts a resolver and an application-supplied construction seam
+that can return an already selected localizer, ordered composition, and
+selection metadata. A callback returning only resource strings for the
+requested locale is insufficient when a different catalogue supplies those
+strings. Keep the existing Fluent builder reusable inside that seam.
 
-```rust
-pub struct BootLocalizer { /* ... */ }
+`build` yields a boot handle with a snapshot for parsing. The proposed handle
+has three explicit dispositions:
 
-impl BootLocalizer {
-    pub fn new(resolver: Arc<dyn LocaleResolver>) -> Self;
+| Disposition                   | Behaviour                                                                                                                           |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `finalize` or `finalize_with` | Apply merged preference, optionally with a fresh resolver, and return a final snapshot.                                             |
+| Terminal completion           | End help, version, parse failure, or another application-defined startup outcome without a localization-induced configuration read. |
+| Uncompleted drop              | Emit a bounded structured missed-completion event.                                                                                  |
 
-    pub fn with_resources<F>(self, f: F) -> Self
-    where
-        F: Fn(&LanguageIdentifier) -> Vec<&'static str> + Send + Sync + 'static;
+_Table 1: Proposed boot-handle completion contract._
 
-    pub fn with_telemetry_sentinel(self, name: &'static str) -> Self;
+Choose the terminal method and state representation during 11.3.2. Typestate
+can require an explicit handle transition; it cannot prevent a caller cloning
+an exposed boot `Arc`. Implement completion tracking without specializing
+`Drop` for one instantiation of a generic handle. Retained boot snapshots stay
+usable and unchanged after finalization.
 
-    pub fn with_error_reporter(self, reporter: FormattingIssueReporter) -> Self;
-
-    /// Builds the boot-phase handle. The returned handle owns the
-    /// `Arc<dyn Localizer>` to use during parsing and exposes it via
-    /// `boot_localizer()`. Callers must transition the handle through
-    /// `finalize(...)` once the merged locale is known.
-    pub fn build(self) -> BootHandle<Boot>;
-}
-
-pub struct BootHandle<S> { /* ... */ }
-
-/// Available on both `BootHandle<Boot>` and `BootHandle<Final>` so callers
-/// can query degraded-mode status before they parse and after they merge.
-impl<S> BootHandle<S> {
-    /// Returns `true` when the underlying Fluent build failed and the
-    /// handle is operating on a `NoOpLocalizer` substitute.
-    pub fn build_failed(&self) -> bool;
-}
-
-impl BootHandle<Boot> {
-    /// The localizer snapshot to use during the parse phase.
-    pub fn boot_localizer(&self) -> &Arc<dyn Localizer>;
-
-    /// Records the merged locale (`None` when the merge did not change
-    /// anything) and transitions to the finalized state. The returned
-    /// handle exposes the live `Arc<dyn Localizer>` for downstream use.
-    pub fn finalize(self, merged: Option<&str>) -> BootHandle<Final>;
-
-    /// Optionally supply a fresh resolver for the merge phase. Daemons that
-    /// prefer configuration-file precedence over environment detection can
-    /// hand in a `ConfigLocaleResolver` here without rebuilding the
-    /// factory. Resolves [Open question 13.1].
-    pub fn finalize_with(
-        self,
-        merged: Option<&str>,
-        resolver: Arc<dyn LocaleResolver>,
-    ) -> BootHandle<Final>;
-}
-
-impl BootHandle<Final> {
-    pub fn localizer(&self) -> &Arc<dyn Localizer>;
-    pub fn locale(&self) -> &LanguageIdentifier;
-}
-
-impl Drop for BootHandle<Boot> {
-    fn drop(&mut self) { /* warn-level tracing event */ }
-}
-```
-
-`BootLocalizer::build` substitutes `Arc::new(NoOpLocalizer::new())` on failure
-and emits a `warn`-level tracing event with the configured sentinel as a
-`target`. The handle records the failure in shared state owned by the
-typestate, so `build_failed()` is meaningful on both `BootHandle<Boot>` (where
-callers may want to surface a "translations unavailable; parse errors will be
-English" banner before parsing) and `BootHandle<Final>` (where the same state
-drives a sustained degraded-mode banner for the rest of the process).
-`finalize` re-emits the failure event on every retry while the failure
-persists, with exponential backoff to bound log volume.
+Build failure supplies a usable fallback and a structured diagnostic.
+`build_failed()` describes the current handle's snapshot, so a successful final
+rebuild clears that flag while the caller can retain the earlier report.
+Attempt construction once per explicit transition. The factory owns no retry
+loop, backoff timer, global localizer, logging subscriber, or output banner.
+Applications decide whether and how to surface degraded-mode information.
 
 ### 5.3 Documented two-phase pattern
 
-The intended lifecycle is:
+1. Resolve the boot preference from injected inputs and any application hint.
+2. Negotiate catalogues and build the boot snapshot through the factory.
+3. Localize the command and parse with that snapshot. For help, version, or a
+   terminal error, complete the handle without forcing a configuration load.
+4. On continuing execution, let the application load and merge configuration.
+5. Finalize from the merged preference and publish the resulting snapshot for
+   subsequent application/library messages. Previously rendered diagnostics and
+   retained boot snapshots keep their original locale.
 
-1. Construct an `EnvLocaleResolver` (or the application's chosen resolver).
-2. Build a `BootLocalizer` from the resolver-detected locale and call
-   `.build()` to obtain a `BootHandle<Boot>`.
-3. Call `Cli::try_parse_localized_from(args, handle.boot_localizer())`. Any
-   parse errors render in the boot locale, which is the locale the user's
-   environment requested.
-4. Merge configuration via `OrthoConfig::load_and_merge_with_matches`.
-5. Call `handle.finalize(merged_locale)`. The transition is enforced by the
-   typestate: the application cannot retrieve a long-lived `Arc<dyn Localizer>`
-   for library messages without performing this step. Dropping the
-   `BootHandle<Boot>` without finalizing emits a `warn`-level tracing event, so
-   non-invocation is observable in production logs rather than silent.
+Netsuke and Spycatcher provide the two-phase evidence. RFC 0004 §4 names the
+terminal, failed-construction, recovery, and simultaneous-snapshot acceptance
+cases. The application continues to own discovery and process-exit policy.
 
-Step 5 is the point applications get wrong today, and the typestate is the
-mechanism that makes the invariant enforceable rather than ceremonial. Parse
-errors already shown stay in the boot locale; this is the correct behaviour
-because they describe what the user actually typed.
+### 5.4 Ordered composition and locale provenance
+
+Task 11.3.4 adds ordered localizer composition to `ortho_l10n`. Applications
+choose resource order, source fallback, and negotiation policy; native Fluent
+consumers need neither a boot handle nor `i18n-embed` to use it. Preserve typed
+arguments and each bundle's locale and isolation settings.
+
+Try the next layer on a missing value or reported formatting failure. Keep
+these outcomes distinct, and identify the actual supplier when known.
+`Localizer::locale()` reports the selected primary catalogue when known; an
+additive report carries requested preference and per-lookup fallback
+provenance. Do not reinterpret `Option<String>` as direct coverage or invent
+metadata for a provider that exposes none. RFC 0004 R3 defines compatibility
+and evidence.
 
 ## 6. Widened clap-error coverage
 
-The crate ships translations for four clap `ErrorKind` variants today
-(`MissingRequiredArgument`, `UnknownArgument`, `InvalidValue`,
+The embedded source catalogue supplies translations for four clap `ErrorKind`
+variants today (`MissingRequiredArgument`, `UnknownArgument`, `InvalidValue`,
 `MissingSubcommand`). clap's `ErrorKind` is `#[non_exhaustive]` and stable clap
-4.x exposes many more parse-raisable variants. The current behaviour is silent
-fall-through, which degrades quietly as clap adds variants.
+4.x exposes more variants. Consumers can supply additional translations;
+otherwise the current adapter retains the original diagnostic and emits a
+warning. That fallback does not establish exhaustive, source-verified coverage.
 
 ### 6.1 Complete en-US matrix
 
-The crate ships en-US translations for every raisable variant in stable clap
-4.x: `InvalidValue`, `UnknownArgument`, `InvalidSubcommand`, `NoEquals`,
-`ValueValidation`, `TooManyValues`, `TooFewValues`, `WrongNumberOfValues`,
-`ArgumentConflict`, `MissingRequiredArgument`, `MissingSubcommand`,
-`InvalidUtf8`, `Io`, and `Format`. The three display-only variants
-(`DisplayHelp`, `DisplayHelpOnMissingArgumentOrSubcommand`, `DisplayVersion`)
-are recorded but **not** translated — clap renders the help or version text
-itself, and the matrix marks them with a `DisplayOnly` sentinel.
+Task 11.2.1 proposes en-US translations for every raisable variant in the
+supported Clap source: `InvalidValue`, `UnknownArgument`, `InvalidSubcommand`,
+`NoEquals`, `ValueValidation`, `TooManyValues`, `TooFewValues`,
+`WrongNumberOfValues`, `ArgumentConflict`, `MissingRequiredArgument`,
+`MissingSubcommand`, `InvalidUtf8`, `Io`, and `Format`.
+`DisplayHelpOnMissingArgumentOrSubcommand` keeps the existing
+`clap-error-missing-subcommand` translation and its error exit status; treating
+it as display-only would drop current non-English overrides. The two remaining
+display-only variants (`DisplayHelp`, `DisplayVersion`) are recorded but
+**not** translated — clap renders the help or version text itself, and the
+matrix marks them with a `DisplayOnly` sentinel.
 
-For each supported `clap_builder` package identity, the intended matrix has one
-entry for every declared variant, either with a translated Fluent identifier or
-with the `DisplayOnly` sentinel. The matrix shape permits a single
-`len() == ORTHO_CONFIG_CLAP_ERROR_KIND_COUNT` comparison once the gate's source
-identity contract below is enforced.
+For each supported `clap_builder` source identity, the intended matrix has one
+entry for every declared variant. Preserve the original exit and display
+semantics, including help-on-missing-input; classification must not turn an
+error into a successful help request.
 
 #### 6.1.1 Proposed coverage gate
 
-`clap::error::ErrorKind` is `#[non_exhaustive]`; the proposed gate is intended
-to detect coverage gaps rather than rely solely on a release-time audit. A
-checked-in or generated count manifest must bind each count to an explicitly
-supported `clap_builder` package identity: package version, registry or source
-identity, and checksum. `ErrorKind` is defined by `clap_builder` and
-re-exported by the `clap` facade. In this workspace, the lockfile identifies
-`clap_builder` `4.6.0` from
-`registry+https://github.com/rust-lang/crates.io-index` with checksum
-`714a53001bf66416adb0e2ef5ac857140e7dc3a0c48fb28b2f10762fc4b5069f`; this is an
-example supported identity, not proof of the dependency resolved for every
-consumer.
+Verify the supported dependency identity and exact variant set in workspace and
+release checks. Bind the evidence to version, source/checksum where applicable,
+and the resolved `clap` to `clap_builder` edge. Reject unsupported identities,
+missing or duplicate entries, and incorrect classifications. A length
+comparison alone cannot detect a duplicate replacing a missing variant.
 
-The implementation must obtain the identity of the `clap_builder` package
-actually used to compile OrthoConfig and verify that it exactly matches a
-supported manifest entry before emitting
-`cargo:rustc-env=ORTHO_CONFIG_CLAP_ERROR_KIND_COUNT=<n>`. It must also verify
-that the compiled `clap` facade exposes `ErrorKind` from that same resolved
-`clap_builder` package. The facade's resolved dependency edge is part of this
-check, not the source identity to which the variant count is bound. The count
-is the total declared variant count for that builder package, not only the
-raisable variants; classification as translated or `DisplayOnly` remains in
-`CLAP_ERROR_IDS`. The implementation must fail closed for unsupported package
-identities, source overrides, or resolutions whose identity cannot be
-established. Its mechanism must be deterministic and account for every
-supported Cargo source.
+The workspace lockfile does not prove a downstream workspace's resolution. A
+package build script cannot simply assume that identity from a checked-in
+manifest. The gate must state its measured boundary; a stronger consumer-build
+guarantee requires a separately demonstrated mechanism. Unknown runtime kinds
+retain their original error and produce a bounded report.
 
-The workspace's `Cargo.lock` does not prove this contract for downstream
-consumers, which resolve dependencies in their own workspaces and may apply
-source overrides. Until the implementation verifies that the count manifest
-entry describes the `clap_builder` source defining the compiled facade's
-`ErrorKind`, the following const assertion is not a mechanical coverage gate.
-Once the identity contract is enforced, a const-evaluated test can compare the
-matrix length with the count:
-
-   ```rust
-   // In ortho_config's test suite.
-   const CLAP_ERROR_KIND_COUNT: usize =
-       env!("ORTHO_CONFIG_CLAP_ERROR_KIND_COUNT").parse().unwrap();
-   const_assert_eq!(CLAP_ERROR_IDS.len(), CLAP_ERROR_KIND_COUNT);
-   ```
-
-When a supported Clap source adds a variant, its count manifest entry and the
-matrix must be updated together; the assertion detects a length mismatch. A new
-matrix entry points at a Fluent identifier for a raisable variant or marks the
-variant `DisplayOnly` for a new display shape. Roadmap §11.2.1 references this
-section rather than restating the proposed mechanism.
+RFC 0005 C1 defines the acceptance controls. Coordinate this contract with the
+11.2.1 implementation in
+[PR #588](https://github.com/leynos/ortho-config/pull/588), and track the
+expanded dependency-identity and coverage gate under 11.2.5, rather than
+treating a proposed build-script/count sketch as a proven gate.
 
 ### 6.2 Canonical mapping constant
 
-The matrix is an exhaustive mapping from `ErrorKind` to a small enum that
-distinguishes translated entries from display-only ones:
+The proposed matrix maps the supported `ErrorKind` variants to a small enum
+that distinguishes translated entries from display-only ones:
 
 ```rust
 /// Outcome the crate has registered for a clap `ErrorKind`.
@@ -529,11 +457,11 @@ pub enum ClapErrorTranslation {
 }
 
 pub const CLAP_ERROR_IDS: &[(clap::error::ErrorKind, ClapErrorTranslation)] = &[
-    // 14 translated entries: InvalidValue → "clap-error-invalid-value", ...
-    // 3 display-only entries:
+    // 15 translated entries: InvalidValue → "clap-error-invalid-value", ...,
+    //   DisplayHelpOnMissingArgumentOrSubcommand
+    //       → "clap-error-missing-subcommand", ...
+    // 2 display-only entries:
     //   (ErrorKind::DisplayHelp, ClapErrorTranslation::DisplayOnly),
-    //   (ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand,
-    //       ClapErrorTranslation::DisplayOnly),
     //   (ErrorKind::DisplayVersion, ClapErrorTranslation::DisplayOnly),
 ];
 ```
@@ -548,158 +476,117 @@ The constant lets consumers:
 - generate translator briefs that list every translated identifier and its
   English source string.
 
-A `ClapErrorCoverage` builder consumes the constant, filters to `Translated`
-entries, and returns a report listing identifiers the consumer's `Localizer`
-fails to resolve.
+A proposed `ClapErrorCoverage` builder consumes the matrix and inspects direct
+catalogue coverage for translated entries. Report fallback-served messages and
+unavailable inspection separately. A successful fallback-enabled `lookup` is
+not evidence that the requested catalogue contains a valid translation.
 
 ### 6.3 Observable fallback
 
-The `localize_clap_error_with_command` path emits tracing events at severities
-matched to channel: `warn` when the missing identifier originates from a clap
-error (because the user is staring at an untranslated parse error and operators
-want to alert on it), and `debug` for application-message origins (where the
-en-US fallback is usually acceptable). Events carry the identifier, the
-`ErrorKind`, and the locale when the localizer exposes one. The broader
-`MissingTranslationReporter` hook remains future work (§9). The default
-reporter is a no-op so production binaries pay no cost when telemetry is off.
+The current Clap adapter emits a warning when it uses the original message. The
+proposed reporter distinguishes missing values, formatting failure, and
+successful fallback instead of inferring absence from string equality. A valid
+translation may equal its source string or intentionally render empty text.
+
+Reports carry stable identifiers and known locale/source metadata. Preserve
+existing tracing defaults while adding injectable hooks; applications choose
+buffering and output sinks. The core reporting contract ships without the
+optional bridge. §9 and RFC 0004 R4 define the ownership boundary.
 
 ### 6.4 Preserve clap's rich context
 
-`localize_clap_error_with_command` currently builds a `clap::error::Error` via
-`Error::raw`, discarding suggestions, the usage tail, and styling. The
-supported path is **eager localization** inside the parse helpers, using clap's
-stable mutation surface available under the `error-context` feature:
+The current `localize_clap_error_with_command` rebuilds a translated error with
+`Error::raw`. It preserves the rendered tail but does not retain the original
+internal context. The earlier proposal to insert `ContextKind::Custom` and call
+`Error::format` cannot replace the main message: Clap 4.6.7's rich formatter
+does not read that slot. RFC 0005 C1 cites the inspected upstream
+implementation and the current adapter.
 
-```rust
-pub fn insert(&mut self, kind: ContextKind, value: ContextValue) -> Option<ContextValue>;
-pub fn remove(&mut self, kind: ContextKind) -> Option<ContextValue>;
-pub fn format(self, cmd: &mut Command) -> Error<F>;
-```
+Task 11.2.2 must first demonstrate a supported strategy against the pinned Clap
+API. It must preserve error kind, source/context, suggestions, usage, styling,
+output stream, and exit code to the extent promised by the chosen public error
+surface. Record an additive type or upstream requirement if the existing return
+type cannot express that guarantee. Do not assert that context insertion alone
+supplies it.
 
-The pipeline runs synchronously inside `try_parse_localized*`, before the error
-escapes the helper's stack frame:
-
-1. Take the original `clap::error::Error` produced by
-   `try_get_matches_from_mut`.
-2. Resolve the localized message body for the matched
-   `(ErrorKind, ContextKind)` pair using `CLAP_ERROR_IDS` plus per-variant
-   Fluent argument extraction.
-3. Replace the `ContextKind::Custom` slot via `Error::insert`, so
-   `RichFormatter` uses the supplied text in place of the kind-message portion
-   while keeping clap's usage tail, suggestion list, and styling intact.
-4. Call `Error::format(cmd)` to re-attach command context if the command
-   tree was rebuilt during localization.
-
-This is **the** supported path. It runs synchronously, requires no thread-local
-state, and works identically in sync and async call sites: because localization
-happens before the error is returned, the formatter that eventually renders the
-error never needs to look up the localizer itself.
+The desired path renders eagerly with the selected parse snapshot, without
+thread-local state. Preserve option-specific validator reasons, explicitly
+empty values, repeated context, and native non-Unicode input. Localize parser
+and `FromArgMatches` errors exactly once. Missing or broken translations
+preserve the original usable diagnostic. RFC 0005 C1 provides the acceptance
+matrix and requires downstream workarounds to remain until equivalent behaviour
+passes.
 
 #### 6.4.1 Escape hatch: monomorphized formatter
 
 For adopters who want clap to defer rendering (for example, a custom error
-formatter that interleaves localization with structured logging), the crate
-exposes a generic `LocalizedFormatter<L: Localizer + 'static>`:
+formatter that interleaves localization with structured logging), the proposal
+reserves an advanced `LocalizedFormatter<L: Localizer + 'static>` option,
+subject to the §6.4 capability decision. Its rendering strategy must follow the
+mechanism demonstrated in 11.2.2; stock `RichFormatter` provides no hook that
+accepts this localizer.
 
-```rust
-pub struct LocalizedFormatter<L>(PhantomData<L>);
-
-impl<L: Localizer + Default + 'static> clap::error::ErrorFormatter
-    for LocalizedFormatter<L>
-{
-    fn format_error(error: &clap::error::Error<Self>) -> clap::builder::StyledStr {
-        /* delegate to RichFormatter with L::default() supplying lookups */
-    }
-}
-```
-
-The formatter is monomorphized over a concrete `Localizer + Default` type,
-sidestepping clap's non-dyn-compatible `ErrorFormatter` trait. Adopters who
-need a runtime-chosen localizer can use a thin newtype that reads from a
+The proposed formatter is monomorphized over a concrete `Localizer + Default`
+type, sidestepping clap's non-dyn-compatible `ErrorFormatter` trait. Adopters
+who need a runtime-chosen localizer can use a thin newtype that reads from a
 process-wide `OnceLock<Arc<dyn Localizer>>`. The crate does **not** ship a
 thread-local-backed dynamic formatter: eager localization in §6.4 covers the
 dynamic case, and the thread-local pattern has known async footguns (empty
 thread-local after a parse helper drops mid-render).
 
-The escape hatch is an advanced opt-in. The default adoption path uses §6.4
-eager localization; the typestate handle in §5.2 plus the parse helpers in §4.2
-make this the easy path.
+The escape hatch remains optional work in 11.2.4. Any caller-provided global
+state must obey §1.2; a `Default` implementation must not silently select a
+different locale during deferred rendering. The default proposed adoption path
+uses eager localization and an explicit snapshot.
 
 ## 7. Bridge with `i18n-embed`
 
-`FluentLocalizer` and `i18n_embed::fluent::FluentLanguageLoader` cannot share a
-`FluentBundle` today, so applications that already own a loader for library
-messages compile every FTL twice and negotiate locale twice. The
-spycatcher-harness case study above shows the consequence: a consumer that
-needed library messages routed around OrthoConfig's helpers entirely.
+The proposed `FluentEmbedLocalizer` accepts an already-loaded, application-owned
+`FluentLanguageLoader` behind the optional `i18n-embed-bridge` feature.
+Applications continue to own assets, negotiation, and loader lifetime. The
+adapter exposes the existing `Localizer` boundary so CLI and library rendering
+can reuse the same loaded resources. It does not replace Spycatcher's
+domain-error mapping or custom identifier adapter.
 
-The crate ships an adapter that wraps an existing loader and presents the
-`Localizer` interface:
+Do not implement the bridge as an unqualified `has()` plus `get()` wrapper. In
+`i18n-embed` 0.16.0, presence searches all loaded bundles, rendering follows
+selected indices, an attribute-only message has no renderable value, and the
+convenience formatter can log errors while returning partial output. Such a
+wrapper cannot prove selected-catalogue coverage or native Fluent fallback
+parity. RFC 0004 R4 cites the versioned source and defines the capability gate.
 
-```rust
-pub struct FluentEmbedLocalizer {
-    loader: Arc<i18n_embed::fluent::FluentLanguageLoader>,
-}
+Before stabilizing the adapter, demonstrate selected-value lookup, formatting
+failure reporting, typed arguments, ordered fallback, valid empty strings,
+self-equal translations, and bidirectional isolation against shared fixtures.
+Expose unsupported inspection honestly. If the dependency cannot supply a
+required capability through its public API, defer it or seek an upstream seam
+rather than declare unconditional parity.
 
-impl FluentEmbedLocalizer {
-    pub fn new(loader: Arc<i18n_embed::fluent::FluentLanguageLoader>) -> Self;
-}
+`select_languages` returns a new loader with independent selection state but
+shared mutable bundle configuration. Retained aliases can still mutate that
+state. Configure bundles before publishing snapshots and either enforce a host
+no-mutation contract or create independent owned state. `Arc` alone does not
+freeze the loader, and a fresh `Arc` allocation does not prove snapshot
+isolation. Exercise the supported mutation boundary in 11.4.2.
 
-impl Localizer for FluentEmbedLocalizer {
-    fn lookup(&self, id: &str, args: Option<&LocalizationArgs<'_>>) -> Option<String> {
-        if !self.loader.has(id) {
-            return None;
-        }
-        let rendered = match args {
-            Some(args) => self.loader.get_args_concrete(id, fluent_args_from(args)),
-            None => self.loader.get(id),
-        };
-        Some(rendered)
-    }
-}
-```
-
-Presence is queried via `FluentLanguageLoader::has(message_id)`. As of
-`i18n-embed` 0.16, `has` is the documented public API; it delegates to the
-underlying Fluent bundle's `has_message` but is the only stable entry point the
-adapter is allowed to call. The `loader.get(id) == id` heuristic is rejected
-because it is unsound on three Fluent shapes: a message with only attributes
-and no value, a message whose value transforms to the identifier string, and a
-message with an empty-string value. `has` returns `true` for the first two
-cases (correctly marking the identifier as present) and `false` for
-nothing-defined, which matches the `Localizer::lookup -> Option<String>`
-contract honestly.
-
-If a future `i18n-embed` release renames `has`, the adapter's build script
-asserts the method exists and fails fast with a clear migration pointer rather
-than silently degrading; see §12.
-
-Trade-offs the documentation must record:
-
-- Applications that already own a `FluentLanguageLoader` get one bundle and
-  one locale-negotiation pass. Library messages and CLI messages share one
-  source of truth.
-- Applications that do not own a loader keep using `FluentLocalizer`. The
-  two implementations remain in parity: any feature added to one ships in the
-  other within the same release. The crate does **not** add a constructor that
-  builds a `FluentLanguageLoader` from `i18n_embed::I18nAssets`; that would
-  make OrthoConfig a partial re-export of `i18n-embed` and obscures which crate
-  owns the bundle lifecycle. Resolves [Open question 13.2].
-- `FluentLanguageLoader::select_languages` returns a *new* loader. The
-  adapter therefore re-wraps the new loader in a fresh `Arc` on locale switch;
-  callers update their `Arc<dyn Localizer>` reference via the
-  `BootHandle::finalize_with` path. For long-lived services that swap locale
-  under concurrent traffic, the §1.2 snapshot-per-parse contract applies:
-  services hold an `ArcSwap<dyn Localizer>` and re-read on each request
-  boundary, and the adapter's per-swap cost is one fresh `Arc` allocation per
-  locale change.
+The bridge owns no loader-from-assets constructor. Native Fluent composition,
+core reporting, and Netsuke/Weaver migration remain independent of it. The
+adapter's ordinary Rust compilation checks supported API symbols; a separate
+build-script symbol probe adds no semantic coverage.
 
 ## 8. Derive support
 
-A `#[derive(Parser)]` user should not have to hand-author Fluent identifiers
-for every argument. The `OrthoConfig` derive is extended (a separate
-`LocalizedParser` derive is rejected: the existing derive already owns the clap
-surface, and a second derive would duplicate field walks).
+The shipped `OrthoConfig` derive emits identifiers for its own fields. That
+route does not describe every parser: Netsuke and podbot separate CLI and
+configuration types, theoremc mounts flattened globals, and Spycatcher retains
+custom identifiers and interpolation arguments. RFC 0005 C2 requires a shared
+mounted-command inventory and explicit mapping seam for those consumers.
+
+Do not force parser-only types to acquire configuration loaders or
+`Deserialize` bounds. Reuse the normalization and metadata traversal, and
+coordinate any standalone derive extension with Phase 12.3.1. The requirement
+is shared mechanics, not a mandated new derive name. Task 11.6.3 supplies the
+runtime/custom-mapping path; 11.6.2 closes flattened identifier composition.
 
 ### 8.1 `OrthoConfigLocalization` trait
 
@@ -776,6 +663,14 @@ two fields whose identifiers normalize to the same value produce a
 `compile_error!`. A regression test in the macros crate compares derive output
 against `message_id_for` for a fixture command tree to lock the agreement.
 
+The proposed mounted inventory joins those declarations with the actual Clap
+command tree and caller-supplied mappings. It must preserve parser-only
+arguments, flattened groups under their parent path, explicit identifiers,
+conditional subcommands, and required interpolation contracts. Runtime and
+release-help rendering must supply the same declared variables or use distinct
+message contracts. In particular, define synopsis arguments before removing
+Netsuke's current synopsis fallback. RFC 0005 C2 names the consumer fixtures.
+
 ### 8.3 Artefact-lock post-release diagnostics
 
 The lock in §8.2 is cooperative and test-observable, so the suites that police
@@ -830,7 +725,7 @@ sequenceDiagram
     end
 ```
 
-*Figure 1: A settling post-release assertion, from probe to holder report.*
+_Figure 1: A settling post-release assertion, from probe to holder report._
 
 For screen readers: The following flowchart contrasts the strict and settling
 assertions and shows how a forking peer makes a correctly released lock read as
@@ -852,80 +747,79 @@ flowchart TD
     K --> G
 ```
 
-*Figure 2: Strict versus settling post-release assertions.*
+_Figure 2: Strict versus settling post-release assertions._
 
 ## 9. Translator diagnostics
 
-The current `FormattingIssueReporter` fires only when a Fluent formatter
-encounters an error. The interesting question for translators is which
-identifiers were requested but not present, especially under fallback. The
-crate adds a `MissingTranslationReporter`:
+`FormattingIssueReporter` reports Fluent formatting failures today. The proposed
+`MissingTranslationReporter` adds evidence for requested values that are
+absent, incomplete, or served by fallback. Keep those outcomes distinct and
+record the actual source when known; unknown provider metadata remains unknown.
 
-```rust
-pub trait MissingTranslationReporter: Send + Sync {
-    fn missing(&self, event: MissingTranslationEvent<'_>);
-}
+The runtime event belongs in `ortho_l10n` and must not carry a Clap dependency.
+The `ortho_config` adapter can attach `ErrorKind` and command-metadata origins
+at its boundary. Settle the additive event shape during 11.2.3; the previous
+single `TranslationOrigin` sketch with a Clap enum inside runtime reporting
+would violate ADR-0015.
 
-pub struct MissingTranslationEvent<'a> {
-    pub id: &'a str,
-    pub locale: &'a LanguageIdentifier,
-    pub fallback_used: Option<&'a LanguageIdentifier>,
-    pub origin: TranslationOrigin,
-}
-
-pub enum TranslationOrigin {
-    ClapError { kind: clap::error::ErrorKind },
-    CommandMetadata { suffix: &'static str },
-    Application,
-}
-```
-
-Wired into `FluentLocalizer`, `FluentEmbedLocalizer`, and the clap-error path.
-The default reporter is a no-op so production builds pay nothing.
-`cargo-orthohelp` ships a built-in reporter that aggregates events into a
-JavaScript Object Notation (JSON) report suitable for translator workflows,
-written under `target/orthohelp/missing-translations/<locale>.json`.
+Wire native Fluent and Clap reporting first. The optional bridge participates
+when it can supply the required evidence. Task 11.6.1 adds bounded,
+deterministic aggregation for `cargo-orthohelp` under
+`target/orthohelp/missing-translations/<locale>.json`. Applications own logging
+subscribers, severity, buffering, and output routing. A reporter must not
+contaminate a consumer's machine-readable stream or capture arbitrary argument
+values. RFC 0004 R4 and RFC 0005 C3 define the contracts.
 
 ## 10. Compatibility
 
-The promoted helpers ship in OrthoConfig 0.9. The example crate's
-`localization.rs` and `localizer.rs` modules collapse into thin wrappers that
-re-export the crate types for one release, then are removed in 0.10.
+Phase 11.1's command, parser, and own-field identifier helpers are implemented.
+`localize_clap_error_with_command` remains a public, non-deprecated function in
+the reviewed baseline; the earlier proposed 0.9 deprecation and 0.10 removal
+did not occur. Future error-adapter work must make a separate compatibility and
+release decision based on the supported replacement.
 
-The clap-error widening is additive: any consumer who has overridden one of the
-existing four identifiers continues to work, and the new identifiers return the
-embedded en-US text unless the consumer provides a translation. The supported
-error-localization path is the eager pipeline in §6.4; the
-`localize_clap_error_with_command` function remains in 0.9 as a deprecated shim
-that delegates to the eager path with a deprecation warning, and is removed in
-0.10.
+Preserve existing message identifiers and non-English consumer overrides when
+widening library English defaults. Keep the shared identifier convention and
+nominal runtime re-exports. Declaration artefacts remain opt-in behind
+`ORTHO_CONFIG_EMIT_IDENTIFIERS=1`; `localized_default` remains rejected as
+unimplemented until 11.5.1.
 
-The derive emits localization identifiers and delegates path-aware docs IR for
-derived configurations. Identifier artefact emission is separately opt-in via
-`ORTHO_CONFIG_EMIT_IDENTIFIERS=1`; builds without that variable do not write an
-artefact. `localized_default` is recognized and rejected as deferred work, so
-using it produces a diagnostic rather than embedding defaults.
-
-`FluentEmbedLocalizer` adds an optional dependency on `i18n-embed` behind a new
-`i18n-embed-bridge` cargo feature so the existing dependency footprint is
-unchanged for consumers that do not need the bridge.
+Netsuke and Weaver can adopt native composition and lifecycle slices before the
+example, embedded defaults, or bridge work completes. Preserve their
+application policy and remove each wrapper only after its acceptance cases
+pass. Spycatcher's existing compatibility traversal and library-error mapping
+serve different purposes from the loader bridge. podbot and theoremc examples
+must distinguish current integration from prospective translation work. RFC
+0004 §5 and RFC 0005 §5 govern those migrations.
 
 ## 11. Interaction with `cargo-orthohelp`
 
-The build-time identifier artefact (§8) and the missing-translation report (§9)
-feed `cargo-orthohelp`. The reference CLI gains two subcommands:
+The proposed translator commands consume an authoritative mounted inventory,
+explicit application/library message contracts, and available standalone source
+provenance:
 
-- `cargo orthohelp i18n list-ids` — emits the identifier inventory in
-  human-readable, JSON, and Fluent stub formats. The Fluent stub is a catalogue
-  scaffold containing every identifier with empty values, ready for translators.
-- `cargo orthohelp i18n coverage --locale <tag>` — walks the consumer's
-  `Localizer` (built via `FluentLocalizerBuilder` or `FluentEmbedLocalizer`)
-  and reports identifiers the locale fails to resolve. Non-zero exit when
-  coverage is below a configurable threshold, for use in continuous integration
-  (CI).
+- `cargo orthohelp i18n list-ids` emits human, JSON, and Fluent stub formats.
+  Include custom identifiers and required interpolation contracts. Generated
+  stubs must parse and carry an explicit incomplete marker; a placeholder never
+  counts as a completed translation.
+- `cargo orthohelp i18n coverage --locale <tag>` inspects the named catalogue
+  directly. Report required entries, valid direct translations, incomplete
+  entries, and fallback-served entries separately. Unknown inspection and an
+  unavailable catalogue are explicit outcomes. Define the empty-inventory and
+  threshold behaviour before implementation.
 
-Both commands honour the agent-context output contracts already defined in
-[agent-native-cli-design.md](agent-native-cli-design.md) §6.2.
+Task 11.5.3 adds strict syntax, duplicate, normalized-collision, message/term
+reference, variable-contract, missing/orphan, and locale-registry checks. Match
+Netsuke's registry and release metadata, including order where declared
+significant, while replacing its subset scanner with complete Fluent parsing.
+Aggregate independent findings deterministically and fail on unreadable inputs.
+Preserve numeric argument types, actual plural selection, and representative
+right-to-left isolation cases. RFC 0005 C3-C4 supplies the acceptance matrix.
+
+Both commands honour the agent-context output contracts in
+[agent-native-cli-design.md](agent-native-cli-design.md) §6.2. Runtime reports
+complement structural audit; successful fallback rendering never establishes
+direct translation coverage.
 
 Declared renderer metadata (ADR-0016) draws a boundary this surface must
 respect. A `renderer(...)` group classifies each output field as `localized` or
@@ -935,54 +829,51 @@ identifiers. Localization therefore never rewrites the renderer block,
 translates its policy tokens, or renames a declared field id. Per-locale
 artefacts carry the block verbatim, so the same declaration appears in every
 locale while only the human-facing prose around it changes. A translator
-working through a Fluent catalogue is translating text the block *describes*,
+working through a Fluent catalogue is translating text the block _describes_,
 never the block itself.
 
 ## 12. Failure modes and risks
 
-- **clap patch releases adding `ErrorKind` variants.** `ErrorKind` is
-  `#[non_exhaustive]` and clap may add variants in a patch release. Once the
-  §6.1.1 identity contract is implemented, its const assertion can catch a
-  matrix/count mismatch in CI; the §6.3 `warn`-level tracing event catches an
-  unmapped kind in production. Until then, the count comparison is not an
-  exhaustive gate.
-- **`BootHandle` non-finalization.** A consumer who drops a
-  `BootHandle<Boot>` without calling `finalize` loses the merge-phase locale.
-  The typestate prevents extraction of a long-lived `Arc<dyn Localizer>` for
-  library messages, and the `Drop` impl emits a `warn`-level event so the
-  missed step is observable.
-- **i18n-embed bundle ownership and concurrent locale swap.** Locale
-  switching returns a new loader rather than mutating in place. Daemons must
-  hold an `ArcSwap<dyn Localizer>` (or equivalent) and re-read on each request
-  boundary. The §1.2 snapshot-per-parse contract names this responsibility
-  explicitly so it is not surprise behaviour.
-- **Derive scope creep.** It is tempting to grow the derive into a general
-  IR for help text. The scope is held to identifier generation and artefact
-  emission; optional default embedding remains deferred. Anything beyond that
-  belongs in the documentation IR pipeline.
-- **Fluent presence-method drift.** The adapter calls
-  `FluentLanguageLoader::has` (the public API in `i18n-embed` 0.16). If a
-  future release renames or removes the method, a build script in the
-  `i18n-embed-bridge` feature asserts the symbol resolves at compile time and
-  fails with a migration pointer rather than silently degrading.
-- **`LocalizedFormatter` escape hatch (§6.4.1) used incorrectly.** The
-  monomorphized formatter is opt-in for advanced cases. Misusing it with a
-  process-wide `OnceLock<Arc<dyn Localizer>>` that is never initialized falls
-  back to en-US silently. The rustdoc for the formatter must call out this case
-  and recommend the eager path for almost every adopter.
+- **Dependency drift:** verify the supported Clap variant set and bridge
+  capabilities against their resolved source. Unknown kinds preserve the
+  original error. A workspace gate does not prove every downstream resolution.
+- **Unfinished startup:** distinguish a missed lifecycle transition from help,
+  version, or another terminal outcome. Exposed boot snapshots may be cloned;
+  typestate does not prohibit their retention.
+- **Shared loader mutation:** a selected loader may share bundle state with
+  aliases. Establish host obligations or independent state before promising
+  concurrent snapshot isolation.
+- **Fallback-masked gaps:** source text, intentional empty values, and partial
+  formatting output can all defeat string-based presence heuristics. Audit the
+  direct catalogue and declared variables independently of runtime fallback.
+- **Metadata drift:** standalone declarations can omit mounted paths,
+  parser-only fields, flattened groups, or custom identifiers. Compare the
+  joined inventory with real runtime lookups and generated help in both
+  directions, with explicit exclusions.
+- **Diagnostic corruption:** stringifying counts changes plural selection;
+  replacing validator reasons loses specificity; translating technical tokens
+  changes parser or machine contracts. RFC 0005's fixtures reject each case.
+- **Scope growth:** application policy, product translations, global storage,
+  hot reload, and domain-error mapping remain downstream responsibilities.
+  Native runtime work must not acquire optional bridge or configuration
+  dependencies through reporting types.
 
 ## 13. Open questions
 
-1. Should the en-US clap-error matrix be split per cargo feature so
-   minimal-dependency builds can omit the strings? The current design ships
-   them unconditionally because the binary cost is small and skipping them
-   silently reproduces the bug §6 is designed to fix. Revisit if profile data
-   shows the strings are material to small embedded binaries.
-2. Should `BootHandle::finalize_with` accept a *list* of resolvers so
-   composite policies (environment + file + flag) can be evaluated in a single
-   call? The current shape pushes composition onto the resolver implementation
-   (`ConfigLocaleResolver` already composes one chain). Revisit if downstream
-   applications start writing their own chain adapters.
+1. Which minimal additive representation carries full requested preference,
+   effective catalogue selection, and per-lookup provenance while preserving
+   the existing `Localizer` trait and third-party implementations?
+2. Which factory and terminal-completion APIs express selected localizers and
+   bounded construction failure without claiming that typestate freezes every
+   `Arc` clone?
+3. Which supported Clap strategy preserves the required structured context and
+   formatting, and does it require an additive error type or upstream API?
+4. Which `i18n-embed` capabilities satisfy the native runtime contracts through
+   public APIs, and which require explicit limitations or upstream work?
+5. Which inventory/report envelope, application-message input, incomplete
+   marker, and variable-contract exception policy make direct coverage
+   reproducible across runtime and documentation renderers?
 
-Open questions 13.1 (resolver on rebuild) and 13.2 (loader-from-assets
-constructor) from the prior draft are resolved in §5.2 and §7 respectively.
+Resolve each question in its owning roadmap task before stabilizing that API.
+RFC 0004 §6 and RFC 0005 §6 name the decision gates. Independent native Fluent
+work and already-shipped helpers remain usable while those decisions proceed.
