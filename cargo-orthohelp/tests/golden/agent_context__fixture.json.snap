@@ -20,7 +20,8 @@ expression: snapshot
           "value_type": "string",
           "required": false,
           "default": null,
-          "enum_values": []
+          "enum_values": [],
+          "short": "c"
         },
         {
           "name": "host",
@@ -28,7 +29,8 @@ expression: snapshot
           "value_type": "string",
           "required": false,
           "default": "String::from(\"localhost\")",
-          "enum_values": []
+          "enum_values": [],
+          "short": "H"
         },
         {
           "name": "is_legacy_mode",
@@ -36,7 +38,9 @@ expression: snapshot
           "value_type": "bool",
           "required": false,
           "default": "false",
-          "enum_values": []
+          "enum_values": [],
+          "value_name": "BOOL",
+          "short": "i"
         },
         {
           "name": "is_verbose",
@@ -44,7 +48,9 @@ expression: snapshot
           "value_type": "bool",
           "required": false,
           "default": "false",
-          "enum_values": []
+          "enum_values": [],
+          "value_name": "BOOL",
+          "short": "v"
         },
         {
           "name": "log_level",
@@ -57,7 +63,8 @@ expression: snapshot
             "Info",
             "Warn",
             "Error"
-          ]
+          ],
+          "short": "l"
         },
         {
           "name": "port",
@@ -65,7 +72,8 @@ expression: snapshot
           "value_type": "integer",
           "required": false,
           "default": "8080",
-          "enum_values": []
+          "enum_values": [],
+          "short": "p"
         },
         {
           "name": "timeout",
@@ -73,7 +81,8 @@ expression: snapshot
           "value_type": "integer",
           "required": false,
           "default": "30",
-          "enum_values": []
+          "enum_values": [],
+          "short": "t"
         },
         {
           "name": "workers",
@@ -81,7 +90,8 @@ expression: snapshot
           "value_type": "integer",
           "required": false,
           "default": "4",
-          "enum_values": []
+          "enum_values": [],
+          "short": "w"
         }
       ],
       "output_modes": [],

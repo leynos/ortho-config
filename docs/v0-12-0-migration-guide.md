@@ -301,6 +301,9 @@ Rust code that builds metadata directly has these source changes:
   `ProfilesDeclaration::supported(selection)` in place of a
   `ProfilesDeclaration` literal. For code that set it explicitly, the public
   `list_command` field remains available on the constructed value.
+- Set `positional: None` in `CliMetadata` literals, and `positional: None`,
+  `value_name: None`, `short: None`, and `last: false` in `AgentInput` literals
+  that describe a plain named flag.
 
 The [cargo-orthohelp API guide](cargo-orthohelp-api-guide.md) shows how to
 build agent context and run the structured-output rule. The
@@ -318,6 +321,31 @@ same values. Call `.as_ref()` to pass a string slice from a `Box<str>`,
 
 ## Review generated documentation
 
+- Generated metadata follows the clap command line when a struct declares any
+  clap helper: a struct-level `#[command(...)]`, `#[arg(...)]`,
+  `#[command(flatten)]`, or `#[command(subcommand)]`. Every field without its
+  own declaration is documented as the positional operand clap derives, with
+  its one-based index and value name. An implicit index is suppressed after a
+  flattened container, and after a `long`/`short` spelling the derive cannot
+  resolve, because that expression may be clap's `None` reset.
+- Add `#[arg(long)]` or `#[arg(short)]` to a field that must remain a named
+  option in a clap-declared struct, and `#[arg(skip)]` to one that must not
+  appear on the command line at all. `#[ortho_config(skip_cli)]` affects only
+  the generated loader parser, which clap does not read.
+- Generated environment suffixes and file keys follow Serde's deserialization
+  key, so `#[serde(rename = "...")]`, `#[serde(rename(deserialize = "..."))]`,
+  and a container `rename_all` rule change the documented names. A
+  serialization-only rename does not. A kebab-case key keeps its hyphen in the
+  environment spelling; a camel-case, dotted, or double-underscore key keeps
+  its file key but has no environment route, because the provider cannot read
+  such a variable back as that key.
+- A clap declaration the derive cannot read statically, such as
+  `value_name = SOME_CONST`, is documented without CLI metadata. Use a literal
+  value name when the placeholder must appear.
+- Agent-context JSON can gain the additive `positional`, `value_name`, `short`,
+  and `last` keys even when the previous metadata already matched clap, because
+  those keys describe the same argument more precisely rather than correcting
+  it.
 - Regenerate man pages if the application snapshots them. The generator
   escapes metadata according to whether it appears in body text, a quoted
   argument, or a bare token.
@@ -332,11 +360,13 @@ same values. Call `.as_ref()` to pass a string slice from a `Box<str>`,
   back to a same-language catalogue. The
   [locale selection rules](users-guide.md#choose-locales) explain resource
   requirements and fallback order.
-- Readers accepting the versioned JSON schemas can continue to read
-  existing documents. Documentation IR stays at 2.0 and agent context stays at
-  1. If a consumer enforces a fixed set of keys, allow the optional new fields
-  under command `output`, field `profile_field` and `profiles.redaction` or
-  `profiles.available_names`. An omitted agent `output` block denotes an
+- Readers accepting the versioned JSON schemas can continue to read existing
+  documents. Documentation IR is 2.1 and agent context stays at 1; the new
+  optional positional metadata and agent input keys are additive. If a consumer
+  enforces a fixed set of keys, allow the optional new fields under command
+  `output`, field `profile_field` and `profiles.redaction` or
+  `profiles.available_names`, and the optional positional fields on documented
+  CLI arguments and agent inputs. An omitted agent `output` block denotes an
   undeclared capability. In a declared block, `supports_json: false` explicitly
   declines that capability.
 

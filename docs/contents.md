@@ -138,6 +138,9 @@
 - [ADR-0032: Phase 11 localization reference model](adrs/adr-0032-phase-11-localization-reference-model.md):
   review the proposed use of Netsuke's feature set and consumer evidence within
   the existing runtime, configuration, tooling, and application boundaries.
+- [ADR-0033: Clap declarations drive the documented CLI surface](adrs/adr-0033-clap-declarations-drive-documented-cli-surface.md):
+  review the per-field source rule, positional IR metadata, the subcommand
+  environment and file namespaces, and the localization-path choice.
 - [Archived v0.8.0 roadmap](archive/v0-8-0-roadmap.md): review completed
   phases, steps, and tasks from the roadmap that preceded the active
   agent-native plan.

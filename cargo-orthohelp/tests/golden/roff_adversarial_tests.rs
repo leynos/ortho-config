@@ -268,6 +268,7 @@ fn adversarial_field<'a>(text: impl Into<RawText<'a>>) -> LocalizedFieldMetadata
             value_optional: false,
             possible_values: vec![payload.to_owned()],
             hide_in_help: false,
+            positional: None,
         }),
         env: Some(EnvMetadata {
             var_name: payload.to_owned(),

@@ -1,0 +1,5 @@
+error: clap command `name` must be a string literal
+ --> tests/ui/command_name_non_literal.rs:9:15
+  |
+9 |     #[command(name = NAME)]
+  |               ^^^^

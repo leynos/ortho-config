@@ -21,10 +21,12 @@ mod derive {
     pub(crate) mod parse;
     pub(crate) mod policy_impl;
 }
+
 mod components;
 pub(crate) use components::MacroComponents;
 use components::{MacroComponentArgs, build_macro_components};
 mod selected_subcommand_merge;
+
 mod subcommand_docs;
 
 use derive::build::MergePlan;
@@ -36,7 +38,8 @@ use derive::generate::localization::{
 use derive::generate::ortho_impl::generate_trait_implementation;
 use derive::generate::required_schema::RequiredSchemaSource;
 use derive::parse::{
-    parse_input, reject_incompatible_flatten, reject_spellingless_config_path, serde_rename_rules,
+    is_clap_command_attribute, parse_input, parse_schema_input, reject_incompatible_flatten,
+    reject_spellingless_config_path, serde_rename_rules,
 };
 
 /// Derive macro for the
@@ -70,6 +73,7 @@ fn expand_ortho_config(derive_input: &DeriveInput) -> syn::Result<proc_macro2::T
     // generated CLI, default, or collection layer cannot name a key for one.
     reject_incompatible_flatten(&fields, &field_attrs)?;
     let serde_rename_rules = serde_rename_rules(&derive_input.attrs)?;
+    let has_clap_container = derive_input.attrs.iter().any(is_clap_command_attribute);
     let krate = derive::crate_path::resolve(struct_attrs.crate_path.as_ref());
     let component_args = MacroComponentArgs {
         ident: &ident,
@@ -109,6 +113,7 @@ fn expand_ortho_config(derive_input: &DeriveInput) -> syn::Result<proc_macro2::T
         field_attrs: &field_attrs,
         struct_attrs: &struct_attrs,
         serde_deserialize_rename_all: serde_rename_rules.deserialize,
+        has_clap_container,
         cli_fields: &components.cli_field_metadata,
         localization_ids: &localization_ids,
         krate: &krate,
@@ -153,7 +158,7 @@ pub fn derive_required_config_schema(input_tokens: TokenStream) -> TokenStream {
 fn expand_required_config_schema(
     derive_input: &DeriveInput,
 ) -> syn::Result<proc_macro2::TokenStream> {
-    let (ident, fields, struct_attrs, field_attrs) = parse_input(derive_input)?;
+    let (ident, fields, struct_attrs, field_attrs) = parse_schema_input(derive_input)?;
     let krate = derive::crate_path::resolve(struct_attrs.crate_path.as_ref());
     RequiredSchemaSource {
         ident: &ident,

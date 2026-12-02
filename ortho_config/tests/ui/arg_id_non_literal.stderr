@@ -1,0 +1,5 @@
+error: clap argument `id` must be a string literal
+  --> tests/ui/arg_id_non_literal.rs:12:11
+   |
+12 |     #[arg(id = ARG_ID, long)]
+   |           ^^
