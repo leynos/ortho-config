@@ -93,7 +93,9 @@ impl ReachedCombinations {
         let after = check_global_options(&with, PolicyMode::Deny);
 
         for finding in &plain.results {
-            let outcome = outcome_for(finding, exception, &plain, &after);
+            let Some(outcome) = outcome_for(finding, exception, &plain, &after) else {
+                continue;
+            };
             let place = place_of(context, &finding.message);
             let key = format!("{} {place} {outcome}", finding.code);
             if outcome.starts_with("unexpected") {
@@ -109,9 +111,9 @@ impl ReachedCombinations {
         for code in CODES {
             for place in ["root", "nested"] {
                 self.assert_place(code, place);
+                assert_outcome(&self.combinations, code, place, "wrong-kind");
+                assert_outcome(&self.combinations, code, place, "decoy");
             }
-            assert_outcome(&self.combinations, code, "wrong-kind");
-            assert_outcome(&self.combinations, code, "decoy");
         }
         assert!(
             self.unexpected.is_empty(),
@@ -140,12 +142,18 @@ impl ReachedCombinations {
 }
 
 /// Classifies one finding's fate under the added exception.
+///
+/// A combination is returned only when exactly one mismatch explains the
+/// outcome: a wrong kind is recorded only where the scope covers, an
+/// other-scope outcome only where the name and kind match, and a decoy only
+/// where the kind and scope match. Over-determined combinations are skipped,
+/// so each recorded reason is the one that decided the result.
 fn outcome_for(
     finding: &PolicyResult,
     exception: &PolicyException,
     plain: &PolicyReport,
     after: &PolicyReport,
-) -> &'static str {
+) -> Option<&'static str> {
     let names = exception.name.trim_start_matches('-') == spelling_of(&finding.message);
     let own_path = command_of(&finding.message);
     let scope_covers = exception
@@ -156,12 +164,15 @@ fn outcome_for(
     let before = occurrences(plain, finding);
     let remaining = occurrences(after, finding);
     match (names, is_flag, scope_covers) {
-        (true, true, true) if remaining < before => "suppressed",
-        (true, true, true) => "unexpected-kept",
-        (true, true, false) if remaining == before => "other-scope",
-        (true, false, _) if remaining == before => "wrong-kind",
-        (false, _, _) if remaining == before => "decoy",
-        _ => "unexpected-suppressed",
+        (true, true, true) if remaining == 0 => Some("suppressed"),
+        (true, true, true) => Some("unexpected-kept"),
+        (true, true, false) if remaining == before => Some("other-scope"),
+        (true, false, true) if remaining == before => Some("wrong-kind"),
+        (false, true, true) if remaining == before => Some("decoy"),
+        (true, true, false) | (true, false, true) | (false, true, true) => {
+            Some("unexpected-suppressed")
+        }
+        _ => None,
     }
 }
 
@@ -191,13 +202,11 @@ fn place_of(context: &AgentContext, message: &str) -> &'static str {
     }
 }
 
-/// Panics if no combination pairs the code with the outcome.
-fn assert_outcome(combinations: &BTreeSet<String>, code: &str, outcome: &str) {
-    let reached = combinations
-        .iter()
-        .any(|key| key.starts_with(code) && key.ends_with(outcome));
+/// Panics if one code, place, and outcome combination was not reached.
+fn assert_outcome(combinations: &BTreeSet<String>, code: &str, place: &str, outcome: &str) {
+    let expected = format!("{code} {place} {outcome}");
     assert!(
-        reached,
-        "the fixed-seed sample never reached {code} {outcome}; reached: {combinations:?}"
+        combinations.contains(&expected),
+        "the fixed-seed sample never reached {expected}; reached: {combinations:?}"
     );
 }

@@ -55,6 +55,13 @@ fn absorbing_exception_control_agrees_on_a_neighbour() {
 /// declares nothing is reported with a finding.
 #[test]
 fn reports_a_missing_option_is_rejected_by_omission() {
+    let canonical = root_context("--emoji", Some("string"), &["demo"]);
+    assert_eq!(
+        comparable(&check_global_options(&canonical, PolicyMode::Deny)),
+        comparable(&reports_a_missing_option(&canonical, PolicyMode::Deny)),
+        "a context declaring the canonical emoji option is silent for both checkers"
+    );
+
     let silent = AgentContext::new("control");
     let neighbour = check_global_options(&silent, PolicyMode::Deny);
 
@@ -87,6 +94,12 @@ fn reports_a_missing_option_is_rejected_by_omission() {
 #[test]
 fn conditional_near_miss_is_rejected_by_omission() {
     let without = root_context("--no-emoji", Some("bool"), &["demo"]);
+    let canonical = root_context("--emoji", Some("string"), &["demo"]);
+    assert_eq!(
+        comparable(&check_global_options(&canonical, PolicyMode::Deny)),
+        comparable(&conditional_near_miss(&canonical, PolicyMode::Deny)),
+        "with only the canonical option both checkers are silent"
+    );
     let mut with = without.clone();
     first_command(&mut with).inputs.push(AgentInput {
         name: "emoji".to_owned(),
@@ -120,6 +133,16 @@ fn conditional_near_miss_is_rejected_by_omission() {
 /// The deduplicating mutant is rejected by `INV-locality`.
 #[test]
 fn deduplicates_across_commands_is_rejected_by_locality() {
+    let one_command = root_context("--no-emoji", Some("bool"), &["demo"]);
+    assert_eq!(
+        comparable(&check_global_options(&one_command, PolicyMode::Deny)),
+        comparable(&deduplicates_across_commands(
+            &one_command,
+            PolicyMode::Deny
+        )),
+        "one command has one finding, so deduplication changes nothing"
+    );
+
     let mut context = AgentContext::new("control");
     for path in [&["demo", "build"][..], &["demo", "render"][..]] {
         let mut single = root_context("--no-emoji", Some("bool"), path);

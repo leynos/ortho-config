@@ -212,6 +212,11 @@ fn empty_identifying_set_is_rejected_by_exactness() {
         real.results.is_empty(),
         "`--columns` without values is silent"
     );
+    assert_eq!(
+        comparable(&real),
+        comparable(&any_enumeration_is_evidence(&nested, PolicyMode::Deny)),
+        "an unvalued declaration is not evidence for either checker"
+    );
 
     let mut valued = nested.clone();
     first_command(&mut valued)
