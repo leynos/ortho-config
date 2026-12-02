@@ -3441,13 +3441,14 @@ implement a flag it does not need.
 
 **Where a name is judged.** On the root command every near-miss spelling is
 reported, whatever its declared form, with one exception: a structured-output
-spelling that declares values which exclude `json` is silent, because the
-declaration rules that concept out. On a subcommand a spelling is reported only
-when the declaration itself is evidence for the concept: it declares the
-concept's values, or it is a boolean for a concept with no free-value
-placeholder whose compound spelling (`--no-emoji`) or `--accessible` name
-design §5 calls out. So `translate --language fr`, `export --columns a,b`, and
-`paint --colour red` stay silent, while a nested boolean `--no-emoji` is
+spelling that declares enumerated values which exclude `json` is silent,
+because the declaration rules that concept out. A boolean declaration is not
+counter-evidence, whatever values it records. On a subcommand a spelling is
+reported only when the declaration itself is evidence for the concept: it
+declares the concept's values, or it is a boolean for a concept with no
+free-value placeholder whose compound spelling (`--no-emoji`) or `--accessible`
+name design §5 calls out. So `translate --language fr`, `export --columns a,b`,
+and `paint --colour red` stay silent, while a nested boolean `--no-emoji` is
 reported. Boolean `--progress` is reported on every command, because design §5
 names it as a near miss in its own right.
 
