@@ -66,22 +66,34 @@ pub(super) fn process_is_active(process_id: u32) -> std::io::Result<bool> {
             "read a process state for liveness",
         )
         .map_err(|error| std::io::Error::other(format!("{error:#}")))?;
-        if !output.status.success() && output.stdout.is_empty() {
+        classify_state_output(output.status.success(), &output.stdout, &output.stderr)
+    }
+}
+
+/// Classify one `ps` state query result.
+///
+/// A non-zero exit with no output is the established no-match result. A
+/// non-zero exit with a diagnostic, or a successful exit with no state, is a
+/// query error: neither establishes that the process has gone.
+#[cfg(all(unix, not(target_os = "linux")))]
+fn classify_state_output(is_success: bool, stdout: &[u8], stderr: &[u8]) -> std::io::Result<bool> {
+    if !is_success {
+        if stdout.is_empty() && stderr.is_empty() {
             return Ok(false);
         }
-        let state = String::from_utf8_lossy(&output.stdout);
-        let trimmed = state.trim();
-        if trimmed.is_empty() {
-            // Some platforms print only whitespace with a successful exit,
-            // which cannot establish that the process is gone. Reporting
-            // `false` here would let a liveness check pass against a live
-            // writer.
-            return Err(std::io::Error::other(
-                "the platform's process-state query returned no state",
-            ));
-        }
-        Ok(process_state_is_active(trimmed))
+        return Err(std::io::Error::other(format!(
+            "process-state query failed: {}",
+            String::from_utf8_lossy(stderr).trim(),
+        )));
     }
+    let state = String::from_utf8_lossy(stdout);
+    let trimmed = state.trim();
+    if trimmed.is_empty() {
+        return Err(std::io::Error::other(
+            "the platform's process-state query returned no state",
+        ));
+    }
+    Ok(process_state_is_active(trimmed))
 }
 
 /// Whether a `ps` state describes a process that is still able to run.
@@ -102,6 +114,50 @@ fn process_state_check_classifies_states(#[case] state: &str, #[case] expected: 
         process_state_is_active(state),
         expected,
         "state {state:?} should classify as active={expected}",
+    );
+}
+
+/// A successful query reports the state it observed.
+#[test]
+#[cfg(all(unix, not(target_os = "linux")))]
+fn a_successful_query_reports_its_state() {
+    assert!(
+        classify_state_output(true, b"S\n", b"").expect("a live state should parse"),
+        "a running state should classify as active",
+    );
+    assert!(
+        !classify_state_output(true, b"Z+\n", b"").expect("a zombie state should parse"),
+        "a zombie state should classify as inactive",
+    );
+}
+
+/// A successful query with no state is an error, not termination.
+#[test]
+#[cfg(all(unix, not(target_os = "linux")))]
+fn a_successful_query_without_state_is_an_error() {
+    assert!(
+        classify_state_output(true, b"   \n", b"").is_err(),
+        "an empty successful query cannot establish termination",
+    );
+}
+
+/// A no-match query reports absence rather than a query failure.
+#[test]
+#[cfg(all(unix, not(target_os = "linux")))]
+fn a_no_match_query_reports_absence() {
+    assert!(
+        !classify_state_output(false, b"", b"").expect("a no-match query should be absence"),
+        "a no-match query should classify as inactive",
+    );
+}
+
+/// A failed query with a diagnostic is an error, not termination.
+#[test]
+#[cfg(all(unix, not(target_os = "linux")))]
+fn a_failed_query_with_a_diagnostic_is_an_error() {
+    assert!(
+        classify_state_output(false, b"", b"ps: illegal option").is_err(),
+        "a query error must not be reported as confirmed termination",
     );
 }
 
