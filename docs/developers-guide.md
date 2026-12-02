@@ -258,6 +258,13 @@ ordinary field supplying the canonical key beside an alias, or several aliases,
 is still left for Serde's duplicate-field rejection. Supersession covers the
 root struct's fields only; a nested or flattened child keeps its own key model.
 
+A flattened field has no key of its own at all, so a generated CLI, default, or
+collection layer cannot name one. `reject_incompatible_flatten` accepts the
+schema-only shape (`skip_cli`, no declared or inferred default, no merge
+strategy, and not a `Vec`) and rejects the rest with an actionable remedy. It
+runs only from `expand_ortho_config`, so `RequiredConfigSchema` keeps accepting
+flattened composition.
+
 When changing this path, update parse-IR tests, generated-loader integration
 tests, and compile-fail coverage for unsupported shapes. Include cases where a
 file or environment value overrides the inferred default, while an explicit CLI

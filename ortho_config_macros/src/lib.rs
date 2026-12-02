@@ -35,7 +35,9 @@ use derive::generate::localization::{
 };
 use derive::generate::ortho_impl::generate_trait_implementation;
 use derive::generate::required_schema::RequiredSchemaSource;
-use derive::parse::{parse_input, reject_spellingless_config_path, serde_rename_rules};
+use derive::parse::{
+    parse_input, reject_incompatible_flatten, reject_spellingless_config_path, serde_rename_rules,
+};
 
 /// Derive macro for the
 /// [`OrthoConfig`](https://docs.rs/ortho_config/latest/ortho_config/trait.OrthoConfig.html)
@@ -64,6 +66,9 @@ fn expand_ortho_config(derive_input: &DeriveInput) -> syn::Result<proc_macro2::T
     // enforce that: `RequiredConfigSchema` accepts the same struct and
     // generates no parser.
     reject_spellingless_config_path(&fields, &field_attrs)?;
+    // The schema-only derive composes flattened fields through Serde, but a
+    // generated CLI, default, or collection layer cannot name a key for one.
+    reject_incompatible_flatten(&fields, &field_attrs)?;
     let serde_rename_rules = serde_rename_rules(&derive_input.attrs)?;
     let krate = derive::crate_path::resolve(struct_attrs.crate_path.as_ref());
     let component_args = MacroComponentArgs {

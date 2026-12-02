@@ -5,7 +5,10 @@
 
 use syn::{Data, DeriveInput, Fields};
 
-use super::{FieldAttrs, StructAttrs, option_inner, parse_field_attrs, parse_struct_attrs};
+use super::{
+    FieldAttrs, StructAttrs, option_inner, parse_field_attrs, parse_struct_attrs,
+    serde_field_is_flattened, vec_inner,
+};
 
 /// Gathers information from the user-provided struct.
 ///
@@ -31,6 +34,81 @@ pub(crate) fn parse_input(
         .collect::<Result<Vec<_>, _>>()?;
     validate_project_root_field(&fields, &field_attrs, &struct_attrs)?;
     Ok((ident, fields, struct_attrs, field_attrs))
+}
+
+/// Rejects `#[serde(flatten)]` where the derive would generate a layer key.
+///
+/// A flattened field has no key of its own: Serde reads its children from the
+/// enclosing object. That is compatible with the required-value schema, where
+/// the field is only inspected (or explicitly composed with `nested`), but not
+/// with a generated layer that must name one CLI option, default value, or
+/// collection entry. Those cases would emit a key the final type never reads,
+/// so they are rejected at the derive site instead.
+///
+/// # Examples
+///
+/// A flattened child marked `#[ortho_config(skip_cli, nested)]` with no default
+/// or merge strategy is accepted. The same field without `skip_cli` is
+/// rejected because the generated CLI would parse the whole child as one
+/// argument.
+pub(crate) fn reject_incompatible_flatten(
+    fields: &[syn::Field],
+    field_attrs: &[FieldAttrs],
+) -> syn::Result<()> {
+    for (field, attrs) in fields.iter().zip(field_attrs) {
+        if !serde_field_is_flattened(&field.attrs)? {
+            continue;
+        }
+        let Some((reason, remedy)) = flatten_conflict(field, attrs) else {
+            continue;
+        };
+        let name = field
+            .ident
+            .as_ref()
+            .map_or_else(String::new, ToString::to_string);
+        return Err(syn::Error::new_spanned(
+            field,
+            format!(
+                "`#[serde(flatten)]` is unsupported on field `{name}` because {reason}; {remedy}"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Names why a generated layer cannot represent a flattened field and the
+/// remedy for that reason, if any.
+fn flatten_conflict(
+    field: &syn::Field,
+    attrs: &FieldAttrs,
+) -> Option<(&'static str, &'static str)> {
+    if attrs.cli.is_option() {
+        Some((
+            "the generated CLI would parse it as a single argument",
+            "add `#[ortho_config(skip_cli)]`",
+        ))
+    } else if attrs.default.is_some() || attrs.inferred_clap_default.is_some() {
+        Some((
+            "its default would be layered under a key the configuration never reads",
+            "remove the declared or inferred default",
+        ))
+    } else if attrs.merge_strategy.is_some() {
+        // `skip_cli` cannot exclude a collection from collection processing,
+        // so removing the strategy would only select the implicit `Vec`
+        // append rule and fail again. The field shape itself must change.
+        Some((
+            "a collection merge strategy needs one collection key",
+            "remove `#[serde(flatten)]` or use a field type with a single configuration key",
+        ))
+    } else if vec_inner(&field.ty).is_some() {
+        // `Vec` fields append by default even without an explicit strategy.
+        Some((
+            "a Vec field is accumulated under a single collection key",
+            "remove `#[serde(flatten)]` or use a non-collection field",
+        ))
+    } else {
+        None
+    }
 }
 
 /// Rejects a `config_path` field that disabled both CLI spellings.
@@ -153,4 +231,76 @@ fn validate_project_root_field(
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    //! Unit coverage for the flatten classifier branches.
+
+    use super::{flatten_conflict, parse_field_attrs};
+
+    /// A flattened map with an explicit strategy names a workable remedy.
+    #[test]
+    fn explicit_collection_strategy_remedy_changes_the_field_shape() {
+        let field: syn::Field = syn::parse_quote! {
+            #[serde(flatten)]
+            #[ortho_config(skip_cli, merge_strategy = "replace")]
+            rules: std::collections::BTreeMap<String, u32>
+        };
+        let attrs = parse_field_attrs(&field).expect("the field attributes should parse");
+        let (reason, remedy) = flatten_conflict(&field, &attrs).expect("the field is rejected");
+        assert!(
+            reason.contains("collection merge strategy"),
+            "expected the collection reason, got {reason}"
+        );
+        assert!(
+            remedy.contains("remove `#[serde(flatten)]`"),
+            "expected a workable remedy, got {remedy}"
+        );
+    }
+
+    /// A flattened vector is rejected through the implicit-append branch.
+    #[test]
+    fn implicit_vec_append_remedy_changes_the_field_shape() {
+        let field: syn::Field = syn::parse_quote! {
+            #[serde(flatten)]
+            #[ortho_config(skip_cli)]
+            values: Vec<String>
+        };
+        let attrs = parse_field_attrs(&field).expect("the field attributes should parse");
+        let (reason, remedy) = flatten_conflict(&field, &attrs).expect("the field is rejected");
+        assert!(
+            reason.contains("Vec field"),
+            "expected the implicit-append reason, got {reason}"
+        );
+        assert!(
+            remedy.contains("non-collection field"),
+            "expected a non-collection remedy, got {remedy}"
+        );
+    }
+
+    /// An inferred Clap default is rejected after `skip_cli` removes the option.
+    #[test]
+    fn inferred_clap_default_reaches_the_default_branch() {
+        let field: syn::Field = syn::parse_quote! {
+            #[serde(flatten)]
+            #[ortho_config(skip_cli, cli_default_as_absent)]
+            #[arg(default_value_t = 3)]
+            extra: Extra
+        };
+        let attrs = parse_field_attrs(&field).expect("the field attributes should parse");
+        assert!(
+            attrs.inferred_clap_default.is_some(),
+            "the parsed clap attribute should infer a default"
+        );
+        let (reason, remedy) = flatten_conflict(&field, &attrs).expect("the field is rejected");
+        assert!(
+            reason.contains("default would be layered"),
+            "expected the default reason, got {reason}"
+        );
+        assert!(
+            remedy.contains("inferred default"),
+            "expected the inferred-default remedy, got {remedy}"
+        );
+    }
 }

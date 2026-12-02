@@ -1,0 +1,7 @@
+error: `#[serde(flatten)]` is unsupported on field `rules` because a collection merge strategy needs one collection key; remove `#[serde(flatten)]` or use a field type with a single configuration key
+  --> tests/ui/serde_flatten_map_unsupported.rs:10:5
+   |
+10 | /     #[serde(flatten)]
+11 | |     #[ortho_config(skip_cli, merge_strategy = "replace")]
+12 | |     rules: std::collections::BTreeMap<String, u32>,
+   | |__________________________________________________^
