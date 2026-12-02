@@ -172,18 +172,15 @@ fn skips_the_sort_is_rejected_by_order() {
         Some(true),
         "the real checker sorts by path"
     );
-    assert_ne!(
-        comparable(&real),
-        comparable(&mutant),
-        "the mutant keeps encounter order, which the order property rejects"
-    );
-    assert!(
-        check_reversing_distinct_paths_preserves_the_report(check_global_options, &context).is_ok(),
-        "the real checker satisfies the order property on these distinct paths"
-    );
-    assert!(
-        check_reversing_distinct_paths_preserves_the_report(skips_the_sort, &context).is_err(),
-        "the order predicate must reject the unsorted mutant"
+    assert_eq!(
+        (
+            comparable(&real) == comparable(&mutant),
+            check_reversing_distinct_paths_preserves_the_report(check_global_options, &context)
+                .is_ok(),
+            check_reversing_distinct_paths_preserves_the_report(skips_the_sort, &context).is_err(),
+        ),
+        (false, true, true),
+        "the mutant must differ, the real checker pass, and the mutant be rejected"
     );
 }
 
@@ -217,22 +214,17 @@ fn echoes_declared_values_is_rejected_by_no_echo() {
         .first()
         .map(|finding| finding.message.clone())
         .unwrap_or_default();
-    assert!(
-        !real_message.contains("sekrit"),
-        "the real checker never echoes a value"
-    );
-    assert!(
-        mutant_message.contains("sekrit"),
-        "the mutant exposes the echoed value the property rejects"
-    );
-    assert!(
-        check_findings_never_echo_declared_values(check_global_options, &valued, "sekrit").is_ok(),
-        "the real checker satisfies the no-echo property"
-    );
-    assert!(
-        check_findings_never_echo_declared_values(echoes_declared_values, &valued, "sekrit")
-            .is_err(),
-        "the no-echo predicate must reject the echoing mutant"
+    assert_eq!(
+        (
+            real_message.contains("sekrit"),
+            mutant_message.contains("sekrit"),
+            check_findings_never_echo_declared_values(check_global_options, &valued, "sekrit")
+                .is_ok(),
+            check_findings_never_echo_declared_values(echoes_declared_values, &valued, "sekrit")
+                .is_err(),
+        ),
+        (false, true, true, true),
+        "the real checker must not echo, the mutant must, and only the mutant must be rejected"
     );
 }
 
@@ -251,25 +243,23 @@ fn reads_the_context_mode_is_rejected_by_mode() {
 
     let mutant = reads_the_context_mode(&context, PolicyMode::Warn);
     assert_eq!(
-        mutant.results.first().map(|finding| finding.severity),
-        Some(PolicySeverity::Deny),
-        "the mutant follows the context rather than the argument"
-    );
-    assert_eq!(
-        check_global_options(&context, PolicyMode::Warn)
-            .results
-            .first()
-            .map(|finding| finding.severity),
-        Some(PolicySeverity::Warn),
-        "the real checker follows the argument"
-    );
-    assert!(
-        check_the_mode_argument_alone_decides_severity(check_global_options, &context).is_ok(),
-        "the real checker satisfies the mode property"
-    );
-    assert!(
-        check_the_mode_argument_alone_decides_severity(reads_the_context_mode, &context).is_err(),
-        "the mode predicate must reject the context-reading mutant"
+        (
+            mutant.results.first().map(|finding| finding.severity),
+            check_global_options(&context, PolicyMode::Warn)
+                .results
+                .first()
+                .map(|finding| finding.severity),
+            check_the_mode_argument_alone_decides_severity(check_global_options, &context).is_ok(),
+            check_the_mode_argument_alone_decides_severity(reads_the_context_mode, &context)
+                .is_err(),
+        ),
+        (
+            Some(PolicySeverity::Deny),
+            Some(PolicySeverity::Warn),
+            true,
+            true,
+        ),
+        "the mutant must follow the context, the real checker the argument, and only the mutant be rejected"
     );
 }
 
@@ -303,15 +293,17 @@ fn comparator_controls_are_rejected() {
     let mut reordered = expected.clone();
     reordered.reverse();
 
-    assert_ne!(expected, dropped, "dropping a finding must be visible");
-    assert_ne!(expected, duplicated, "duplicating must be visible");
-    assert_ne!(expected, reordered, "reordering must be visible");
     assert_eq!(
-        comparable(&super::global_options_controls::reversed(
-            check_global_options(&context, PolicyMode::Deny)
-        )),
-        reordered,
-        "the reversing helper really reorders"
+        (
+            expected == dropped,
+            expected == duplicated,
+            expected == reordered,
+            comparable(&super::global_options_controls::reversed(
+                check_global_options(&context, PolicyMode::Deny)
+            )) == reordered,
+        ),
+        (false, false, false, true),
+        "each comparator defect must change the findings, and reversing must reorder"
     );
 }
 
