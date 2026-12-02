@@ -7,6 +7,7 @@
 
 use syn::Item;
 
+use super::imports::Imports;
 use super::tokens::{Rendered, identifier_name};
 use super::transcription_attrs::{attributes_are_inert, bindings_are_inert};
 
@@ -27,6 +28,8 @@ pub(super) fn macro_may_produce_inventory(invocation: &syn::ItemMacro, items: &[
     // transcription — including a wrapper that re-emits another macro — spells
     // no `ErrorKind` and calls nothing this walk cannot read.
     let arguments = invocation.mac.tokens.to_string();
+    let imports = Imports::of(items);
+    let may_bind = |name: &str| imports.explicit_names().any(|bound| bound == name);
     if invocation.mac.path.is_ident("include") || arguments.contains("ErrorKind") {
         return true;
     }
@@ -34,18 +37,19 @@ pub(super) fn macro_may_produce_inventory(invocation: &syn::ItemMacro, items: &[
     // annotated item, and the arguments can paste either into an item-position
     // parameter, so both are audited. A nested invocation in the arguments is
     // a macro body this walk never reads.
-    if !arguments_are_proven(&arguments) {
+    if !arguments_are_proven(&arguments, &may_bind) {
         return true;
     }
-    local_transcription(invocation, items).is_none_or(|tokens| transcription_is_unproven(&tokens))
+    local_transcription(invocation, items)
+        .is_none_or(|tokens| transcription_is_unproven(&tokens, &may_bind))
 }
 
 /// Whether an invocation's arguments can contribute nothing the walk cannot read.
 ///
 /// An applied attribute or `use` can replace or extend the annotated item, and
 /// a nested invocation is a macro body this walk never reads.
-fn arguments_are_proven(arguments: &str) -> bool {
-    attributes_are_inert(arguments, &|_: &str| false)
+fn arguments_are_proven(arguments: &str, may_bind: &dyn Fn(&str) -> bool) -> bool {
+    attributes_are_inert(arguments, may_bind)
         && bindings_are_inert(arguments)
         && Rendered::of(arguments).invoked_macro_names().is_empty()
 }
@@ -80,13 +84,14 @@ fn local_transcription(invocation: &syn::ItemMacro, items: &[Item]) -> Option<St
 }
 
 /// Whether a local transcription's tokens can reach an unproven shape.
-fn transcription_is_unproven(tokens: &str) -> bool {
+fn transcription_is_unproven(tokens: &str, may_bind: &dyn Fn(&str) -> bool) -> bool {
     // Any invocation reaches a body this walk never reads, whatever its name;
     // rendered calls appear as `name ! (...)`, so the invocation reader rather
-    // than a substring test decides.
+    // than a substring test decides. A call-site import that rebinds a built-in
+    // derive makes the emitted `#[derive(Debug)]` an imported macro.
     tokens.contains("ErrorKind")
         || !Rendered::of(tokens).invoked_macro_names().is_empty()
-        || !attributes_are_inert(tokens, &|_: &str| false)
+        || !attributes_are_inert(tokens, may_bind)
         || !bindings_are_inert(tokens)
 }
 
@@ -95,6 +100,7 @@ mod macro_tests {
     //! Pins the local-transcription lookup the glob audit uses.
 
     use super::macro_may_produce_inventory;
+    use rstest::rstest;
     use syn::{Item, parse_file};
 
     fn macro_calls(source: &str) -> Vec<bool> {
@@ -110,85 +116,58 @@ mod macro_tests {
             .collect()
     }
 
-    #[test]
-    fn a_benign_local_wrapper_is_proven() {
-        let verdicts =
-            macro_calls("macro_rules! wrapper { () => { pub struct Marker; }; } wrapper!();");
-        assert_eq!(
-            verdicts,
-            vec![false],
-            "a locally defined wrapper with a clean transcription must be accepted, found {verdicts:?}",
-        );
-    }
-
-    #[test]
-    fn an_attributed_wrapper_is_unproven() {
-        let verdicts = macro_calls(
-            "macro_rules! wrapper { () => { #[foreign::inject] pub struct Marker; }; } wrapper!();",
-        );
-        assert_eq!(
-            verdicts,
-            vec![true],
-            "an emitted attribute macro can replace the annotated item, found {verdicts:?}",
-        );
-    }
-
-    #[test]
-    fn a_nested_argument_invocation_is_unproven() {
-        let verdicts = macro_calls(
-            "macro_rules! paste { ($($t:tt)*) => { $($t)* }; } paste!(include!(\"inventory.inc\"));",
-        );
-        assert_eq!(
-            verdicts,
-            vec![true],
-            "an invocation pasted in as an argument reads a body this walk never sees, found {verdicts:?}",
-        );
-    }
-
-    #[test]
-    fn an_emitted_binding_is_unproven() {
-        let verdicts = macro_calls(
-            "macro_rules! wrapper { () => { use inventory_macros::Inject as Debug; #[derive(Debug)] pub struct Marker; }; } wrapper!();",
-        );
-        assert_eq!(
-            verdicts,
-            vec![true],
-            "an emitted import can rebind a built-in derive name, found {verdicts:?}",
-        );
-    }
-
-    #[test]
-    fn a_nested_invocation_is_unproven() {
-        let verdicts = macro_calls("macro_rules! wrapper { () => { inner!(); }; } wrapper!();");
-        assert_eq!(
-            verdicts,
-            vec![true],
-            "a wrapper that invokes another macro reads a body this walk never sees, found {verdicts:?}",
-        );
-    }
-
-    #[test]
-    fn a_redefinition_describes_the_call_after_it() {
-        let verdicts = macro_calls(
-            "macro_rules! wrapper { () => { pub struct Marker; }; } \
-             macro_rules! wrapper { () => { include!(\"inventory.inc\"); }; } wrapper!();",
-        );
-        assert_eq!(
-            verdicts,
-            vec![true],
-            "the call after a redefinition expands the later body, found {verdicts:?}",
-        );
-    }
-
-    #[test]
-    fn an_include_wrapper_is_unproven() {
-        let verdicts = macro_calls(
-            "macro_rules! wrapper { () => { include!(\"inventory.inc\"); }; } wrapper!();",
-        );
-        assert_eq!(
-            verdicts,
-            vec![true],
-            "a wrapper that splices a file the walk never reads must be refused, found {verdicts:?}",
-        );
+    /// The verdict for each wrapper shape the glob audit must classify.
+    #[rstest]
+    // A locally defined wrapper with a clean transcription is accepted.
+    #[case::benign(
+        "macro_rules! wrapper { () => { pub struct Marker; }; } wrapper!();",
+        false,
+        "a locally defined wrapper with a clean transcription must be accepted"
+    )]
+    // An emitted attribute macro can replace the annotated item.
+    #[case::attributed(
+        "macro_rules! wrapper { () => { #[foreign::inject] pub struct Marker; }; } wrapper!();",
+        true,
+        "an emitted attribute macro can replace the annotated item"
+    )]
+    // An invocation pasted in as an argument reads a body the walk never sees.
+    #[case::nested_argument(
+        "macro_rules! paste { ($($t:tt)*) => { $($t)* }; } paste!(include!(\"inventory.inc\"));",
+        true,
+        "an invocation pasted in as an argument reads a body this walk never sees"
+    )]
+    // An emitted import can rebind a built-in derive name.
+    #[case::emitted_binding(
+        "macro_rules! wrapper { () => { use inventory_macros::Inject as Debug; #[derive(Debug)] pub struct Marker; }; } wrapper!();",
+        true,
+        "an emitted import can rebind a built-in derive name"
+    )]
+    // A call-site import rebinding `Debug` makes the emitted derive imported.
+    #[case::call_site_binding(
+        "use inventory_macros::Inject as Debug; macro_rules! wrapper { () => { #[derive(Debug)] pub struct Marker; }; } wrapper!();",
+        true,
+        "a call-site import that rebinds a built-in derive makes the attribute imported"
+    )]
+    // A wrapper that invokes another macro reads a body this walk never sees.
+    #[case::nested_invocation(
+        "macro_rules! wrapper { () => { inner!(); }; } wrapper!();",
+        true,
+        "a wrapper that invokes another macro reads a body this walk never sees"
+    )]
+    // The call after a redefinition expands the later body.
+    #[case::redefinition(
+        "macro_rules! wrapper { () => { pub struct Marker; }; } macro_rules! wrapper { () => { include!(\"inventory.inc\"); }; } wrapper!();",
+        true,
+        "the call after a redefinition expands the later body"
+    )]
+    // A wrapper that splices a file the walk never reads must be refused.
+    #[case::include(
+        "macro_rules! wrapper { () => { include!(\"inventory.inc\"); }; } wrapper!();",
+        true,
+        "a wrapper that splices a file the walk never reads must be refused"
+    )]
+    fn wrapper_verdicts(#[case] source: &str, #[case] expected: bool, #[case] message: &str) {
+        let verdicts = macro_calls(source);
+        assert_eq!(verdicts, vec![expected], "{message}, found {verdicts:?}");
     }
 }

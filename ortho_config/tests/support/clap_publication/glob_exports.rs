@@ -180,10 +180,6 @@ fn in_place(prefix: &str) -> String {
     }
 }
 
-/// Whether one glob re-export can carry a name this walk never reads.
-///
-/// A glob of a sibling module declared in the same item list cannot: the walk
-/// reads that module's own source next. Anything else — a deeper path, an
 /// Where one item list redirects a module through `#[path]`, if it does.
 fn path_redirect(items: &[Item]) -> Option<String> {
     items.iter().find_map(|item| {
@@ -278,6 +274,52 @@ mod tests {
             Utf8Path::new("/crate/src"),
         )
         .expect("a genuine compiler-root import stays accepted");
+    }
+
+    /// Assert that a one-file crate root is refused as an unproven macro.
+    fn assert_refused_macro(source: &str, message: &str) {
+        let files = parsed(&[("lib.rs", source)]);
+        let error = audit_glob_sources(
+            "fixture",
+            &files,
+            Utf8Path::new("/crate/src/lib.rs"),
+            Utf8Path::new("/crate/src"),
+        )
+        .expect_err(message);
+        assert!(
+            error.to_string().contains("an item-producing macro"),
+            "{message}, got {error}",
+        );
+    }
+
+    #[test]
+    fn reviewed_glob_refuses_a_call_site_rebound_derive_inside_a_wrapper() {
+        // The literal attribute audit never sees the emitted `#[derive(Debug)]`,
+        // so only the call-site binding threaded into the transcription check
+        // can refuse this wrapper.
+        assert_refused_macro(
+            "use inventory_macros::Inject as Debug; macro_rules! wrapper { () => { #[derive(Debug)] \
+             pub struct Marker; }; } wrapper!();",
+            "a wrapper emitting a call-site-rebound derive must be refused",
+        );
+    }
+
+    #[test]
+    fn reviewed_glob_refuses_a_nested_invocation_in_the_arguments() {
+        assert_refused_macro(
+            "macro_rules! paste { ($($t:tt)*) => { $($t)* }; } \
+             paste!(include!(\"inventory.inc\"));",
+            "an invocation pasted in as an argument must be refused",
+        );
+    }
+
+    #[test]
+    fn reviewed_glob_refuses_a_wrapper_emitting_a_binding() {
+        assert_refused_macro(
+            "macro_rules! wrapper { () => { use inventory_macros::Inject as Debug; \
+             #[derive(Debug)] pub struct Marker; }; } wrapper!();",
+            "a wrapper emitting a rebinding import must be refused",
+        );
     }
 
     #[test]
