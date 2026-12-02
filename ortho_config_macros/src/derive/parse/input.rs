@@ -6,7 +6,7 @@
 use syn::{Data, DeriveInput, Fields};
 
 use super::{
-    FieldAttrs, StructAttrs, clap_rename_all, option_inner, parse_field_attrs,
+    ClapRenameAll, FieldAttrs, StructAttrs, clap_rename_all, option_inner, parse_field_attrs,
     parse_schema_field_attrs, parse_struct_attrs, serde_field_is_flattened, vec_inner,
 };
 
@@ -25,16 +25,7 @@ use super::{
 pub(crate) fn parse_input(
     input: &DeriveInput,
 ) -> Result<(syn::Ident, Vec<syn::Field>, StructAttrs, Vec<FieldAttrs>), syn::Error> {
-    let ident = input.ident.clone();
-    let mut struct_attrs = parse_struct_attrs(&input.attrs)?;
-    struct_attrs.clap_rename_all = clap_rename_all(&input.attrs)?;
-    let fields = named_fields(input)?;
-    let field_attrs = fields
-        .iter()
-        .map(|field| parse_field_attrs(field, struct_attrs.clap_rename_all))
-        .collect::<Result<Vec<_>, _>>()?;
-    validate_project_root_field(&fields, &field_attrs, &struct_attrs)?;
-    Ok((ident, fields, struct_attrs, field_attrs))
+    gather_input(input, parse_field_attrs)
 }
 
 /// Gathers the inputs of a schema-only derive.
@@ -44,13 +35,21 @@ pub(crate) fn parse_input(
 pub(crate) fn parse_schema_input(
     input: &DeriveInput,
 ) -> Result<(syn::Ident, Vec<syn::Field>, StructAttrs, Vec<FieldAttrs>), syn::Error> {
+    gather_input(input, parse_schema_field_attrs)
+}
+
+/// Gathers the struct inputs, delegating each field to `parse_field`.
+fn gather_input(
+    input: &DeriveInput,
+    parse_field: impl Fn(&syn::Field, ClapRenameAll) -> Result<FieldAttrs, syn::Error>,
+) -> Result<(syn::Ident, Vec<syn::Field>, StructAttrs, Vec<FieldAttrs>), syn::Error> {
     let ident = input.ident.clone();
     let mut struct_attrs = parse_struct_attrs(&input.attrs)?;
     struct_attrs.clap_rename_all = clap_rename_all(&input.attrs)?;
     let fields = named_fields(input)?;
     let field_attrs = fields
         .iter()
-        .map(|field| parse_schema_field_attrs(field, struct_attrs.clap_rename_all))
+        .map(|field| parse_field(field, struct_attrs.clap_rename_all))
         .collect::<Result<Vec<_>, _>>()?;
     validate_project_root_field(&fields, &field_attrs, &struct_attrs)?;
     Ok((ident, fields, struct_attrs, field_attrs))
