@@ -9,6 +9,9 @@
 //! On Unix targets without `/proc`, the `ps` query runs through the shared
 //! subprocess runner so a wedged `ps` cannot outlive the caller's bound.
 
+#[cfg(all(unix, not(target_os = "linux")))]
+use rstest::rstest;
+
 /// Whether `process_id` is a live, non-zombie process.
 ///
 /// Returns `Ok(true)` while the process can still run and write, `Ok(false)`
@@ -89,12 +92,17 @@ fn process_state_is_active(state: &str) -> bool {
 
 /// A zombie or fully exited process is not active.
 #[cfg(all(unix, not(target_os = "linux")))]
-#[test]
-fn process_state_check_treats_zombies_as_inactive() {
-    assert!(process_state_is_active("S"));
-    assert!(!process_state_is_active("Z+"));
-    assert!(!process_state_is_active("X"));
-    assert!(!process_state_is_active(""));
+#[rstest]
+#[case("S", true)]
+#[case("Z+", false)]
+#[case("X", false)]
+#[case("", false)]
+fn process_state_check_classifies_states(#[case] state: &str, #[case] expected: bool) {
+    assert_eq!(
+        process_state_is_active(state),
+        expected,
+        "state {state:?} should classify as active={expected}",
+    );
 }
 
 /// Whether `process_id` still names a running process.

@@ -59,7 +59,7 @@ impl CommandWrapper for JobObjectOwner {
 
     fn wrap_child(
         &mut self,
-        child: Box<dyn ChildWrapper>,
+        mut child: Box<dyn ChildWrapper>,
         _core: &CommandWrap,
     ) -> io::Result<Box<dyn ChildWrapper>> {
         let process_id = child.id();
@@ -69,8 +69,13 @@ impl CommandWrapper for JobObjectOwner {
             .as_ref()
             .ok_or_else(|| io::Error::other("process-tree Job Object was not created"))?;
         // SAFETY: the retained private job and suspended child belong to this spawn.
-        unsafe { AssignProcessToJobObject(as_handle(job), process_handle) }
-            .map_err(|error| windows_api_error(&error))?;
+        if let Err(error) = unsafe { AssignProcessToJobObject(as_handle(job), process_handle) } {
+            // The root is still suspended and belongs to no job. Dropping it
+            // would neither resume nor kill it, so terminate it explicitly
+            // before reporting the assignment failure.
+            let _kill_result = child.start_kill();
+            return Err(windows_api_error(&error));
+        }
         if let Err(error) = resume_root_threads(process_id) {
             // The root is suspended inside the job. Returning without ending
             // the job would leave it suspended until the supervisor is

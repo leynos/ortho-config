@@ -86,8 +86,11 @@ pub(crate) fn wait_for_heartbeat(
         limit,
         WaitDiagnostics {
             exited: &format!(
-                "the second test process exited before its nested writer reached \
-                 {minimum} heartbeat bytes in the leased target"
+                concat!(
+                    "the second test process exited before its nested writer reached ",
+                    "{minimum} heartbeat bytes in the leased target",
+                ),
+                minimum = minimum,
             ),
             timed_out: "timed out waiting for the nested writer's heartbeat in the leased target",
         },

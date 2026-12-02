@@ -30,6 +30,14 @@ mod identifier_artefact_lease_teardown_tests;
 mod identifier_artefact_lease_termination_tests;
 #[path = "documentation_examples/identifier_artefact_lease_tests.rs"]
 mod identifier_artefact_lease_tests;
+#[cfg(any(
+    windows,
+    target_os = "linux",
+    target_os = "android",
+    target_os = "freebsd",
+    target_os = "haiku",
+    target_os = "macos"
+))]
 #[path = "documentation_examples/process_liveness.rs"]
 mod process_liveness;
 #[path = "documentation_examples/process_runner_build_support.rs"]

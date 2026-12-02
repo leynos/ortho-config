@@ -128,10 +128,16 @@ fn lease_contender() -> Result<()> {
     publish_report(
         &scratch,
         &format!(
-            "lease_wait_ms={}\nwriter_alive_at_acquire={writer_alive_at_acquire}\n\
-             heartbeat_at_acquire={heartbeat_at_acquire}\n\
-             heartbeat_after_window={heartbeat_after_window}\n",
+            concat!(
+                "lease_wait_ms={}\n",
+                "writer_alive_at_acquire={}\n",
+                "heartbeat_at_acquire={}\n",
+                "heartbeat_after_window={}\n",
+            ),
             lease_wait.as_millis(),
+            writer_alive_at_acquire,
+            heartbeat_at_acquire,
+            heartbeat_after_window,
         ),
     )?;
     wait_for_acknowledgement(&scratch)?;
@@ -188,8 +194,12 @@ fn deadline_probe_helper() -> Result<()> {
     publish_report(
         &scratch,
         &format!(
-            "writer_alive={writer_alive}\nheartbeat_before={heartbeat_before}\n\
-             heartbeat_after={heartbeat_after_sample}\n",
+            concat!(
+                "writer_alive={}\n",
+                "heartbeat_before={}\n",
+                "heartbeat_after={}\n",
+            ),
+            writer_alive, heartbeat_before, heartbeat_after_sample,
         ),
     )?;
     wait_for_acknowledgement(&scratch)?;
@@ -281,8 +291,12 @@ fn tearing_down_a_wedged_helper_stops_the_writer_before_the_lease_is_reacquired(
         .context("parse the contender's second heartbeat sample")?;
     ensure!(
         acquired_heartbeat == settled_heartbeat,
-        "the heartbeat kept growing after the lease was reacquired: \
-         {acquired_heartbeat} then {settled_heartbeat}",
+        concat!(
+            "the heartbeat kept growing after the lease was reacquired: ",
+            "{} then {}",
+        ),
+        acquired_heartbeat,
+        settled_heartbeat,
     );
 
     scratch_directory
@@ -330,8 +344,12 @@ fn the_runner_deadline_kill_stops_the_writer_before_the_helper_reports() -> Resu
         .context("parse the helper's second heartbeat sample")?;
     ensure!(
         heartbeat_before == heartbeat_after_sample,
-        "the heartbeat kept growing after the runner's deadline kill: \
-         {heartbeat_before} then {heartbeat_after_sample}",
+        concat!(
+            "the heartbeat kept growing after the runner's deadline kill: ",
+            "{} then {}",
+        ),
+        heartbeat_before,
+        heartbeat_after_sample,
     );
 
     scratch_directory

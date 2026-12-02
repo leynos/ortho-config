@@ -224,12 +224,13 @@ fn closing_the_last_job_handle_terminates_the_tree() {
         "the nested job member should be running before the handles close",
     );
 
-    // The child wrapper holds one job handle and the supervisor holds a
-    // duplicate. Closing the wrapper's handle alone leaves the job alive;
-    // closing the supervisor's duplicate is the last close, and that is what
+    // The command wrapper, the child wrapper, and the supervisor all share one
+    // kernel job handle through an `Arc`. Closing any one of them leaves the
+    // job alive; the last owner to drop closes the handle, and that is what
     // triggers `KILL_ON_JOB_CLOSE` for the whole hierarchy.
     drop(child);
     drop(supervisor);
+    drop(wrapped);
 
     wait_until_inactive(root, BOUND).expect("the root should be terminated by the last close");
     wait_until_inactive(nested, BOUND).expect("the nested member should be terminated too");

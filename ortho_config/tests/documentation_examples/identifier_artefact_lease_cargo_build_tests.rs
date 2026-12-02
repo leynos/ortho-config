@@ -21,7 +21,7 @@
 use super::identifier_artefact_e2e_support::acquire;
 use super::identifier_artefact_e2e_support::locate_fixture;
 #[cfg(unix)]
-use super::identifier_artefact_e2e_support::{Descendants, snapshot_descendants};
+use super::identifier_artefact_e2e_support::{DescendantGuard, snapshot_descendants};
 #[cfg(unix)]
 use super::identifier_artefact_lease_support::REFUSAL_WINDOW;
 use super::identifier_artefact_lease_support::{
@@ -191,9 +191,9 @@ fn a_real_cargo_build_keeps_the_lease_after_its_helper_dies() -> Result<()> {
     wait_for_heartbeat(&mut helper, &target_directory, 2, HELPER_STARTUP)?;
 
     #[cfg(unix)]
-    let descendants = snapshot_descendants(helper.pid())?;
+    let descendants = DescendantGuard::new(snapshot_descendants(helper.pid())?);
     helper.kill_alone()?;
-    let observation = BuildObservation {
+    let mut observation = BuildObservation {
         target,
         #[cfg(unix)]
         descendants,
@@ -326,7 +326,7 @@ struct BuildObservation {
     target: PathBuf,
     /// The helper's descendants, recorded before it was killed.
     #[cfg(unix)]
-    descendants: Descendants,
+    descendants: DescendantGuard,
 }
 
 impl BuildObservation {
@@ -337,7 +337,7 @@ impl BuildObservation {
     /// it never did. The refusal therefore proves the real inherited lease, not
     /// a writer the test started by hand.
     #[cfg(unix)]
-    fn assert_real_build_was_removed(&self) -> Result<()> {
+    fn assert_real_build_was_removed(&mut self) -> Result<()> {
         ensure!(
             !self.descendants.is_empty(),
             "the snapshot should record the Cargo build the helper started",
@@ -357,7 +357,7 @@ impl BuildObservation {
 
     /// Terminating the helper's job must kill Cargo and free the target.
     #[cfg(not(unix))]
-    fn assert_real_build_was_removed(&self) -> Result<()> {
+    fn assert_real_build_was_removed(&mut self) -> Result<()> {
         // The shared Job Object wrapper terminates the whole hierarchy,
         // including the nested job Cargo leads, when the helper is killed.
         let _replacement = acquire(&self.target, Instant::now() + REPLACEMENT_WINDOW)

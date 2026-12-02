@@ -29,7 +29,7 @@
 use super::identifier_artefact_e2e_support::acquire;
 use super::identifier_artefact_e2e_support::locate_fixture;
 #[cfg(unix)]
-use super::identifier_artefact_e2e_support::{Descendants, snapshot_descendants};
+use super::identifier_artefact_e2e_support::{DescendantGuard, snapshot_descendants};
 #[cfg(unix)]
 use super::identifier_artefact_lease_support::REFUSAL_WINDOW;
 use super::identifier_artefact_lease_support::{
@@ -130,9 +130,9 @@ fn a_nested_writer_cannot_outlive_a_killed_helper() -> Result<()> {
     // re-parents its children, and their parent links are the only way to find
     // them afterwards.
     #[cfg(unix)]
-    let descendants = snapshot_descendants(helper.pid())?;
+    let descendants = DescendantGuard::new(snapshot_descendants(helper.pid())?);
     helper.kill_alone()?;
-    let observation = Observation {
+    let mut observation = Observation {
         target,
         target_directory,
         #[cfg(unix)]
@@ -149,7 +149,7 @@ struct Observation {
     target_directory: Dir,
     /// The helper's descendants, recorded before it was killed.
     #[cfg(unix)]
-    descendants: Descendants,
+    descendants: DescendantGuard,
 }
 
 impl Observation {
@@ -165,7 +165,7 @@ impl Observation {
 
     /// A replacement must wait for the orphan, then succeed once it is gone.
     #[cfg(unix)]
-    fn assert_nested_writer_was_removed(&self) -> Result<()> {
+    fn assert_nested_writer_was_removed(&mut self) -> Result<()> {
         ensure!(
             !self.descendants.is_empty(),
             "the snapshot should record the helper's nested writer",
@@ -191,7 +191,7 @@ impl Observation {
 
     /// Closing the helper's job must terminate the writer and free the target.
     #[cfg(not(unix))]
-    fn assert_nested_writer_was_removed(&self) -> Result<()> {
+    fn assert_nested_writer_was_removed(&mut self) -> Result<()> {
         // No snapshot is taken on Windows: the shared Job Object wrapper was
         // created with `KILL_ON_JOB_CLOSE` and no breakaway limit, so
         // terminating the helper's job already terminated the nested job

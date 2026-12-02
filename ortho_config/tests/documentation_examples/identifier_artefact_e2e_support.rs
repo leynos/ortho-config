@@ -59,7 +59,7 @@ mod lease;
 mod telemetry;
 
 #[cfg(unix)]
-pub(super) use self::descendants::{Descendants, snapshot_descendants};
+pub(super) use self::descendants::{DescendantGuard, snapshot_descendants};
 pub(super) use self::fixture_build::{artefact, artefact_path, build_fixture, clean_fixture};
 pub(super) use self::lease::{TargetLease, acquire};
 
