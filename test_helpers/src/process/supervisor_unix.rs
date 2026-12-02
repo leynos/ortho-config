@@ -127,9 +127,7 @@ impl Supervisor {
         if root_exited(root)? {
             let supervisor_group = supervisor_group(root)?;
             terminate_exited_root(child, supervisor_group, deadline)?;
-            return Err(io::Error::other(
-                "the supervised process exited before its descendant groups could be enumerated",
-            ));
+            return Err(exited_before_enumeration());
         }
         let supervisor_group = supervisor_group(root)?;
         ensure_signalable(supervisor_group)?;
@@ -138,57 +136,58 @@ impl Supervisor {
         // asynchronous, and a root that exits in the meantime has already
         // re-parented its children, so a scan from the root would find
         // nothing and report a clean teardown it did not achieve.
-        match scan::await_stopped(root, deadline) {
-            Ok(scan::RootState::Stopped) => {}
-            Ok(scan::RootState::Exited) => {
-                signal_group(supervisor_group);
-                let _reap_result = reap_root(child, deadline);
-                return Err(io::Error::other(
-                    "the supervised process exited before its descendant groups could be enumerated",
-                ));
-            }
-            Err(error) => {
-                signal_group(supervisor_group);
-                let _reap_result = reap_root(child, deadline);
-                return Err(error);
-            }
+        if let Err(error) = confirm_stopped(root, deadline) {
+            abort_frozen_root(child, supervisor_group, deadline);
+            return Err(error);
         }
         let caller_group = getpgrp().as_raw();
         let nested_groups =
             match scan::descendant_groups(root, supervisor_group, caller_group, deadline) {
                 Ok(groups) => groups,
                 Err(error) => {
-                    // The supervisor is frozen. An enumeration failure must
-                    // not leave it stopped forever; kill its group and reap
-                    // it, then report the enumeration error as the primary
-                    // failure. The nested build survives, but its inherited
-                    // lease keeps the target refused until it exits.
-                    signal_group(supervisor_group);
-                    let _reap_result = reap_root(child, deadline);
+                    // The supervisor is frozen. An enumeration failure must not
+                    // leave it stopped forever; kill its group and reap it, then
+                    // report the enumeration error as the primary failure. The
+                    // nested build survives, but its inherited lease keeps the
+                    // target refused until it exits.
+                    abort_frozen_root(child, supervisor_group, deadline);
                     return Err(error);
                 }
             };
         signal_groups(&nested_groups);
+        // Confirm the nested groups are empty while the supervisor still
+        // holds its own lease handle. Killing the supervisor group first
+        // would release that handle while a signalled writer could still be
+        // exiting.
+        let nested_survivors = match wait_for_groups(&nested_groups, deadline) {
+            Ok(survivors) => survivors,
+            Err(error) => {
+                abort_frozen_root(child, supervisor_group, deadline);
+                return Err(error);
+            }
+        };
+        if !nested_survivors.is_empty() {
+            abort_frozen_root(child, supervisor_group, deadline);
+            return Err(survivor_error(
+                budget,
+                "nested process groups",
+                &nested_survivors,
+            ));
+        }
         signal_group(supervisor_group);
         // Confirm the supervisor group while the unreaped root still reserves
         // its identifier. Reaping first would let the identifier be reused,
         // and a later check could read an unrelated group.
-        confirm_supervisor_group(supervisor_group, budget, deadline)?;
+        if let Err(error) = confirm_supervisor_group(supervisor_group, budget, deadline) {
+            let _reap_result = reap_root(child, deadline);
+            return Err(error);
+        }
         reap_root(child, deadline)?;
-        let survivors = wait_for_groups(&nested_groups, deadline)?;
         let mut signalled_groups = nested_groups;
         signalled_groups.push(group_number(supervisor_group));
-        if !survivors.is_empty() {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                format!(
-                    "nested process groups still had live members after {budget:?}: {survivors:?}"
-                ),
-            ));
-        }
         Ok(TreeTermination {
             signalled_groups,
-            survivors,
+            survivors: Vec::new(),
         })
     }
 
@@ -291,6 +290,41 @@ fn signal_groups(groups: &[u32]) {
     }
 }
 
+/// The diagnostic for a root that exited before enumeration.
+const EXITED_BEFORE_ENUMERATION: &str =
+    "the supervised process exited before its descendant groups could be enumerated";
+
+/// An error recording that a root exited before enumeration.
+fn exited_before_enumeration() -> io::Error {
+    io::Error::other(EXITED_BEFORE_ENUMERATION)
+}
+
+/// Confirm the freeze took effect on the root before enumeration.
+fn confirm_stopped(root: u32, deadline: Instant) -> io::Result<()> {
+    match scan::await_stopped(root, deadline)? {
+        scan::RootState::Stopped => Ok(()),
+        scan::RootState::Exited => Err(exited_before_enumeration()),
+    }
+}
+
+/// Kill a frozen root's group and reap it after a teardown failure.
+fn abort_frozen_root(
+    child: &mut dyn process_wrap::std::ChildWrapper,
+    supervisor_group: Pid,
+    deadline: Instant,
+) {
+    signal_group(supervisor_group);
+    let _reap_result = reap_root(child, deadline);
+}
+
+/// The timeout diagnostic for groups that still had live members.
+fn survivor_error(budget: Duration, scope: &str, survivors: &[u32]) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::TimedOut,
+        format!("{scope} still had live members after {budget:?}: {survivors:?}"),
+    )
+}
+
 /// Confirm the supervisor group has no live member before its root is reaped.
 ///
 /// The unreaped root reserves the group identifier, so this check cannot read
@@ -300,17 +334,16 @@ fn confirm_supervisor_group(
     budget: Duration,
     deadline: Instant,
 ) -> io::Result<()> {
-    let supervisor_number = group_number(supervisor_group);
-    let survivors = wait_for_groups(&[supervisor_number], deadline)?;
+    let survivors = wait_for_groups(&[group_number(supervisor_group)], deadline)?;
     if survivors.is_empty() {
-        return Ok(());
+        Ok(())
+    } else {
+        Err(survivor_error(
+            budget,
+            "the supervisor process group",
+            &survivors,
+        ))
     }
-    Err(io::Error::new(
-        io::ErrorKind::TimedOut,
-        format!(
-            "the supervisor process group still had live members after {budget:?}: {survivors:?}"
-        ),
-    ))
 }
 
 /// Reap the root, giving up at `deadline`.

@@ -56,7 +56,7 @@ fn process_state(raw: i32, deadline: Instant) -> std::io::Result<Option<char>> {
     }
     let mut command = Command::new("ps");
     command.args(["-o", "stat=", "-p"]).arg(raw.to_string());
-    let output = test_helpers::process::run_with_deadline_until(
+    let output = crate::process::run_with_deadline_until(
         command,
         remaining,
         deadline,

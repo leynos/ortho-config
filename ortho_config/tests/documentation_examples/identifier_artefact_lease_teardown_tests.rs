@@ -55,24 +55,13 @@ const LEASE_CONTENDER: &str = "identifier_artefact_lease_teardown_tests::lease_c
 const DEADLINE_PROBE_HELPER: &str =
     "identifier_artefact_lease_teardown_tests::deadline_probe_helper";
 
-/// How long the parent watches the contender before tearing the probe down.
-///
-/// The probe still holds the lease during this window, so the contender cannot
-/// have acquired it; the window makes the assertion meaningful rather than a
-/// snapshot taken before the contender tried at all.
+/// How long the parent watches the contender while the probe holds the lease.
 const CONTENTION_WINDOW: Duration = Duration::from_millis(500);
 
-/// How long a reader waits after acquiring the lease before its second sample.
-///
-/// Ten heartbeat periods: a writer that somehow survived would append at least
-/// ten more bytes in this window, so an unchanged length is evidence, not luck.
+/// Ten heartbeat periods; an unchanged length after this window is evidence.
 const SAMPLE_WINDOW: Duration = Duration::from_millis(500);
 
-/// How long the deadline probe's runner allows before killing Cargo.
-///
-/// The helper warms the dedicated target first, so the measured run only has
-/// to rebuild the build script and re-run it. The cap is still well above that
-/// work so a loaded host does not turn the case into a cold-compile timeout.
+/// How long the measured build may run before the runner kills it.
 const DEADLINE_CAP: Duration = Duration::from_secs(30);
 
 /// How long warming the probe target may take.
@@ -110,15 +99,16 @@ fn lease_contender() -> Result<()> {
     let target = announced_target(&scratch)?;
     let target_directory =
         Dir::open_ambient_dir(&target, ambient_authority()).context("open the leased target")?;
-    scratch
-        .write("waiting", b"waiting")
-        .context("announce the lease wait")?;
-    // Sample before the acquisition attempt: this proves the writer was alive
-    // while the contender started waiting, which the post-acquisition sample
-    // alone cannot establish if this process is descheduled.
+    // Record the pre-wait observations before publishing readiness. If this
+    // process is descheduled after the marker, the parent may finish both
+    // observation windows and tear the probe down; the samples then still
+    // describe the state at the start of the wait.
     let heartbeat_before_wait = heartbeat_length(&target_directory);
     let writer_alive_before_wait = read_writer_liveness(&scratch)?;
     let started = Instant::now();
+    scratch
+        .write("waiting", b"waiting")
+        .context("announce the lease wait")?;
     let _cargo = location.lease_within(deadline, HELPER_LEASE_WAIT, None)?;
     let lease_wait = started.elapsed();
     // The lease is exclusively this process's now. Whatever the previous
