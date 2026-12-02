@@ -43,7 +43,10 @@ fn main() {
     // The configured resolver accepts a trait object from either path.
     let primary: Arc<dyn LocaleResolver> = Arc::new(FixedLocaleResolver::new(langid!("en-GB")));
     let configured: ConfigLocaleResolver = ConfigViaModule::new(primary, Some(langid!("ja")));
-    let _: ConfigViaModule = configured;
+    let _: ConfigViaModule = configured.clone();
+    // It is also usable through the trait object every resolver shares.
+    let configured_shared: Arc<dyn LocaleResolver> = Arc::new(configured);
+    let _ = configured_shared.boot_locale();
 
     // A module-path trait object is the same trait the root exposes.
     let primary: Arc<dyn ResolverViaModule> = Arc::new(FixedViaModule::new(langid!("en-GB")));

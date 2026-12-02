@@ -464,23 +464,28 @@ Unless stated otherwise, each decision was made by the planner on 2026-11-24.
   plan's own changes once #588 merges and this branch is rebased onto `main`
   and retargeted. Consequence: this plan does not make `localizer` public
   itself (D17); the both-paths test depends on #588's `pub mod localizer;`.
-- D22. Decision (2026-12-02, review round 1): grant a recorded exception for
-  the size tolerances rather than remove verification. Measured against the
-  accepted stack base `8a15ad46`, excluding ExecPlans: production 617 net lines
-  against a 500 limit, tests 1,833 against 1,400, documentation 351 against
-  550, configuration 0 against 10, files 34 against 40, and example source -53
-  where no growth is permitted. The plan's comparison base is the merge base
-  with `origin/main`, which for this stacked branch is `cbba0d03` and would
-  count #588's inherited work; the stack base isolates this plan's own changes
-  and is the honest comparison. Options recorded: (a) grant the exception; (b)
-  trim about 117 production Rustdoc lines and 433 test lines, which would
-  remove the enumeration, precedence, telemetry, or behavioural evidence the
-  plan's review required; (c) split the plan, delaying completion. Decision:
-  option (a). The test budget was planned at nearly three times production to
-  absorb review repairs; the estimates undercounted Rustdoc and comment lines,
-  and the overage is the mandated evidence rather than incidental growth. The
-  required user question could not be delivered in this session, so the
-  exception is recorded here for review at the PR gate.
+- D22. Decision (2026-12-02, review rounds 1 and 2): propose an exception for
+  the size tolerances rather than remove verification, pending the user's
+  decision. Measured against the accepted stack base `8a15ad46`, excluding
+  ExecPlans, at the final repair round: production 621 net lines against a 500
+  limit, tests 1,931 against 1,400, documentation 361 against 550,
+  configuration 0 against 10, files 34 against 40, and example source -53 where
+  no growth is permitted. Earlier rounds measured 617/1,833/351 and
+  621/1,878/361; the growth is the review's own repair work. The plan's
+  comparison base is the merge base with `origin/main`, which for this stacked
+  branch is `cbba0d03` and would count #588's inherited work; the stack base
+  isolates this plan's own changes and is the proposed comparison, subject to
+  confirmation. Options recorded: (a) grant the exception; (b) trim about 121
+  production Rustdoc lines and 531 test lines, which would remove the
+  enumeration, precedence, telemetry, or behavioural evidence the plan's review
+  required; (c) split the plan, delaying completion. All three options are the
+  user's decision. The required question could not be delivered from this
+  session: two `AskUserQuestion` attempts were aborted by the runtime. The
+  exception is therefore proposed here, with the decision request recorded, for
+  the user and the PR gate rather than silently assumed. The test budget was
+  planned at nearly three times production to absorb review repairs; the
+  estimates undercounted Rustdoc and comment lines, and the overage is the
+  mandated evidence rather than incidental growth.
 - D20. Decision (2026-12-01, `EP-M1`): split the locale telemetry capture
   harness out of `locale_resolver_cases/telemetry.rs` into
   `locale_resolver_cases/capture.rs`. Rationale: the plan's two telemetry
@@ -1460,18 +1465,22 @@ decision recorded as D22.
 
 Each was applied once, its failing tests observed, and the change reverted.
 
-| Control | Seed                                                     | Failing evidence                                                                                                                                                           |
-| ------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| P1      | `interpret_posix_locale` accepts only the portable names | `spelling_variants_name_the_same_locale` and the enumeration (`/tmp/control-P1.out`)                                                                                       |
-| P2      | the byte check rejects ASCII uppercase                   | `spelling_variants_name_the_same_locale`, the enumeration, and named cases (`/tmp/control-P2.out`)                                                                         |
-| L       | `EnvLocaleResolver` caches its first answer              | `precedence::a_changed_source_is_observed_by_the_next_call` (`/tmp/control-L.out`)                                                                                         |
-| T1      | the boot event records the accepted environment value    | six telemetry tests, including `the_boot_event_names_the_deciding_variable_and_form` and `a_portable_variable_decides_and_is_reported_as_portable` (`/tmp/control-T1.out`) |
-| T2      | the boot event is emitted at `info`                      | the boot-event test (`/tmp/control-T2.out`)                                                                                                                                |
-| T3      | `#[tracing::instrument]` is added to `boot_locale`       | the boot-event test, on the span assertion (`/tmp/control-T3.out`)                                                                                                         |
-| E       | `EnvLocaleResolver` is dropped from the module re-export | compile error `E0432: unresolved import localizer::EnvLocaleResolver` (`/tmp/control-E.out`)                                                                               |
-| B1      | `FixedLocaleResolver::boot_locale` returns `und`         | the configured-locale behavioural scenario (`/tmp/control-B1-bdd.out`)                                                                                                     |
-| B2      | `EnvLocaleResolver::boot_locale` returns `und`           | the 512-state precedence test and three environment scenarios (`/tmp/control-B2-precedence.out`, `/tmp/control-B2-bdd.out`)                                                |
+| Control        | Seed                                                                                                           | Failing evidence                                                                                                                                                           |
+| -------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1             | `interpret_posix_locale` accepts only the portable names                                                       | `spelling_variants_name_the_same_locale` and the enumeration (`/tmp/control-P1.out`)                                                                                       |
+| P-none         | `interpret_posix_locale` returns `None` always, the plan's first named control                                 | `spelling_variants_name_the_same_locale`, the enumeration, and 17 named cases (`/tmp/control-PNone.out`)                                                                   |
+| P2             | the byte check rejects ASCII uppercase                                                                         | `spelling_variants_name_the_same_locale`, the enumeration, and named cases (`/tmp/control-P2.out`)                                                                         |
+| P-upper        | the property oracle returns the uppercased tag, the plan's second named control                                | `spelling_variants_name_the_same_locale` (`/tmp/control-PUpper.out`)                                                                                                       |
+| L              | `EnvLocaleResolver` caches its first answer                                                                    | `precedence::a_changed_source_is_observed_by_the_next_call` (`/tmp/control-L.out`)                                                                                         |
+| L-construction | `EnvLocaleResolver::new` resolves once and stores the answer, the plan's exact "cache at construction" control | `precedence::a_changed_source_is_observed_by_the_next_call` (`/tmp/control-L2.out`)                                                                                        |
+| T1             | the boot event records the accepted environment value                                                          | six telemetry tests, including `the_boot_event_names_the_deciding_variable_and_form` and `a_portable_variable_decides_and_is_reported_as_portable` (`/tmp/control-T1.out`) |
+| T2             | the boot event is emitted at `info`                                                                            | the boot-event test (`/tmp/control-T2.out`)                                                                                                                                |
+| T3             | `#[tracing::instrument]` is added to `boot_locale`                                                             | the boot-event test, on the span assertion (`/tmp/control-T3.out`)                                                                                                         |
+| E              | `EnvLocaleResolver` is dropped from the module re-export                                                       | compile error `E0432: unresolved import localizer::EnvLocaleResolver` (`/tmp/control-E.out`)                                                                               |
+| B1             | `FixedLocaleResolver::boot_locale` returns `und`                                                               | the configured-locale behavioural scenario (`/tmp/control-B1-bdd.out`)                                                                                                     |
+| B2             | `EnvLocaleResolver::boot_locale` returns `und`                                                                 | the 512-state precedence test and three environment scenarios (`/tmp/control-B2-precedence.out`, `/tmp/control-B2-bdd.out`)                                                |
 
-The trybuild fixture now defines `ExternalResolver`, an implementor outside the
-crate, holds it as `Arc<dyn LocaleResolver>`, and passes
+The trybuild fixture defines `ExternalResolver`, an implementor outside the
+crate; holds `FixedLocaleResolver`, `EnvLocaleResolver`, and
+`ConfigLocaleResolver` as `Arc<dyn LocaleResolver>`; and passes
 (`/tmp/trybuild-external.out`).

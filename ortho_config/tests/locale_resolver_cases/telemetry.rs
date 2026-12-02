@@ -22,7 +22,25 @@ const SENTINEL: &str = "sentinel!value";
 /// Field names a locale-resolution event may carry.
 const ALLOWED_EVENT_FIELDS: &[&str] = &["event", "message", "variable", "form", "reason"];
 
-/// Assert every captured event uses only the closed field vocabulary.
+/// Event names an emitted event may use.
+const EVENT_NAMES: &[&str] = &[
+    "locale.boot_resolved",
+    "locale.variable_ignored",
+    "locale.override_rejected",
+];
+
+/// Fixed message texts an emitted event may use.
+const EVENT_MESSAGES: &[&str] = &[
+    "boot locale resolved",
+    "locale variable ignored",
+    "unparsable locale override ignored",
+];
+
+/// Assert every captured event uses only the closed name and value vocabulary.
+///
+/// Field names alone are not enough: a regression could reuse an allowed name
+/// for a value that carries input text. Each value is therefore checked against
+/// the closed set for its field.
 fn assert_closed_field_vocabulary(events: &[super::capture::CapturedEvent]) {
     for event in events {
         let unexpected = event
@@ -33,6 +51,38 @@ fn assert_closed_field_vocabulary(events: &[super::capture::CapturedEvent]) {
             unexpected.is_empty(),
             "the event carries fields outside its closed vocabulary: {unexpected:?}"
         );
+
+        let name = event.field("event");
+        assert!(
+            EVENT_NAMES.contains(&name),
+            "the event name is outside its closed vocabulary: {name:?}"
+        );
+        let message = event.field("message").trim_matches('"');
+        assert!(
+            EVENT_MESSAGES.contains(&message),
+            "the event message is outside its closed vocabulary: {message:?}"
+        );
+        let variable = event.field("variable");
+        if name != "locale.override_rejected" {
+            assert!(
+                EVENT_VARIABLES.contains(&variable),
+                "the event variable is outside its closed vocabulary: {variable:?}"
+            );
+        }
+        let form = event.field("form");
+        if !form.is_empty() {
+            assert!(
+                EVENT_DETAILS.contains(&form),
+                "the event form is outside its closed vocabulary: {form:?}"
+            );
+        }
+        let reason = event.field("reason");
+        if !reason.is_empty() {
+            assert!(
+                EVENT_DETAILS.contains(&reason),
+                "the event reason is outside its closed vocabulary: {reason:?}"
+            );
+        }
     }
 }
 
@@ -258,7 +308,7 @@ fn a_non_unicode_variable_is_reported_as_non_unicode() {
             EventLabel::ignored("LC_MESSAGES", "non_unicode"),
             EventLabel::boot("LANG", "tag"),
         ],
-        &[],
+        &["ja-JP"],
     );
 }
 
@@ -278,6 +328,6 @@ fn an_unrecognized_variable_is_reported_and_never_recorded(#[case] value: &str) 
             EventLabel::ignored("LC_ALL", "unrecognized"),
             EventLabel::boot("LANG", "tag"),
         ],
-        &[value],
+        &[value, "ja-JP"],
     );
 }
