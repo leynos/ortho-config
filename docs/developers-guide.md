@@ -6461,10 +6461,22 @@ appeared in 0.6.0, so the pin cannot fall below that release.
 
 If the guard still reports a different release immediately after installing,
 the shell is resolving another executable. `command -v mdtablefix` names the
-file that runs, and `mdtablefix --version` reports its release. Cargo installs
-into `$(CARGO_HOME)/bin`, by default `~/.cargo/bin`; put that directory before
-any system copy on `PATH`, or remove the older copy, so both recipes see the
-pinned release.
+file a login shell runs, and `mdtablefix --version` reports its release. Cargo
+installs into its effective installation root, `$(CARGO_HOME)/bin` by default
+but moved by `CARGO_INSTALL_ROOT` or Cargo's `install.root`; put that directory
+before any system copy on `PATH`, or remove the older copy.
+
+Inside Make the resolution can differ again. On non-Windows hosts the Makefile
+prepends `$(BUILD_TOOLS_PREFIX)/bin` (default `~/.local/bin`) to `PATH`, so an
+older copy there outranks the contributor's shell. Check that directory as
+well, or name the executable explicitly:
+
+```bash
+make MDTABLEFIX="$(command -v mdtablefix)" fmt
+```
+
+The guard rejects a different release either way; these steps only explain
+which executable it saw.
 
 `markdownlint-cli2` is not pinned this way. `make markdownlint` is the CI
 authority on lint rules, and the `--fix` pass at the end of `make fmt` applies
