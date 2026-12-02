@@ -382,3 +382,24 @@ fn container_rename_all_cases_derived_argument_names() -> Result<()> {
     );
     Ok(())
 }
+
+/// A `group` helper is container evidence in the same way `command` is.
+#[test]
+fn a_group_attribute_is_a_clap_container_helper() -> Result<()> {
+    let group: syn::Attribute = parse_quote!(#[group(required = true)]);
+    ensure!(
+        crate::derive::parse::is_clap_command_attribute(&group),
+        "a group helper proves the container is built by clap_derive"
+    );
+    let command: syn::Attribute = parse_quote!(#[command(name = "demo")]);
+    ensure!(
+        crate::derive::parse::is_clap_command_attribute(&command),
+        "a command helper remains container evidence"
+    );
+    let unrelated: syn::Attribute = parse_quote!(#[serde(default)]);
+    ensure!(
+        !crate::derive::parse::is_clap_command_attribute(&unrelated),
+        "an unrelated attribute is not container evidence"
+    );
+    Ok(())
+}

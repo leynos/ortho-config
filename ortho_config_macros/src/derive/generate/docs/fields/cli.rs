@@ -119,7 +119,7 @@ fn clap_tokens(
 /// A value-taking boolean advertises its two literals, matching the generated
 /// parser's optional-value form. A switch takes no value, so it has none.
 fn clap_possible_values(decl: &ResolvedClapArg, context: &FieldContext<'_>) -> Vec<TokenStream> {
-    if !decl.takes_value {
+    if !decl.takes_value || decl.has_custom_value_parser {
         return Vec::new();
     }
     if matches!(context.value_type, Some(ValueTypeModel::Bool)) {

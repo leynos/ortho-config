@@ -80,6 +80,7 @@ impl ClapArgBuilder {
             has_explicit_index: self.index.is_some() || self.index_declared,
             suppresses_indices: matches!(self.long, Spelling::Unknown)
                 || matches!(self.short, Spelling::Unknown),
+            has_custom_value_parser: self.value_parser_declared,
         })
     }
 

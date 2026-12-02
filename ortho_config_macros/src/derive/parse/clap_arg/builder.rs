@@ -71,6 +71,8 @@ pub(super) struct ClapArgBuilder {
     flatten: bool,
     /// Whether the field selects a subcommand.
     subcommand: bool,
+    /// Whether a custom `value_parser` was declared.
+    value_parser_declared: bool,
     /// Whether a clap key could not be understood.
     unparsed: bool,
 }
@@ -103,7 +105,7 @@ type ArgumentKey = (
 );
 
 /// Keys that shape how clap parses the argument, in no particular order.
-const ARGUMENT_KEYS: [ArgumentKey; 8] = [
+const ARGUMENT_KEYS: [ArgumentKey; 9] = [
     ("long", ClapArgBuilder::set_long),
     ("short", ClapArgBuilder::set_short),
     ("value_name", ClapArgBuilder::set_value_name),
@@ -112,6 +114,7 @@ const ARGUMENT_KEYS: [ArgumentKey; 8] = [
     ("num_args", ClapArgBuilder::set_num_args),
     ("action", ClapArgBuilder::set_action),
     ("raw", ClapArgBuilder::set_raw),
+    ("value_parser", ClapArgBuilder::set_value_parser),
 ];
 
 impl ClapArgBuilder {
@@ -249,6 +252,15 @@ impl ClapArgBuilder {
     fn set_short(&mut self, meta: &ParseNestedMeta) -> syn::Result<()> {
         self.short = self.classify_spelling(meta, spelled_char)?;
         Ok(())
+    }
+
+    /// Records a custom `value_parser`, whose accepted values are unknown.
+    ///
+    /// The parser replaces clap's default, so the derive cannot infer which
+    /// literals the argument accepts.
+    fn set_value_parser(&mut self, meta: &ParseNestedMeta) -> syn::Result<()> {
+        self.value_parser_declared = true;
+        discard_unknown(meta)
     }
 
     /// Reads a boolean key, falling back to the generated surface when the

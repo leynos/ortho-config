@@ -89,6 +89,18 @@ fn an_unknown_spelling_suppresses_later_indices(#[case] field: proc_macro2::Toke
 }
 
 #[test]
+fn a_custom_value_parser_is_recorded() {
+    let decl = declaration(&quote::quote! {
+        #[arg(long, value_parser = parse_toggle)]
+        enabled: bool
+    });
+    assert!(
+        decl.has_custom_value_parser,
+        "a custom value_parser replaces clap's default and hides its literals"
+    );
+}
+
+#[test]
 fn a_later_key_replaces_an_earlier_spelling_state() {
     let reset = declaration(&quote::quote! {
         #[arg(long, long(None))]

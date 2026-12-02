@@ -70,6 +70,9 @@ pub(crate) struct ClapArgDecl {
     /// Whether the argument's shape is unknown, so later implicit indices
     /// cannot be assigned safely.
     pub(crate) suppresses_indices: bool,
+    /// Whether a custom `value_parser` replaces clap's default parser, so the
+    /// accepted literals cannot be inferred.
+    pub(crate) has_custom_value_parser: bool,
 }
 
 /// Positional settings declared for one clap argument.

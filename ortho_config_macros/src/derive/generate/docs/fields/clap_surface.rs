@@ -45,6 +45,8 @@ pub(super) struct ResolvedClapArg {
     /// Whether the argument must not be published because its absolute
     /// positional index is unknown.
     pub(super) is_unpublished: bool,
+    /// Whether a custom `value_parser` hides the argument's accepted literals.
+    pub(super) has_custom_value_parser: bool,
 }
 
 /// Positional settings with the field's index resolved.
@@ -170,6 +172,7 @@ fn resolve_declared_argument(
         required: decl.required,
         is_skipped: decl.is_skipped,
         is_unpublished: false,
+        has_custom_value_parser: decl.has_custom_value_parser,
     })
 }
 
@@ -267,6 +270,7 @@ fn infer_undeclared_argument(
         required: !shape.is_optional,
         is_skipped: false,
         is_unpublished: false,
+        has_custom_value_parser: false,
     }))
 }
 

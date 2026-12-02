@@ -1182,10 +1182,11 @@ and adrs/adr-0005-subcommand-docs-companion-trait.md §Subsequent amendments.
 ### 12.2. Make positional arguments representable end to end
 
 This step answers whether the IR can describe the argument shape that
-`git clone <url>` and `cp <src> <dst>` use. The derive currently emits
-`long: Some(..)` for every documented field, so positionals are unrepresentable
-— probably the single largest gap in ordinary CLI coverage. The outcome gates
-any claim that agent context describes a command's invocation surface. See
+`git clone <url>` and `cp <src> <dst>` use. Before this step the derive emitted
+`long: Some(..)` for every documented field, so positionals were
+unrepresentable — probably the single largest gap in ordinary CLI coverage. The
+delivered metadata now distinguishes operands from flags. The outcome gates any
+claim that agent context describes a command's invocation surface. See
 cargo-orthohelp-design.md §2.2.
 
 - [x] 12.2.1. Add positional metadata to the documentation IR and derive.
@@ -1204,18 +1205,21 @@ cargo-orthohelp-design.md §2.2.
     `cargo-orthohelp/src/schema/field.rs`, so flags-only IR omits the
     `positional` key rather than emitting `null`.
   - [x] Success: `git clone <url>` and `cp <src> <dst>` shapes round-trip
-    through `--format ir` with correct indices, while a flags-only command
-    surface produces IR byte-identical to the previous version apart from the
-    version string, with no `positional` key emitted.
+    through `--format ir` with correct indices. A flags-only surface with no
+    clap declaration stays byte-identical to the previous version apart from
+    the version string, with no `positional` key emitted; a clap-declared
+    boolean now emits a switch (`value_optional: false`) as the parser does.
 
 - [x] 12.2.2. Render positionals in man and PowerShell output.
   - Requires 12.2.1.
   - See cargo-orthohelp-design.md §7.1 and §7.2.
   - [x] Order positionals by index in SYNOPSIS ahead of the options summary and
     render `value_name` rather than a flag spelling.
-  - [x] Emit MAML `position` attributes and preserve `variadic`, `var_arg`, and
-    `last` as independent attributes. Reserve “accepting remaining input” for
-    `var_arg`; `last` requires `--` and does not consume trailing input.
+  - [x] Emit MAML `position` attributes and map `variadic` to the MAML
+    variable-length marker.
+  - [ ] Map `var_arg` and `last` into MAML syntax. The renderer does not read
+    them yet, so PowerShell help omits those behaviours; add a MAML test when
+    the mapping lands.
   - [x] Success: golden snapshots show `cp <src> <dst>` synopsis ordering, and
     `Get-Help` reports the arguments as positional parameters rather than named
     ones.
@@ -1247,11 +1251,14 @@ cargo-orthohelp-design.md §3.1.
 - [ ] 12.3.1. Add a standalone `OrthoConfigDocs` derive.
   - The narrow subset that lets a consumer of the existing derive publish an
     accurate page has landed: `cli_long = false` and `cli_short = false`
-    withhold a spelling, both disabled is equivalent to `skip_cli`, and an
-    unknown nested `cli(...)` key is a compile error (issue #631). This step
-    stays open: reading clap's own `long`, `short`, `index`, and positional
-    attributes, and documenting fields the real binary accepts but the derive
-    drops, still require the standalone derive.
+    withhold a spelling, both disabled is equivalent to `skip_cli`, an unknown
+    nested `cli(...)` key is a compile error (issue #631), and explicit
+    `#[arg(...)]`/`#[clap(...)]` declarations now drive the documented surface,
+    including long, short, index, value names, `raw`, and set/unset resets,
+    with struct-level `#[command(...)]`, flatten markers, and subcommand
+    selectors as evidence of a clap command (issue #717). This step stays
+    open: documenting a flattened child's fields, and a struct that carries no
+    clap helper at all, still require the standalone derive.
   - See cargo-orthohelp-design.md §3.1.
   - [ ] Export `#[derive(OrthoConfigDocs)]` from `ortho_config_macros`, sharing
     the existing field-metadata pipeline rather than forking it.

@@ -12,9 +12,13 @@ pub(crate) fn is_clap_attribute(attr: &syn::Attribute) -> bool {
     attr.path().is_ident("arg") || attr.path().is_ident("clap")
 }
 
-/// Returns `true` when the attribute is `#[command(...)]` or `#[clap(...)]`.
+/// Returns `true` when the attribute is a clap container helper.
+///
+/// `#[group(...)]` proves the container is built by clap_derive in the same
+/// way `#[command(...)]` and `#[clap(...)]` do, so an unannotated sibling field
+/// is a positional operand rather than a generated flag.
 pub(crate) fn is_clap_command_attribute(attr: &syn::Attribute) -> bool {
-    attr.path().is_ident("command") || attr.path().is_ident("clap")
+    attr.path().is_ident("command") || attr.path().is_ident("clap") || attr.path().is_ident("group")
 }
 
 /// Parse a clap argument `id = "..."` override from a nested meta item.

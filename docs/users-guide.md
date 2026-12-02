@@ -2425,10 +2425,12 @@ a literal spelling or an assigned `id` stays verbatim. A clap boolean flag is a
 switch rather than an optional-value flag. By default, `Option<T>` and `Vec<T>`
 are not required, while a value-taking scalar with no optional wrapper and no
 clap default is required even when Serde supplies a `#[serde(default)]`. An
-explicit `required` setting overrides that inference. A declaration the derive
-cannot read statically — a non-literal `value_name`, `id`, or `num_args`
-expression — is documented without CLI metadata rather than with a synthesized
-flag that clap would reject.
+explicit `required` setting overrides that inference. A `value_name` or
+`num_args` expression the derive cannot read statically is documented without
+CLI metadata rather than with a synthesized flag that clap would reject. A
+non-literal `id` is rejected at compile time with
+``clap argument `id` must be a string literal``, because the generated loader
+must look the argument up by the same id.
 
 A clap helper attribute only compiles when a clap derive registered it, so a
 struct that carries any clap helper attribute — a struct-level
