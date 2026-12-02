@@ -2,8 +2,7 @@
 //!
 //! Enumeration happens while the supervisor's group is frozen. Linux reads
 //! `/proc/<pid>/stat`; other supported Unix targets take `ps` snapshots. Both
-//! answer the same questions: which process groups are beneath the root, and
-//! which of those groups still has a live (non-zombie) member.
+//! answer which groups are beneath the root and which still have a live member.
 
 #[cfg(target_os = "linux")]
 use cap_std::ambient_authority;
@@ -81,6 +80,11 @@ impl ProcessState {
     const fn is_dead(self) -> bool {
         matches!(self.0, 'Z' | 'X')
     }
+
+    /// Whether the process could still start another descendant.
+    pub(super) const fn is_running(self) -> bool {
+        !self.is_stopped() && !self.is_dead()
+    }
 }
 
 /// What the freeze step observed about the supervised root.
@@ -143,12 +147,12 @@ pub(super) fn process_state(
     process_id: ProcessId,
     deadline: Instant,
 ) -> io::Result<Option<ProcessState>> {
-    let process_id = process_id.raw().to_string();
-    let output = ps::run_ps(&["-o", "stat=", "-p", process_id.as_str()], deadline)?;
+    let process_id_text = process_id.raw().to_string();
+    let output = ps::run_ps(&["-o", "stat=", "-p", process_id_text.as_str()], deadline)?;
     if ps::is_no_match(&output) {
         return Ok(None);
     }
-    let table = ps::ps_table(output)?;
+    let table = ps::ps_table(&output)?;
     let state = table.trim();
     if state.is_empty() {
         return Err(io::Error::other(
@@ -270,15 +274,65 @@ fn process_snapshot(deadline: Instant) -> io::Result<Vec<ProcessEntry>> {
     ps::snapshot(deadline)
 }
 
+/// Which members of a recorded group matter to a teardown step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum MemberKind {
+    /// A non-zombie member: teardown has not finished with the group.
+    Live,
+    /// A member that could still start another descendant.
+    Running,
+}
+
+impl MemberKind {
+    /// Whether `state` is a member of this kind.
+    const fn accepts(self, state: ProcessState) -> bool {
+        match self {
+            Self::Live => state.is_live(),
+            Self::Running => state.is_running(),
+        }
+    }
+}
+
 /// The recorded groups that still have a live (non-zombie) member.
-#[cfg(target_os = "linux")]
-pub(super) fn groups_with_live_members(groups: &[u32], _deadline: Instant) -> io::Result<Vec<u32>> {
+pub(super) fn groups_with_live_members(groups: &[u32], deadline: Instant) -> io::Result<Vec<u32>> {
+    groups_with_members(groups, deadline, MemberKind::Live)
+}
+
+/// The recorded groups that still have a member that could start a child.
+pub(super) fn groups_with_running_members(
+    groups: &[u32],
+    deadline: Instant,
+) -> io::Result<Vec<u32>> {
+    groups_with_members(groups, deadline, MemberKind::Running)
+}
+
+/// The recorded groups that still have a member matching `kind`.
+fn groups_with_members(
+    groups: &[u32],
+    deadline: Instant,
+    kind: MemberKind,
+) -> io::Result<Vec<u32>> {
     if groups.is_empty() {
         return Ok(Vec::new());
     }
     let wanted = wanted_groups(groups);
+    let mut matched = BTreeSet::new();
+    for (group, state) in group_members(&wanted, deadline)? {
+        if let Some(number) = member_group_number(group, state, &wanted, kind) {
+            matched.insert(number);
+        }
+    }
+    Ok(matched.into_iter().collect())
+}
+
+/// Members of the wanted groups, read from `/proc`.
+#[cfg(target_os = "linux")]
+fn group_members(
+    wanted: &HashSet<GroupId>,
+    _deadline: Instant,
+) -> io::Result<Vec<(GroupId, ProcessState)>> {
     let proc_directory = Dir::open_ambient_dir("/proc", ambient_authority())?;
-    let mut live = BTreeSet::new();
+    let mut members = Vec::new();
     for entry_result in proc_directory.read_dir(".")? {
         let entry = entry_result?;
         let Ok(process_id) = entry.file_name()?.parse::<u32>() else {
@@ -291,25 +345,23 @@ pub(super) fn groups_with_live_members(groups: &[u32], _deadline: Instant) -> io
             continue;
         };
         let (state, _, group) = super::super::proc_stat_fields(&stat)?;
-        if let Some(number) =
-            live_group_number(GroupId::new(group), ProcessState::new(state), &wanted)
-        {
-            live.insert(number);
+        let member_group = GroupId::new(group);
+        if wanted.contains(&member_group) {
+            members.push((member_group, ProcessState::new(state)));
         }
     }
-    Ok(live.into_iter().collect())
+    Ok(members)
 }
 
-/// The recorded groups that still have a live (non-zombie) member.
+/// Members of the wanted groups, read through `ps`.
 #[cfg(not(target_os = "linux"))]
-pub(super) fn groups_with_live_members(groups: &[u32], deadline: Instant) -> io::Result<Vec<u32>> {
-    if groups.is_empty() {
-        return Ok(Vec::new());
-    }
-    let wanted = wanted_groups(groups);
-    let output = run_ps(&["-A", "-o", "pgid=,stat="], deadline)?;
-    let table = ps_table(output)?;
-    let mut live = BTreeSet::new();
+fn group_members(
+    wanted: &HashSet<GroupId>,
+    deadline: Instant,
+) -> io::Result<Vec<(GroupId, ProcessState)>> {
+    let output = ps::run_ps(&["-A", "-o", "pgid=,stat="], deadline)?;
+    let table = ps::ps_table(&output)?;
+    let mut members = Vec::new();
     for line in table.lines() {
         let mut fields = line.split_whitespace();
         let Some(group) = fields.next().and_then(|value| value.parse::<i32>().ok()) else {
@@ -318,13 +370,12 @@ pub(super) fn groups_with_live_members(groups: &[u32], deadline: Instant) -> io:
         let Some(state) = fields.next().and_then(|value| value.chars().next()) else {
             continue;
         };
-        if let Some(number) =
-            live_group_number(GroupId::new(group), ProcessState::new(state), &wanted)
-        {
-            live.insert(number);
+        let member_group = GroupId::new(group);
+        if wanted.contains(&member_group) {
+            members.push((member_group, ProcessState::new(state)));
         }
     }
-    Ok(live.into_iter().collect())
+    Ok(members)
 }
 
 /// The recorded group numbers as the numeric form the process table reports.
@@ -335,13 +386,14 @@ fn wanted_groups(groups: &[u32]) -> HashSet<GroupId> {
         .collect()
 }
 
-/// The group number when the row names a live member of a wanted group.
-fn live_group_number(
+/// The group number when the row names a member matching `kind`.
+fn member_group_number(
     group: GroupId,
     state: ProcessState,
     wanted: &HashSet<GroupId>,
+    kind: MemberKind,
 ) -> Option<u32> {
-    if !wanted.contains(&group) || !state.is_live() {
+    if !wanted.contains(&group) || !kind.accepts(state) {
         return None;
     }
     group.number()

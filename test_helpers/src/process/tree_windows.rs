@@ -7,23 +7,22 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
 use std::process::{Command, ExitStatus};
 use std::sync::{Arc, Mutex, MutexGuard};
-use windows::Win32::Foundation::{ERROR_NO_MORE_FILES, HANDLE};
-use windows::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
-};
+use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
     QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
 };
-use windows::Win32::System::Threading::{
-    CREATE_SUSPENDED, OpenThread, ResumeThread, THREAD_SUSPEND_RESUME,
-};
-use windows::core::{HRESULT, PCWSTR};
+use windows::Win32::System::Threading::CREATE_SUSPENDED;
+use windows::core::PCWSTR;
 
+#[path = "tree_windows_control.rs"]
+mod control;
 #[path = "supervisor_windows.rs"]
 mod supervisor;
+
+use control::resume_root_threads;
 
 pub use supervisor::{Supervisor, TreeTermination};
 
@@ -147,77 +146,11 @@ fn create_kill_on_close_job() -> io::Result<OwnedHandle> {
     Ok(job)
 }
 
-fn resume_root_threads(process_id: u32) -> io::Result<()> {
-    // SAFETY: the Toolhelp snapshot flags request only the system thread list.
-    let raw_snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) }
-        .map_err(|error| windows_api_error(&error))?;
-    // SAFETY: the successful snapshot call returned an owned kernel handle.
-    let snapshot_handle = unsafe { OwnedHandle::from_raw_handle(raw_snapshot.0.cast()) };
-    let mut entry = THREADENTRY32 {
-        dwSize: u32::try_from(size_of::<THREADENTRY32>()).map_err(io::Error::other)?,
-        ..THREADENTRY32::default()
-    };
-    // SAFETY: `entry` is writable and its dwSize is initialized as required.
-    match unsafe { Thread32First(as_handle(&snapshot_handle), &raw mut entry) } {
-        Ok(()) => resume_matching_threads(process_id, &snapshot_handle, entry),
-        Err(error) if is_no_more_threads(&error) => Err(io::Error::other(
-            "suspended child has no enumerated thread to resume",
-        )),
-        Err(error) => Err(windows_api_error(&error)),
-    }
-}
-
-fn resume_matching_threads(
-    process_id: u32,
-    snapshot: &OwnedHandle,
-    mut entry: THREADENTRY32,
-) -> io::Result<()> {
-    let mut resumed_root_thread = false;
-    loop {
-        if entry.th32OwnerProcessID == process_id {
-            resume_thread(entry.th32ThreadID)?;
-            resumed_root_thread = true;
-        }
-        // SAFETY: `entry` remains writable and initialized for each enumeration step.
-        match unsafe { Thread32Next(as_handle(snapshot), &raw mut entry) } {
-            Ok(()) => {}
-            Err(error) if is_no_more_threads(&error) => break,
-            Err(error) => return Err(windows_api_error(&error)),
-        }
-    }
-    if resumed_root_thread {
-        Ok(())
-    } else {
-        Err(io::Error::other(
-            "suspended child thread was not present in the snapshot",
-        ))
-    }
-}
-
-fn resume_thread(thread_id: u32) -> io::Result<()> {
-    // SAFETY: OpenThread requests only the right needed to resume this enumerated thread.
-    let raw_thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, false, thread_id) }
-        .map_err(|error| windows_api_error(&error))?;
-    // SAFETY: OpenThread returned an owned handle to the enumerated thread.
-    let thread_handle = unsafe { OwnedHandle::from_raw_handle(raw_thread.0.cast()) };
-    // SAFETY: the handle remains valid for the duration of ResumeThread.
-    let previous_suspend_count = unsafe { ResumeThread(as_handle(&thread_handle)) };
-    if previous_suspend_count == u32::MAX {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(())
-    }
-}
-
-fn is_no_more_threads(error: &windows::core::Error) -> bool {
-    error.code() == HRESULT::from_win32(ERROR_NO_MORE_FILES.0)
-}
-
-fn windows_api_error(error: &windows::core::Error) -> io::Error {
+pub(super) fn windows_api_error(error: &windows::core::Error) -> io::Error {
     io::Error::other(error.to_string())
 }
 
-fn as_handle(handle: &OwnedHandle) -> HANDLE {
+pub(super) fn as_handle(handle: &OwnedHandle) -> HANDLE {
     HANDLE(handle.as_raw_handle().cast())
 }
 

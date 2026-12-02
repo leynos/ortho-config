@@ -116,8 +116,19 @@ pub(super) struct Helper {
     /// Set once the child has been reaped, so teardown does not signal a
     /// process group whose leader's identifier the kernel may have reused.
     status: Option<ExitStatus>,
-    /// Set once supervisor-tree teardown has run, so drop cannot repeat it.
-    teardown_attempted: bool,
+    /// How far supervisor-tree teardown has progressed.
+    teardown: TeardownState,
+}
+
+/// How far the helper's supervisor-tree teardown has progressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TeardownState {
+    /// No teardown has run yet.
+    NotAttempted,
+    /// Teardown confirmed that the whole tree was empty.
+    Confirmed,
+    /// The most recent teardown could not confirm completion.
+    Failed,
 }
 
 impl Helper {
@@ -156,7 +167,7 @@ impl Helper {
             child,
             tree,
             status: None,
-            teardown_attempted: false,
+            teardown: TeardownState::NotAttempted,
         })
     }
 
@@ -171,11 +182,11 @@ impl Helper {
 
     /// Reap the child if it has exited, remembering the result.
     ///
-    /// Once supervisor-tree teardown has reaped the root there is no status
-    /// left to cache, so this reports `None` rather than asking the wrapper to
-    /// reap an identifier that is no longer its child.
+    /// Once supervisor-tree teardown has run there is no status left to
+    /// cache, so this reports the cached value rather than asking the wrapper
+    /// to reap an identifier that is no longer its child.
     pub(super) fn try_status(&mut self) -> Result<Option<ExitStatus>> {
-        if self.teardown_attempted {
+        if self.teardown != TeardownState::NotAttempted {
             return Ok(self.status);
         }
         if self.status.is_none() {
@@ -204,18 +215,29 @@ impl Helper {
 
     /// Terminate the helper's whole supervised tree and report the confirmation.
     ///
-    /// Runs at most once. The root must still be unreaped, which is the state
-    /// [`await_exit`](Self::await_exit) is in when its bound expires and the
-    /// state [`Drop`] checks before calling it.
+    /// A confirmed teardown is not repeated. A failed one stays retryable so
+    /// [`Drop`] can make one recovery attempt while the platform still holds
+    /// the lease. The root must still be unreaped, which is the state
+    /// [`await_exit`](Self::await_exit) is in when its bound expires.
     pub(super) fn terminate_tree(&mut self) -> Result<TreeTermination> {
         ensure!(
-            !self.teardown_attempted,
-            "supervisor-tree teardown already ran for the second test process",
+            self.teardown != TeardownState::Confirmed,
+            "supervisor-tree teardown was already confirmed for the second test process",
         );
-        self.teardown_attempted = true;
-        self.tree
+        match self
+            .tree
             .terminate(self.child.as_mut(), TEARDOWN)
             .context("terminate the second test process tree")
+        {
+            Ok(report) => {
+                self.teardown = TeardownState::Confirmed;
+                Ok(report)
+            }
+            Err(error) => {
+                self.teardown = TeardownState::Failed;
+                Err(error)
+            }
+        }
     }
 
     /// Build the timeout error, attaching the teardown outcome.
@@ -255,10 +277,16 @@ impl Helper {
 
 impl Drop for Helper {
     fn drop(&mut self) {
-        if self.status.is_some() || self.teardown_attempted {
+        if self.status.is_some() || self.teardown == TeardownState::Confirmed {
             return;
         }
         if let Err(error) = self.terminate_tree() {
+            // A failed teardown leaves the root stopped or suspended while it
+            // still owns the lease. Keep one supervisor handle alive past
+            // this drop so the Windows job cannot close underneath it; the
+            // Unix supervisor has no close-time kill, so the leak only avoids
+            // discarding the recorded root. The process exit releases the job.
+            std::mem::forget(self.tree.clone());
             report_teardown_failure(&error);
         }
     }

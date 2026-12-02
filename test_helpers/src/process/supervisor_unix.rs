@@ -8,26 +8,37 @@
 //! released as soon as the supervisor's own handle closes.
 //!
 //! Teardown supplies the missing half. It freezes the supervisor's group with
-//! `SIGSTOP`, records every distinct process group beneath it through parent
-//! links, kills those nested groups before the supervisor's group, reaps the
-//! root, and then polls the recorded groups until no live member remains.
-//! Freezing first closes the window in which the supervisor could start
-//! another descendant during enumeration.
+//! `SIGSTOP`, repeatedly scans for descendant groups and freezes each one,
+//! then kills the nested groups before the supervisor's group and confirms
+//! that no recorded group has a live member. Enumeration ends only after a
+//! scan taken when every recorded member is stopped adds no new group, so a
+//! running descendant cannot slip a new group past the kill.
+//!
+//! A supervisor left stopped by a failed teardown keeps its inherited lease.
+//! That is deliberate: a replacement cannot acquire the target while an
+//! unconfirmed descendant might still be writing. The caller must terminate
+//! the frozen root once the failure has been recorded.
 //!
 //! The entry-point wrapper keeps its existing single-group kill for the
 //! runner's deadline path. This operation is only for teardown of a supervisor
 //! whose nested groups would otherwise escape.
 
 use nix::errno::Errno;
-use nix::sys::signal::{Signal, killpg};
 use nix::unistd::{Pid, getpgrp};
 use std::fmt;
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+#[path = "supervisor_unix_groups.rs"]
+mod groups;
 #[path = "supervisor_unix_scan.rs"]
 mod scan;
+
+use groups::{
+    confirm_supervisor_group, freeze, freeze_descendant_groups, group_number, signal_group,
+    signal_groups, survivor_error, wait_for_groups,
+};
 
 /// How often a teardown re-checks a recorded group.
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
@@ -87,18 +98,23 @@ impl Supervisor {
         *lock(&self.root) = Some(root);
     }
 
-    /// Freeze the supervisor, kill every distinct nested group it leads, then
-    /// kill the supervisor's own group and confirm that the recorded groups
-    /// are empty.
+    /// Freeze the supervisor and its nested groups, kill every recorded
+    /// nested group, then kill the supervisor's own group and confirm that
+    /// the recorded groups are empty.
     ///
     /// The root must not have been reaped: its group identifier may then name
     /// an unrelated group. A root that exited but is unreaped has already
     /// re-parented its children, so that state is reported rather than treated
     /// as clean.
     ///
-    /// Confirmation covers only the groups enumerated here; a group a
-    /// descendant creates during teardown is not recorded. ADR-0033 records
-    /// the window, and the inherited lease still protects a holder.
+    /// A failure after the freeze leaves the supervisor stopped rather than
+    /// killing it. The stopped supervisor still holds its inherited lease, so
+    /// no replacement can acquire the target while an unconfirmed descendant
+    /// might be writing. The caller must terminate the frozen root explicitly.
+    ///
+    /// Confirmation covers the groups enumerated here. A descendant that is
+    /// re-parented when its own parent exits before it can be frozen is not a
+    /// descendant of the root any more; ADR-0033 records that limit.
     ///
     /// # Errors
     ///
@@ -128,42 +144,29 @@ impl Supervisor {
         }
         let supervisor_group = supervisor_group(root)?;
         ensure_signalable(supervisor_group)?;
+        // From this point every failure returns with the supervisor stopped
+        // (or at least still alive), keeping its lease held.
         freeze(supervisor_group)?;
         // Confirm the stop before enumerating. `SIGSTOP` delivery is
         // asynchronous, and a root that exits in the meantime has already
         // re-parented its children, so a scan from the root would find
         // nothing and report a clean teardown it did not achieve.
-        or_abort_frozen(
-            child,
-            supervisor_group,
-            deadline,
-            confirm_stopped(root, deadline),
-        )?;
+        confirm_stopped(root, deadline)?;
         let caller_group = getpgrp().as_raw();
-        let nested_groups = or_abort_frozen(
-            child,
+        let nested_groups = freeze_descendant_groups(
+            scan::ProcessId::new(root),
             supervisor_group,
+            scan::GroupId::new(caller_group),
             deadline,
-            scan::descendant_groups(
-                scan::ProcessId::new(root),
-                supervisor_group,
-                scan::GroupId::new(caller_group),
-                deadline,
-            ),
         )?;
         signal_groups(&nested_groups);
         // Confirm the nested groups are empty while the supervisor still
         // holds its own lease handle. Killing the supervisor group first
         // would release that handle while a signalled writer could still be
-        // exiting.
-        let nested_survivors = or_abort_frozen(
-            child,
-            supervisor_group,
-            deadline,
-            wait_for_groups(&nested_groups, deadline),
-        )?;
+        // exiting. A survivor leaves the supervisor frozen so the lease stays
+        // held; the caller reports the unconfirmed teardown.
+        let nested_survivors = wait_for_groups(&nested_groups, deadline)?;
         if !nested_survivors.is_empty() {
-            abort_frozen_root(child, supervisor_group, deadline);
             return Err(survivor_error(
                 budget,
                 "nested process groups",
@@ -200,11 +203,6 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// Convert a process identifier to the numeric group form reported to callers.
-fn group_number(group: Pid) -> u32 {
-    u32::try_from(group.as_raw()).unwrap_or(0)
 }
 
 /// The process group the recorded root leads.
@@ -249,11 +247,6 @@ fn root_exited(root: u32) -> io::Result<bool> {
     }
 }
 
-/// Stop the supervisor's group so it cannot start another descendant.
-fn freeze(group: Pid) -> io::Result<()> {
-    signal_group_with(group, Signal::SIGSTOP)
-}
-
 /// Best-effort termination when the supervisor exited before enumeration.
 fn terminate_exited_root(
     child: &mut dyn process_wrap::std::ChildWrapper,
@@ -262,28 +255,6 @@ fn terminate_exited_root(
 ) -> io::Result<()> {
     signal_group(supervisor_group);
     reap_root(child, deadline)
-}
-
-/// Send `signal` to one group, treating an already-absent group as success.
-fn signal_group_with(group: Pid, signal: Signal) -> io::Result<()> {
-    match killpg(group, signal) {
-        Ok(()) | Err(Errno::ESRCH) => Ok(()),
-        Err(error) => Err(io::Error::from(error)),
-    }
-}
-
-/// Send `SIGKILL` to one group, treating an already-absent group as success.
-fn signal_group(group: Pid) {
-    let _ignored = signal_group_with(group, Signal::SIGKILL);
-}
-
-/// Send `SIGKILL` to every recorded nested group.
-fn signal_groups(groups: &[u32]) {
-    for group in groups {
-        if let Ok(raw) = i32::try_from(*group) {
-            signal_group(Pid::from_raw(raw));
-        }
-    }
 }
 
 /// The diagnostic for a root that exited before enumeration.
@@ -303,65 +274,6 @@ fn confirm_stopped(root: u32, deadline: Instant) -> io::Result<()> {
     }
 }
 
-/// Run one fallible teardown step, aborting the frozen root if it fails.
-///
-/// An enumeration, stop-confirmation, or group-wait failure must not leave
-/// the frozen supervisor alive; the abort kills its group and reaps it while
-/// the original error stays primary.
-fn or_abort_frozen<T>(
-    child: &mut dyn process_wrap::std::ChildWrapper,
-    supervisor_group: Pid,
-    deadline: Instant,
-    step: io::Result<T>,
-) -> io::Result<T> {
-    match step {
-        Ok(value) => Ok(value),
-        Err(error) => {
-            abort_frozen_root(child, supervisor_group, deadline);
-            Err(error)
-        }
-    }
-}
-
-/// Kill a frozen root's group and reap it after a teardown failure.
-fn abort_frozen_root(
-    child: &mut dyn process_wrap::std::ChildWrapper,
-    supervisor_group: Pid,
-    deadline: Instant,
-) {
-    signal_group(supervisor_group);
-    let _reap_result = reap_root(child, deadline);
-}
-
-/// The timeout diagnostic for groups that still had live members.
-fn survivor_error(budget: Duration, scope: &str, survivors: &[u32]) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::TimedOut,
-        format!("{scope} still had live members after {budget:?}: {survivors:?}"),
-    )
-}
-
-/// Confirm the supervisor group has no live member before its root is reaped.
-///
-/// The unreaped root reserves the group identifier, so this check cannot read
-/// an unrelated group that reused it.
-fn confirm_supervisor_group(
-    supervisor_group: Pid,
-    budget: Duration,
-    deadline: Instant,
-) -> io::Result<()> {
-    let survivors = wait_for_groups(&[group_number(supervisor_group)], deadline)?;
-    if survivors.is_empty() {
-        Ok(())
-    } else {
-        Err(survivor_error(
-            budget,
-            "the supervisor process group",
-            &survivors,
-        ))
-    }
-}
-
 /// Reap the root, giving up at `deadline`.
 fn reap_root(child: &mut dyn process_wrap::std::ChildWrapper, deadline: Instant) -> io::Result<()> {
     loop {
@@ -373,17 +285,6 @@ fn reap_root(child: &mut dyn process_wrap::std::ChildWrapper, deadline: Instant)
                 io::ErrorKind::TimedOut,
                 "the supervised root did not exit before the teardown budget expired",
             ));
-        }
-        sleep_until(deadline);
-    }
-}
-
-/// Poll the recorded groups until none has a live member or the budget ends.
-fn wait_for_groups(groups: &[u32], deadline: Instant) -> io::Result<Vec<u32>> {
-    loop {
-        let survivors = scan::groups_with_live_members(groups, deadline)?;
-        if survivors.is_empty() || Instant::now() >= deadline {
-            return Ok(survivors);
         }
         sleep_until(deadline);
     }

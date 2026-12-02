@@ -1,0 +1,210 @@
+//! Low-level Windows process control for supervisor-tree teardown.
+//!
+//! The teardown suspends the supervised root before it kills the root's
+//! descendants. The suspended root keeps its inherited lease handle open
+//! while the job's other processes are terminated and confirmed gone, so a
+//! replacement cannot acquire the target until the whole tree is silent.
+//!
+//! The job's process list is read from its basic accounting class. That list
+//! is a snapshot: a process can exit between the query and the termination,
+//! and `OpenProcess` then reports the established missing-process error. A
+//! process that appears between the last empty check and the final job
+//! termination is still inside the job and is killed by that termination.
+
+use super::{as_handle, windows_api_error};
+use std::io;
+use std::mem::{offset_of, size_of};
+use std::os::windows::io::{FromRawHandle, OwnedHandle};
+use windows::Win32::Foundation::{ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+};
+use windows::Win32::System::JobObjects::{
+    JOBOBJECT_BASIC_PROCESS_ID_LIST, JobObjectBasicProcessIdList, QueryInformationJobObject,
+};
+use windows::Win32::System::Threading::{
+    OpenProcess, OpenThread, PROCESS_TERMINATE, ResumeThread, SuspendThread, THREAD_SUSPEND_RESUME,
+    TerminateProcess,
+};
+use windows::core::HRESULT;
+
+/// The largest process count one job query reads.
+///
+/// A supervised test tree is far smaller; exceeding this is reported rather
+/// than silently truncating the descendants that must be terminated.
+const JOB_PROCESS_CAPACITY: usize = 4096;
+
+/// Suspend every thread of `process_id`.
+///
+/// Suspension increments each thread's suspend count, so a retry after a
+/// failed teardown leaves the root suspended rather than running.
+pub(super) fn suspend_root_threads(process_id: u32) -> io::Result<()> {
+    if for_each_thread(process_id, suspend_thread)? {
+        Ok(())
+    } else {
+        Err(io::Error::other(
+            "the supervised root has no enumerated thread to suspend",
+        ))
+    }
+}
+
+/// Resume every thread of the suspended root after its spawn.
+pub(super) fn resume_root_threads(process_id: u32) -> io::Result<()> {
+    if for_each_thread(process_id, resume_thread)? {
+        Ok(())
+    } else {
+        Err(io::Error::other(
+            "suspended child has no enumerated thread to resume",
+        ))
+    }
+}
+
+/// Run `action` for every thread owned by `process_id`.
+///
+/// Returns whether at least one thread was found. A snapshot with no threads
+/// at all is the established no-match result.
+fn for_each_thread(
+    process_id: u32,
+    mut action: impl FnMut(u32) -> io::Result<()>,
+) -> io::Result<bool> {
+    // SAFETY: the Toolhelp snapshot flags request only the system thread list.
+    let raw_snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) }
+        .map_err(|error| windows_api_error(&error))?;
+    // SAFETY: the successful snapshot call returned an owned kernel handle.
+    let snapshot_handle = unsafe { OwnedHandle::from_raw_handle(raw_snapshot.0.cast()) };
+    let mut entry = THREADENTRY32 {
+        dwSize: u32::try_from(size_of::<THREADENTRY32>()).map_err(io::Error::other)?,
+        ..THREADENTRY32::default()
+    };
+    // SAFETY: `entry` is writable and its dwSize is initialized as required.
+    match unsafe { Thread32First(as_handle(&snapshot_handle), &raw mut entry) } {
+        Ok(()) => {}
+        Err(error) if is_no_more_threads(&error) => return Ok(false),
+        Err(error) => return Err(windows_api_error(&error)),
+    }
+    let mut found = false;
+    loop {
+        if entry.th32OwnerProcessID == process_id {
+            action(entry.th32ThreadID)?;
+            found = true;
+        }
+        // SAFETY: `entry` remains writable and initialized for each enumeration step.
+        match unsafe { Thread32Next(as_handle(&snapshot_handle), &raw mut entry) } {
+            Ok(()) => {}
+            Err(error) if is_no_more_threads(&error) => break,
+            Err(error) => return Err(windows_api_error(&error)),
+        }
+    }
+    Ok(found)
+}
+
+/// Resume one enumerated thread.
+fn resume_thread(thread_id: u32) -> io::Result<()> {
+    // SAFETY: OpenThread requests only the right needed to resume this thread.
+    let raw_thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, false, thread_id) }
+        .map_err(|error| windows_api_error(&error))?;
+    // SAFETY: OpenThread returned an owned handle to the enumerated thread.
+    let thread_handle = unsafe { OwnedHandle::from_raw_handle(raw_thread.0.cast()) };
+    // SAFETY: the handle remains valid for the duration of ResumeThread.
+    let previous_suspend_count = unsafe { ResumeThread(as_handle(&thread_handle)) };
+    if previous_suspend_count == u32::MAX {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+/// Suspend one enumerated thread.
+fn suspend_thread(thread_id: u32) -> io::Result<()> {
+    // SAFETY: OpenThread requests only the right needed to suspend this thread.
+    let raw_thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, false, thread_id) }
+        .map_err(|error| windows_api_error(&error))?;
+    // SAFETY: OpenThread returned an owned handle to the enumerated thread.
+    let thread_handle = unsafe { OwnedHandle::from_raw_handle(raw_thread.0.cast()) };
+    // SAFETY: the handle remains valid for the duration of SuspendThread.
+    let previous_suspend_count = unsafe { SuspendThread(as_handle(&thread_handle)) };
+    if previous_suspend_count == u32::MAX {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+/// The process identifiers currently assigned to `job`.
+pub(super) fn job_process_ids(job: &OwnedHandle) -> io::Result<Vec<u32>> {
+    let header_size = size_of::<JOBOBJECT_BASIC_PROCESS_ID_LIST>();
+    let slot_size = size_of::<usize>();
+    let buffer_size = header_size + (JOB_PROCESS_CAPACITY - 1) * slot_size;
+    let mut buffer = vec![0u8; buffer_size];
+    let information_size = u32::try_from(buffer_size).map_err(io::Error::other)?;
+    // SAFETY: `buffer` is writable storage sized for the requested class.
+    unsafe {
+        QueryInformationJobObject(
+            Some(as_handle(job)),
+            JobObjectBasicProcessIdList,
+            buffer.as_mut_ptr().cast(),
+            information_size,
+            None,
+        )
+    }
+    .map_err(|error| windows_api_error(&error))?;
+    let assigned = read_u32(
+        &buffer,
+        offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, NumberOfAssignedProcesses),
+    );
+    let listed = read_u32(
+        &buffer,
+        offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, NumberOfProcessIdsInList),
+    );
+    if assigned as usize > JOB_PROCESS_CAPACITY || listed > assigned {
+        return Err(io::Error::other(format!(
+            "the Job Object reported {assigned} assigned and {listed} listed processes, \
+             more than the {JOB_PROCESS_CAPACITY} a teardown query can read",
+        )));
+    }
+    let list_offset = offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList);
+    let mut process_ids = Vec::with_capacity(listed as usize);
+    for index in 0..listed as usize {
+        let value = read_usize(&buffer, list_offset + index * slot_size);
+        let process_id = u32::try_from(value)
+            .map_err(|_| io::Error::other("the Job Object reported an out-of-range process ID"))?;
+        process_ids.push(process_id);
+    }
+    Ok(process_ids)
+}
+
+/// Terminate one process, treating a process that already exited as success.
+pub(super) fn terminate_process(process_id: u32) -> io::Result<()> {
+    // SAFETY: OpenProcess requests only terminate rights for a PID the job
+    // has just reported as its own member.
+    let raw_process = match unsafe { OpenProcess(PROCESS_TERMINATE, false, process_id) } {
+        Ok(handle) => handle,
+        Err(error) if error.code() == HRESULT::from_win32(ERROR_INVALID_PARAMETER.0) => {
+            return Ok(());
+        }
+        Err(error) => return Err(windows_api_error(&error)),
+    };
+    // SAFETY: OpenProcess returned an owned handle to the reported process.
+    let process_handle = unsafe { OwnedHandle::from_raw_handle(raw_process.0.cast()) };
+    // SAFETY: the handle remains valid for the duration of TerminateProcess.
+    unsafe { TerminateProcess(as_handle(&process_handle), 1) }
+        .map_err(|error| windows_api_error(&error))
+}
+
+/// Read an initialized `u32` field from the queried buffer.
+const fn read_u32(buffer: &[u8], offset: usize) -> u32 {
+    // SAFETY: `offset` names an initialized `u32` field of the queried
+    // structure, and the buffer is at least the structure's header size.
+    unsafe { buffer.as_ptr().add(offset).cast::<u32>().read_unaligned() }
+}
+
+/// Read an initialized `usize` entry from the queried process list.
+const fn read_usize(buffer: &[u8], offset: usize) -> usize {
+    // SAFETY: `offset` names one initialized process-list entry, and the
+    // buffer was sized for the capacity that bounds the list.
+    unsafe { buffer.as_ptr().add(offset).cast::<usize>().read_unaligned() }
+}
+
+fn is_no_more_threads(error: &windows::core::Error) -> bool {
+    error.code() == HRESULT::from_win32(ERROR_NO_MORE_FILES.0)
+}

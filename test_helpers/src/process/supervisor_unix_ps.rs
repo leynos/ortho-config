@@ -25,7 +25,7 @@ pub(super) fn run_ps(arguments: &[&str], deadline: Instant) -> io::Result<Output
 }
 
 /// Read a complete process table, rejecting a failed query.
-pub(super) fn ps_table(output: Output) -> io::Result<String> {
+pub(super) fn ps_table(output: &Output) -> io::Result<String> {
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
     }
@@ -53,7 +53,7 @@ pub(super) fn is_no_match(output: &Output) -> bool {
 /// Read the process table through `ps`.
 pub(super) fn snapshot(deadline: Instant) -> io::Result<Vec<ProcessEntry>> {
     let output = run_ps(&["-A", "-o", "pid=,ppid=,pgid="], deadline)?;
-    let table = ps_table(output)?;
+    let table = ps_table(&output)?;
     Ok(table.lines().filter_map(parse_process_entry).collect())
 }
 

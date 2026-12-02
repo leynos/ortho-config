@@ -63,6 +63,9 @@ supposed to contain it.
   nested job in its hierarchy.
 - Teardown confirms that no recorded group still has a live member before it
   reports success.
+- A teardown that cannot confirm completion leaves the helper stopped or
+  suspended so its inherited lease stays held; it must not release the lease
+  while an unconfirmed descendant might still be writing.
 - Teardown refuses to signal after the root has been reaped, because the
   process-group identifier may then name an unrelated group.
 - The per-tree deadline kill keeps its existing behaviour for the runner's
@@ -81,10 +84,13 @@ supposed to contain it.
   supported Unix targets take a `ps -A -o pid=,ppid=,pgid=` snapshot while the
   supervisor is frozen.
 - Teardown never signals the caller's group, group 0, or group 1.
-- Windows teardown uses `TerminateJobObject` on the owned outer job and polls
-  `QueryInformationJobObject` until the aggregated `ActiveProcesses` count
-  reaches zero. Completion ports are deliberately unused because their
-  notifications are not guaranteed.
+- Unix enumeration freezes each newly discovered nested group and repeats
+  until a pass taken after every recorded member is stopped adds no group.
+- Windows teardown suspends the root's threads, terminates the job's other
+  processes, confirms the job's process list names only the root, then
+  terminates the job and polls `QueryInformationJobObject` until the aggregated
+  `ActiveProcesses` count reaches zero. Completion ports are deliberately
+  unused because their notifications are not guaranteed.
 - Neither the outer job nor any nested job sets `JOB_OBJECT_LIMIT_BREAKAWAY_OK`
   or `JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK`, and spawning passes no
   `CREATE_BREAKAWAY_FROM_JOB` flag.
@@ -141,25 +147,37 @@ records the spawned group leader (Unix) or a duplicate of the owned job handle
 (Windows). Its `terminate` operation performs a confirmed teardown:
 
 - **Unix.** Refuse if the root was reaped. Send `SIGSTOP` to the supervisor's
-  group so it cannot start another descendant during enumeration. Walk parent
-  links from the root, collect the distinct process-group identifiers of its
-  descendants, and `SIGKILL` each nested group before the supervisor's own
-  group. Reap the root, then poll the recorded groups. A group counts as live
-  only while a non-zombie member exists. A root that exited before enumeration
-  is reported rather than treated as a clean teardown, because its children
-  were re-parented when it exited.
-- **Windows.** Terminate the owned outer job. `TerminateJobObject` includes
-  every child job in the hierarchy, and the outer job's accounting aggregates
-  each child job's processes, so polling `ActiveProcesses` to zero confirms the
-  whole tree. Nested assignment is available from Windows 8; on older hosts
-  `AssignProcessToJobObject` fails and the spawn fails closed.
+  group, then repeat a scan of the root's descendants: `SIGSTOP` every newly
+  discovered nested group and rescan until a pass taken after every recorded
+  member is stopped adds no group. `SIGKILL` the recorded nested groups before
+  the supervisor's own group, and poll them until no non-zombie member remains.
+  A failed scan, a group that will not stop, or a surviving group returns with
+  the supervisor still stopped; its inherited lease therefore stays held. A
+  root that exited before enumeration is reported rather than treated as a
+  clean teardown, because its children were re-parented when it exited.
+- **Windows.** Suspend the root's threads so it cannot start another process,
+  terminate every other process the job's process list exposes, then terminate
+  the job and poll `ActiveProcesses` to zero. Microsoft documents that
+  terminating a nested job hierarchy starts with the child job at the bottom,
+  so the root's own job entry is terminated after the nested build's processes;
+  the suspended root keeps its inherited lease until that point. The manual
+  descendant pass is a best-effort drain where the process list exposes nested
+  members, and the final job termination covers any child that appeared after
+  the last list. A failure after the suspension leaves the root suspended; the
+  helper keeps a job handle alive so `KILL_ON_JOB_CLOSE` does not release that
+  lease until the process exits. Nested assignment is available from Windows 8;
+  on older hosts `AssignProcessToJobObject` fails and the spawn fails closed.
 
 The identifier-artefact helper is spawned through these wrappers. Its
 `await_exit` expiry and `Drop` both run the teardown before returning or
-unwinding. A confirmed teardown is attached to the timeout error so a
-regression can assert it; an unconfirmed one is marked through the runner's
-cleanup-incomplete convention. The helper's own `kill_alone` still signals only
-its own group (Unix) or job (Windows), which the interruption tests rely on.
+unwinding; a failed attempt remains retryable, so `Drop` makes one recovery
+attempt. A confirmed teardown is attached to the timeout error so a regression
+can assert it; an unconfirmed one is marked through the runner's
+cleanup-incomplete convention. When the recovery attempt also fails, the helper
+keeps a job handle alive past its own drop, so the suspended Windows root's
+lease is held until the process exits. The helper's own `kill_alone` still
+signals only its own group (Unix) or job (Windows), which the interruption
+tests rely on.
 
 The runner's per-tree kill is unchanged. On Unix the runner still kills the
 group of the direct child it started; on Windows it still terminates that
@@ -196,15 +214,19 @@ tree; it does not replace the deadline path.
 
 ## Known risks and limitations
 
-- A `SIGSTOP` freezes the supervisor's group before enumeration, but a
-  descendant can still spawn a new group in the interval between enumeration
-  and the group kills. Teardown reports what it observed. The inherited lease
-  protects the target only while a holder remains: a build script or `rustc`
-  that escapes enumeration never inherited the handle, so the target can become
-  acquirable while it still writes.
+- Freezing nested groups closes the spawn interval for every process the scan
+  can reach. A descendant that exits before it is frozen has already
+  re-parented its children, so those children are no longer reachable from the
+  root; teardown can report a clean recorded set while such an orphan still
+  writes. The inherited lease protects the target only while a holder remains:
+  a build script or `rustc` that escapes enumeration never inherited the
+  handle, so the target can become acquirable while it still writes.
 - A root that exited before enumeration has already re-parented its children.
   Teardown reports that state as unconfirmed rather than pretending it stopped
-  the tree.
+  the tree. A failed Unix teardown leaves the root stopped and holding its
+  lease; the caller must terminate it explicitly. A failed Windows teardown
+  leaves the root suspended and the helper keeps a job handle alive until the
+  process exits, so `KILL_ON_JOB_CLOSE` cannot release the lease early.
 - An abrupt death of the supervising _test_ process, without `Drop` running,
   leaves no agent to perform teardown. No kernel tie is established here.
 - A descendant that calls `setpgid` or `setsid` escapes group enumeration.

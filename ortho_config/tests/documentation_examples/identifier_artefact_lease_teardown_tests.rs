@@ -153,6 +153,13 @@ fn assert_contender_report(report: &str) -> Result<()> {
     let before_wait_heartbeat = report_field(report, "heartbeat_before_wait")?
         .parse::<u64>()
         .context("parse the contender's pre-wait heartbeat sample")?;
+    let before_acquire_heartbeat = report_field(report, "heartbeat_before_acquire")?
+        .parse::<u64>()
+        .context("parse the contender's pre-acquisition heartbeat sample")?;
+    ensure!(
+        report_field(report, "writer_alive_before_acquire")? == "false",
+        "the writer was still alive when the lease first became acquirable:\n{report}",
+    );
     ensure!(
         report_field(report, "writer_alive_at_acquire")? == "false",
         "the contender found the writer still alive at acquisition:\n{report}",
@@ -160,6 +167,15 @@ fn assert_contender_report(report: &str) -> Result<()> {
     let acquired_heartbeat = report_field(report, "heartbeat_at_acquire")?
         .parse::<u64>()
         .context("parse the contender's first heartbeat sample")?;
+    ensure!(
+        before_acquire_heartbeat == acquired_heartbeat,
+        concat!(
+            "the heartbeat grew across the acquisition: ",
+            "{} before the successful attempt, {} after",
+        ),
+        before_acquire_heartbeat,
+        acquired_heartbeat,
+    );
     let settled_heartbeat = report_field(report, "heartbeat_after_window")?
         .parse::<u64>()
         .context("parse the contender's second heartbeat sample")?;

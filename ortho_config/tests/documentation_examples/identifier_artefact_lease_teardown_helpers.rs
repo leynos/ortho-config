@@ -105,6 +105,52 @@ pub(super) fn wait_for_acknowledgement(scratch: &Dir) -> Result<()> {
     Ok(())
 }
 
+/// The contender's samples around its successful lease acquisition.
+struct ContentionSamples {
+    /// How long the contender waited before the lease became available.
+    lease_wait: Duration,
+    /// Whether the writer was alive when the contender first tried.
+    writer_alive_before_wait: bool,
+    /// The heartbeat length when the contender first tried.
+    heartbeat_before_wait: u64,
+    /// Whether the writer was alive immediately before the successful attempt.
+    writer_alive_before_acquire: bool,
+    /// The heartbeat length immediately before the successful attempt.
+    heartbeat_before_acquire: u64,
+    /// Whether the writer was alive after the acquisition returned.
+    writer_alive_at_acquire: bool,
+    /// The heartbeat length after the acquisition returned.
+    heartbeat_at_acquire: u64,
+    /// The heartbeat length after the settling window.
+    heartbeat_after_window: u64,
+}
+
+impl ContentionSamples {
+    /// Render the report the parent reads.
+    fn report(&self) -> String {
+        format!(
+            concat!(
+                "lease_wait_ms={}\n",
+                "writer_alive_before_wait={}\n",
+                "heartbeat_before_wait={}\n",
+                "writer_alive_before_acquire={}\n",
+                "heartbeat_before_acquire={}\n",
+                "writer_alive_at_acquire={}\n",
+                "heartbeat_at_acquire={}\n",
+                "heartbeat_after_window={}\n",
+            ),
+            self.lease_wait.as_millis(),
+            self.writer_alive_before_wait,
+            self.heartbeat_before_wait,
+            self.writer_alive_before_acquire,
+            self.heartbeat_before_acquire,
+            self.writer_alive_at_acquire,
+            self.heartbeat_at_acquire,
+            self.heartbeat_after_window,
+        )
+    }
+}
+
 /// Wait for the lease, then prove the writer stopped before acquisition.
 ///
 /// Ignored so an ordinary run never starts it; the regression below selects it
@@ -127,9 +173,17 @@ fn lease_contender() -> Result<()> {
     // contention check.
     let mut heartbeat_before_wait = 0;
     let mut writer_alive_before_wait = false;
+    let mut heartbeat_before_acquire;
+    let mut writer_alive_before_acquire;
     let mut started = Instant::now();
     let mut first_attempt = true;
     let _cargo = loop {
+        // Sample immediately before the attempt. The successful attempt's
+        // samples therefore show whether the writer was already gone when the
+        // lease first became acquirable, narrowing the post-acquisition gap
+        // to one acquisition call.
+        heartbeat_before_acquire = heartbeat_length(&target_directory)?;
+        writer_alive_before_acquire = read_writer_liveness(&scratch)?;
         match location
             .clone()
             .lease_within(deadline, Duration::ZERO, None)
@@ -167,25 +221,17 @@ fn lease_contender() -> Result<()> {
         .write("acquired", lease_wait.as_millis().to_string())
         .context("announce the acquired lease")?;
     let heartbeat_after_window = heartbeat_after(&target_directory, SAMPLE_WINDOW)?;
-    publish_report(
-        &scratch,
-        &format!(
-            concat!(
-                "lease_wait_ms={}\n",
-                "writer_alive_before_wait={}\n",
-                "heartbeat_before_wait={}\n",
-                "writer_alive_at_acquire={}\n",
-                "heartbeat_at_acquire={}\n",
-                "heartbeat_after_window={}\n",
-            ),
-            lease_wait.as_millis(),
-            writer_alive_before_wait,
-            heartbeat_before_wait,
-            writer_alive_at_acquire,
-            heartbeat_at_acquire,
-            heartbeat_after_window,
-        ),
-    )?;
+    let samples = ContentionSamples {
+        lease_wait,
+        writer_alive_before_wait,
+        heartbeat_before_wait,
+        writer_alive_before_acquire,
+        heartbeat_before_acquire,
+        writer_alive_at_acquire,
+        heartbeat_at_acquire,
+        heartbeat_after_window,
+    };
+    publish_report(&scratch, &samples.report())?;
     wait_for_acknowledgement(&scratch)?;
     Ok(())
 }
