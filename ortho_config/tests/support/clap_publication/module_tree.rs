@@ -211,6 +211,9 @@ fn unconditional_module_chain_is_counted() -> Result<()> {
 )]
 // A reviewed glob root spelled the same as an alias reaches another crate.
 #[case::aliased_glob("aliased_glob", "cannot trace to the declaration it counts")]
+// A deeper grouped import binds the segment before the braces, so an earlier
+// segment must not be read as the reviewed root's alias.
+#[case::deep_aliased_glob("deep_aliased_glob", "cannot trace to the declaration it counts")]
 // An `extern crate … as` alias borrows a reviewed glob root for another crate,
 // so the alias route has its own control beside the `use`-alias one.
 #[case::extern_crate_aliased_glob(

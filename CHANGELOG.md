@@ -42,7 +42,7 @@ All notable changes to this project will be documented in this file.
   longer replaces it. The rendered text is `clap`'s own and the process keeps
   `clap`'s error exit status. Unknown subcommands still use the translated
   `clap-error-invalid-subcommand` message. See:
-  - [v0.12.0 migration guide](docs/v0-12-0-migration-guide.md)
+  - [unreleased migration notes](docs/unreleased-migration-notes.md)
 
 ## [0.12.0] - 2026-11-30
 

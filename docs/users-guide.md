@@ -5,8 +5,9 @@ application. OrthoConfig describes settings as a Rust struct, then loads that
 struct from defaults, a configuration file, environment variables, and
 command-line arguments.
 
-This guide is for application authors using OrthoConfig v0.12.0. Start with
-[installation](#install-orthoconfig) and the
+This guide is for application authors using OrthoConfig v0.12.0 and the
+unreleased changes merged after it; sections that need a newer release say so.
+Start with [installation](#install-orthoconfig) and the
 [first layered CLI](#build-the-first-layered-cli) to see one setting travel
 from Rust to a file, an environment variable, and a flag. If the application
 already uses OrthoConfig, start with the
@@ -1673,6 +1674,10 @@ identifier inventory.
 
 ### Translate or override clap parse errors
 
+**Unreleased.** The `CLAP_ERROR_IDS` inventory and the translated matrix in
+this section are merged after v0.12.0 and are not part of the published 0.12.0
+crate; they will ship in the next release.
+
 The crate ships en-US text for every `clap` error kind it classifies and
 publishes that classification as `CLAP_ERROR_IDS`. Each row pairs an
 `ErrorKind` with either a Fluent identifier or the `DisplayOnly` sentinel, so a
@@ -1694,7 +1699,7 @@ fn main() {
 ```
 
 The program prints `translated=14 display_only=3`. The table lists every row
-this release ships.
+the next release ships.
 
 | `ErrorKind`                                | Outcome                             |
 | ------------------------------------------ | ----------------------------------- |
@@ -3458,9 +3463,8 @@ Each release with compatibility notes has a migration guide that separates
 required changes from improvements that can be adopted later:
 
 - [v0.12.0 migration guide](v0-12-0-migration-guide.md) — from v0.11.0.
-  Review nested environment keys, required-value diagnostics, missing-input
-  help overrides, the translated clap inventory, metadata construction, and
-  generated documentation.
+  Review nested environment keys, required-value diagnostics, metadata
+  construction, and generated documentation.
 - [Unreleased migration notes](unreleased-migration-notes.md) — after
   v0.12.0.
 - [v0.11.0 migration guide](v0-11-0-migration-guide.md) — from v0.10.0.
