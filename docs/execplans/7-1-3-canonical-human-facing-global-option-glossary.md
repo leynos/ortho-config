@@ -290,14 +290,15 @@ contingency. Configuration is two nextest filter entries.
   since this plan was drafted, and other open plans reserve numbers. Severity:
   low. Likelihood: high. Mitigation: take the next free number on `main` at
   implementation time.
-- Realized and dispositioned (2026-12-01): two tolerances are breached. The
-  diff from the current pull-request base, `00d273c3`, to the candidate
-  `a8c48f6d` touches 61 non-ExecPlan files and changes 7,317 lines net. The
-  Rust sources account for 6,502 of those net lines (6,596 added, 94 deleted);
-  the remainder is documentation, snapshots, and the BDD feature file. The
-  limits are 36 files and 3,400 net code lines. An earlier revision recorded
-  6,512 net lines; the figure rose as the round-four evidence and the rebased
-  documentation were added, and it is expected to move whenever the candidate
+- Realized and dispositioned (2026-12-01; re-measured 2026-12-02): two
+  tolerances are breached. Against the current base `7c9f34ab` and candidate
+  `687ceaa5`, the diff touches 61 non-ExecPlan files and changes 6,745 net code
+  lines. The Rust sources account for 6,559 of those (6,653 added, 94 deleted);
+  snapshots and the BDD feature file account for the rest, and documentation is
+  excluded. The limits are 36 files and 3,400 net code lines.
+  `00d273c3..a8c48f6d` is retained as the historical base and candidate for an
+  earlier measurement of 7,317 net lines across all non-ExecPlan files,
+  documentation included; both figures move whenever the candidate or its base
   changes. The overage is structural rather than scope creep: the 400-line cap
   forces the rule group's rule, diagnostic, tests, oracle, generators,
   properties, and mutant controls into separate modules, the glossary's tests
