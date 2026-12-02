@@ -223,7 +223,7 @@ impl Helper {
         match self.terminate_tree() {
             Ok(report) => timeout.context(ConfirmedTeardown(report)),
             Err(error) => process_runner::incomplete_cleanup(timeout.context(format!(
-                "supervisor-tree teardown was not confirmed: {error}"
+                "supervisor-tree teardown was not confirmed: {error:#}"
             ))),
         }
     }

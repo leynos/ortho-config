@@ -13,20 +13,21 @@ This record amends the "Descendants of an interrupted helper" subsection of
 
 The identifier-artefact fixture leases a private Cargo target and hands each
 nested Cargo invocation a duplicate of the lease handle as its standard input.
-That keeps the target refused for as long as Cargo lives, even when the helper
-that started it dies. It does not, by itself, stop Cargo from writing: the
-lease only excludes other holders, and Cargo's own children — build scripts and
-rustc — never receive the handle.
+That keeps the target refused for as long as Cargo lives. Cargo gives its own
+children — build scripts and rustc — a null standard input, so they never
+receive the handle. Once Cargo exits, those descendants can still be writing
+while the inherited lease has been released, and a replacement test process can
+acquire the target and run `cargo clean -p orthohelp_fixture` underneath them.
 
 The test runner gives every child its own process group (Unix) or Job Object
 (Windows). That is what lets the runner kill a whole build at its deadline, but
 it also means the parent test's kill of the helper reaches the helper alone. On
 Unix the nested Cargo build is in a different group, so it survives its
-supervisor. The helper's own lease handle closes when the helper dies, and a
-replacement test process can then acquire the target and run
-`cargo clean -p orthohelp_fixture` while the orphan is still writing to it.
-This is the shared-target race the lease exists to prevent, reached through a
-failure path.
+supervisor. Killing only the helper therefore leaves Cargo and its descendants
+running; the helper's own lease handle has closed, and Cargo's duplicate is the
+only thing still refusing the target. When Cargo then exits, the target becomes
+acquirable while a build script or rustc may still be writing. This is the
+shared-target race the lease exists to prevent, reached through a failure path.
 
 Review of PR #664 argued that the parent's kill could only land in the last 60
 seconds of the helper's own envelope. That bound is not established. The

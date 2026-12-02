@@ -13,7 +13,7 @@ use nix::unistd::Pid;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io;
 #[cfg(not(target_os = "linux"))]
-use std::process::Command;
+use std::process::{Command, Output};
 use std::time::Instant;
 
 use super::sleep_until;
@@ -35,7 +35,7 @@ pub(super) enum RootState {
 /// their parent links until the teardown kills them.
 pub(super) fn await_stopped(root: u32, deadline: Instant) -> io::Result<RootState> {
     loop {
-        match process_state(root)? {
+        match process_state(root, deadline)? {
             Some('T' | 't') => return Ok(RootState::Stopped),
             Some('Z' | 'X') | None => return Ok(RootState::Exited),
             Some(_) => {}
@@ -52,7 +52,7 @@ pub(super) fn await_stopped(root: u32, deadline: Instant) -> io::Result<RootStat
 
 /// The process state character for `root`, or `None` once it has vanished.
 #[cfg(target_os = "linux")]
-pub(super) fn process_state(process_id: u32) -> io::Result<Option<char>> {
+pub(super) fn process_state(process_id: u32, _deadline: Instant) -> io::Result<Option<char>> {
     let proc_directory = Dir::open_ambient_dir("/proc", ambient_authority())?;
     let relative_stat = format!("{process_id}/stat");
     let Some(stat) =
@@ -65,24 +65,35 @@ pub(super) fn process_state(process_id: u32) -> io::Result<Option<char>> {
 }
 
 /// The process state character for `root`, or `None` once it has vanished.
+///
+/// A normal non-zero exit with no output is the established no-match result.
+/// A signal-terminated query or a query carrying a diagnostic is an error, so
+/// it cannot be mistaken for a vanished process.
 #[cfg(not(target_os = "linux"))]
-pub(super) fn process_state(process_id: u32) -> io::Result<Option<char>> {
-    let output = Command::new("ps")
-        .args(["-o", "stat=", "-p"])
-        .arg(process_id.to_string())
-        .output()?;
-    if !output.status.success() {
+pub(super) fn process_state(process_id: u32, deadline: Instant) -> io::Result<Option<char>> {
+    let process_id = process_id.to_string();
+    let output = run_ps(&["-o", "stat=", "-p", process_id.as_str()], deadline)?;
+    if output.status.code() == Some(1) && output.stdout.is_empty() && output.stderr.is_empty() {
         return Ok(None);
     }
-    Ok(String::from_utf8_lossy(&output.stdout)
-        .trim()
-        .chars()
-        .next())
+    let table = ps_table(output)?;
+    let state = table.trim();
+    if state.is_empty() {
+        return Err(io::Error::other(
+            "the platform's process-state query returned no state",
+        ));
+    }
+    Ok(state.chars().next())
 }
 
 /// The distinct nested process groups beneath `root`.
-pub(super) fn descendant_groups(root: u32, supervisor_group: Pid) -> io::Result<Vec<u32>> {
-    let entries = process_snapshot()?;
+pub(super) fn descendant_groups(
+    root: u32,
+    supervisor_group: Pid,
+    caller_group: i32,
+    deadline: Instant,
+) -> io::Result<Vec<u32>> {
+    let entries = process_snapshot(deadline)?;
     let groups_by_pid: HashMap<u32, i32> = entries
         .iter()
         .map(|entry| (entry.process_id, entry.group))
@@ -92,7 +103,7 @@ pub(super) fn descendant_groups(root: u32, supervisor_group: Pid) -> io::Result<
         let Some(group) = groups_by_pid.get(&process_id).copied() else {
             continue;
         };
-        if let Some(number) = nested_group_number(group, supervisor_group.as_raw()) {
+        if let Some(number) = nested_group_number(group, supervisor_group.as_raw(), caller_group) {
             groups.insert(number);
         }
     }
@@ -101,10 +112,14 @@ pub(super) fn descendant_groups(root: u32, supervisor_group: Pid) -> io::Result<
 
 /// The group number when `group` is a signallable nested group.
 ///
-/// Groups 0 and 1 are never signalled, and members of the supervisor's own
-/// group die with it rather than with a nested-group kill.
-fn nested_group_number(group: i32, supervisor_group: i32) -> Option<u32> {
-    if group <= 1 || group == supervisor_group {
+/// Groups 0 and 1 are never signalled, members of the supervisor's own group
+/// die with it rather than with a nested-group kill, and the caller's own
+/// group is never signalled.
+fn nested_group_number(group: i32, supervisor_group: i32, caller_group: i32) -> Option<u32> {
+    if group <= 1 {
+        return None;
+    }
+    if group == supervisor_group || group == caller_group {
         return None;
     }
     u32::try_from(group).ok()
@@ -146,7 +161,7 @@ struct ProcessEntry {
 
 /// Read the process table while the supervisor is frozen.
 #[cfg(target_os = "linux")]
-fn process_snapshot() -> io::Result<Vec<ProcessEntry>> {
+fn process_snapshot(_deadline: Instant) -> io::Result<Vec<ProcessEntry>> {
     let proc_directory = Dir::open_ambient_dir("/proc", ambient_authority())?;
     let mut entries = Vec::new();
     for entry_result in proc_directory.read_dir(".")? {
@@ -172,8 +187,9 @@ fn process_snapshot() -> io::Result<Vec<ProcessEntry>> {
 
 /// Read the process table through `ps` on Unix targets without `/proc`.
 #[cfg(not(target_os = "linux"))]
-fn process_snapshot() -> io::Result<Vec<ProcessEntry>> {
-    let table = run_ps(&["-A", "-o", "pid=,ppid=,pgid="])?;
+fn process_snapshot(deadline: Instant) -> io::Result<Vec<ProcessEntry>> {
+    let output = run_ps(&["-A", "-o", "pid=,ppid=,pgid="], deadline)?;
+    let table = ps_table(output)?;
     Ok(table.lines().filter_map(parse_process_entry).collect())
 }
 
@@ -191,22 +207,42 @@ fn parse_process_entry(line: &str) -> Option<ProcessEntry> {
     })
 }
 
-/// Run `ps` with `arguments` and return its standard output.
+/// Run `ps` with `arguments` under the remaining teardown budget.
+///
+/// The shared runner enforces the deadline, so a wedged `ps` cannot hold
+/// teardown past its budget. The caller decides whether a non-zero status is a
+/// no-match result or an error.
 #[cfg(not(target_os = "linux"))]
-fn run_ps(arguments: &[&str]) -> io::Result<String> {
-    let output = Command::new("ps").args(arguments).output()?;
-    if !output.status.success() {
-        return Err(io::Error::other(format!(
-            "reading the process table failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim(),
-        )));
+fn run_ps(arguments: &[&str], deadline: Instant) -> io::Result<Output> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "process-table query had no budget left",
+        ));
     }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    let mut command = Command::new("ps");
+    command.args(arguments);
+    crate::process::run_with_deadline_until(command, remaining, deadline, "read the process table")
+        .map_err(|error| io::Error::other(format!("{error:#}")))
+}
+
+/// Read a complete process table, rejecting a failed query.
+#[cfg(not(target_os = "linux"))]
+fn ps_table(output: Output) -> io::Result<String> {
+    if output.status.success() {
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+    }
+    Err(io::Error::other(format!(
+        "reading the process table failed with {}: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr).trim(),
+    )))
 }
 
 /// The recorded groups that still have a live (non-zombie) member.
 #[cfg(target_os = "linux")]
-pub(super) fn groups_with_live_members(groups: &[u32]) -> io::Result<Vec<u32>> {
+pub(super) fn groups_with_live_members(groups: &[u32], _deadline: Instant) -> io::Result<Vec<u32>> {
     if groups.is_empty() {
         return Ok(Vec::new());
     }
@@ -234,12 +270,13 @@ pub(super) fn groups_with_live_members(groups: &[u32]) -> io::Result<Vec<u32>> {
 
 /// The recorded groups that still have a live (non-zombie) member.
 #[cfg(not(target_os = "linux"))]
-pub(super) fn groups_with_live_members(groups: &[u32]) -> io::Result<Vec<u32>> {
+pub(super) fn groups_with_live_members(groups: &[u32], deadline: Instant) -> io::Result<Vec<u32>> {
     if groups.is_empty() {
         return Ok(Vec::new());
     }
     let wanted = wanted_groups(groups);
-    let table = run_ps(&["-A", "-o", "pgid=,stat="])?;
+    let output = run_ps(&["-A", "-o", "pgid=,stat="], deadline)?;
+    let table = ps_table(output)?;
     let mut live = BTreeSet::new();
     for line in table.lines() {
         let mut fields = line.split_whitespace();

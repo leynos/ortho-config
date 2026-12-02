@@ -153,21 +153,27 @@ impl Supervisor {
                 return Err(error);
             }
         }
-        let nested_groups = match scan::descendant_groups(root, supervisor_group) {
-            Ok(groups) => groups,
-            Err(error) => {
-                // The supervisor is frozen. An enumeration failure must not
-                // leave it stopped forever; kill its group and reap it, then
-                // report the enumeration error as the primary failure. The
-                // nested build survives, but its inherited lease keeps the
-                // target refused until it exits.
-                signal_group(supervisor_group);
-                let _reap_result = reap_root(child, deadline);
-                return Err(error);
-            }
-        };
+        let caller_group = getpgrp().as_raw();
+        let nested_groups =
+            match scan::descendant_groups(root, supervisor_group, caller_group, deadline) {
+                Ok(groups) => groups,
+                Err(error) => {
+                    // The supervisor is frozen. An enumeration failure must
+                    // not leave it stopped forever; kill its group and reap
+                    // it, then report the enumeration error as the primary
+                    // failure. The nested build survives, but its inherited
+                    // lease keeps the target refused until it exits.
+                    signal_group(supervisor_group);
+                    let _reap_result = reap_root(child, deadline);
+                    return Err(error);
+                }
+            };
         signal_groups(&nested_groups);
         signal_group(supervisor_group);
+        // Confirm the supervisor group while the unreaped root still reserves
+        // its identifier. Reaping first would let the identifier be reused,
+        // and a later check could read an unrelated group.
+        confirm_supervisor_group(supervisor_group, budget, deadline)?;
         reap_root(child, deadline)?;
         let survivors = wait_for_groups(&nested_groups, deadline)?;
         let mut signalled_groups = nested_groups;
@@ -285,6 +291,28 @@ fn signal_groups(groups: &[u32]) {
     }
 }
 
+/// Confirm the supervisor group has no live member before its root is reaped.
+///
+/// The unreaped root reserves the group identifier, so this check cannot read
+/// an unrelated group that reused it.
+fn confirm_supervisor_group(
+    supervisor_group: Pid,
+    budget: Duration,
+    deadline: Instant,
+) -> io::Result<()> {
+    let supervisor_number = group_number(supervisor_group);
+    let survivors = wait_for_groups(&[supervisor_number], deadline)?;
+    if survivors.is_empty() {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::TimedOut,
+        format!(
+            "the supervisor process group still had live members after {budget:?}: {survivors:?}"
+        ),
+    ))
+}
+
 /// Reap the root, giving up at `deadline`.
 fn reap_root(child: &mut dyn process_wrap::std::ChildWrapper, deadline: Instant) -> io::Result<()> {
     loop {
@@ -304,7 +332,7 @@ fn reap_root(child: &mut dyn process_wrap::std::ChildWrapper, deadline: Instant)
 /// Poll the recorded groups until none has a live member or the budget ends.
 fn wait_for_groups(groups: &[u32], deadline: Instant) -> io::Result<Vec<u32>> {
     loop {
-        let survivors = scan::groups_with_live_members(groups)?;
+        let survivors = scan::groups_with_live_members(groups, deadline)?;
         if survivors.is_empty() || Instant::now() >= deadline {
             return Ok(survivors);
         }

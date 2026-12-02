@@ -66,23 +66,33 @@ pub(super) fn process_is_active(process_id: u32) -> std::io::Result<bool> {
             "read a process state for liveness",
         )
         .map_err(|error| std::io::Error::other(format!("{error:#}")))?;
-        classify_state_output(output.status.success(), &output.stdout, &output.stderr)
+        classify_state_output(output.status, &output.stdout, &output.stderr)
     }
 }
 
 /// Classify one `ps` state query result.
 ///
-/// A non-zero exit with no output is the established no-match result. A
-/// non-zero exit with a diagnostic, or a successful exit with no state, is a
-/// query error: neither establishes that the process has gone.
+/// A normal non-zero exit with no output is the established no-match result.
+/// A signal-terminated query, a non-zero exit with a diagnostic, or a
+/// successful exit with no state is a query error: none establishes that the
+/// process has gone.
 #[cfg(all(unix, not(target_os = "linux")))]
-fn classify_state_output(is_success: bool, stdout: &[u8], stderr: &[u8]) -> std::io::Result<bool> {
-    if !is_success {
+fn classify_state_output(
+    status: std::process::ExitStatus,
+    stdout: &[u8],
+    stderr: &[u8],
+) -> std::io::Result<bool> {
+    let Some(code) = status.code() else {
+        return Err(std::io::Error::other(format!(
+            "process-state query was terminated by a signal: {status}",
+        )));
+    };
+    if code != 0 {
         if stdout.is_empty() && stderr.is_empty() {
             return Ok(false);
         }
         return Err(std::io::Error::other(format!(
-            "process-state query failed: {}",
+            "process-state query failed with status {status}: {}",
             String::from_utf8_lossy(stderr).trim(),
         )));
     }
@@ -121,12 +131,16 @@ fn process_state_check_classifies_states(#[case] state: &str, #[case] expected: 
 #[test]
 #[cfg(all(unix, not(target_os = "linux")))]
 fn a_successful_query_reports_its_state() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::ExitStatus;
+
+    let success = ExitStatus::from_raw(0);
     assert!(
-        classify_state_output(true, b"S\n", b"").expect("a live state should parse"),
+        classify_state_output(success, b"S\n", b"").expect("a live state should parse"),
         "a running state should classify as active",
     );
     assert!(
-        !classify_state_output(true, b"Z+\n", b"").expect("a zombie state should parse"),
+        !classify_state_output(success, b"Z+\n", b"").expect("a zombie state should parse"),
         "a zombie state should classify as inactive",
     );
 }
@@ -135,8 +149,11 @@ fn a_successful_query_reports_its_state() {
 #[test]
 #[cfg(all(unix, not(target_os = "linux")))]
 fn a_successful_query_without_state_is_an_error() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::ExitStatus;
+
     assert!(
-        classify_state_output(true, b"   \n", b"").is_err(),
+        classify_state_output(ExitStatus::from_raw(0), b"   \n", b"").is_err(),
         "an empty successful query cannot establish termination",
     );
 }
@@ -145,8 +162,13 @@ fn a_successful_query_without_state_is_an_error() {
 #[test]
 #[cfg(all(unix, not(target_os = "linux")))]
 fn a_no_match_query_reports_absence() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::ExitStatus;
+
+    // Exit code 1, the established no-match result.
+    let no_match = ExitStatus::from_raw(1 << 8);
     assert!(
-        !classify_state_output(false, b"", b"").expect("a no-match query should be absence"),
+        !classify_state_output(no_match, b"", b"").expect("a no-match query should be absence"),
         "a no-match query should classify as inactive",
     );
 }
@@ -155,9 +177,28 @@ fn a_no_match_query_reports_absence() {
 #[test]
 #[cfg(all(unix, not(target_os = "linux")))]
 fn a_failed_query_with_a_diagnostic_is_an_error() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::ExitStatus;
+
+    let failed = ExitStatus::from_raw(1 << 8);
     assert!(
-        classify_state_output(false, b"", b"ps: illegal option").is_err(),
+        classify_state_output(failed, b"", b"ps: illegal option").is_err(),
         "a query error must not be reported as confirmed termination",
+    );
+}
+
+/// A signal-terminated query is an error, even without output.
+#[test]
+#[cfg(all(unix, not(target_os = "linux")))]
+fn a_signal_terminated_query_is_an_error() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::ExitStatus;
+
+    // Signal 9, with no exit code: an interrupted query, not a no-match.
+    let signalled = ExitStatus::from_raw(9);
+    assert!(
+        classify_state_output(signalled, b"", b"").is_err(),
+        "a signal-terminated query must not be reported as termination",
     );
 }
 
@@ -169,9 +210,7 @@ fn a_failed_query_with_a_diagnostic_is_an_error() {
 #[cfg(windows)]
 pub(super) fn process_is_active(process_id: u32) -> std::io::Result<bool> {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-    use windows::Win32::Foundation::{
-        ERROR_INVALID_PARAMETER, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
-    };
+    use windows::Win32::Foundation::ERROR_INVALID_PARAMETER;
     use windows::Win32::System::Threading::{
         OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
     };
@@ -200,16 +239,65 @@ pub(super) fn process_is_active(process_id: u32) -> std::io::Result<bool> {
             0,
         )
     };
+    let wait_error = std::io::Error::last_os_error();
+    classify_wait_result(state, wait_error)
+}
+
+/// Classify one zero-time process wait result.
+///
+/// A timeout means the process is still running, a signalled object means it
+/// has exited, and a failed wait is an error rather than either outcome.
+#[cfg(windows)]
+fn classify_wait_result(
+    state: windows::Win32::Foundation::WAIT_EVENT,
+    wait_error: std::io::Error,
+) -> std::io::Result<bool> {
+    use windows::Win32::Foundation::{WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT};
+
     if state == WAIT_TIMEOUT {
         Ok(true)
     } else if state == WAIT_OBJECT_0 {
         Ok(false)
     } else if state == WAIT_FAILED {
-        Err(std::io::Error::last_os_error())
+        Err(wait_error)
     } else {
         Err(std::io::Error::other(format!(
             "unexpected process wait result: {}",
             state.0
         )))
     }
+}
+
+/// A timed-out wait reports a running process.
+#[test]
+#[cfg(windows)]
+fn a_timed_out_wait_is_active() {
+    use windows::Win32::Foundation::WAIT_TIMEOUT;
+
+    let active = classify_wait_result(WAIT_TIMEOUT, std::io::Error::other("unused"))
+        .expect("a timeout should classify as active");
+    assert!(active, "a timeout should mean the process is running");
+}
+
+/// A signalled wait reports an exited process.
+#[test]
+#[cfg(windows)]
+fn a_signalled_wait_is_inactive() {
+    use windows::Win32::Foundation::WAIT_OBJECT_0;
+
+    let active = classify_wait_result(WAIT_OBJECT_0, std::io::Error::other("unused"))
+        .expect("a signalled object should classify as inactive");
+    assert!(!active, "a signalled object should mean the process exited");
+}
+
+/// A failed wait is an error, not an inactive process.
+#[test]
+#[cfg(windows)]
+fn a_failed_wait_is_an_error() {
+    use windows::Win32::Foundation::WAIT_FAILED;
+
+    assert!(
+        classify_wait_result(WAIT_FAILED, std::io::Error::other("wait failed")).is_err(),
+        "a failed wait must not be reported as confirmed termination",
+    );
 }

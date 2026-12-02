@@ -113,6 +113,11 @@ fn lease_contender() -> Result<()> {
     scratch
         .write("waiting", b"waiting")
         .context("announce the lease wait")?;
+    // Sample before the acquisition attempt: this proves the writer was alive
+    // while the contender started waiting, which the post-acquisition sample
+    // alone cannot establish if this process is descheduled.
+    let heartbeat_before_wait = heartbeat_length(&target_directory);
+    let writer_alive_before_wait = read_writer_liveness(&scratch)?;
     let started = Instant::now();
     let _cargo = location.lease_within(deadline, HELPER_LEASE_WAIT, None)?;
     let lease_wait = started.elapsed();
@@ -130,11 +135,15 @@ fn lease_contender() -> Result<()> {
         &format!(
             concat!(
                 "lease_wait_ms={}\n",
+                "writer_alive_before_wait={}\n",
+                "heartbeat_before_wait={}\n",
                 "writer_alive_at_acquire={}\n",
                 "heartbeat_at_acquire={}\n",
                 "heartbeat_after_window={}\n",
             ),
             lease_wait.as_millis(),
+            writer_alive_before_wait,
+            heartbeat_before_wait,
             writer_alive_at_acquire,
             heartbeat_at_acquire,
             heartbeat_after_window,
@@ -190,6 +199,10 @@ fn deadline_probe_helper() -> Result<()> {
     let writer_pid = read_writer_pid(&scratch)?;
     let writer_alive = process_is_active(writer_pid)?;
     let heartbeat_before = heartbeat_length(&target_directory);
+    ensure!(
+        heartbeat_before > 0,
+        "the deadline should interrupt a writer that had already written a heartbeat",
+    );
     let heartbeat_after_sample = heartbeat_after(&target_directory, SAMPLE_WINDOW);
     publish_report(
         &scratch,
@@ -279,6 +292,21 @@ fn tearing_down_a_wedged_helper_stops_the_writer_before_the_lease_is_reacquired(
     let report = scratch_directory
         .read_to_string(REPORT_FILE)
         .context("read the contender's report")?;
+    let lease_wait_ms = report_field(&report, "lease_wait_ms")?
+        .parse::<u128>()
+        .context("parse the contender's lease wait")?;
+    ensure!(
+        lease_wait_ms >= CONTENTION_WINDOW.as_millis(),
+        "the contender waited only {lease_wait_ms} ms for the lease, so it did not \
+         contend with the probe",
+    );
+    ensure!(
+        report_field(&report, "writer_alive_before_wait")? == "true",
+        "the writer should have been alive while the contender began waiting:\n{report}",
+    );
+    let before_wait_heartbeat = report_field(&report, "heartbeat_before_wait")?
+        .parse::<u64>()
+        .context("parse the contender's pre-wait heartbeat sample")?;
     ensure!(
         report_field(&report, "writer_alive_at_acquire")? == "false",
         "the contender found the writer still alive at acquisition:\n{report}",
@@ -289,6 +317,11 @@ fn tearing_down_a_wedged_helper_stops_the_writer_before_the_lease_is_reacquired(
     let settled_heartbeat = report_field(&report, "heartbeat_after_window")?
         .parse::<u64>()
         .context("parse the contender's second heartbeat sample")?;
+    ensure!(
+        acquired_heartbeat >= before_wait_heartbeat,
+        "the heartbeat went backwards across the acquisition: {before_wait_heartbeat} \
+         before the wait, {acquired_heartbeat} after",
+    );
     ensure!(
         acquired_heartbeat == settled_heartbeat,
         concat!(
