@@ -1,21 +1,38 @@
-//! Helpers shared by the identifier-artefact lease teardown regressions.
+//! Helpers and child tests for the identifier-artefact lease teardown work.
 //!
-//! The report publisher, the readiness readers, the acknowledgement wait and
-//! the probe warm-up live here so the regression module stays within the
-//! length cap. The ignored child tests stay in that module because their
-//! qualified names select them by exact name.
+//! The report publisher, the readiness readers, the acknowledgement wait, the
+//! probe warm-up, and the ignored child tests live here so the parent
+//! regression module stays within the length cap. The child tests are still
+//! selected by their qualified names, which now include this module.
 
 use super::super::{process_runner, scenario};
-use super::{ACK_WINDOW, REPORT_FILE, REPORT_PARTIAL, WARMUP_BOUND};
+use super::{REPORT_FILE, REPORT_PARTIAL};
+use crate::identifier_artefact_e2e_support::locate_fixture;
 use crate::identifier_artefact_lease_cargo_build_tests::{
-    PROBE_PHASE_VARIABLE, PROBE_PID, PROBE_WARM_PHASE, apply_probe_environment, probe_build_command,
+    PROBE_PHASE_VARIABLE, PROBE_PID, PROBE_RUN_PHASE, PROBE_WARM_PHASE, apply_probe_environment,
+    probe_build_command, probe_build_script, reset_heartbeat, write_probe_project,
 };
-use crate::identifier_artefact_lease_support::POLL_INTERVAL;
+use crate::identifier_artefact_lease_support::{
+    HELPER_LEASE_WAIT, HELPER_WORK_BOUND, POLL_INTERVAL, announced_target, heartbeat_after,
+    heartbeat_length, required_scratch, required_scratch_path,
+};
 use crate::process_liveness::process_is_active;
 use anyhow::{Context, Result, ensure};
-use cap_std::fs::Dir;
+use cap_std::{ambient_authority, fs::Dir};
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// Ten heartbeat periods; an unchanged length after this window is evidence.
+const SAMPLE_WINDOW: Duration = Duration::from_millis(500);
+
+/// How long the measured build may run before the runner kills it.
+const DEADLINE_CAP: Duration = Duration::from_secs(30);
+
+/// How long warming the probe target may take.
+const WARMUP_BOUND: Duration = Duration::from_secs(300);
+
+/// How long a helper holds its report open for the parent's acknowledgement.
+const ACK_WINDOW: Duration = Duration::from_secs(60);
 
 /// Publish a complete report under its final name.
 ///
@@ -85,5 +102,157 @@ pub(super) fn wait_for_acknowledgement(scratch: &Dir) -> Result<()> {
         );
         std::thread::sleep(POLL_INTERVAL);
     }
+    Ok(())
+}
+
+/// Wait for the lease, then prove the writer stopped before acquisition.
+///
+/// Ignored so an ordinary run never starts it; the regression below selects it
+/// by exact name. It reports `waiting` before attempting the lease so the
+/// parent knows the contender is contending, and it holds the lease until the
+/// parent acknowledges the report.
+#[test]
+#[ignore = "driven as a child process by the lease-teardown regression"]
+fn lease_contender() -> Result<()> {
+    let scratch = required_scratch()?;
+    let deadline = scenario::deadline().min(Instant::now() + HELPER_WORK_BOUND);
+    let location = locate_fixture(deadline)?;
+    let target = announced_target(&scratch)?;
+    let target_directory =
+        Dir::open_ambient_dir(&target, ambient_authority()).context("open the leased target")?;
+    // Observe a real refusal first, then publish readiness and retry until
+    // the probe releases the lease. A parent that waits for `waiting`
+    // therefore knows this process actually attempted the held lease; time
+    // spent descheduled before the first attempt cannot satisfy the
+    // contention check.
+    let mut heartbeat_before_wait = 0;
+    let mut writer_alive_before_wait = false;
+    let mut started = Instant::now();
+    let mut first_attempt = true;
+    let _cargo = loop {
+        match location
+            .clone()
+            .lease_within(deadline, Duration::ZERO, None)
+        {
+            Ok(cargo) => break cargo,
+            Err(error) => {
+                if first_attempt {
+                    heartbeat_before_wait = heartbeat_length(&target_directory)?;
+                    writer_alive_before_wait = read_writer_liveness(&scratch)?;
+                    started = Instant::now();
+                    scratch
+                        .write("waiting", b"waiting")
+                        .context("announce the lease wait")?;
+                    first_attempt = false;
+                }
+                ensure!(
+                    Instant::now() < deadline,
+                    "the target lease stayed held through the helper's envelope: {error:#}",
+                );
+                std::thread::sleep(POLL_INTERVAL);
+            }
+        }
+    };
+    ensure!(
+        !first_attempt,
+        "the contender acquired the lease without observing a refusal; the probe was not holding it",
+    );
+    let lease_wait = started.elapsed();
+    // The lease is exclusively this process's now. Whatever the previous
+    // holder left writing must already have stopped: the supervisor-tree
+    // teardown ran before the inherited handle closed.
+    let heartbeat_at_acquire = heartbeat_length(&target_directory)?;
+    let writer_alive_at_acquire = read_writer_liveness(&scratch)?;
+    scratch
+        .write("acquired", lease_wait.as_millis().to_string())
+        .context("announce the acquired lease")?;
+    let heartbeat_after_window = heartbeat_after(&target_directory, SAMPLE_WINDOW)?;
+    publish_report(
+        &scratch,
+        &format!(
+            concat!(
+                "lease_wait_ms={}\n",
+                "writer_alive_before_wait={}\n",
+                "heartbeat_before_wait={}\n",
+                "writer_alive_at_acquire={}\n",
+                "heartbeat_at_acquire={}\n",
+                "heartbeat_after_window={}\n",
+            ),
+            lease_wait.as_millis(),
+            writer_alive_before_wait,
+            heartbeat_before_wait,
+            writer_alive_at_acquire,
+            heartbeat_at_acquire,
+            heartbeat_after_window,
+        ),
+    )?;
+    wait_for_acknowledgement(&scratch)?;
+    Ok(())
+}
+
+/// Run a real Cargo build past a short runner deadline, then report.
+///
+/// Ignored so an ordinary run never starts it. The runner's deadline kill is
+/// the supervisor here, and the helper asserts its typed deadline error before
+/// sampling the heartbeat. It waits for the parent's acknowledgement after
+/// writing the report, so the parent can observe that the helper was still
+/// running when the report appeared.
+#[test]
+#[ignore = "driven as a child process by the deadline-teardown regression"]
+fn deadline_probe_helper() -> Result<()> {
+    let scratch = required_scratch()?;
+    let scratch_path = required_scratch_path()?;
+    let deadline = scenario::deadline().min(Instant::now() + HELPER_WORK_BOUND);
+    let location = locate_fixture(deadline)?;
+    let target = location.target_directory().to_path_buf();
+    scratch
+        .write("target.txt", target.display().to_string())
+        .context("announce the leased target")?;
+    let cargo = location.lease_within(deadline, HELPER_LEASE_WAIT, None)?;
+    write_probe_project(&scratch, &probe_build_script())?;
+    reset_heartbeat(&target)?;
+    warm_probe_target(&scratch_path, &target, deadline)?;
+    scratch
+        .write("lease_held", b"held")
+        .context("announce the held lease")?;
+    let mut command = probe_build_command(&scratch_path, &target);
+    apply_probe_environment(&mut command, &scratch_path, &target);
+    command.env(PROBE_PHASE_VARIABLE, PROBE_RUN_PHASE);
+    let build_cap = DEADLINE_CAP.min(scenario::remaining(deadline)?);
+    let run = process_runner::run_with_policy_with_stdin(
+        &mut command,
+        process_runner::Operation("run a probe build past its short deadline"),
+        process_runner::Policy::build().bounded_by(build_cap),
+        cargo.inherited_lease()?,
+    );
+    let error = run
+        .err()
+        .context("the runner should stop a build that never exits")?;
+    ensure!(
+        process_runner::deadline_exceeded(&error),
+        "the runner should report its deadline kill rather than another failure:\n{error:#}",
+    );
+    let target_directory =
+        Dir::open_ambient_dir(&target, ambient_authority()).context("open the leased target")?;
+    let writer_pid = read_writer_pid(&scratch)?;
+    let writer_alive = process_is_active(writer_pid)?;
+    let heartbeat_before = heartbeat_length(&target_directory)?;
+    ensure!(
+        heartbeat_before > 0,
+        "the deadline should interrupt a writer that had already written a heartbeat",
+    );
+    let heartbeat_after_sample = heartbeat_after(&target_directory, SAMPLE_WINDOW)?;
+    publish_report(
+        &scratch,
+        &format!(
+            concat!(
+                "writer_alive={}\n",
+                "heartbeat_before={}\n",
+                "heartbeat_after={}\n",
+            ),
+            writer_alive, heartbeat_before, heartbeat_after_sample,
+        ),
+    )?;
+    wait_for_acknowledgement(&scratch)?;
     Ok(())
 }

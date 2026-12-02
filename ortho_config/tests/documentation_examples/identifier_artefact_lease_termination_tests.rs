@@ -155,9 +155,9 @@ struct Observation {
 impl Observation {
     /// The heartbeat must stop advancing after the nested writer is gone.
     fn ensure_heartbeat_is_frozen(&self) -> Result<()> {
-        let settled = heartbeat_length(&self.target_directory);
+        let settled = heartbeat_length(&self.target_directory)?;
         ensure!(
-            heartbeat_after(&self.target_directory, FROZEN_WINDOW) == settled,
+            heartbeat_after(&self.target_directory, FROZEN_WINDOW)? == settled,
             "the target heartbeat should stop once the nested writer has been terminated",
         );
         Ok(())
@@ -170,9 +170,9 @@ impl Observation {
             !self.descendants.is_empty(),
             "the snapshot should record the helper's nested writer",
         );
-        let before = heartbeat_length(&self.target_directory);
+        let before = heartbeat_length(&self.target_directory)?;
         ensure!(
-            heartbeat_after(&self.target_directory, ORPHAN_WINDOW) > before,
+            heartbeat_after(&self.target_directory, ORPHAN_WINDOW)? > before,
             "the nested writer should still be writing to the target after the helper was killed",
         );
         // This is the gap the lease's inherited handle closes: the helper's own

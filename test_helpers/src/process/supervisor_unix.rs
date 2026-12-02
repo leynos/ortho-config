@@ -126,6 +126,7 @@ impl Supervisor {
         // trust and any later signal could reach the wrong process.
         if root_exited(root)? {
             let supervisor_group = supervisor_group(root)?;
+            ensure_signalable(supervisor_group)?;
             terminate_exited_root(child, supervisor_group, deadline)?;
             return Err(exited_before_enumeration());
         }

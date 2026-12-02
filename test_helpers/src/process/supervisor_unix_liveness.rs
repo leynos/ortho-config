@@ -33,7 +33,11 @@ pub(super) fn process_is_active(process_id: u32, deadline: Instant) -> std::io::
 fn active_without_proc(process_id: u32, deadline: Instant) -> std::io::Result<bool> {
     let raw = i32::try_from(process_id).map_err(|_| std::io::Error::other("invalid process ID"))?;
     match kill(Pid::from_raw(raw), None) {
-        Ok(()) => Ok(process_state(raw, deadline)?.is_none_or(|state| !matches!(state, 'Z' | 'X'))),
+        // `EPERM` means the process exists but this caller may not signal it,
+        // so it takes the same state check as a successful probe.
+        Ok(()) | Err(Errno::EPERM) => {
+            Ok(process_state(raw, deadline)?.is_none_or(|state| !matches!(state, 'Z' | 'X')))
+        }
         Err(Errno::ESRCH) => Ok(false),
         Err(error) => Err(std::io::Error::from(error)),
     }

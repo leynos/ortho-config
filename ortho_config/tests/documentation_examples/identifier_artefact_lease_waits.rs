@@ -28,15 +28,15 @@ fn wait_until<Ready>(
     helper: &mut Helper,
     limit: Duration,
     diagnostics: WaitDiagnostics<'_>,
-    is_ready: Ready,
+    mut is_ready: Ready,
 ) -> Result<()>
 where
-    Ready: Fn() -> bool,
+    Ready: FnMut() -> Result<bool>,
 {
     let deadline = Instant::now() + limit;
     loop {
         ensure!(helper.try_status()?.is_none(), "{}", diagnostics.exited);
-        if is_ready() {
+        if is_ready()? {
             return Ok(());
         }
         ensure!(Instant::now() < deadline, "{}", diagnostics.timed_out);
@@ -60,15 +60,24 @@ pub(crate) fn wait_for_marker(
                 "timed out waiting for the second test process to write `{marker}`"
             ),
         },
-        || scratch.exists(marker),
+        || Ok(scratch.exists(marker)),
     )
 }
 
-/// The heartbeat's current length in the leased target, or zero when absent.
-pub(crate) fn heartbeat_length(target: &Dir) -> u64 {
-    target
-        .metadata(HEARTBEAT_FILE)
-        .map_or(0, |metadata| metadata.len())
+/// The heartbeat's current length, or zero when the file does not exist.
+///
+/// Any other read failure is propagated: a permission error is not evidence
+/// that the writer stopped.
+///
+/// # Errors
+///
+/// Returns an error when the heartbeat exists but cannot be inspected.
+pub(crate) fn heartbeat_length(target: &Dir) -> Result<u64> {
+    match target.metadata(HEARTBEAT_FILE) {
+        Ok(metadata) => Ok(metadata.len()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(0),
+        Err(error) => Err(error).context("read the leased target's heartbeat"),
+    }
 }
 
 /// Wait until the nested writer's heartbeat has reached `minimum` bytes.
@@ -94,12 +103,16 @@ pub(crate) fn wait_for_heartbeat(
             ),
             timed_out: "timed out waiting for the nested writer's heartbeat in the leased target",
         },
-        || heartbeat_length(target) >= minimum,
+        || heartbeat_length(target).map(|length| length >= minimum),
     )
 }
 
 /// The heartbeat length after `span`, so a caller can compare the two samples.
-pub(crate) fn heartbeat_after(target: &Dir, span: Duration) -> u64 {
+///
+/// # Errors
+///
+/// Returns an error when the heartbeat cannot be inspected.
+pub(crate) fn heartbeat_after(target: &Dir, span: Duration) -> Result<u64> {
     std::thread::sleep(span);
     heartbeat_length(target)
 }

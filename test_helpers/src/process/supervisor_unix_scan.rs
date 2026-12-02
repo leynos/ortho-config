@@ -327,7 +327,13 @@ mod tests {
     /// A row without all three fields is ignored.
     #[test]
     fn an_incomplete_row_is_ignored() {
-        assert!(parse_process_entry("123 45").is_none());
-        assert!(parse_process_entry("garbage").is_none());
+        assert!(
+            parse_process_entry("123 45").is_none(),
+            "a row without a group ID should be ignored",
+        );
+        assert!(
+            parse_process_entry("garbage").is_none(),
+            "a row without numeric fields should be ignored",
+        );
     }
 }

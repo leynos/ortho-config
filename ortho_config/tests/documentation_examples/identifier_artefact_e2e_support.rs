@@ -88,6 +88,7 @@ const TARGET_DIRECTORY_NAME: &str = "identifier-artefact-target";
 /// regression observe that a second process has reached the target and is
 /// blocked on the lease, rather than merely slow to start, and keeps every
 /// write to the target behind the lease.
+#[derive(Clone)]
 pub(super) struct FixtureLocation {
     repository: PathBuf,
     target_directory: PathBuf,
