@@ -1852,6 +1852,21 @@ stopping and reporting.
       full target passes 110 tests on the replayed head, Clippy is clean, and
       the PR reports `MERGEABLE` again.
 
+- [x] (2026-12-02) Round-65 assessment repairs on head `d9199a3ee`. The
+      whole-plan assessment found the macro classifier still checked a
+      transcription's emitted attributes with an always-false binding
+      predicate, so a call-site `use inventory_macros::Inject as Debug;` beside
+      a wrapper emitting `#[derive(Debug)]` escaped as a built-in derive; it
+      also found a displaced Rustdoc fragment on `path_redirect`. The call-site
+      bindings now thread through both the argument and transcription checks,
+      the wrapper verdicts are one `rstest` table including the call-site
+      rebound derive, and three integrated `audit_glob_sources` controls pin
+      the refusal of that shape, the nested-argument invocation and the
+      emitted binding. The focused `clap_error_coverage` suite passes (169
+      passed), as do `make check-fmt` and `make lint` including Whitaker and
+      docstring coverage; both changed files score 10.00. Committed as
+      `4956da5dc` and force-pushed with the lease bound to `d9199a3ee`.
+
 - [x] (2026-12-02) Round-64 replay onto `origin/main` `7c9f34ab`. Main landed
       #782 (the Phase 11 localization reference model), which publishes its own
       **ADR-0032** and rewrites design §6.1.1 and the roadmap's 11.2
