@@ -3680,6 +3680,9 @@ how JSON mode frames its streams is roadmap 7.2.4.
 Each release with compatibility notes has a migration guide that separates
 required changes from improvements that can be adopted later:
 
+- [v0.13.0 migration guide](v0-13-0-migration-guide.md) — from v0.12.0.
+  Review the `PolicyResult` constructors, the `replacement` field, and the
+  corrected skill-manifest vocabulary advice.
 - [v0.12.0 migration guide](v0-12-0-migration-guide.md) — from v0.11.0.
   Review nested environment keys, required-value diagnostics, metadata
   construction, and generated documentation.

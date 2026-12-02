@@ -201,6 +201,9 @@
   `renderer` field when building documentation IR or `AgentCommand` literals,
   optionally declare how a command renders, collect bridge-cache metrics from
   the CLI, and adopt the shared test subprocess helpers.
+- [v0.13.0 migration guide](v0-13-0-migration-guide.md): review the
+  `PolicyResult` constructors, the additive `replacement` field, and the
+  corrected skill-manifest vocabulary advice when upgrading from v0.12.0.
 - [v0.12.0 migration guide](v0-12-0-migration-guide.md): review nested
   environment keys, missing-value errors, subcommand bounds, and generated
   documentation when upgrading from v0.11.0.
