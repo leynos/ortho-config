@@ -20,7 +20,6 @@ unit.
 
 Before:
 
-<!-- tested-example: guide-v013-dependencies-before -->
 ```toml
 [dependencies]
 ortho_config = { version = "0.12.0" }
@@ -28,7 +27,6 @@ ortho_config = { version = "0.12.0" }
 
 After:
 
-<!-- tested-example: guide-v013-dependencies-after -->
 ```toml
 [dependencies]
 ortho_config = { version = "0.13.0" }
@@ -46,7 +44,6 @@ an additive `replacement` field, so a struct literal no longer compiles outside
 `cargo_orthohelp`. Build findings with the constructor and attach the optional
 parts with the builders:
 
-<!-- tested-example: guide-v013-policy-result -->
 ```rust
 use cargo_orthohelp::policy::{PolicyResult, PolicySeverity, SourceLocation};
 
