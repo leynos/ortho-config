@@ -34,12 +34,18 @@ use derive::generate::declarative::generate_declarative_impl;
 use derive::generate::docs::{DocsArgs, generate_docs_impl};
 use derive::generate::localization::{
     emit_identifier_artefact, emit_localization_impl, generate_localization_ids,
+    parse_input, reject_incompatible_flatten, reject_spellingless_config_path, serde_rename_rules,
 };
 use derive::generate::ortho_impl::generate_trait_implementation;
 use derive::generate::required_schema::RequiredSchemaSource;
 use derive::parse::{
     is_clap_command_attribute, parse_input, parse_schema_input, reject_spellingless_config_path,
     serde_rename_rules,
+    parse_input, reject_incompatible_flatten, reject_spellingless_config_path, serde_rename_rules,
+};
+
+
+};
 };
 
 /// Derive macro for the
@@ -69,6 +75,9 @@ fn expand_ortho_config(derive_input: &DeriveInput) -> syn::Result<proc_macro2::T
     // enforce that: `RequiredConfigSchema` accepts the same struct and
     // generates no parser.
     reject_spellingless_config_path(&fields, &field_attrs)?;
+    // The schema-only derive composes flattened fields through Serde, but a
+    // generated CLI, default, or collection layer cannot name a key for one.
+    reject_incompatible_flatten(&fields, &field_attrs)?;
     let serde_rename_rules = serde_rename_rules(&derive_input.attrs)?;
     let has_clap_container = derive_input.attrs.iter().any(is_clap_command_attribute);
     let krate = derive::crate_path::resolve(struct_attrs.crate_path.as_ref());

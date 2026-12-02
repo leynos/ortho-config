@@ -35,6 +35,7 @@ mod struct_attrs;
 mod tests;
 mod type_utils;
 
+
 pub(crate) use behaviour_attrs::parse_behaviour_meta;
 pub(crate) use clap_arg::{
     ClapArgDecl, ClapPositionalDecl, inferred_argument_shape, parse_clap_arg_decl, value_name,
@@ -57,7 +58,9 @@ pub(crate) use doc_types::{
 pub(crate) use field_attrs::{
     ProfileFieldAnnotation, ProfileFieldLabel, parse_field_attrs, parse_schema_field_attrs,
 };
-pub(crate) use input::{parse_input, parse_schema_input, reject_spellingless_config_path};
+pub(crate) use input::{
+    parse_input, parse_schema_input, reject_incompatible_flatten, reject_spellingless_config_path,
+};
 #[cfg(any(test, doctest))]
 pub(crate) use literals::__doc_lit_str;
 /// Re-exported for the `lit` tests, which reach the helpers through this
@@ -324,3 +327,4 @@ impl FieldAttrs {
         self.cli_long.is_disabled() && self.cli_short.is_disabled()
     }
 }
+// weave: run 'weave explain ortho_config_macros/src/derive/parse/mod.rs' for per-hunk detail, 'weave check' to verify your resolution
