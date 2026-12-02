@@ -157,45 +157,59 @@ pub(super) fn any_exception() -> impl Strategy<Value = PolicyException> {
 
 /// Generates a context and an exception whose name and scope relate to it.
 ///
-/// The exception's name is drawn from a name the context actually declares
-/// (dashed or not) or from a decoy, and its scope from none, the command's own
-/// path, another present path, or a decoy path. The plan requires those
-/// relationships, because an exception chosen independently of the context
-/// cannot exercise coverage, scope mismatch, or kind mismatch.
+/// A finding is selected from the context's report, and the exception names
+/// that finding's spelling with the scope set to none, the finding's own path,
+/// another present path, or a decoy path. The kind varies as well, and a decoy
+/// name is sometimes used instead. Those relationships are required: an
+/// exception chosen independently of the context cannot exercise coverage,
+/// scope mismatch, or kind mismatch.
 pub fn any_context_and_exception() -> impl Strategy<Value = (AgentContext, PolicyException)> {
     any_context().prop_flat_map(|context| {
-        let mut names = present_names(&context);
-        for finding in &check_global_options(&context, PolicyMode::Deny).results {
-            names.push(format!("--{}", spelling_of(&finding.message)));
-        }
+        let report = check_global_options(&context, PolicyMode::Deny);
+        let findings: Vec<(String, String)> = report
+            .results
+            .iter()
+            .map(|finding| (spelling_of(&finding.message), command_of(&finding.message)))
+            .collect();
         let paths = present_paths(&context);
-        let name_index = 0..names.len().max(1);
-        let path_index = 0..paths.len().max(2);
-        let kind = prop_oneof![
-            Just("flag".to_owned()),
-            Just("verb".to_owned()),
-            Just("subcommand".to_owned()),
-        ];
-        (Just(context), name_index, path_index, kind, 0..4_u8).prop_map(
-            move |(generated, name_pick, path_pick, exception_kind, scope_pick)| {
-                let name = names
-                    .get(name_pick)
-                    .cloned()
-                    .unwrap_or_else(|| "--decoy".to_owned());
-                let command_path = match scope_pick {
-                    0 => None,
-                    1 => paths.first().cloned(),
-                    2 => paths.get(path_pick).cloned(),
-                    _ => Some("decoy path".to_owned()),
-                };
-                let exception = PolicyException {
-                    kind: exception_kind,
-                    name,
-                    command_path,
-                };
-                (generated, exception)
-            },
+        (
+            Just(context),
+            0..findings.len().max(1),
+            any::<bool>(),
+            0..4_u8,
+            0..3_u8,
         )
+            .prop_map(
+                move |(generated, index, use_decoy, scope_pick, kind_pick)| {
+                    let (spelling, own_path) = findings
+                        .get(index)
+                        .cloned()
+                        .unwrap_or_else(|| ("decoy-name".to_owned(), String::new()));
+                    let other_path = paths.iter().find(|path| **path != own_path).cloned();
+                    let name = if use_decoy {
+                        "--decoy-name".to_owned()
+                    } else {
+                        format!("--{spelling}")
+                    };
+                    let command_path = match scope_pick {
+                        0 => None,
+                        1 if !own_path.is_empty() => Some(own_path.clone()),
+                        2 => other_path,
+                        _ => Some("decoy path".to_owned()),
+                    };
+                    let kind = match kind_pick {
+                        0 => "flag",
+                        1 => "verb",
+                        _ => "subcommand",
+                    };
+                    let exception = PolicyException {
+                        kind: kind.to_owned(),
+                        name,
+                        command_path,
+                    };
+                    (generated, exception)
+                },
+            )
     })
 }
 
@@ -212,16 +226,6 @@ pub(super) fn spelling_of(message: &str) -> String {
 /// Returns the command path a finding names.
 pub(super) fn command_of(message: &str) -> String {
     message.split('`').nth(1).unwrap_or_default().to_owned()
-}
-
-/// Returns every long name the context declares, with its dashes.
-fn present_names(context: &AgentContext) -> Vec<String> {
-    context
-        .commands
-        .iter()
-        .flat_map(|command| command.inputs.iter())
-        .filter_map(|input| input.long.clone())
-        .collect()
 }
 
 /// Returns every command path the context declares, space-joined.

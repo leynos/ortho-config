@@ -15,8 +15,9 @@ use super::global_options_controls::{
 };
 use super::global_options_oracle::oracle_report;
 use super::global_options_property_checks::{
-    check_appending_commands_only_adds_findings, check_findings_never_echo_declared_values,
-    check_omission_never_adds_a_finding, check_reversing_distinct_paths_preserves_the_report,
+    check_a_context_without_glossary_names_is_silent, check_appending_commands_only_adds_findings,
+    check_findings_never_echo_declared_values, check_omission_never_adds_a_finding,
+    check_reversing_distinct_paths_preserves_the_report,
     check_the_mode_argument_alone_decides_severity,
 };
 use super::global_options_proptests::comparable;
@@ -67,6 +68,17 @@ fn reports_a_missing_option_is_rejected_by_omission() {
             .len(),
         1,
         "the mutant invents a finding from nothing, so deletion would add one"
+    );
+    let neutral = vec![(vec!["demo".to_owned()], 0_usize)];
+    assert!(
+        check_a_context_without_glossary_names_is_silent(check_global_options, neutral.clone())
+            .is_ok(),
+        "the real checker satisfies the silence predicate on neutral commands"
+    );
+    assert!(
+        check_a_context_without_glossary_names_is_silent(reports_a_missing_option, neutral)
+            .is_err(),
+        "the silence predicate must reject the invented-finding mutant"
     );
 }
 

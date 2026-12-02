@@ -168,6 +168,13 @@ fn prefix_matching_is_rejected_by_exception() {
 /// Promoting every nested command to the root is rejected by `INV-exact`.
 #[test]
 fn any_boolean_is_evidence_is_rejected_by_exactness() {
+    let root = root_context("--progress", Some("bool"), &["demo"]);
+    assert_eq!(
+        comparable(&check_global_options(&root, PolicyMode::Deny)),
+        comparable(&any_boolean_is_evidence(&root, PolicyMode::Deny)),
+        "promoting a root command changes nothing, so the control starts agreed"
+    );
+
     let nested = root_context("--silent", Some("bool"), &["demo", "quiet"]);
     let real = check_global_options(&nested, PolicyMode::Deny);
     let model = oracle_report(&nested, PolicyMode::Deny, PolicySeverity::Deny);
@@ -238,6 +245,13 @@ fn empty_identifying_set_is_rejected_by_exactness() {
 /// Dropping the boolean rule is rejected by `INV-exact`.
 #[test]
 fn drops_the_boolean_rule_is_rejected_by_exactness() {
+    let near_miss = root_context("--colour-policy", None, &["demo"]);
+    assert_eq!(
+        comparable(&check_global_options(&near_miss, PolicyMode::Deny)),
+        comparable(&drops_the_boolean_rule(&near_miss, PolicyMode::Deny)),
+        "with only a near miss there is no boolean finding to drop"
+    );
+
     let boolean = root_context("--progress", Some("bool"), &["demo"]);
     let real = check_global_options(&boolean, PolicyMode::Deny);
     assert_eq!(
