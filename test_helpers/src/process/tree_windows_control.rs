@@ -98,31 +98,48 @@ fn for_each_thread(
     Ok(found)
 }
 
+/// The suspension change applied to one enumerated thread.
+#[derive(Debug, Clone, Copy)]
+enum ThreadSuspension {
+    /// Decrement the thread's suspend count.
+    Resume,
+    /// Increment the thread's suspend count.
+    Suspend,
+}
+
+impl ThreadSuspension {
+    /// Apply this change to `thread`, returning the previous suspend count or
+    /// `u32::MAX` on failure.
+    fn apply(self, thread: &OwnedHandle) -> u32 {
+        // SAFETY: the handle names an enumerated thread and remains valid for
+        // the duration of the selected call.
+        unsafe {
+            match self {
+                Self::Resume => ResumeThread(as_handle(thread)),
+                Self::Suspend => SuspendThread(as_handle(thread)),
+            }
+        }
+    }
+}
+
 /// Resume one enumerated thread.
 fn resume_thread(thread_id: u32) -> io::Result<()> {
-    // SAFETY: OpenThread requests only the right needed to resume this thread.
-    let raw_thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, false, thread_id) }
-        .map_err(|error| windows_api_error(&error))?;
-    // SAFETY: OpenThread returned an owned handle to the enumerated thread.
-    let thread_handle = unsafe { OwnedHandle::from_raw_handle(raw_thread.0.cast()) };
-    // SAFETY: the handle remains valid for the duration of ResumeThread.
-    let previous_suspend_count = unsafe { ResumeThread(as_handle(&thread_handle)) };
-    if previous_suspend_count == u32::MAX {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(())
-    }
+    change_thread_suspension(thread_id, ThreadSuspension::Resume)
 }
 
 /// Suspend one enumerated thread.
 fn suspend_thread(thread_id: u32) -> io::Result<()> {
-    // SAFETY: OpenThread requests only the right needed to suspend this thread.
+    change_thread_suspension(thread_id, ThreadSuspension::Suspend)
+}
+
+/// Apply `change` to one enumerated thread.
+fn change_thread_suspension(thread_id: u32, change: ThreadSuspension) -> io::Result<()> {
+    // SAFETY: OpenThread requests only the right needed to change this thread.
     let raw_thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, false, thread_id) }
         .map_err(|error| windows_api_error(&error))?;
     // SAFETY: OpenThread returned an owned handle to the enumerated thread.
     let thread_handle = unsafe { OwnedHandle::from_raw_handle(raw_thread.0.cast()) };
-    // SAFETY: the handle remains valid for the duration of SuspendThread.
-    let previous_suspend_count = unsafe { SuspendThread(as_handle(&thread_handle)) };
+    let previous_suspend_count = change.apply(&thread_handle);
     if previous_suspend_count == u32::MAX {
         Err(io::Error::last_os_error())
     } else {
