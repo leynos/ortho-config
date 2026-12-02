@@ -349,8 +349,9 @@ contingency. Configuration is two nextest filter entries.
   snapshot, and property tests plus committed mutant controls.
 - [x] (2026-11-30) `EP-M4` Behavioural feature and bridge-backed end-to-end
   test, with the nextest group and warm-up entries.
-- [x] (2026-12-01) `EP-M5` Documentation, ADR (0032, after main took 0029, 0030
-  and 0031 during the rebases), roadmap closure, and the completion record.
+- [x] (2026-12-01) `EP-M5` Documentation, ADR (0033: main took 0029, 0030,
+  0031, and 0032 during the rebases), roadmap closure, and the completion
+  record.
 
 ## Surprises & discoveries
 
