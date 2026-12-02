@@ -1079,44 +1079,45 @@ sequenceDiagram
 
 ### 4.12. Localization architecture
 
-`clap` surfaces every string presented to end users, so localization must be
-first-class. The `ortho_l10n` crate introduces a `Localizer` trait that
-abstracts string lookup and delegates to a Fluent-powered implementation
-layered over built-in defaults; `ortho_config` re-exports those types and owns
-the Clap adapters. Consumers can therefore opt into internationalization
-without giving up a working baseline, and applications that never load
-configuration can use the runtime directly. See
+Localization serves both CLI text and application or library diagnostics.
+`ortho_l10n` owns the `Localizer` trait, Fluent lookup, typed arguments,
+formatting reports, embedded defaults, and shared identifier normalization.
+`ortho_config` re-exports those types and owns the Clap adapters. Applications
+that never load configuration can use the runtime directly; it must not depend
+on configuration, derives, Figment, or Clap. This is the accepted boundary in
 [ADR-0015](adrs/adr-0015-localization-runtime-boundary.md).
 
-- **Trait surface:** The trait exposes a single lookup entry point,
-  `fn lookup(&self, id: &str, args: Option<&HashMap<&str, FluentValue<'_>>>)`,
-  plus a convenience `message` helper that accepts the same arguments and a
-  fallback string. A `NoOpLocalizer` implements the trait for applications that
-  decline to ship translations.
+- **Trait surface:** `Localizer` is `Send + Sync`. Its `lookup` method
+  returns an optional translated message, `locale()` reports a language
+  identifier when known, and `message` accepts an explicit fallback string.
+  `LocalizationArgs` preserves named `FluentValue` arguments, including numeric
+  values. `NoOpLocalizer` declines translation so callers retain their own
+  fallback copy. See the [runtime implementation](../ortho_l10n/src/lib.rs).
 
 - **Fluent-backed implementation:** `FluentLocalizer` wraps a default bundle of
   library strings and an optional consumer bundle. Lookups favour the consumer
-  bundle, falling back to the defaults when a message or attribute is missing.
-  A formatting error is reported to the installed reporter and the lookup
-  continues with the next bundle, so a broken consumer pattern can still be
-  covered by embedded copy. Only when every bundle misses or fails to format
-  does the lookup return `None`, letting the caller fall back to `clap`'s
-  native message.
+  bundle, falling back to the defaults when a message value is missing. The
+  runtime reports a formatting error to the installed reporter and tries the
+  next bundle, so a broken consumer pattern can still be covered by embedded
+  copy. Only when every bundle misses or fails to format does the lookup return
+  `None`, letting the caller supply fallback text.
 
 - **Bundling defaults:** Default message catalogues live under
-  `ortho_l10n/locales/<lang>/messages.ftl` and are embedded with
-  `include_str!`. A helper constructs the default `FluentBundle` for the
-  selected locale, parsing the static resources once at start-up. Additional
-  locales reuse the same helper by passing a different language identifier.
+  `ortho_l10n/locales/<lang>/messages.ftl` and use `include_str!` embedding.
+  Each builder constructs concurrent Fluent bundles from the selected
+  resources. The builder selects English and Japanese defaults by language
+  subtag; other languages require `disable_defaults()` before supplying
+  consumer resources. Embedded catalogues cover library compatibility copy, not
+  every application message. See the
+  [builder implementation](../ortho_l10n/src/fluent.rs).
 
 - **Consumer integration:** Callers either pass a fully built
   `FluentBundle<Arc<FluentResource>>` through `with_consumer_bundle` or supply
   `&'static str` resources through `with_consumer_resources`, which the builder
   parses and registers in caller-provided order. A prebuilt bundle takes
-  precedence over resource strings, even invalid ones. The derive macro's
-  builder gains optional setters for locale selection and for registering
-  consumer bundles so applications can perform all localization wiring
-  alongside existing configuration discovery.
+  precedence over resource strings, even invalid ones. The application builds
+  and passes its localizer explicitly; catalogue construction does not perform
+  configuration discovery or select application locale policy.
 
 - **Bidirectional isolation:** while `use_isolating` is `true`, `Fluent` wraps
   a substituted variable, or another non-literal expression, in an outer pair
@@ -1144,42 +1145,29 @@ configuration can use the runtime directly. See
   into a left-to-right locale's copy. The setting controls one `Fluent`
   formatting option; it is not general bidirectional sanitization.
 
-- **Macro participation:** Generated code accepts a `&dyn Localizer` and emits
-  identifiers for every user-facing string. Developers can override the
-  defaults with `#[ortho_config(help_id = "…")]` metadata; otherwise IDs are
-  derived from the struct and field names. The generated `load_from_iter`
-  bootstrapper instantiates the localizer before building the `clap::Command`
-  tree and routes all `about`, `help`, and `long_help` strings through the
-  abstraction.
+- **Macro participation:** The derive emits `OrthoConfigLocalization`
+  constants and path-aware documentation metadata. Its current `ARG_IDS`
+  excludes flattened and skipped fields; it does not enumerate application
+  diagnostic messages. The
+  [generated CLI parser](../ortho_config_macros/src/derive/load_impl/cli.rs)
+  parses without constructing a localizer. Applications explicitly apply
+  `LocalizeCmd` and the localized parse helpers to their chosen command tree.
 
-- **Error formatting:** A dedicated helper maps `clap::ErrorKind` variants to
-  Fluent identifiers, injects any available context as Fluent arguments, and
-  produces a final string through the shared `Localizer`. Applications install
-  this formatter via `Command::error_handler` so validation failures are also
-  localized. When no translation exists the formatter delegates to the standard
-  `clap` display implementation.
+- **Error integration:** `LocalizedParse` and `parse_localized_command`
+  pass parsing and matches-conversion failures through the supplied localizer.
+  The latter accepts an already-localized command, supporting a custom base or
+  application-specific command construction. Manual parse-error handling can use
+  `clap_error_formatter` as an error-mapping closure; see the
+  [parse helpers](../ortho_config/src/localizer/clap_command/parse.rs).
 
-This architecture keeps localization opt-in yet comprehensive. Default
-catalogues guarantee that every message has a fallback, while consumer bundles
-unlock per-application phrasing and additional languages without forking the
-library.
+Localization remains opt-in. A missing translation can use the caller's
+explicit fallback or retain the original Clap diagnostic; embedded resources do
+not guarantee coverage for every message or locale. Formatting failures emit
+`tracing::warn!` by default and permit the next bundle to resolve the message.
+`with_error_reporter` lets applications and tests capture those issues without
+replacing global subscribers.
 
-The shipped implementation builds a concurrent `FluentBundle` from the embedded
-`ortho_l10n/locales/en-US/messages.ftl` catalogue and layers any
-consumer-provided resources over it. Formatting errors raised during
-`format_pattern` are logged via `tracing::warn!` by default and yield `None`,
-allowing the next bundle—or the caller’s fallback string—to supply the final
-message. Builders expose `with_error_reporter` so applications and tests can
-capture these issues without reconfiguring global loggers.
-
-The implementation introduces a `LocalizationArgs<'a>` alias that wraps a
-`HashMap<&'a str, FluentValue<'a>>` so Fluent lookups retain access to named
-placeholders without forcing each caller to spell out the map shape. The
-`Localizer` trait itself is `Send + Sync`, exposing `lookup` for optional
-translations and `message` when callers need a convenient fallback string. A
-`NoOpLocalizer` ships alongside the trait so binaries that have not adopted
-translations can opt out without additional glue. The `hello_world` example
-exercises the trait via a `DemoLocalizer`, threading translations into
+The `hello_world` example uses `DemoLocalizer`, threading translations into
 `CommandLine::command().with_base("hello_world.cli").localize(&demo)` and
 `parse_localized_command` to prove that the Command-Line Interface (CLI) help
 text and errors can be patched without rewriting parser wiring.
@@ -1211,12 +1199,45 @@ text and errors can be patched without rewriting parser wiring.
   stock help never shows a hidden command, so a fallback message must not
   introduce one. An empty visible set omits the placeholder and the formatter
   falls back to the original error. Display requests (`--help`/ `--version`)
-  bypass localization. When a lookup fails, the original `clap` message is
-  preserved, ensuring the formatter is non-destructive. A companion
-  `clap_error_formatter` closure wraps a shared `Arc<dyn Localizer>` so command
-  builders can reuse the formatter without cloning localizer internals;
-  `localize_clap_error` remains as a convenience when the command is
-  unavailable.
+  bypass error-message localization. When a lookup fails, the original `clap`
+  error survives. Successful translation currently uses `Error::raw` with the
+  rendered tail, so it does not preserve the original structured context or
+  command metadata. Phase 11 proposes the stronger fidelity contract described
+  below. A companion `clap_error_formatter` closure wraps a shared
+  `Arc<dyn Localizer>`; `localize_clap_error` remains available when the
+  command is unavailable. See the
+  [current error adapter](../ortho_config/src/localizer/clap_error.rs).
+
+#### 4.12.1. Proposed Phase 11 reference model
+
+Phase 11 proposes Netsuke's localization and internationalization behaviours as
+a reference model, with Weaver, Spycatcher harness, podbot, and theoremc as
+compatibility fixtures and prospective adopters.
+[RFC 0004](rfcs/rfc-0004-localization-lifecycle-and-composition.md) defines
+locale identity, startup and merged snapshots, ordered composition, and
+reporting.
+[RFC 0005](rfcs/rfc-0005-localization-catalogue-and-cli-contracts.md) defines
+Clap diagnostic fidelity, mounted command identifiers and variables, strict
+catalogue audits, plural and bidirectional behaviour, and stable machine
+fields. Their evidence tables distinguish shipped consumer features from
+planned ones.
+
+The [proposed ADR-0032](adrs/adr-0032-phase-11-localization-reference-model.md)
+applies the accepted ADR-0015 boundary: reusable composition and outcome
+reporting belong in `ortho_l10n`; Clap and configuration lifecycle adapters
+belong in `ortho_config`; mounted inventory and direct-catalogue audits belong
+in `cargo-orthohelp`. The native Fluent path remains independently usable. The
+optional `i18n-embed` adapter must prove selected-catalogue and snapshot
+semantics before claiming parity, and does not gate native adoption.
+
+Applications retain their vocabulary, diagnostic mapping, catalogue and locale
+policy, configuration discovery, output routing, and global snapshot ownership.
+The actual mounted parser plus explicit metadata mappings supplies CLI
+identifiers; configuration fields alone cannot describe every public option. A
+successful fallback render does not prove direct translation coverage.
+[Phase 11 of the roadmap](roadmap.md#11-promote-and-widen-the-cli-localization-surface)
+tracks the proposed requirements and their acceptance evidence without
+changing completed work or promising release versions.
 
 ### 4.13. Dynamic rule tables
 
