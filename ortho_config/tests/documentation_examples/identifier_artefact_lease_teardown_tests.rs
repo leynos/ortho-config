@@ -66,8 +66,8 @@ struct ProbeFixture {
     probe: Helper,
     /// The scratch directory shared with the probe.
     scratch: Dir,
-    /// A capability handle on the leased target.
-    target_directory: Dir,
+    /// A capability handle on the leased target, opened during startup.
+    target_directory: Option<Dir>,
     /// The lease the parent holds until teardown is confirmed.
     ///
     /// Declared after `probe` so the probe's drop-time teardown runs before
@@ -79,6 +79,13 @@ impl ProbeFixture {
     /// Release the parent's lease after a confirmed teardown.
     fn release_lease(&mut self) {
         drop(self.held_lease.take());
+    }
+
+    /// The opened target directory, once startup has reached it.
+    fn target(&self) -> Result<&Dir> {
+        self.target_directory
+            .as_ref()
+            .context("the probe target was not opened during startup")
     }
 }
 
@@ -104,18 +111,28 @@ fn start_probe(scratch: &TempDir) -> Result<ProbeFixture> {
     let held_lease = locate_fixture(deadline)?
         .lease(deadline, None)
         .context("lease the target for the probe")?;
-    let mut probe = Helper::spawn_adopting(NESTED_CARGO_HELPER, scratch.path(), &held_lease)?;
-    wait_for_marker(&mut probe, &scratch_directory, "lease_held", HELPER_STARTUP)?;
-    let target = announced_target(&scratch_directory)?;
-    let target_directory =
-        Dir::open_ambient_dir(&target, ambient_authority()).context("open the leased target")?;
-    wait_for_heartbeat(&mut probe, &target_directory, 2, HELPER_STARTUP)?;
-    Ok(ProbeFixture {
+    let probe = Helper::spawn_adopting(NESTED_CARGO_HELPER, scratch.path(), &held_lease)?;
+    // Construct the guard before any startup step that can fail, so a failed
+    // wait still runs teardown and retains the parent lease if it is
+    // unconfirmed.
+    let mut fixture = ProbeFixture {
         probe,
         scratch: scratch_directory,
-        target_directory,
+        target_directory: None,
         held_lease: Some(held_lease),
-    })
+    };
+    wait_for_marker(
+        &mut fixture.probe,
+        &fixture.scratch,
+        "lease_held",
+        HELPER_STARTUP,
+    )?;
+    let target = announced_target(&fixture.scratch)?;
+    let target_directory =
+        Dir::open_ambient_dir(&target, ambient_authority()).context("open the leased target")?;
+    wait_for_heartbeat(&mut fixture.probe, &target_directory, 2, HELPER_STARTUP)?;
+    fixture.target_directory = Some(target_directory);
+    Ok(fixture)
 }
 
 /// Start the contender and wait until it reports that it is contending.
@@ -132,9 +149,9 @@ fn assert_contention(fixture: &ProbeFixture) -> Result<()> {
         !fixture.scratch.exists("acquired"),
         "the contender acquired the target while the probe still held its lease",
     );
-    let before = heartbeat_length(&fixture.target_directory)?;
+    let before = heartbeat_length(fixture.target()?)?;
     ensure!(
-        heartbeat_after(&fixture.target_directory, CONTENTION_WINDOW)? > before,
+        heartbeat_after(fixture.target()?, CONTENTION_WINDOW)? > before,
         "the probe's writer should still be writing while the probe holds the lease",
     );
     Ok(())
@@ -306,9 +323,9 @@ fn tearing_down_a_wedged_helper_stops_the_writer_before_the_lease_is_reacquired(
         !process_is_active(writer_pid)?,
         "the probe's writer was still active when the parent released the lease",
     );
-    let heartbeat_before_release = heartbeat_length(&fixture.target_directory)?;
+    let heartbeat_before_release = heartbeat_length(fixture.target()?)?;
     ensure!(
-        heartbeat_after(&fixture.target_directory, CONTENTION_WINDOW)? == heartbeat_before_release,
+        heartbeat_after(fixture.target()?, CONTENTION_WINDOW)? == heartbeat_before_release,
         "the heartbeat changed before the parent released the lease",
     );
     // The parent's handle is the independent exclusion gate: the contender
