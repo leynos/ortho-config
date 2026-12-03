@@ -98,21 +98,52 @@ pub(super) fn suspend_root_threads(process_id: ProcessId, deadline: Instant) -> 
     Ok(())
 }
 
+/// Threads opened by one snapshot pass.
+struct CollectedThreads {
+    /// Newly opened threads not seen in an earlier pass.
+    threads: Vec<RootThread>,
+    /// Whether any snapshot entry could not be opened or verified.
+    skipped: bool,
+}
+
 /// Take one suspension step, returning whether another step may be needed.
+///
+/// A pass that skipped an entry cannot prove suspension is complete: the
+/// skipped thread may have created another thread before it exited. Such a
+/// pass always takes another snapshot, even when it opened no new thread.
 fn next_suspension_step(
     process_id: ProcessId,
     known: &mut BTreeSet<ThreadIdentity>,
     deadline: Instant,
 ) -> io::Result<bool> {
-    let new_threads = collect_new_threads(process_id, known)?;
-    if new_threads.is_empty() {
-        return Ok(false);
+    let collected = collect_new_threads(process_id, known)?;
+    let had_new_threads = !collected.threads.is_empty();
+    let suspension_error = suspend_new_threads(collected.threads, known);
+    if collected.skipped {
+        return retry_or_timeout(
+            suspension_error,
+            deadline,
+            "the supervised root's thread set kept changing",
+        );
     }
-    let Some(error) = suspend_new_threads(new_threads, known) else {
+    if let Some(error) = suspension_error {
+        if Instant::now() >= deadline {
+            return Err(error);
+        }
+        sleep_until(deadline);
         return Ok(true);
-    };
+    }
+    Ok(had_new_threads)
+}
+
+/// Sleep and ask for another pass, or report a timeout at `deadline`.
+fn retry_or_timeout(
+    error: Option<io::Error>,
+    deadline: Instant,
+    context: &str,
+) -> io::Result<bool> {
     if Instant::now() >= deadline {
-        return Err(error);
+        return Err(error.unwrap_or_else(|| io::Error::new(io::ErrorKind::TimedOut, context)));
     }
     sleep_until(deadline);
     Ok(true)
@@ -149,14 +180,16 @@ fn suspend_new_threads(
 fn collect_new_threads(
     process_id: ProcessId,
     known: &mut BTreeSet<ThreadIdentity>,
-) -> io::Result<Vec<RootThread>> {
-    let mut new_threads = Vec::new();
+) -> io::Result<CollectedThreads> {
+    let mut threads = Vec::new();
+    let mut skipped = false;
     let found = for_each_thread(process_id, |thread_id| {
         let Some(thread) = open_root_thread(thread_id, process_id)? else {
+            skipped = true;
             return Ok(());
         };
         if known.insert(thread.identity) {
-            new_threads.push(thread);
+            threads.push(thread);
         }
         Ok(())
     })?;
@@ -165,7 +198,7 @@ fn collect_new_threads(
             "the supervised root has no enumerated thread to suspend",
         ));
     }
-    Ok(new_threads)
+    Ok(CollectedThreads { threads, skipped })
 }
 
 /// Open one enumerated thread and confirm it still belongs to `owner`.
@@ -192,6 +225,13 @@ fn open_root_thread(thread_id: ThreadId, owner: ProcessId) -> io::Result<Option<
     let handle = unsafe { OwnedHandle::from_raw_handle(raw_thread.0.cast()) };
     // SAFETY: the handle remains valid for the duration of the query.
     let process_id = unsafe { GetProcessIdOfThread(as_handle(&handle)) };
+    if process_id == 0 {
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() == Some(ERROR_INVALID_PARAMETER.0.cast_signed()) {
+            return Ok(None);
+        }
+        return Err(error);
+    }
     if process_id != owner.raw() {
         return Ok(None);
     }

@@ -24,6 +24,7 @@ use super::identifier_artefact_lease_support::{
     heartbeat_length, report_field, wait_for_heartbeat, wait_for_marker,
 };
 use super::scenario;
+use crate::process_liveness::process_is_active;
 use anyhow::{Context, Result, ensure};
 use cap_std::{ambient_authority, fs::Dir};
 use serial_test::serial;
@@ -78,6 +79,20 @@ impl ProbeFixture {
     /// Release the parent's lease after a confirmed teardown.
     fn release_lease(&mut self) {
         drop(self.held_lease.take());
+    }
+}
+
+impl Drop for ProbeFixture {
+    fn drop(&mut self) {
+        // Run the probe's teardown before deciding whether the independent
+        // parent lease may be released. An unconfirmed teardown keeps the
+        // lease held until the process exits.
+        self.probe.ensure_teardown();
+        if self.probe.teardown_failed()
+            && let Some(lease) = self.held_lease.take()
+        {
+            std::mem::forget(lease);
+        }
     }
 }
 
@@ -284,6 +299,18 @@ fn tearing_down_a_wedged_helper_stops_the_writer_before_the_lease_is_reacquired(
         .err()
         .context("a zero-limit wait should report a timeout")?;
     assert_teardown_confirmed(&error)?;
+    // The writer must already be gone before the parent gives up its own
+    // handle; this ordering is independent of the contender's sampling.
+    let writer_pid = helpers::read_writer_pid(&fixture.scratch)?;
+    ensure!(
+        !process_is_active(writer_pid)?,
+        "the probe's writer was still active when the parent released the lease",
+    );
+    let heartbeat_before_release = heartbeat_length(&fixture.target_directory)?;
+    ensure!(
+        heartbeat_after(&fixture.target_directory, CONTENTION_WINDOW)? == heartbeat_before_release,
+        "the heartbeat changed before the parent released the lease",
+    );
     // The parent's handle is the independent exclusion gate: the contender
     // can acquire only after the confirmed teardown and this release.
     fixture.release_lease();

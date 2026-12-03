@@ -101,8 +101,10 @@ supposed to contain it.
   count reaches zero. Each enumerated thread is opened once with query and
   suspension rights, its owner is verified with `GetProcessIdOfThread`, and the
   same retained handle supplies its creation time and the suspension, so a
-  reused thread ID cannot reach another process. Completion ports are
-  deliberately unused because their notifications are not guaranteed.
+  reused thread ID cannot reach another process. A pass that skipped an entry
+  always takes another snapshot before suspension is considered complete.
+  Completion ports are deliberately unused because their notifications are not
+  guaranteed.
 - Neither the outer job nor any nested job sets `JOB_OBJECT_LIMIT_BREAKAWAY_OK`
   or `JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK`, and spawning passes no
   `CREATE_BREAKAWAY_FROM_JOB` flag.
@@ -208,16 +210,18 @@ recovery attempt.
 The lease-handoff regression also holds the lease in the parent: the parent
 acquires it, passes a duplicate as the helper's standard input, and releases
 its own handle only after a confirmed teardown. The helper adopts that handle
-instead of acquiring its own and passes the same handle to Cargo. This keeps
-the target refused even if the helper and Cargo both exit before a writer
-stops, independently of the teardown's success. It does not cover abrupt death
-of the parent itself. A confirmed teardown is attached to the timeout error so
-a regression can assert it; an unconfirmed one is marked through the runner's
-cleanup-incomplete convention. When the recovery attempt also fails, the helper
-keeps a job handle alive past its own drop, so the suspended Windows root's
-lease is held until the process exits. The helper's own `kill_alone` still
-signals only its own group (Unix) or job (Windows), which the interruption
-tests rely on.
+instead of acquiring its own and passes the same handle to Cargo. The helper
+retains a job handle past a failed drop, and the parent retains its own lease
+past an unconfirmed teardown, so the target stays refused even if the helper
+and Cargo both exit before a writer stops. The regression also confirms the
+writer is inactive and the heartbeat is unchanged before the parent releases
+its handle. This does not cover abrupt death of the parent itself. A confirmed
+teardown is attached to the timeout error so a regression can assert it; an
+unconfirmed one is marked through the runner's cleanup-incomplete convention.
+When the recovery attempt also fails, the helper keeps a job handle alive past
+its own drop, so the suspended Windows root's lease is held until the process
+exits. The helper's own `kill_alone` still signals only its own group (Unix) or
+job (Windows), which the interruption tests rely on.
 
 The runner's per-tree kill is unchanged. On Unix the runner still kills the
 group of the direct child it started; on Windows it still terminates that
