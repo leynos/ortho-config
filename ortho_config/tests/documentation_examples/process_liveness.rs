@@ -86,14 +86,17 @@ fn classify_state_output(
             "process-state query was terminated by a signal: {status}",
         )));
     };
-    if code == 1 && stdout.is_empty() && stderr.is_empty() {
-        return Ok(false);
-    }
     if code != 0 {
-        return Err(std::io::Error::other(format!(
-            "process-state query failed with status {status}: {}",
-            String::from_utf8_lossy(stderr).trim(),
-        )));
+        if code != 1 {
+            return Err(state_query_error(status, stderr));
+        }
+        if !stdout.is_empty() {
+            return Err(state_query_error(status, stderr));
+        }
+        if !stderr.is_empty() {
+            return Err(state_query_error(status, stderr));
+        }
+        return Ok(false);
     }
     let state = String::from_utf8_lossy(stdout);
     let trimmed = state.trim();
@@ -103,6 +106,15 @@ fn classify_state_output(
         ));
     }
     Ok(process_state_is_active(trimmed))
+}
+
+/// The diagnostic for a failed process-state query.
+#[cfg(all(unix, not(target_os = "linux")))]
+fn state_query_error(status: std::process::ExitStatus, stderr: &[u8]) -> std::io::Error {
+    std::io::Error::other(format!(
+        "process-state query failed with status {status}: {}",
+        String::from_utf8_lossy(stderr).trim(),
+    ))
 }
 
 /// Whether a `ps` state describes a process that is still able to run.
