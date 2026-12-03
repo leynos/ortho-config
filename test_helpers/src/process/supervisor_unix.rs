@@ -268,7 +268,7 @@ fn root_lookup<T>(root: u32, lookup: impl FnOnce(Pid) -> nix::Result<T>) -> io::
 
 /// The session the recorded root leads.
 fn root_session(root: u32) -> io::Result<i32> {
-    root_lookup(root, |pid| nix::unistd::getsid(Some(pid))).map(|session| session.as_raw())
+    root_lookup(root, |pid| nix::unistd::getsid(Some(pid))).map(nix::unistd::Pid::as_raw)
 }
 
 /// The process group the recorded root leads.
