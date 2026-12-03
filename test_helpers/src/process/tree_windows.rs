@@ -22,7 +22,7 @@ mod control;
 #[path = "supervisor_windows.rs"]
 mod supervisor;
 
-use control::resume_root_threads;
+use control::{ProcessId, resume_root_threads};
 
 pub use supervisor::{Supervisor, TreeTermination};
 
@@ -87,7 +87,7 @@ impl CommandWrapper for JobObjectOwner {
             let _kill_result = child.start_kill();
             return Err(windows_api_error(&error));
         }
-        if let Err(error) = resume_root_threads(process_id) {
+        if let Err(error) = resume_root_threads(ProcessId::new(process_id)) {
             // The root is suspended inside the job. Returning without ending
             // the job would leave it suspended until the supervisor is
             // dropped, so terminate it before reporting the failure.

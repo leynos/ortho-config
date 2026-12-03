@@ -21,7 +21,7 @@
 //! unconfirmed teardown; dropping the last handle would trigger
 //! `KILL_ON_JOB_CLOSE` and release the lease.
 
-use super::control::{job_process_ids, suspend_root_threads, terminate_process};
+use super::control::{ProcessId, job_process_ids, suspend_root_threads, terminate_process};
 use super::{active_processes, as_handle, windows_api_error};
 use process_wrap::std::ChildWrapper;
 use std::fmt;
@@ -116,7 +116,7 @@ impl Supervisor {
                 "teardown budget is out of range",
             )
         })?;
-        let root = child.id();
+        let root = ProcessId::new(child.id());
         // The suspended root cannot start another process and still holds
         // its lease, so no replacement can acquire the target while its
         // descendants are being terminated.
@@ -162,12 +162,12 @@ impl Supervisor {
 /// job's process list names none of them.
 fn wait_for_descendants(
     job: &OwnedHandle,
-    root: u32,
+    root: ProcessId,
     budget: Duration,
     deadline: Instant,
 ) -> io::Result<()> {
     loop {
-        let descendants: Vec<u32> = job_process_ids(job)?
+        let descendants: Vec<ProcessId> = job_process_ids(job)?
             .into_iter()
             .filter(|process_id| *process_id != root)
             .collect();
@@ -186,7 +186,7 @@ fn wait_for_descendants(
                         "the supervised root {root} remains suspended with its lease; ",
                         "{listed} descendant processes were still listed after {budget:?}",
                     ),
-                    root = root,
+                    root = root.raw(),
                     listed = listed,
                     budget = budget,
                 ),

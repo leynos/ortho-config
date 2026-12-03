@@ -43,11 +43,43 @@ const JOB_PROCESS_CAPACITY: usize = 4096;
 /// How often a failed suspension is retried before the deadline.
 const SUSPEND_POLL: Duration = Duration::from_millis(10);
 
+/// A Windows process identifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct ProcessId(u32);
+
+impl ProcessId {
+    /// Wrap a raw process identifier.
+    pub(super) const fn new(raw: u32) -> Self {
+        Self(raw)
+    }
+
+    /// The raw identifier the Windows API expects.
+    pub(super) const fn raw(self) -> u32 {
+        self.0
+    }
+}
+
+/// A Windows thread identifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct ThreadId(u32);
+
+impl ThreadId {
+    /// Wrap a raw thread identifier.
+    const fn new(raw: u32) -> Self {
+        Self(raw)
+    }
+
+    /// The raw identifier the Windows API expects.
+    const fn raw(self) -> u32 {
+        self.0
+    }
+}
+
 /// A thread's identity: its ID together with its creation time.
 ///
 /// A thread ID can be reused after its thread exits, so an ID alone is not
 /// proof that the thread was suspended.
-type ThreadIdentity = (u32, u64);
+type ThreadIdentity = (ThreadId, u64);
 
 /// Suspend every thread of `process_id`, including threads created while the
 /// suspension is in progress.
@@ -59,33 +91,54 @@ type ThreadIdentity = (u32, u64);
 /// because a suspended thread cannot create another. A failed suspension is
 /// retried with a fresh snapshot until `deadline`; the identity is forgotten
 /// so the retry does not mistake a reused ID for a suspended thread.
-pub(super) fn suspend_root_threads(process_id: u32, deadline: Instant) -> io::Result<()> {
+pub(super) fn suspend_root_threads(process_id: ProcessId, deadline: Instant) -> io::Result<()> {
     let mut known = BTreeSet::new();
-    loop {
-        let new_threads = collect_new_threads(process_id, &mut known)?;
-        if new_threads.is_empty() {
-            return Ok(());
-        }
-        let mut last_error = None;
-        for identity in new_threads {
-            if let Err(error) = suspend_thread(identity.0) {
-                known.remove(&identity);
-                last_error = Some(error);
-            }
-        }
-        let Some(error) = last_error else {
-            continue;
-        };
-        if Instant::now() >= deadline {
-            return Err(error);
-        }
-        sleep_until(deadline);
+    while next_suspension_step(process_id, &mut known, deadline)? {}
+    Ok(())
+}
+
+/// Take one suspension step, returning whether another step may be needed.
+fn next_suspension_step(
+    process_id: ProcessId,
+    known: &mut BTreeSet<ThreadIdentity>,
+    deadline: Instant,
+) -> io::Result<bool> {
+    let new_threads = collect_new_threads(process_id, known)?;
+    if new_threads.is_empty() {
+        return Ok(false);
     }
+    let Some(error) = suspend_new_threads(new_threads, known) else {
+        return Ok(true);
+    };
+    if Instant::now() >= deadline {
+        return Err(error);
+    }
+    sleep_until(deadline);
+    Ok(true)
+}
+
+/// Suspend the new threads, forgetting any identity whose suspension failed.
+fn suspend_new_threads(
+    new_threads: Vec<ThreadIdentity>,
+    known: &mut BTreeSet<ThreadIdentity>,
+) -> Option<io::Error> {
+    let failures: Vec<(ThreadIdentity, io::Error)> = new_threads
+        .into_iter()
+        .filter_map(|identity| {
+            suspend_thread(identity.0)
+                .err()
+                .map(|error| (identity, error))
+        })
+        .collect();
+    for (identity, _) in &failures {
+        known.remove(identity);
+    }
+    failures.into_iter().map(|(_, error)| error).next_back()
 }
 
 /// Collect thread identities not yet in `known`, recording each one.
 fn collect_new_threads(
-    process_id: u32,
+    process_id: ProcessId,
     known: &mut BTreeSet<ThreadIdentity>,
 ) -> io::Result<Vec<ThreadIdentity>> {
     let mut new_threads = Vec::new();
@@ -111,16 +164,16 @@ fn collect_new_threads(
 ///
 /// A thread that exits before the query is skipped; its ID may be reused, and
 /// the reused thread has a different creation time.
-fn thread_creation_time(thread_id: u32) -> io::Result<Option<u64>> {
+fn thread_creation_time(thread_id: ThreadId) -> io::Result<Option<u64>> {
     // SAFETY: OpenThread requests only the right needed to query this thread.
-    let raw_thread = match unsafe { OpenThread(THREAD_QUERY_LIMITED_INFORMATION, false, thread_id) }
-    {
-        Ok(handle) => handle,
-        Err(error) if error.code() == HRESULT::from_win32(ERROR_INVALID_PARAMETER.0) => {
-            return Ok(None);
-        }
-        Err(error) => return Err(windows_api_error(&error)),
-    };
+    let raw_thread =
+        match unsafe { OpenThread(THREAD_QUERY_LIMITED_INFORMATION, false, thread_id.raw()) } {
+            Ok(handle) => handle,
+            Err(error) if error.code() == HRESULT::from_win32(ERROR_INVALID_PARAMETER.0) => {
+                return Ok(None);
+            }
+            Err(error) => return Err(windows_api_error(&error)),
+        };
     // SAFETY: OpenThread returned an owned handle to the enumerated thread.
     let thread_handle = unsafe { OwnedHandle::from_raw_handle(raw_thread.0.cast()) };
     let mut creation = FILETIME::default();
@@ -156,7 +209,7 @@ fn sleep_until(deadline: Instant) {
 }
 
 /// Resume every thread of the suspended root after its spawn.
-pub(super) fn resume_root_threads(process_id: u32) -> io::Result<()> {
+pub(super) fn resume_root_threads(process_id: ProcessId) -> io::Result<()> {
     if for_each_thread(process_id, resume_thread)? {
         Ok(())
     } else {
@@ -171,8 +224,8 @@ pub(super) fn resume_root_threads(process_id: u32) -> io::Result<()> {
 /// Returns whether at least one thread was found. A snapshot with no threads
 /// at all is the established no-match result.
 fn for_each_thread(
-    process_id: u32,
-    mut action: impl FnMut(u32) -> io::Result<()>,
+    process_id: ProcessId,
+    mut action: impl FnMut(ThreadId) -> io::Result<()>,
 ) -> io::Result<bool> {
     // SAFETY: the Toolhelp snapshot flags request only the system thread list.
     let raw_snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) }
@@ -191,8 +244,8 @@ fn for_each_thread(
     }
     let mut found = false;
     loop {
-        if entry.th32OwnerProcessID == process_id {
-            action(entry.th32ThreadID)?;
+        if entry.th32OwnerProcessID == process_id.raw() {
+            action(ThreadId::new(entry.th32ThreadID))?;
             found = true;
         }
         // SAFETY: `entry` remains writable and initialized for each enumeration step.
@@ -230,19 +283,19 @@ impl ThreadSuspension {
 }
 
 /// Resume one enumerated thread.
-fn resume_thread(thread_id: u32) -> io::Result<()> {
+fn resume_thread(thread_id: ThreadId) -> io::Result<()> {
     change_thread_suspension(thread_id, ThreadSuspension::Resume)
 }
 
 /// Suspend one enumerated thread.
-fn suspend_thread(thread_id: u32) -> io::Result<()> {
+fn suspend_thread(thread_id: ThreadId) -> io::Result<()> {
     change_thread_suspension(thread_id, ThreadSuspension::Suspend)
 }
 
 /// Apply `change` to one enumerated thread.
-fn change_thread_suspension(thread_id: u32, change: ThreadSuspension) -> io::Result<()> {
+fn change_thread_suspension(thread_id: ThreadId, change: ThreadSuspension) -> io::Result<()> {
     // SAFETY: OpenThread requests only the right needed to change this thread.
-    let raw_thread = match unsafe { OpenThread(THREAD_SUSPEND_RESUME, false, thread_id) } {
+    let raw_thread = match unsafe { OpenThread(THREAD_SUSPEND_RESUME, false, thread_id.raw()) } {
         Ok(handle) => handle,
         // A thread enumerated by an earlier snapshot can exit before it is
         // changed. The next snapshot simply will not list it.
@@ -262,7 +315,7 @@ fn change_thread_suspension(thread_id: u32, change: ThreadSuspension) -> io::Res
 }
 
 /// The process identifiers currently assigned to `job`.
-pub(super) fn job_process_ids(job: &OwnedHandle) -> io::Result<Vec<u32>> {
+pub(super) fn job_process_ids(job: &OwnedHandle) -> io::Result<Vec<ProcessId>> {
     let header_size = size_of::<JOBOBJECT_BASIC_PROCESS_ID_LIST>();
     let slot_size = size_of::<usize>();
     let buffer_size = header_size + (JOB_PROCESS_CAPACITY - 1) * slot_size;
@@ -297,9 +350,9 @@ pub(super) fn job_process_ids(job: &OwnedHandle) -> io::Result<Vec<u32>> {
     let mut process_ids = Vec::with_capacity(listed as usize);
     for index in 0..listed as usize {
         let value = read_usize(&buffer, list_offset + index * slot_size);
-        let process_id = u32::try_from(value)
+        let raw = u32::try_from(value)
             .map_err(|_| io::Error::other("the Job Object reported an out-of-range process ID"))?;
-        process_ids.push(process_id);
+        process_ids.push(ProcessId::new(raw));
     }
     Ok(process_ids)
 }
@@ -311,14 +364,14 @@ pub(super) fn job_process_ids(job: &OwnedHandle) -> io::Result<Vec<u32>> {
 /// the job before termination; a non-member is skipped. If the process exits
 /// after the open but before `TerminateProcess`, the returned handle is
 /// already signalled, which is accepted as success.
-pub(super) fn terminate_process(job: &OwnedHandle, process_id: u32) -> io::Result<()> {
+pub(super) fn terminate_process(job: &OwnedHandle, process_id: ProcessId) -> io::Result<()> {
     // SAFETY: OpenProcess requests terminate and query rights for a PID the
     // job has just reported as its own member.
     let raw_process = match unsafe {
         OpenProcess(
             PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
             false,
-            process_id,
+            process_id.raw(),
         )
     } {
         Ok(handle) => handle,

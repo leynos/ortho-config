@@ -188,11 +188,14 @@ teardown:
   the fully suspended root keeps its inherited lease until that point. The
   manual descendant pass is a best-effort drain where the process list exposes
   nested members, and the final job termination covers any child that appeared
-  after the last list. A failure after the suspension leaves the root
-  suspended; the helper keeps a job handle alive so `KILL_ON_JOB_CLOSE` does
-  not release that lease until the process exits. Nested assignment is
-  available from Windows 8; on older hosts `AssignProcessToJobObject` fails and
-  the spawn fails closed.
+  after the last list. A failure during suspension leaves the root partially or
+  fully suspended; the parent never terminates a root it could not suspend, so
+  the inherited lease stays held while the helper lives. A thread that remains
+  unsuspended can still exit the helper itself, and no user-mode API prevents
+  that. The helper keeps a job handle alive so `KILL_ON_JOB_CLOSE` does not
+  release the lease until the process exits. Nested assignment is available
+  from Windows 8; on older hosts `AssignProcessToJobObject` fails and the spawn
+  fails closed.
 
 The identifier-artefact helper is spawned through the session-isolating
 wrapper. Its `await_exit` expiry and `Drop` both run the teardown before
