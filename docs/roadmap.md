@@ -729,26 +729,21 @@ This step tests whether localization can retain the diagnostics and control
 flow of the supported Clap release. The result determines which Netsuke error
 workarounds consumers can remove. See RFC 0005 C1 and its acceptance matrix.
 
-- [ ] 11.2.1. Ship en-US translations for the complete clap stable error
+- [x] 11.2.1. Ship en-US translations for the complete clap stable error
   matrix.
   - Requires 11.1.1.
   - See cli-localization-design.md §6.1 and §6.2.
-  - Unchecked pending publication verification. The implementation, its
-    documentation and the publication gate are complete, and the whole-plan
-    assessment reports no in-scope implementation defect. Local results are
-    recorded separately: `make check-fmt`, `make typecheck`, `make lint`,
-    `make markdownlint`, `make nixie` and the focused coverage target pass,
-    while `make test` is repeatedly load-blocked on the timed nested-build
-    suites, whose 480 s and 900 s child-build deadlines expire under this
-    host's saturated compile-admission queue, so the plan's sequential local
-    certificate is not yet obtainable; the pull-request CI run on each candidate
-    is the evidence for those suites, and standalone `make boundary` is re-run
-    per candidate. The earlier publication-ordering blocker is gone: v0.12.0
-    has been published for both `ortho_config` and `ortho_config_macros`, so
-    the packaged library is verified against a macro crate that carries the
-    derive, and #761's mismatch no longer applies. Recheck this box once the
-    sequential local certificate is obtainable and both dispatch `Publish dry
-    run` jobs pass on the final candidate.
+  - Completed on head `97a1a513c` with the full sequential local certificate:
+    `make check-fmt`, `make typecheck`, `make lint`, `make test` (4188 tests
+    passed, 0 failed, including `make boundary` at 72 passed, 0 failed and 11
+    ignored, plus 115 Python tests), `make markdownlint`, `make nixie`,
+    `make test-workflow-contracts` (785 passed, 2 skipped) and the focused
+    `clap_error_coverage` target (169 passed). Hosted pull-request run
+    `47041579223` and dispatch run `47041606700` are green on every job; the
+    dispatch run's `Publish dry run` passes on both legs now that v0.12.0 is
+    published for both `ortho_config` and `ortho_config_macros`. Issue #761
+    remains the structural follow-up for the next release window and does not
+    describe this tree.
   - [x] Add Fluent strings for `NoEquals`, `ValueValidation`, `TooManyValues`,
     `TooFewValues`, `WrongNumberOfValues`, `ArgumentConflict`,
     `InvalidUtf8`, `Io`, and `Format` (alongside the four existing
