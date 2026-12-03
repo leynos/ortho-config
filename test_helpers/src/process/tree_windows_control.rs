@@ -28,9 +28,10 @@ use windows::Win32::System::JobObjects::{
     QueryInformationJobObject,
 };
 use windows::Win32::System::Threading::{
-    GetThreadTimes, OpenProcess, OpenThread, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, ResumeThread, SuspendThread,
-    THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME, TerminateProcess, WaitForSingleObject,
+    GetProcessIdOfThread, GetThreadTimes, OpenProcess, OpenThread,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, ResumeThread,
+    SuspendThread, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME, TerminateProcess,
+    WaitForSingleObject,
 };
 use windows::core::{BOOL, HRESULT};
 
@@ -117,17 +118,25 @@ fn next_suspension_step(
     Ok(true)
 }
 
-/// Suspend the new threads, forgetting any identity whose suspension failed.
+/// An opened root thread and the identity used to track it.
+struct RootThread {
+    /// The thread's ID and creation time.
+    identity: ThreadIdentity,
+    /// The retained handle used to verify and suspend the same thread.
+    handle: OwnedHandle,
+}
+
+/// Suspend the new threads through their already-open handles.
 fn suspend_new_threads(
-    new_threads: Vec<ThreadIdentity>,
+    new_threads: Vec<RootThread>,
     known: &mut BTreeSet<ThreadIdentity>,
 ) -> Option<io::Error> {
     let failures: Vec<(ThreadIdentity, io::Error)> = new_threads
         .into_iter()
-        .filter_map(|identity| {
-            suspend_thread(identity.0)
+        .filter_map(|thread| {
+            suspend_handle(&thread.handle)
                 .err()
-                .map(|error| (identity, error))
+                .map(|error| (thread.identity, error))
         })
         .collect();
     for (identity, _) in &failures {
@@ -136,19 +145,18 @@ fn suspend_new_threads(
     failures.into_iter().map(|(_, error)| error).next_back()
 }
 
-/// Collect thread identities not yet in `known`, recording each one.
+/// Collect root threads not yet in `known`, recording each identity.
 fn collect_new_threads(
     process_id: ProcessId,
     known: &mut BTreeSet<ThreadIdentity>,
-) -> io::Result<Vec<ThreadIdentity>> {
+) -> io::Result<Vec<RootThread>> {
     let mut new_threads = Vec::new();
     let found = for_each_thread(process_id, |thread_id| {
-        let Some(created) = thread_creation_time(thread_id)? else {
+        let Some(thread) = open_root_thread(thread_id, process_id)? else {
             return Ok(());
         };
-        let identity = (thread_id, created);
-        if known.insert(identity) {
-            new_threads.push(identity);
+        if known.insert(thread.identity) {
+            new_threads.push(thread);
         }
         Ok(())
     })?;
@@ -160,22 +168,44 @@ fn collect_new_threads(
     Ok(new_threads)
 }
 
-/// The creation time that identifies one enumerated thread.
+/// Open one enumerated thread and confirm it still belongs to `owner`.
 ///
-/// A thread that exits before the query is skipped; its ID may be reused, and
-/// the reused thread has a different creation time.
-fn thread_creation_time(thread_id: ThreadId) -> io::Result<Option<u64>> {
-    // SAFETY: OpenThread requests only the right needed to query this thread.
-    let raw_thread =
-        match unsafe { OpenThread(THREAD_QUERY_LIMITED_INFORMATION, false, thread_id.raw()) } {
-            Ok(handle) => handle,
-            Err(error) if error.code() == HRESULT::from_win32(ERROR_INVALID_PARAMETER.0) => {
-                return Ok(None);
-            }
-            Err(error) => return Err(windows_api_error(&error)),
-        };
+/// The creation time and the suspension both use this retained handle, so a
+/// thread that exits and whose ID is reused cannot be mistaken for the
+/// enumerated thread or suspended in another process.
+fn open_root_thread(thread_id: ThreadId, owner: ProcessId) -> io::Result<Option<RootThread>> {
+    // SAFETY: OpenThread requests query and suspension rights for one thread.
+    let raw_thread = match unsafe {
+        OpenThread(
+            THREAD_SUSPEND_RESUME | THREAD_QUERY_LIMITED_INFORMATION,
+            false,
+            thread_id.raw(),
+        )
+    } {
+        Ok(handle) => handle,
+        Err(error) if error.code() == HRESULT::from_win32(ERROR_INVALID_PARAMETER.0) => {
+            return Ok(None);
+        }
+        Err(error) => return Err(windows_api_error(&error)),
+    };
     // SAFETY: OpenThread returned an owned handle to the enumerated thread.
-    let thread_handle = unsafe { OwnedHandle::from_raw_handle(raw_thread.0.cast()) };
+    let handle = unsafe { OwnedHandle::from_raw_handle(raw_thread.0.cast()) };
+    // SAFETY: the handle remains valid for the duration of the query.
+    let process_id = unsafe { GetProcessIdOfThread(as_handle(&handle)) };
+    if process_id != owner.raw() {
+        return Ok(None);
+    }
+    let Some(created) = thread_creation_time(&handle)? else {
+        return Ok(None);
+    };
+    Ok(Some(RootThread {
+        identity: (thread_id, created),
+        handle,
+    }))
+}
+
+/// The creation time of an open thread handle.
+fn thread_creation_time(thread: &OwnedHandle) -> io::Result<Option<u64>> {
     let mut creation = FILETIME::default();
     let mut exit = FILETIME::default();
     let mut kernel = FILETIME::default();
@@ -184,7 +214,7 @@ fn thread_creation_time(thread_id: ThreadId) -> io::Result<Option<u64>> {
     // every output pointer refers to initialized writable storage.
     match unsafe {
         GetThreadTimes(
-            as_handle(&thread_handle),
+            as_handle(thread),
             &raw mut creation,
             &raw mut exit,
             &raw mut kernel,
@@ -194,6 +224,21 @@ fn thread_creation_time(thread_id: ThreadId) -> io::Result<Option<u64>> {
         Ok(()) => Ok(Some(filetime_ticks(creation))),
         Err(error) if error.code() == HRESULT::from_win32(ERROR_INVALID_PARAMETER.0) => Ok(None),
         Err(error) => Err(windows_api_error(&error)),
+    }
+}
+
+/// Suspend one opened thread.
+fn suspend_handle(thread: &OwnedHandle) -> io::Result<()> {
+    apply_thread_suspension(thread, ThreadSuspension::Suspend)
+}
+
+/// Apply a suspension change to one opened thread.
+fn apply_thread_suspension(thread: &OwnedHandle, change: ThreadSuspension) -> io::Result<()> {
+    let previous_suspend_count = change.apply(thread);
+    if previous_suspend_count == u32::MAX {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
     }
 }
 
@@ -210,7 +255,7 @@ fn sleep_until(deadline: Instant) {
 
 /// Resume every thread of the suspended root after its spawn.
 pub(super) fn resume_root_threads(process_id: ProcessId) -> io::Result<()> {
-    if for_each_thread(process_id, resume_thread)? {
+    if for_each_thread(process_id, |thread_id| resume_thread(thread_id, process_id))? {
         Ok(())
     } else {
         Err(io::Error::other(
@@ -282,36 +327,12 @@ impl ThreadSuspension {
     }
 }
 
-/// Resume one enumerated thread.
-fn resume_thread(thread_id: ThreadId) -> io::Result<()> {
-    change_thread_suspension(thread_id, ThreadSuspension::Resume)
-}
-
-/// Suspend one enumerated thread.
-fn suspend_thread(thread_id: ThreadId) -> io::Result<()> {
-    change_thread_suspension(thread_id, ThreadSuspension::Suspend)
-}
-
-/// Apply `change` to one enumerated thread.
-fn change_thread_suspension(thread_id: ThreadId, change: ThreadSuspension) -> io::Result<()> {
-    // SAFETY: OpenThread requests only the right needed to change this thread.
-    let raw_thread = match unsafe { OpenThread(THREAD_SUSPEND_RESUME, false, thread_id.raw()) } {
-        Ok(handle) => handle,
-        // A thread enumerated by an earlier snapshot can exit before it is
-        // changed. The next snapshot simply will not list it.
-        Err(error) if error.code() == HRESULT::from_win32(ERROR_INVALID_PARAMETER.0) => {
-            return Ok(());
-        }
-        Err(error) => return Err(windows_api_error(&error)),
+/// Resume one enumerated thread that still belongs to `owner`.
+fn resume_thread(thread_id: ThreadId, owner: ProcessId) -> io::Result<()> {
+    let Some(thread) = open_root_thread(thread_id, owner)? else {
+        return Ok(());
     };
-    // SAFETY: OpenThread returned an owned handle to the enumerated thread.
-    let thread_handle = unsafe { OwnedHandle::from_raw_handle(raw_thread.0.cast()) };
-    let previous_suspend_count = change.apply(&thread_handle);
-    if previous_suspend_count == u32::MAX {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(())
-    }
+    apply_thread_suspension(&thread.handle, ThreadSuspension::Resume)
 }
 
 /// The process identifiers currently assigned to `job`.

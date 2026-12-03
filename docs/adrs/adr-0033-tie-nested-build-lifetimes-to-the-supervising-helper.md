@@ -98,8 +98,11 @@ supposed to contain it.
   snapshot finds no unsuspended thread, terminates the job's other processes,
   confirms the job's process list names only the root, then terminates the job
   and polls `QueryInformationJobObject` until the aggregated `ActiveProcesses`
-  count reaches zero. Completion ports are deliberately unused because their
-  notifications are not guaranteed.
+  count reaches zero. Each enumerated thread is opened once with query and
+  suspension rights, its owner is verified with `GetProcessIdOfThread`, and the
+  same retained handle supplies its creation time and the suspension, so a
+  reused thread ID cannot reach another process. Completion ports are
+  deliberately unused because their notifications are not guaranteed.
 - Neither the outer job nor any nested job sets `JOB_OBJECT_LIMIT_BREAKAWAY_OK`
   or `JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK`, and spawning passes no
   `CREATE_BREAKAWAY_FROM_JOB` flag.
