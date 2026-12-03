@@ -131,8 +131,21 @@ impl Imports {
                 .internal_glob_segments
                 .iter()
                 .any(|segment| crate_scope.is_crate_root_alias(segment))
-            || ((crate_scope.has_macro_use || self.has_internal_glob)
+            || ((crate_scope.has_macro_use
+                || self.has_internal_glob
+                || self.has_declared_module_glob(crate_scope))
                 && crate_scope.names.contains(name))
+    }
+
+    /// Whether a glob names a module the crate declares.
+    ///
+    /// `use crate::inner::*` imports whatever that module exports, and a
+    /// re-exported macro can carry any name the crate declares anywhere, so
+    /// the crate-wide name set decides whether an unresolved name is trusted.
+    fn has_declared_module_glob(&self, crate_scope: &CrateScope) -> bool {
+        self.internal_glob_segments
+            .iter()
+            .any(|segment| crate_scope.declares_module_anywhere(segment))
     }
 
     /// The names this module binds explicitly.

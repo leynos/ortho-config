@@ -1,5 +1,7 @@
 //! Pins the bindings a `use` tree records.
 
+use std::collections::BTreeSet;
+
 use super::imports::{CrateScope, Imports};
 use syn::parse_file;
 
@@ -54,5 +56,21 @@ fn a_local_module_glob_binds_only_declared_names() {
     assert!(
         !imports.may_bind("compile_error", &scope),
         "a glob through a local module cannot introduce an undeclared name",
+    );
+}
+
+#[test]
+fn a_declared_module_glob_consults_the_crate_wide_names() {
+    let file = parse_file("use crate::inner::*;").expect("test source should parse");
+    let imports = Imports::of(&file.items);
+    let scope = CrateScope::new(
+        BTreeSet::from(["compile_error".to_owned()]),
+        BTreeSet::from(["inner".to_owned()]),
+        BTreeSet::from(["inner".to_owned()]),
+        BTreeSet::new(),
+    );
+    assert!(
+        imports.may_bind("compile_error", &scope),
+        "a glob through a declared module can import a name the crate declares",
     );
 }

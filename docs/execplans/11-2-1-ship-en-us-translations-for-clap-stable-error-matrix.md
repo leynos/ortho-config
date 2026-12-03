@@ -880,7 +880,7 @@ stopping and reporting.
         clap sections become `docs/v0-12-0-migration-guide.md` again; and
         `docs/contents.md` and the users' guide's upgrade list index it.
       - The gate ADR moves to
-        `adr-0033-pre-publication-clap-coverage-gate.md`, with its heading and
+        `adr-0024-pre-publication-clap-coverage-gate.md`, with its heading and
         every inbound reference renumbered in the same commit: the design,
         `docs/contents.md`, the developers' guide, both migration guides, the
         `CHANGELOG`, the `ortho_config` manifest comment, the gate and fixture
@@ -1852,6 +1852,25 @@ stopping and reporting.
       full target passes 110 tests on the replayed head, Clippy is clean, and
       the PR reports `MERGEABLE` again.
 
+- [x] (2026-12-03) Round-68 pre-merge review repairs. The review on
+      `d4a6db1dd` left fourteen open threads. The module-glob finding was
+      valid defence in depth: `Imports::may_bind` consulted the crate-wide name
+      set for bare `crate::*` globs but not for a glob naming a declared
+      module, so `use crate::helpers::*;` could import a macro under
+      `compile_error`. The clause now also accepts a declared-module glob, a
+      unit control fails without it, and the new `module_glob_inert_macro`
+      fixture records that the export guard refuses the same shape first.
+      The missing-subcommand classification finding is out of 11.2.1 scope by
+      recorded sequencing: main's roadmap 11.2.5 owns the reclassification of
+      `DisplayHelpOnMissingArgumentOrSubcommand`, and this branch records the
+      display-only behaviour in the changelog and migration notes. The
+      documentation findings were valid and are corrected: the 2026-11-19
+      replay's ADR is 0024 (not 0033), the boundary record names the
+      Round-66/67 certificate, the outcomes no longer describe the task as
+      unchecked or M2 as pending, and the roadmap distinguishes the
+      compile-time length assertion from the publication gate. Focused suite:
+      175 passed.
+
 - [x] (2026-12-03) Round-67 cfg-gated macro-definition refusal. The refreshed
       pre-merge check named a selection with no control: `local_transcription`
       walked `macro_rules!` definitions in source order, so a
@@ -2759,9 +2778,10 @@ closed: successive assessment rounds have each found a shape the preceding
 round had certified, so the next round may find another. The users' guide
 enumerates the matrix, names the override identifiers, and documents the
 display-only and missing-input behaviour; the developers' guide owns the gate's
-troubleshooting procedure and its variant-intake steps; the roadmap keeps
-11.2.1 unchecked until the final candidate carries a full certificate, with its
-finding and validation notes; and ADR-0033 records the mechanism.
+troubleshooting procedure and its variant-intake steps; the roadmap kept 11.2.1
+unchecked until the final candidate carried a full certificate, which it now
+has and records, with its finding and validation notes; and ADR-0033 records
+the mechanism.
 
 The gate is not claimed to have reached its final shape. Twelve whole-plan
 assessment rounds have each removed a way for the count to describe a build the
@@ -2789,7 +2809,7 @@ the checked changes. No CodeScene issue is outstanding.
 
 The standalone `make boundary` acceptance item is closed on this branch. The
 target has a green local run on each repaired tree, most recently 72 passed, 0
-failed and 11 ignored in the Round-53 certificate, superseding the Round-20
+failed and 11 ignored in the Round-66/67 certificate, superseding the Round-53
 result of 44 passed, 0 failed and 10 ignored in 31.70 s. Two attempts before
 that were load-blocked under compile-admission saturation (35 passed, 9 failed,
 10 ignored in 905.20 s, then 34 passed, 10 failed, 10 ignored in 907.83 s),
@@ -2915,9 +2935,9 @@ consultation that skips the three display-only kinds. Focused suites pass: 22
 matrix tests, 21 catalogue and real-parse tests, 17 localizer unit tests, 12
 localized-parse tests, the whole BDD target with three new scenarios, and five
 subprocess CLI cases covering help, version, missing-input help, a translated
-parser error, and the unavailable-locale fallback. Full commit gates are
-pending before this milestone commits. M2 remains: the reviewed-count constant,
-the pre-publication inventory gate, and its drift controls.
+parser error, and the unavailable-locale fallback. Full commit gates passed
+before this milestone committed. M2 followed: the reviewed-count constant, the
+pre-publication inventory gate, and its drift controls.
 
 The delivery gates are complete on head `97a1a513c`. The full sequential local
 certificate passed: `make check-fmt`, `make typecheck`, `make lint`,

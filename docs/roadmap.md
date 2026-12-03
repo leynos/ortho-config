@@ -753,8 +753,10 @@ workarounds consumers can remove. See RFC 0005 C1 and its acceptance matrix.
     &[(clap::error::ErrorKind, ClapErrorTranslation)]`. The matrix is
     **exhaustive** over `ErrorKind`: display-only variants
     (`DisplayHelp`, `DisplayHelpOnMissingArgumentOrSubcommand`,
-    `DisplayVersion`) appear with the `DisplayOnly` sentinel, so the gate
-    reduces to a simple length comparison.
+    `DisplayVersion`) appear with the `DisplayOnly` sentinel. The compile-time
+    `const_assert_eq!` checks only length agreement; the pre-publication gate
+    separately verifies the resolved dependency identity and audits its
+    source.
   - [x] Implement the mechanical coverage gate (a test-only pre-publication
     check plus `const_assert_eq!`) as specified in
     [cli-localization-design.md §6.1.1](cli-localization-design.md#611-pre-publication-coverage-gate).

@@ -66,6 +66,14 @@ use super::source::count_error_kinds_under;
     "transcription_macro_use",
     "its expansion can declare items this walk cannot read"
 )]
+// A module glob can import a macro under `compile_error` from a module this
+// crate declares. The exporting module's glob is untraceable, so the export
+// guard refuses the shape; the unit control on `Imports::may_bind` pins the
+// crate-wide name-set clause separately.
+#[case::module_glob_inert_macro(
+    "module_glob_inert_macro",
+    "cannot trace to the declaration it counts"
+)]
 // A `#[path]` emitted by a transcription loads a file the walk never reads.
 #[case::transcription_path_override(
     "transcription_path_override",
