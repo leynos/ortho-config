@@ -7,7 +7,7 @@
 
 use super::super::{process_runner, scenario};
 use super::{REPORT_FILE, REPORT_PARTIAL};
-use crate::identifier_artefact_e2e_support::locate_fixture;
+use crate::identifier_artefact_e2e_support::{is_lease_busy, locate_fixture};
 use crate::identifier_artefact_lease_cargo_build_tests::{
     PROBE_PHASE_VARIABLE, PROBE_PID, PROBE_RUN_PHASE, PROBE_WARM_PHASE, apply_probe_environment,
     probe_build_command, probe_build_script, reset_heartbeat, write_probe_project,
@@ -190,6 +190,10 @@ fn lease_contender() -> Result<()> {
         {
             Ok(cargo) => break cargo,
             Err(error) => {
+                ensure!(
+                    is_lease_busy(&error),
+                    "the contender's lease attempt failed before contention: {error:#}",
+                );
                 if first_attempt {
                     heartbeat_before_wait = heartbeat_length(&target_directory)?;
                     writer_alive_before_wait = read_writer_liveness(&scratch)?;

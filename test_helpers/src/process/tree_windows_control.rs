@@ -16,18 +16,21 @@ use std::collections::BTreeSet;
 use std::io;
 use std::mem::{offset_of, size_of};
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
-use windows::Win32::Foundation::{ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES};
+use windows::Win32::Foundation::{
+    ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES, WAIT_OBJECT_0,
+};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
 };
 use windows::Win32::System::JobObjects::{
-    JOBOBJECT_BASIC_PROCESS_ID_LIST, JobObjectBasicProcessIdList, QueryInformationJobObject,
+    IsProcessInJob, JOBOBJECT_BASIC_PROCESS_ID_LIST, JobObjectBasicProcessIdList,
+    QueryInformationJobObject,
 };
 use windows::Win32::System::Threading::{
-    OpenProcess, OpenThread, PROCESS_TERMINATE, ResumeThread, SuspendThread, THREAD_SUSPEND_RESUME,
-    TerminateProcess,
+    OpenProcess, OpenThread, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, ResumeThread,
+    SuspendThread, THREAD_SUSPEND_RESUME, TerminateProcess, WaitForSingleObject,
 };
-use windows::core::HRESULT;
+use windows::core::{BOOL, HRESULT};
 
 /// The largest process count one job query reads.
 ///
@@ -164,8 +167,15 @@ fn suspend_thread(thread_id: u32) -> io::Result<()> {
 /// Apply `change` to one enumerated thread.
 fn change_thread_suspension(thread_id: u32, change: ThreadSuspension) -> io::Result<()> {
     // SAFETY: OpenThread requests only the right needed to change this thread.
-    let raw_thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, false, thread_id) }
-        .map_err(|error| windows_api_error(&error))?;
+    let raw_thread = match unsafe { OpenThread(THREAD_SUSPEND_RESUME, false, thread_id) } {
+        Ok(handle) => handle,
+        // A thread enumerated by an earlier snapshot can exit before it is
+        // changed. The next snapshot simply will not list it.
+        Err(error) if error.code() == HRESULT::from_win32(ERROR_INVALID_PARAMETER.0) => {
+            return Ok(());
+        }
+        Err(error) => return Err(windows_api_error(&error)),
+    };
     // SAFETY: OpenThread returned an owned handle to the enumerated thread.
     let thread_handle = unsafe { OwnedHandle::from_raw_handle(raw_thread.0.cast()) };
     let previous_suspend_count = change.apply(&thread_handle);
@@ -220,10 +230,22 @@ pub(super) fn job_process_ids(job: &OwnedHandle) -> io::Result<Vec<u32>> {
 }
 
 /// Terminate one process, treating a process that already exited as success.
-pub(super) fn terminate_process(process_id: u32) -> io::Result<()> {
-    // SAFETY: OpenProcess requests only terminate rights for a PID the job
-    // has just reported as its own member.
-    let raw_process = match unsafe { OpenProcess(PROCESS_TERMINATE, false, process_id) } {
+///
+/// The PID came from a job snapshot, so a different process may have reused it
+/// by the time it is opened. The retained process handle is checked against
+/// the job before termination; a non-member is skipped. If the process exits
+/// after the open but before `TerminateProcess`, the returned handle is
+/// already signalled, which is accepted as success.
+pub(super) fn terminate_process(job: &OwnedHandle, process_id: u32) -> io::Result<()> {
+    // SAFETY: OpenProcess requests terminate and query rights for a PID the
+    // job has just reported as its own member.
+    let raw_process = match unsafe {
+        OpenProcess(
+            PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
+            false,
+            process_id,
+        )
+    } {
         Ok(handle) => handle,
         Err(error) if error.code() == HRESULT::from_win32(ERROR_INVALID_PARAMETER.0) => {
             return Ok(());
@@ -232,9 +254,34 @@ pub(super) fn terminate_process(process_id: u32) -> io::Result<()> {
     };
     // SAFETY: OpenProcess returned an owned handle to the reported process.
     let process_handle = unsafe { OwnedHandle::from_raw_handle(raw_process.0.cast()) };
+    if !is_job_member(&process_handle, job)? {
+        return Ok(());
+    }
     // SAFETY: the handle remains valid for the duration of TerminateProcess.
-    unsafe { TerminateProcess(as_handle(&process_handle), 1) }
-        .map_err(|error| windows_api_error(&error))
+    match unsafe { TerminateProcess(as_handle(&process_handle), 1) } {
+        Ok(()) => Ok(()),
+        Err(error) if error.code() == HRESULT::from_win32(ERROR_ACCESS_DENIED.0) => {
+            // The process can exit between the membership check and the
+            // termination request; a signalled handle confirms that outcome.
+            // SAFETY: the handle remains valid for the zero-time wait.
+            if unsafe { WaitForSingleObject(as_handle(&process_handle), 0) } == WAIT_OBJECT_0 {
+                Ok(())
+            } else {
+                Err(windows_api_error(&error))
+            }
+        }
+        Err(error) => Err(windows_api_error(&error)),
+    }
+}
+
+/// Whether the process handle still names a member of `job`.
+fn is_job_member(process: &OwnedHandle, job: &OwnedHandle) -> io::Result<bool> {
+    let mut member = BOOL(0);
+    // SAFETY: both handles are valid for the duration of the query and the
+    // result pointer is writable.
+    unsafe { IsProcessInJob(as_handle(process), Some(as_handle(job)), &raw mut member) }
+        .map_err(|error| windows_api_error(&error))?;
+    Ok(member.as_bool())
 }
 
 /// Read an initialized `u32` field from the queried buffer.

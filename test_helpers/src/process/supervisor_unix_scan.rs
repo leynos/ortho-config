@@ -8,6 +8,8 @@
 use cap_std::ambient_authority;
 #[cfg(target_os = "linux")]
 use cap_std::fs_utf8::Dir;
+#[cfg(not(target_os = "linux"))]
+use nix::errno::Errno;
 use nix::unistd::Pid;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io;
@@ -197,32 +199,97 @@ pub(super) fn descendant_groups(
 /// so this scan still reaches a build script that Cargo orphaned before
 /// teardown began. A process that calls `setsid` leaves the session and is
 /// outside this boundary, as ADR-0033 records.
+#[cfg(target_os = "linux")]
+pub(super) fn session_groups(
+    session: i32,
+    supervisor_group: Pid,
+    caller_group: GroupId,
+    _deadline: Instant,
+) -> io::Result<Vec<u32>> {
+    ensure_scannable_session(session)?;
+    let proc_directory = Dir::open_ambient_dir("/proc", ambient_authority())?;
+    let supervisor_number = GroupId::new(supervisor_group.as_raw());
+    let mut groups = BTreeSet::new();
+    for entry_result in proc_directory.read_dir(".")? {
+        let entry = entry_result?;
+        let Ok(process_id) = entry.file_name()?.parse::<u32>() else {
+            continue;
+        };
+        let relative_stat = format!("{process_id}/stat");
+        let Some(stat) =
+            super::super::read_proc_stat(|| proc_directory.read_to_string(relative_stat.as_str()))?
+        else {
+            continue;
+        };
+        let (_, _, group, member_session) = super::super::proc_stat_fields(&stat)?;
+        if member_session != session {
+            continue;
+        }
+        if let Some(number) =
+            nested_group_number(GroupId::new(group), supervisor_number, caller_group)
+        {
+            groups.insert(number);
+        }
+    }
+    Ok(groups.into_iter().collect())
+}
+
+/// The same session scan on Unix targets without `/proc`.
+///
+/// `ps` on macOS has no numeric session-ID keyword, so membership is queried
+/// per process with `getsid`. A process that vanished between the table read
+/// and the query is not a member.
+#[cfg(not(target_os = "linux"))]
 pub(super) fn session_groups(
     session: i32,
     supervisor_group: Pid,
     caller_group: GroupId,
     deadline: Instant,
 ) -> io::Result<Vec<u32>> {
+    ensure_scannable_session(session)?;
+    let output = ps::run_ps(&["-A", "-o", "pid=,pgid="], deadline)?;
+    let table = ps::ps_table(&output)?;
+    let supervisor_number = GroupId::new(supervisor_group.as_raw());
+    let mut groups = BTreeSet::new();
+    for line in table.lines() {
+        let mut fields = line.split_whitespace();
+        let Some(process_id) = fields.next().and_then(|value| value.parse::<i32>().ok()) else {
+            continue;
+        };
+        let Some(group) = fields.next().and_then(|value| value.parse::<i32>().ok()) else {
+            continue;
+        };
+        if !process_is_in_session(process_id, session)? {
+            continue;
+        }
+        if let Some(number) =
+            nested_group_number(GroupId::new(group), supervisor_number, caller_group)
+        {
+            groups.insert(number);
+        }
+    }
+    Ok(groups.into_iter().collect())
+}
+
+/// Refuse a reserved session identifier.
+fn ensure_scannable_session(session: i32) -> io::Result<()> {
     if session <= 1 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "refusing to scan a reserved session",
         ));
     }
-    let entries = process_snapshot(deadline)?;
-    let supervisor_number = GroupId::new(supervisor_group.as_raw());
-    let mut groups = BTreeSet::new();
-    for entry in entries {
-        if entry.session != session {
-            continue;
-        }
-        if let Some(number) =
-            nested_group_number(GroupId::new(entry.group), supervisor_number, caller_group)
-        {
-            groups.insert(number);
-        }
+    Ok(())
+}
+
+/// Whether the process is in `session`, treating a vanished process as absent.
+#[cfg(not(target_os = "linux"))]
+fn process_is_in_session(process_id: i32, session: i32) -> io::Result<bool> {
+    match nix::unistd::getsid(Some(Pid::from_raw(process_id))) {
+        Ok(member_session) => Ok(member_session.as_raw() == session),
+        Err(Errno::ESRCH) => Ok(false),
+        Err(error) => Err(io::Error::from(error)),
     }
-    Ok(groups.into_iter().collect())
 }
 
 /// The group number when `group` is a signallable nested group.
@@ -276,8 +343,6 @@ struct ProcessEntry {
     parent: u32,
     /// The process-group identifier; kernel threads report zero.
     group: i32,
-    /// The session identifier; kernel threads report zero.
-    session: i32,
     /// The process state.
     state: ProcessState,
 }
@@ -298,12 +363,11 @@ fn process_snapshot(_deadline: Instant) -> io::Result<Vec<ProcessEntry>> {
         else {
             continue;
         };
-        let (state, parent, group, session) = super::super::proc_stat_fields(&stat)?;
+        let (state, parent, group, _session) = super::super::proc_stat_fields(&stat)?;
         entries.push(ProcessEntry {
             process_id,
             parent,
             group,
-            session,
             state: ProcessState::new(state),
         });
     }

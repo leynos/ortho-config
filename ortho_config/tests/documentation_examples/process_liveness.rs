@@ -72,10 +72,9 @@ pub(super) fn process_is_active(process_id: u32) -> std::io::Result<bool> {
 
 /// Classify one `ps` state query result.
 ///
-/// A normal non-zero exit with no output is the established no-match result.
-/// A signal-terminated query, a non-zero exit with a diagnostic, or a
-/// successful exit with no state is a query error: none establishes that the
-/// process has gone.
+/// Exit code 1 with no output is the platform's established no-match result.
+/// A signal-terminated query, any other non-zero exit, or a successful exit
+/// with no state is a query error: none establishes that the process has gone.
 #[cfg(all(unix, not(target_os = "linux")))]
 fn classify_state_output(
     status: std::process::ExitStatus,
@@ -87,10 +86,10 @@ fn classify_state_output(
             "process-state query was terminated by a signal: {status}",
         )));
     };
+    if code == 1 && stdout.is_empty() && stderr.is_empty() {
+        return Ok(false);
+    }
     if code != 0 {
-        if stdout.is_empty() && stderr.is_empty() {
-            return Ok(false);
-        }
         return Err(std::io::Error::other(format!(
             "process-state query failed with status {status}: {}",
             String::from_utf8_lossy(stderr).trim(),
@@ -170,6 +169,20 @@ fn a_no_match_query_reports_absence() {
     assert!(
         !classify_state_output(no_match, b"", b"").expect("a no-match query should be absence"),
         "a no-match query should classify as inactive",
+    );
+}
+
+/// A silent exit other than the established no-match code is an error.
+#[test]
+#[cfg(all(unix, not(target_os = "linux")))]
+fn a_silent_non_match_failure_is_an_error() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::ExitStatus;
+
+    let failed = ExitStatus::from_raw(2 << 8);
+    assert!(
+        classify_state_output(failed, b"", b"").is_err(),
+        "only exit code 1 with no output establishes absence",
     );
 }
 

@@ -83,7 +83,9 @@ supposed to contain it.
   `Unsupported` rather than observing the root by reaping it.
 - Linux reads parent, process group, session, and state from
   `/proc/<pid>/stat`; other supported Unix targets take a
-  `ps -A -o pid=,ppid=,pgid=,sid=` snapshot while the supervisor is frozen.
+  `ps -A -o pid=,ppid=,pgid=,stat=` snapshot while the supervisor is frozen.
+  Session membership there is queried per process with `getsid`, because macOS's
+  `ps` has no numeric session-ID keyword.
 - A supervisor that needs the stronger boundary is spawned as a session leader
   with `setsid`. Teardown scans that dedicated session, so a writer whose own
   parent exited and re-parented it remains reachable. A descendant that calls
@@ -260,7 +262,15 @@ tree; it does not replace the deadline path.
   process exits, so `KILL_ON_JOB_CLOSE` cannot release the lease early.
 - An abrupt death of the supervising *test* process, without `Drop` running,
   leaves no agent to perform teardown. No kernel tie is established here.
-- A descendant that calls `setpgid` or `setsid` escapes group enumeration.
+- A descendant that calls `setsid` leaves the session, and one that changes
+  group in a parent-link-only scan can leave the enumerated set. The lease
+  helper uses the session boundary, where a `setpgid` within the session
+  remains covered.
+- A helper that exits unsuccessfully can be reaped before the parent's
+  backstop runs. Its descendants then have no lease holder; the parent reports
+  the unconfirmed tree, naming the root and target, rather than claiming
+  success. The nested runner's own group kill runs before the helper exits.
+  Recovery for a stopped Unix root is documented in the developers' guide.
 - Windows hosts before Windows 8 cannot nest jobs, so the helper's spawn fails
   closed rather than running an unowned tree.
 - The bridge-build cleanup marker remains fail-closed because a production

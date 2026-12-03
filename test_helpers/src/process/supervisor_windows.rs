@@ -176,7 +176,7 @@ fn wait_for_descendants(
         }
         let listed = descendants.len();
         for process_id in descendants {
-            terminate_process(process_id)?;
+            terminate_process(job, process_id)?;
         }
         if Instant::now() >= deadline {
             return Err(io::Error::new(

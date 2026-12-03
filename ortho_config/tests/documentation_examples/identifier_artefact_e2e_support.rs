@@ -61,7 +61,7 @@ mod telemetry;
 #[cfg(unix)]
 pub(super) use self::descendants::{DescendantGuard, snapshot_descendants};
 pub(super) use self::fixture_build::{artefact, artefact_path, build_fixture, clean_fixture};
-pub(super) use self::lease::{TargetLease, acquire};
+pub(super) use self::lease::{TargetLease, acquire, is_lease_busy};
 
 use self::telemetry::TelemetrySink;
 use super::{cargo_environment, process_runner, scenario};

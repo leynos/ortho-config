@@ -123,6 +123,8 @@ pub(super) struct Helper {
     status: Option<ExitStatus>,
     /// How far supervisor-tree teardown has progressed.
     teardown: TeardownState,
+    /// The scratch directory the helper was given, for failure reports.
+    scratch: PathBuf,
 }
 
 /// How far the helper's supervisor-tree teardown has progressed.
@@ -173,6 +175,7 @@ impl Helper {
             tree,
             status: None,
             teardown: TeardownState::NotAttempted,
+            scratch: scratch.to_path_buf(),
         })
     }
 
@@ -295,7 +298,13 @@ impl Helper {
 
 impl Drop for Helper {
     fn drop(&mut self) {
-        if self.status.is_some() || self.teardown == TeardownState::Confirmed {
+        // A successful helper has finished its own supervised work. An
+        // unsuccessful one may have exited while its nested tree was still
+        // unconfirmed, so it still needs the backstop teardown (which reports
+        // that the reaped root cannot be confirmed).
+        if self.teardown == TeardownState::Confirmed
+            || self.status.is_some_and(|status| status.success())
+        {
             return;
         }
         if let Err(error) = self.terminate_tree() {
@@ -303,12 +312,14 @@ impl Drop for Helper {
             // still owns the lease. Leak the child wrapper so its drop cannot
             // signal the root group, and keep one supervisor handle alive so
             // the Windows job cannot close underneath the suspended root.
-            // Process exit releases both.
+            // Process exit releases the Windows job handle; a stopped Unix
+            // root keeps its inherited lease until it is terminated.
+            let root = self.child.as_ref().map(|child| child.id());
             if let Some(child) = self.child.take() {
                 std::mem::forget(child);
             }
             std::mem::forget(self.tree.clone());
-            report_teardown_failure(&error);
+            report_teardown_failure(root, &self.scratch, &error);
         }
     }
 }
@@ -334,8 +345,14 @@ impl std::error::Error for ConfirmedTeardown {}
     clippy::print_stderr,
     reason = "a failure during drop has no caller left to report it to"
 )]
-fn report_teardown_failure(error: &anyhow::Error) {
-    eprintln!("failed to terminate the second test process tree: {error:#}");
+fn report_teardown_failure(root: Option<u32>, scratch: &Path, error: &anyhow::Error) {
+    let target = Dir::open_ambient_dir(scratch, ambient_authority())
+        .ok()
+        .and_then(|directory| directory.read_to_string("target.txt").ok());
+    eprintln!(
+        "failed to terminate the second test process tree (root {root:?}, target {}): {error:#}",
+        target.as_deref().unwrap_or("<not announced>"),
+    );
 }
 
 /// The scratch directory named by the parent, as a path.

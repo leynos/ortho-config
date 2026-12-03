@@ -52,24 +52,22 @@ pub(super) fn is_no_match(output: &Output) -> bool {
 
 /// Read the process table through `ps`.
 pub(super) fn snapshot(deadline: Instant) -> io::Result<Vec<ProcessEntry>> {
-    let output = run_ps(&["-A", "-o", "pid=,ppid=,pgid=,sid=,stat="], deadline)?;
+    let output = run_ps(&["-A", "-o", "pid=,ppid=,pgid=,stat="], deadline)?;
     let table = ps_table(&output)?;
     Ok(table.lines().filter_map(parse_process_entry).collect())
 }
 
-/// Parse one `pid ppid pgid sid stat` row.
+/// Parse one `pid ppid pgid stat` row.
 fn parse_process_entry(line: &str) -> Option<ProcessEntry> {
     let mut fields = line.split_whitespace();
     let process_id = fields.next()?.parse().ok()?;
     let parent = fields.next()?.parse().ok()?;
     let group = fields.next()?.parse().ok()?;
-    let session = fields.next()?.parse().ok()?;
     let state = ProcessState::new(fields.next()?.chars().next()?);
     Some(ProcessEntry {
         process_id,
         parent,
         group,
-        session,
         state,
     })
 }
@@ -80,30 +78,25 @@ mod tests {
 
     use super::parse_process_entry;
 
-    /// A five-field row yields one process entry.
+    /// A four-field row yields one process entry.
     #[test]
-    fn a_process_row_yields_its_parent_group_session_and_state() {
-        let entry = parse_process_entry("  123  45  45  67  S").expect("the row should parse");
+    fn a_process_row_yields_its_parent_group_and_state() {
+        let entry = parse_process_entry("  123  45  45  S").expect("the row should parse");
         assert_eq!(entry.process_id, 123, "the row keeps its process ID");
         assert_eq!(entry.parent, 45, "the row keeps its parent ID");
         assert_eq!(entry.group, 45, "the row keeps its group ID");
-        assert_eq!(entry.session, 67, "the row keeps its session ID");
         assert!(entry.state.is_live(), "the row keeps its live state");
     }
 
-    /// A row without all five fields is ignored.
+    /// A row without all four fields is ignored.
     #[test]
     fn an_incomplete_row_is_ignored() {
         assert!(
             parse_process_entry("123 45").is_none(),
-            "a row without a group, session, or state should be ignored",
+            "a row without a group or state should be ignored",
         );
         assert!(
             parse_process_entry("123 45 45").is_none(),
-            "a row without a session or state should be ignored",
-        );
-        assert!(
-            parse_process_entry("123 45 45 67").is_none(),
             "a row without a state should be ignored",
         );
         assert!(
