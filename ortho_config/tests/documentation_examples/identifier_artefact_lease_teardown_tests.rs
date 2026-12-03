@@ -31,6 +31,8 @@ use serial_test::serial;
 use std::time::Duration;
 use tempfile::TempDir;
 
+#[path = "identifier_artefact_lease_handoff_tests.rs"]
+mod handoff_tests;
 #[path = "identifier_artefact_lease_teardown_helpers.rs"]
 mod helpers;
 
@@ -253,49 +255,6 @@ fn assert_contender_report(report: &str) -> Result<()> {
         settled_heartbeat,
     );
     Ok(())
-}
-
-/// A controlled report keeps a writer alive across the acquisition.
-fn live_writer_report() -> String {
-    concat!(
-        "lease_wait_ms=600\n",
-        "writer_alive_before_wait=true\n",
-        "heartbeat_before_wait=10\n",
-        "writer_alive_before_acquire=true\n",
-        "heartbeat_before_acquire=11\n",
-        "writer_alive_at_acquire=true\n",
-        "heartbeat_at_acquire=12\n",
-        "heartbeat_after_window=13\n",
-    )
-    .to_owned()
-}
-
-/// The checker rejects a writer that is still alive at acquisition.
-#[test]
-fn the_handoff_checker_rejects_a_live_writer_at_acquisition() {
-    let error = assert_contender_report(&live_writer_report())
-        .expect_err("a writer alive at acquisition must fail the hand-off check");
-    assert!(
-        error.to_string().contains("still alive at acquisition"),
-        "the failure names the acquisition-time liveness: {error:#}",
-    );
-}
-
-/// The checker accepts a writer that wrote before acquisition and then died.
-#[test]
-fn the_handoff_checker_accepts_a_writer_that_stopped_before_acquisition() {
-    let report = concat!(
-        "lease_wait_ms=600\n",
-        "writer_alive_before_wait=true\n",
-        "heartbeat_before_wait=10\n",
-        "writer_alive_before_acquire=true\n",
-        "heartbeat_before_acquire=11\n",
-        "writer_alive_at_acquire=false\n",
-        "heartbeat_at_acquire=12\n",
-        "heartbeat_after_window=12\n",
-    );
-    assert_contender_report(report)
-        .expect("a writer that stopped before acquisition is a valid hand-off");
 }
 
 /// A parent's expired wait must stop the writer before the lease is reacquired.
