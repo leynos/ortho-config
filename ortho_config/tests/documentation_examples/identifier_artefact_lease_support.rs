@@ -32,6 +32,8 @@ use test_helpers::process::{Supervisor, TreeTermination};
 
 use super::process_runner;
 
+#[path = "identifier_artefact_lease_helper_state.rs"]
+mod helper_state;
 #[path = "identifier_artefact_lease_paths.rs"]
 mod paths;
 #[path = "identifier_artefact_lease_waits.rs"]
@@ -284,28 +286,6 @@ impl Helper {
                 Err(error)
             }
         }
-    }
-
-    /// Whether supervisor-tree teardown confirmed the whole tree empty.
-    pub(super) fn is_confirmed(&self) -> bool {
-        self.teardown == TeardownState::Confirmed
-    }
-
-    /// Whether the last teardown attempt could not confirm the tree.
-    pub(super) fn teardown_failed(&self) -> bool {
-        self.teardown == TeardownState::Failed
-    }
-
-    /// Ensure teardown is attempted before a parent-held lease is released.
-    ///
-    /// A successful helper has finished its own work and needs no teardown.
-    /// Any other state attempts the confirmed teardown once; its outcome
-    /// remains visible through [`teardown_failed`](Self::teardown_failed).
-    pub(super) fn ensure_teardown(&mut self) {
-        if self.is_confirmed() || self.status.is_some_and(|status| status.success()) {
-            return;
-        }
-        let _ignored = self.terminate_tree();
     }
 
     /// Build the timeout error, attaching the teardown outcome.
