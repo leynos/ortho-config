@@ -18,6 +18,7 @@
 //! target. A writer orphaned by its exited Cargo stays in the helper's session,
 //! so the session scan still reaches it.
 
+use crate::identifier_artefact_e2e_support::FixtureCargo;
 use anyhow::{Context, Result, anyhow, ensure};
 use cap_std::{ambient_authority, fs::Dir};
 use process_wrap::std::{ChildWrapper, CommandWrap};
@@ -40,6 +41,9 @@ pub(super) use waits::{
 
 /// Environment variable naming the scratch directory shared with the child.
 pub(super) const SCRATCH_VARIABLE: &str = "IDENTIFIER_LEASE_SCRATCH";
+
+/// Environment marker telling a helper it receives the parent's lease on stdin.
+pub(super) const INHERITED_LEASE_VARIABLE: &str = "IDENTIFIER_LEASE_INHERITED";
 
 /// How long the second process may take to discover and announce the target.
 ///
@@ -162,6 +166,27 @@ impl Helper {
         if let Some(handle) = stdin {
             command.stdin(handle);
         }
+        Self::spawn_command(command, scratch)
+    }
+
+    /// Start a helper that adopts a lease the parent already holds.
+    ///
+    /// The helper receives a duplicate of the parent's lease handle on stdin
+    /// and passes the same handle to its nested Cargo. The parent keeps its
+    /// own handle until teardown is confirmed.
+    pub(super) fn spawn_adopting(
+        test_name: &str,
+        scratch: &Path,
+        cargo: &FixtureCargo,
+    ) -> Result<Self> {
+        let mut command = child_test_command(test_name, scratch)?;
+        command.env(INHERITED_LEASE_VARIABLE, "1");
+        command.stdin(cargo.inherited_lease()?);
+        Self::spawn_command(command, scratch)
+    }
+
+    /// Wrap and spawn one prepared helper command.
+    fn spawn_command(command: Command, scratch: &Path) -> Result<Self> {
         let mut wrapped = CommandWrap::from(command);
         // Install the guard and the tree owner in the runner's order, so a
         // wrapper failure cannot leave a spawned root unsupervised.

@@ -18,10 +18,12 @@
 //! Each case is gated to platforms with confirmed tree ownership: Windows and
 //! Unix targets that provide non-reaping root observation.
 
+use super::identifier_artefact_e2e_support::{FixtureCargo, locate_fixture};
 use super::identifier_artefact_lease_support::{
     ConfirmedTeardown, HELPER_DEADLINE, HELPER_STARTUP, Helper, announced_target, heartbeat_after,
     heartbeat_length, report_field, wait_for_heartbeat, wait_for_marker,
 };
+use super::scenario;
 use anyhow::{Context, Result, ensure};
 use cap_std::{ambient_authority, fs::Dir};
 use serial_test::serial;
@@ -65,13 +67,29 @@ struct ProbeFixture {
     scratch: Dir,
     /// A capability handle on the leased target.
     target_directory: Dir,
+    /// The lease the parent holds until teardown is confirmed.
+    ///
+    /// Declared after `probe` so the probe's drop-time teardown runs before
+    /// the lease is released.
+    held_lease: Option<FixtureCargo>,
+}
+
+impl ProbeFixture {
+    /// Release the parent's lease after a confirmed teardown.
+    fn release_lease(&mut self) {
+        drop(self.held_lease.take());
+    }
 }
 
 /// Start the probe and wait until its nested writer is producing heartbeats.
 fn start_probe(scratch: &TempDir) -> Result<ProbeFixture> {
     let scratch_directory = Dir::open_ambient_dir(scratch.path(), ambient_authority())
         .context("open the teardown scratch directory")?;
-    let mut probe = Helper::spawn_for(NESTED_CARGO_HELPER, scratch.path())?;
+    let deadline = scenario::deadline();
+    let held_lease = locate_fixture(deadline)?
+        .lease(deadline, None)
+        .context("lease the target for the probe")?;
+    let mut probe = Helper::spawn_adopting(NESTED_CARGO_HELPER, scratch.path(), &held_lease)?;
     wait_for_marker(&mut probe, &scratch_directory, "lease_held", HELPER_STARTUP)?;
     let target = announced_target(&scratch_directory)?;
     let target_directory =
@@ -81,6 +99,7 @@ fn start_probe(scratch: &TempDir) -> Result<ProbeFixture> {
         probe,
         scratch: scratch_directory,
         target_directory,
+        held_lease: Some(held_lease),
     })
 }
 
@@ -265,6 +284,9 @@ fn tearing_down_a_wedged_helper_stops_the_writer_before_the_lease_is_reacquired(
         .err()
         .context("a zero-limit wait should report a timeout")?;
     assert_teardown_confirmed(&error)?;
+    // The parent's handle is the independent exclusion gate: the contender
+    // can acquire only after the confirmed teardown and this release.
+    fixture.release_lease();
 
     // The target becomes acquirable only after the inherited lease closes.
     wait_for_marker(&mut contender, &fixture.scratch, REPORT_FILE, REPORT_WINDOW)?;

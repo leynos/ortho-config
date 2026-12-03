@@ -203,8 +203,16 @@ teardown:
 The identifier-artefact helper is spawned through the session-isolating
 wrapper. Its `await_exit` expiry and `Drop` both run the teardown before
 returning or unwinding; a failed attempt remains retryable, so `Drop` makes one
-recovery attempt. A confirmed teardown is attached to the timeout error so a
-regression can assert it; an unconfirmed one is marked through the runner's
+recovery attempt.
+
+The lease-handoff regression also holds the lease in the parent: the parent
+acquires it, passes a duplicate as the helper's standard input, and releases
+its own handle only after a confirmed teardown. The helper adopts that handle
+instead of acquiring its own and passes the same handle to Cargo. This keeps
+the target refused even if the helper and Cargo both exit before a writer
+stops, independently of the teardown's success. It does not cover abrupt death
+of the parent itself. A confirmed teardown is attached to the timeout error so
+a regression can assert it; an unconfirmed one is marked through the runner's
 cleanup-incomplete convention. When the recovery attempt also fails, the helper
 keeps a job handle alive past its own drop, so the suspended Windows root's
 lease is held until the process exits. The helper's own `kill_alone` still

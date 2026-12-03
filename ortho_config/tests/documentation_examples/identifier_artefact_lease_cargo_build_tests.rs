@@ -26,8 +26,8 @@ use super::identifier_artefact_e2e_support::{DescendantGuard, snapshot_descendan
 use super::identifier_artefact_lease_support::REFUSAL_WINDOW;
 use super::identifier_artefact_lease_support::{
     HEARTBEAT_FILE, HEARTBEAT_INTERVAL, HELPER_LEASE_WAIT, HELPER_STARTUP, HELPER_WORK_BOUND,
-    Helper, REPLACEMENT_WINDOW, announced_target, required_scratch, required_scratch_path,
-    wait_for_heartbeat, wait_for_marker,
+    Helper, INHERITED_LEASE_VARIABLE, REPLACEMENT_WINDOW, announced_target, required_scratch,
+    required_scratch_path, wait_for_heartbeat, wait_for_marker,
 };
 use super::{cargo_environment, process_runner, scenario};
 #[cfg(unix)]
@@ -133,9 +133,15 @@ fn nested_cargo_helper() -> Result<()> {
     scratch
         .write("target.txt", target.display().to_string())
         .context("announce the leased target")?;
-    // Capped below the parent's marker window so a contended target fails here
-    // with the lease's own diagnostic instead of being killed mid-wait.
-    let cargo = location.lease_within(deadline, HELPER_LEASE_WAIT, None)?;
+    // A parent that wants to keep the lease through teardown passes its
+    // duplicate on stdin. Otherwise the helper acquires the lease itself,
+    // capped below the parent's marker window so a contended target fails with
+    // the lease's own diagnostic instead of being killed mid-wait.
+    let cargo = if std::env::var_os(INHERITED_LEASE_VARIABLE).is_some() {
+        location.adopt_inherited(deadline, None)?
+    } else {
+        location.lease_within(deadline, HELPER_LEASE_WAIT, None)?
+    };
     write_probe_project(&scratch, &probe_build_script())?;
     reset_heartbeat(&target)?;
     scratch

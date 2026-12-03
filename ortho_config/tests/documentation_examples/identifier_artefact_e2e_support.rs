@@ -163,14 +163,32 @@ impl FixtureLocation {
     ) -> Result<FixtureCargo> {
         let lease = acquire(&self.target_directory, wait_until)?;
         prepare_target(&self.target_directory)?;
-        Ok(FixtureCargo {
-            repository: self.repository,
-            target_directory: self.target_directory,
-            package_id: self.package_id,
+        Ok(FixtureCargo::from_location(
+            self,
             deadline,
             telemetry,
-            lease,
-        })
+            LeaseSource::Held(lease),
+        ))
+    }
+
+    /// Build the fixture around a lease the parent already holds.
+    ///
+    /// The helper receives a duplicate of the parent's handle as standard
+    /// input and passes the same handle to its nested Cargo. The parent keeps
+    /// its own handle until teardown is confirmed, so the target stays
+    /// reserved even if the helper or its Cargo exits first.
+    pub(super) fn adopt_inherited(
+        self,
+        deadline: Instant,
+        telemetry: Option<TelemetrySink>,
+    ) -> Result<FixtureCargo> {
+        prepare_target(&self.target_directory)?;
+        Ok(FixtureCargo::from_location(
+            self,
+            deadline,
+            telemetry,
+            LeaseSource::Inherited,
+        ))
     }
 }
 
@@ -186,6 +204,24 @@ fn prepare_target(target: &Path) -> Result<()> {
         .context("write Cargo cache-directory tag")
 }
 
+/// How a fixture holds the target lease.
+enum LeaseSource {
+    /// The fixture opened and locked the lease file itself.
+    Held(TargetLease),
+    /// The parent holds the lease and passed a duplicate on standard input.
+    Inherited,
+}
+
+impl LeaseSource {
+    /// A handle for a nested Cargo child to inherit.
+    fn inherited_handle(&self) -> Result<Stdio> {
+        match self {
+            Self::Held(lease) => lease.inherited_handle(),
+            Self::Inherited => Ok(Stdio::inherit()),
+        }
+    }
+}
+
 /// Describes the fixture's private Cargo target and scenario deadline.
 ///
 /// Holding this value holds the target's cross-process lease; the field is
@@ -196,10 +232,27 @@ pub(super) struct FixtureCargo {
     package_id: String,
     deadline: Instant,
     telemetry: Option<TelemetrySink>,
-    lease: TargetLease,
+    lease: LeaseSource,
 }
 
 impl FixtureCargo {
+    /// Assemble the fixture from its located pieces and lease source.
+    fn from_location(
+        location: FixtureLocation,
+        deadline: Instant,
+        telemetry: Option<TelemetrySink>,
+        lease: LeaseSource,
+    ) -> Self {
+        Self {
+            repository: location.repository,
+            target_directory: location.target_directory,
+            package_id: location.package_id,
+            deadline,
+            telemetry,
+            lease,
+        }
+    }
+
     /// The phase telemetry sink, when the evidence run asked for one.
     const fn telemetry(&self) -> Option<&TelemetrySink> {
         self.telemetry.as_ref()
