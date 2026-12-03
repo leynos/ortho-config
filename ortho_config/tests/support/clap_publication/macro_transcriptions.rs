@@ -5,8 +5,9 @@
 //! walk never opens, so it is unproven whatever its argument. The lookup lives
 //! here so the glob audit's classification and its controls share one module.
 
-use syn::Item;
+use syn::{Attribute, Item};
 
+use super::audit::path_names;
 use super::imports::Imports;
 use super::tokens::{Rendered, identifier_name};
 use super::transcription_attrs::{attributes_are_inert, bindings_are_inert};
@@ -72,15 +73,32 @@ fn local_transcription(invocation: &syn::ItemMacro, items: &[Item]) -> Option<St
         if !candidate.mac.path.is_ident("macro_rules") {
             continue;
         }
-        if candidate
-            .ident
-            .as_ref()
-            .is_some_and(|defined| identifier_name(defined) == identifier_name(name))
-        {
+        if defines_macro(candidate, name) {
+            // A conditional definition may not exist for the compiler, which
+            // then expands whichever other definition applies, so the body in
+            // scope cannot be read from the parse and the lookup fails closed.
+            if definition_is_conditional(&candidate.attrs) {
+                return None;
+            }
             current = Some(candidate.mac.tokens.to_string());
         }
     }
     None
+}
+
+/// Whether one `macro_rules!` item defines the name being called.
+fn defines_macro(candidate: &syn::ItemMacro, name: &syn::Ident) -> bool {
+    candidate
+        .ident
+        .as_ref()
+        .is_some_and(|defined| identifier_name(defined) == identifier_name(name))
+}
+
+/// Whether an attribute makes the definition's existence conditional.
+fn definition_is_conditional(attributes: &[Attribute]) -> bool {
+    attributes.iter().any(|attribute| {
+        path_names(attribute.path(), "cfg") || path_names(attribute.path(), "cfg_attr")
+    })
 }
 
 /// Whether a local transcription's tokens can reach an unproven shape.
@@ -159,6 +177,13 @@ mod macro_tests {
         "macro_rules! wrapper { () => { pub struct Marker; }; } macro_rules! wrapper { () => { include!(\"inventory.inc\"); }; } wrapper!();",
         true,
         "the call after a redefinition expands the later body"
+    )]
+    // A `cfg`-gated redefinition may not exist for the compiler, so the body
+    // in scope is unknowable and the call must be refused.
+    #[case::presence_gated_redefinition(
+        "macro_rules! wrapper { () => { pub enum ErrorKind { A } }; } #[cfg(any())] macro_rules! wrapper { () => { pub struct Marker; }; } wrapper!();",
+        true,
+        "a cfg-gated redefinition makes the definition in scope unknowable"
     )]
     // A wrapper that splices a file the walk never reads must be refused.
     #[case::include(

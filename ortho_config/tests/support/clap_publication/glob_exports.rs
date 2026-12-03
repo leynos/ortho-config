@@ -314,6 +314,17 @@ mod tests {
     }
 
     #[test]
+    fn reviewed_glob_refuses_a_presence_gated_redefinition() {
+        // The compiler drops the `cfg`-gated definition and expands the
+        // enabled one, while a source-order walk would pick the dropped body.
+        assert_refused_macro(
+            "macro_rules! wrapper { () => { pub enum ErrorKind { A } }; } \
+             #[cfg(any())] macro_rules! wrapper { () => { pub struct Marker; }; } wrapper!();",
+            "a cfg-gated redefinition must be refused",
+        );
+    }
+
+    #[test]
     fn reviewed_glob_refuses_a_wrapper_emitting_a_binding() {
         assert_refused_macro(
             "macro_rules! wrapper { () => { use inventory_macros::Inject as Debug; \

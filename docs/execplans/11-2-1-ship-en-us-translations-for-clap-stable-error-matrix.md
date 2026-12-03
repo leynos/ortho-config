@@ -1852,6 +1852,17 @@ stopping and reporting.
       full target passes 110 tests on the replayed head, Clippy is clean, and
       the PR reports `MERGEABLE` again.
 
+- [x] (2026-12-03) Round-67 cfg-gated macro-definition refusal. The refreshed
+      pre-merge check named a selection with no control: `local_transcription`
+      walked `macro_rules!` definitions in source order, so a
+      `#[cfg(any())]`-gated later definition with a benign body masked the
+      enabled definition that emits `ErrorKind`, and the audit accepted a call
+      the compiler expands to the inventory. The lookup now fails closed when
+      any matching definition carries `cfg` or `cfg_attr`; the new `rstest`
+      case failed with `found [false]` before the fix, and an integrated
+      `audit_glob_sources` control pins the refusal. The focused
+      `clap_error_coverage` suite passes 171 tests.
+
 - [x] (2026-12-03) Round-66 certificate on `97a1a513c`. The host's
       compile-admission queue drained enough for the full sequential local
       certificate: `make check-fmt`, `make typecheck`, `make lint`,
