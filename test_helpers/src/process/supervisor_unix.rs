@@ -39,7 +39,7 @@ mod groups;
 mod scan;
 
 use groups::{
-    TreeScan, confirm_supervisor_group, freeze, freeze_descendant_groups, group_number,
+    TreeScan, TreeScope, confirm_supervisor_group, freeze, freeze_descendant_groups, group_number,
     signal_group, signal_groups, survivor_error, wait_for_groups,
 };
 
@@ -169,24 +169,10 @@ impl Supervisor {
         // nothing and report a clean teardown it did not achieve.
         confirm_stopped(root, deadline)?;
         let caller_group = scan::GroupId::new(getpgrp().as_raw());
-        let tree = if self.isolated_session {
-            let session = root_session(root)?;
-            let caller_session = nix::unistd::getsid(None).map_err(io::Error::from)?;
-            if session == caller_session.as_raw() {
-                return Err(io::Error::other(concat!(
-                    "refusing to scan the caller's own session; ",
-                    "the supervisor is not a session leader",
-                )));
-            }
-            TreeScan::session(
-                scan::ProcessId::new(root),
-                session,
-                supervisor_group,
-                caller_group,
-            )
-        } else {
-            TreeScan::descendants(scan::ProcessId::new(root), supervisor_group, caller_group)
-        };
+        let tree = TreeScan::new(
+            scan::ProcessId::new(root),
+            self.scan_scope(root, supervisor_group, caller_group)?,
+        );
         let nested_groups = freeze_descendant_groups(&tree, deadline)?;
         signal_groups(&nested_groups);
         // Confirm the nested groups are empty while the supervisor still
@@ -219,6 +205,37 @@ impl Supervisor {
         })
     }
 
+    /// The scan boundary for a frozen root.
+    ///
+    /// A session-isolated supervisor must actually lead a session other than
+    /// the caller's; a parent-link supervisor scans the root's descendants.
+    fn scan_scope(
+        &self,
+        root: u32,
+        supervisor_group: Pid,
+        caller_group: scan::GroupId,
+    ) -> io::Result<TreeScope> {
+        if !self.isolated_session {
+            return Ok(TreeScope::Descendants {
+                supervisor_group,
+                caller_group,
+            });
+        }
+        let session = root_session(root)?;
+        let caller_session = nix::unistd::getsid(None).map_err(io::Error::from)?;
+        if session == caller_session.as_raw() {
+            return Err(io::Error::other(concat!(
+                "refusing to scan the caller's own session; ",
+                "the supervisor is not a session leader",
+            )));
+        }
+        Ok(TreeScope::Session {
+            session,
+            supervisor_group,
+            caller_group,
+        })
+    }
+
     /// The recorded root, or an error when no spawn was observed.
     fn root(&self) -> io::Result<u32> {
         lock(&self.root).ok_or_else(|| {
@@ -234,12 +251,13 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The session the recorded root leads.
-fn root_session(root: u32) -> io::Result<i32> {
+/// Look up a property of the recorded root, reporting a vanished root as
+/// `NotFound`.
+fn root_lookup<T>(root: u32, lookup: impl FnOnce(Pid) -> nix::Result<T>) -> io::Result<T> {
     let raw = i32::try_from(root)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid supervised root"))?;
-    match nix::unistd::getsid(Some(Pid::from_raw(raw))) {
-        Ok(session) => Ok(session.as_raw()),
+    match lookup(Pid::from_raw(raw)) {
+        Ok(value) => Ok(value),
         Err(Errno::ESRCH) => Err(io::Error::new(
             io::ErrorKind::NotFound,
             format!("the supervised process {root} no longer exists"),
@@ -248,19 +266,14 @@ fn root_session(root: u32) -> io::Result<i32> {
     }
 }
 
+/// The session the recorded root leads.
+fn root_session(root: u32) -> io::Result<i32> {
+    root_lookup(root, |pid| nix::unistd::getsid(Some(pid))).map(|session| session.as_raw())
+}
+
 /// The process group the recorded root leads.
 fn supervisor_group(root: u32) -> io::Result<Pid> {
-    let raw = i32::try_from(root)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid supervised root"))?;
-    let pid = Pid::from_raw(raw);
-    match nix::unistd::getpgid(Some(pid)) {
-        Ok(group) => Ok(group),
-        Err(Errno::ESRCH) => Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            format!("the supervised process {root} no longer exists"),
-        )),
-        Err(error) => Err(io::Error::from(error)),
-    }
+    root_lookup(root, |pid| nix::unistd::getpgid(Some(pid)))
 }
 
 /// Refuse groups that are reserved or belong to the calling process.

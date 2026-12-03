@@ -24,7 +24,7 @@ pub(super) fn freeze(group: Pid) -> io::Result<()> {
 
 /// The boundary one supervisor teardown scans.
 #[derive(Debug, Clone, Copy)]
-enum TreeScope {
+pub(super) enum TreeScope {
     /// Parent links from the root; used when the root is not a session leader.
     Descendants {
         /// The supervisor's own group, excluded from nested results.
@@ -52,36 +52,9 @@ pub(super) struct TreeScan {
 }
 
 impl TreeScan {
-    /// Bound the tree by parent links from `root`.
-    pub(super) const fn descendants(
-        root: ProcessId,
-        supervisor_group: Pid,
-        caller_group: GroupId,
-    ) -> Self {
-        Self {
-            root,
-            scope: TreeScope::Descendants {
-                supervisor_group,
-                caller_group,
-            },
-        }
-    }
-
-    /// Bound the tree by the dedicated session `root` leads.
-    pub(super) const fn session(
-        root: ProcessId,
-        session: i32,
-        supervisor_group: Pid,
-        caller_group: GroupId,
-    ) -> Self {
-        Self {
-            root,
-            scope: TreeScope::Session {
-                session,
-                supervisor_group,
-                caller_group,
-            },
-        }
+    /// Wrap one root and its scan boundary.
+    pub(super) const fn new(root: ProcessId, scope: TreeScope) -> Self {
+        Self { root, scope }
     }
 
     /// The distinct nested groups inside this scan's boundary.
