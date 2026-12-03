@@ -120,7 +120,7 @@ impl Supervisor {
         // The suspended root cannot start another process and still holds
         // its lease, so no replacement can acquire the target while its
         // descendants are being terminated.
-        suspend_root_threads(root)?;
+        suspend_root_threads(root, deadline)?;
         wait_for_descendants(&job, root, budget, deadline)?;
         // SAFETY: the recorded handle names the private job that owns this
         // command's tree, and termination needs only that handle.

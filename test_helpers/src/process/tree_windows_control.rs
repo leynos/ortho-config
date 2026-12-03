@@ -16,8 +16,9 @@ use std::collections::BTreeSet;
 use std::io;
 use std::mem::{offset_of, size_of};
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES, WAIT_OBJECT_0,
+    ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES, FILETIME, WAIT_OBJECT_0,
 };
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
@@ -27,8 +28,9 @@ use windows::Win32::System::JobObjects::{
     QueryInformationJobObject,
 };
 use windows::Win32::System::Threading::{
-    OpenProcess, OpenThread, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, ResumeThread,
-    SuspendThread, THREAD_SUSPEND_RESUME, TerminateProcess, WaitForSingleObject,
+    GetThreadTimes, OpenProcess, OpenThread, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, ResumeThread, SuspendThread,
+    THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME, TerminateProcess, WaitForSingleObject,
 };
 use windows::core::{BOOL, HRESULT};
 
@@ -38,31 +40,62 @@ use windows::core::{BOOL, HRESULT};
 /// than silently truncating the descendants that must be terminated.
 const JOB_PROCESS_CAPACITY: usize = 4096;
 
+/// How often a failed suspension is retried before the deadline.
+const SUSPEND_POLL: Duration = Duration::from_millis(10);
+
+/// A thread's identity: its ID together with its creation time.
+///
+/// A thread ID can be reused after its thread exits, so an ID alone is not
+/// proof that the thread was suspended.
+type ThreadIdentity = (u32, u64);
+
 /// Suspend every thread of `process_id`, including threads created while the
 /// suspension is in progress.
 ///
 /// A thread snapshot can become stale: a thread that has not been suspended
 /// yet can create another thread after the snapshot. Each round suspends every
-/// thread not seen before, then takes a fresh snapshot. A round that finds no
-/// new thread proves that every existing thread is suspended, because a
-/// suspended thread cannot create another. Suspension increments each thread's
-/// suspend count, so a retry after a failed teardown leaves the root suspended
-/// rather than running.
-pub(super) fn suspend_root_threads(process_id: u32) -> io::Result<()> {
+/// thread identity not seen before, then takes a fresh snapshot. A round that
+/// finds no new identity proves that every existing thread is suspended,
+/// because a suspended thread cannot create another. A failed suspension is
+/// retried with a fresh snapshot until `deadline`; the identity is forgotten
+/// so the retry does not mistake a reused ID for a suspended thread.
+pub(super) fn suspend_root_threads(process_id: u32, deadline: Instant) -> io::Result<()> {
     let mut known = BTreeSet::new();
-    while suspend_round(process_id, &mut known)? {}
-    Ok(())
+    loop {
+        let new_threads = collect_new_threads(process_id, &mut known)?;
+        if new_threads.is_empty() {
+            return Ok(());
+        }
+        let mut last_error = None;
+        for identity in new_threads {
+            if let Err(error) = suspend_thread(identity.0) {
+                known.remove(&identity);
+                last_error = Some(error);
+            }
+        }
+        let Some(error) = last_error else {
+            continue;
+        };
+        if Instant::now() >= deadline {
+            return Err(error);
+        }
+        sleep_until(deadline);
+    }
 }
 
-/// Suspend every thread of `process_id` not yet in `known`.
-///
-/// Returns whether any new thread was suspended. An empty snapshot is an
-/// error: the root has exited and cannot be treated as suspended.
-fn suspend_round(process_id: u32, known: &mut BTreeSet<u32>) -> io::Result<bool> {
+/// Collect thread identities not yet in `known`, recording each one.
+fn collect_new_threads(
+    process_id: u32,
+    known: &mut BTreeSet<ThreadIdentity>,
+) -> io::Result<Vec<ThreadIdentity>> {
     let mut new_threads = Vec::new();
     let found = for_each_thread(process_id, |thread_id| {
-        if known.insert(thread_id) {
-            new_threads.push(thread_id);
+        let Some(created) = thread_creation_time(thread_id)? else {
+            return Ok(());
+        };
+        let identity = (thread_id, created);
+        if known.insert(identity) {
+            new_threads.push(identity);
         }
         Ok(())
     })?;
@@ -71,13 +104,55 @@ fn suspend_round(process_id: u32, known: &mut BTreeSet<u32>) -> io::Result<bool>
             "the supervised root has no enumerated thread to suspend",
         ));
     }
-    if new_threads.is_empty() {
-        return Ok(false);
+    Ok(new_threads)
+}
+
+/// The creation time that identifies one enumerated thread.
+///
+/// A thread that exits before the query is skipped; its ID may be reused, and
+/// the reused thread has a different creation time.
+fn thread_creation_time(thread_id: u32) -> io::Result<Option<u64>> {
+    // SAFETY: OpenThread requests only the right needed to query this thread.
+    let raw_thread = match unsafe { OpenThread(THREAD_QUERY_LIMITED_INFORMATION, false, thread_id) }
+    {
+        Ok(handle) => handle,
+        Err(error) if error.code() == HRESULT::from_win32(ERROR_INVALID_PARAMETER.0) => {
+            return Ok(None);
+        }
+        Err(error) => return Err(windows_api_error(&error)),
+    };
+    // SAFETY: OpenThread returned an owned handle to the enumerated thread.
+    let thread_handle = unsafe { OwnedHandle::from_raw_handle(raw_thread.0.cast()) };
+    let mut creation = FILETIME::default();
+    let mut exit = FILETIME::default();
+    let mut kernel = FILETIME::default();
+    let mut user = FILETIME::default();
+    // SAFETY: the handle remains valid for the duration of the query, and
+    // every output pointer refers to initialized writable storage.
+    match unsafe {
+        GetThreadTimes(
+            as_handle(&thread_handle),
+            &raw mut creation,
+            &raw mut exit,
+            &raw mut kernel,
+            &raw mut user,
+        )
+    } {
+        Ok(()) => Ok(Some(filetime_ticks(creation))),
+        Err(error) if error.code() == HRESULT::from_win32(ERROR_INVALID_PARAMETER.0) => Ok(None),
+        Err(error) => Err(windows_api_error(&error)),
     }
-    for thread_id in new_threads {
-        suspend_thread(thread_id)?;
-    }
-    Ok(true)
+}
+
+/// Convert a `FILETIME` to its 64-bit tick count.
+const fn filetime_ticks(time: FILETIME) -> u64 {
+    (time.dwHighDateTime as u64) << 32 | time.dwLowDateTime as u64
+}
+
+/// Sleep for one suspension poll without overrunning `deadline`.
+fn sleep_until(deadline: Instant) {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    std::thread::sleep(SUSPEND_POLL.min(remaining));
 }
 
 /// Resume every thread of the suspended root after its spawn.
@@ -241,7 +316,7 @@ pub(super) fn terminate_process(job: &OwnedHandle, process_id: u32) -> io::Resul
     // job has just reported as its own member.
     let raw_process = match unsafe {
         OpenProcess(
-            PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
+            PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
             false,
             process_id,
         )
