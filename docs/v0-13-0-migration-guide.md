@@ -70,6 +70,18 @@ fn main() {
 
 `new` leaves both optional fields absent, which is what the literals did.
 
+The attribute has a second consequence: an exhaustive pattern that names every
+field of `PolicyResult` no longer compiles outside `cargo_orthohelp`, because
+the struct may gain fields. Add `..` to such a pattern, or match the fields you
+need:
+
+```rust
+fn summarize(finding: &PolicyResult) -> String {
+    let PolicyResult { code, severity, .. } = finding;
+    format!("{code} ({severity:?})")
+}
+```
+
 `replacement` is canonical _usage_: its first whitespace-delimited token is the
 canonical spelling and any remainder describes the value. The field is
 defaulted and skipped when absent, so a report written by v0.12.0 deserializes
