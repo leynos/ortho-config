@@ -26,15 +26,45 @@
 //! file object, the lease file is opened with an empty share mode, so an
 //! inherited duplicate keeps a later open refused.
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Error, Result};
 #[cfg(not(windows))]
 use cap_std::fs::OpenOptions;
 use cap_std::{ambient_authority, fs::Dir};
+use std::fmt;
 use std::fs::{File, TryLockError};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
+
+/// The lease stayed held for the contender's whole wait.
+#[derive(Debug)]
+pub(crate) struct LeaseBusy {
+    /// The lease file another process held.
+    path: PathBuf,
+}
+
+impl fmt::Display for LeaseBusy {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "another test process held the identifier-artefact lease {} for the \
+             whole scenario envelope; its `cargo clean -p orthohelp_fixture` could \
+             remove this build's artefact, so this test stopped instead of building \
+             beside it",
+            self.path.display(),
+        )
+    }
+}
+
+impl std::error::Error for LeaseBusy {}
+
+/// Whether `error` is the lease-busy timeout rather than a setup failure.
+pub(crate) fn is_lease_busy(error: &Error) -> bool {
+    error
+        .chain()
+        .any(|cause| cause.downcast_ref::<LeaseBusy>().is_some())
+}
 
 /// Names the lease file that serializes whole tests over the private target.
 ///
@@ -140,14 +170,11 @@ fn acquire_within(
             }
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
-        ensure!(
-            !remaining.is_zero(),
-            "another test process held the identifier-artefact lease {} for the \
-             whole scenario envelope; its `cargo clean -p orthohelp_fixture` could \
-             remove this build's artefact, so this test stopped instead of building \
-             beside it",
-            target.join(LEASE_FILE_NAME).display(),
-        );
+        if remaining.is_zero() {
+            return Err(Error::new(LeaseBusy {
+                path: target.join(LEASE_FILE_NAME),
+            }));
+        }
         std::thread::sleep(LEASE_POLL_INTERVAL.min(remaining));
     }
 }

@@ -20,16 +20,16 @@
 //!
 //! On Unix the helper leads its own process group and its nested writer is in
 //! another, so [`Descendants`] records and terminates the tree that survives
-//! the kill. On Windows the helper's Job Object owns that tree, so closing it
-//! with the helper terminates the writer and the target is released without a
-//! snapshot.
+//! the kill. On Windows the shared Job Object wrapper owns the helper and every
+//! nested job beneath it, so terminating the helper's job terminates the
+//! writer too and the target is released without a snapshot.
 //!
 //! [`nested_writer_probe`]: super::identifier_artefact_lease_inheritance_tests::nested_writer_probe
 
 use super::identifier_artefact_e2e_support::acquire;
 use super::identifier_artefact_e2e_support::locate_fixture;
 #[cfg(unix)]
-use super::identifier_artefact_e2e_support::{Descendants, snapshot_descendants};
+use super::identifier_artefact_e2e_support::{DescendantGuard, snapshot_descendants};
 #[cfg(unix)]
 use super::identifier_artefact_lease_support::REFUSAL_WINDOW;
 use super::identifier_artefact_lease_support::{
@@ -130,9 +130,9 @@ fn a_nested_writer_cannot_outlive_a_killed_helper() -> Result<()> {
     // re-parents its children, and their parent links are the only way to find
     // them afterwards.
     #[cfg(unix)]
-    let descendants = snapshot_descendants(helper.pid())?;
+    let descendants = DescendantGuard::new(snapshot_descendants(helper.pid()?)?);
     helper.kill_alone()?;
-    let observation = Observation {
+    let mut observation = Observation {
         target,
         target_directory,
         #[cfg(unix)]
@@ -149,15 +149,15 @@ struct Observation {
     target_directory: Dir,
     /// The helper's descendants, recorded before it was killed.
     #[cfg(unix)]
-    descendants: Descendants,
+    descendants: DescendantGuard,
 }
 
 impl Observation {
     /// The heartbeat must stop advancing after the nested writer is gone.
     fn ensure_heartbeat_is_frozen(&self) -> Result<()> {
-        let settled = heartbeat_length(&self.target_directory);
+        let settled = heartbeat_length(&self.target_directory)?;
         ensure!(
-            heartbeat_after(&self.target_directory, FROZEN_WINDOW) == settled,
+            heartbeat_after(&self.target_directory, FROZEN_WINDOW)? == settled,
             "the target heartbeat should stop once the nested writer has been terminated",
         );
         Ok(())
@@ -165,14 +165,14 @@ impl Observation {
 
     /// A replacement must wait for the orphan, then succeed once it is gone.
     #[cfg(unix)]
-    fn assert_nested_writer_was_removed(&self) -> Result<()> {
+    fn assert_nested_writer_was_removed(&mut self) -> Result<()> {
         ensure!(
             !self.descendants.is_empty(),
             "the snapshot should record the helper's nested writer",
         );
-        let before = heartbeat_length(&self.target_directory);
+        let before = heartbeat_length(&self.target_directory)?;
         ensure!(
-            heartbeat_after(&self.target_directory, ORPHAN_WINDOW) > before,
+            heartbeat_after(&self.target_directory, ORPHAN_WINDOW)? > before,
             "the nested writer should still be writing to the target after the helper was killed",
         );
         // This is the gap the lease's inherited handle closes: the helper's own
@@ -191,10 +191,11 @@ impl Observation {
 
     /// Closing the helper's job must terminate the writer and free the target.
     #[cfg(not(unix))]
-    fn assert_nested_writer_was_removed(&self) -> Result<()> {
-        // No snapshot is taken on Windows: the helper's Job Object was created
-        // with `KILL_ON_JOB_CLOSE`, so terminating the helper already
-        // terminated the tree beneath it.
+    fn assert_nested_writer_was_removed(&mut self) -> Result<()> {
+        // No snapshot is taken on Windows: the shared Job Object wrapper was
+        // created with `KILL_ON_JOB_CLOSE` and no breakaway limit, so
+        // terminating the helper's job already terminated the nested job
+        // beneath it.
         let _replacement = acquire(&self.target, Instant::now() + REPLACEMENT_WINDOW)
             .context("closing the helper's job object should release the inherited lease")?;
         self.ensure_heartbeat_is_frozen()

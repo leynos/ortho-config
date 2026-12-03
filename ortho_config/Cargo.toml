@@ -72,10 +72,10 @@ proptest = "1.11.0"
 tracing-subscriber = "0.3"
 metrics-util = { version = "0.20", features = ["debugging"] }
 # The identifier-artefact lease regression starts a second copy of its own test
-# binary and must be able to kill that process *and the Cargo tree beneath it*
-# if it wedges, so it needs the same platform tree wrappers as the boundary
-# runner.
-process-wrap = { version = "9.0.1", default-features = false, features = ["std", "process-group", "job-object"] }
+# binary through the shared `test_helpers` tree wrappers, so this crate needs
+# only the base `CommandWrap` surface; the process-group and job-object
+# wrappers live in `ortho_config_test_helpers`.
+process-wrap = { version = "9.0.1", default-features = false, features = ["std"] }
 fs4 = { version = "1.1.0", default-features = false, features = ["sync"] }
 serde_json = "1"
 

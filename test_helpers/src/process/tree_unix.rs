@@ -20,12 +20,31 @@ use std::io;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitStatus};
 
+#[path = "supervisor_unix.rs"]
+mod supervisor;
+
+pub use supervisor::{Supervisor, TreeTermination};
+
 #[derive(Debug)]
-struct ProcessGroupOwner;
+struct ProcessGroupOwner {
+    /// Shared with the supervisor handle returned by [`configure`].
+    supervisor: Supervisor,
+    /// Whether the root leads a dedicated session as well as its own group.
+    new_session: bool,
+}
 
 impl CommandWrapper for ProcessGroupOwner {
     fn pre_spawn(&mut self, command: &mut Command, _core: &CommandWrap) -> io::Result<()> {
-        command.process_group(0);
+        if self.new_session {
+            // SAFETY: `setsid` is async-signal-safe, and the closure captures
+            // nothing. It must run in the child before `exec`; the child is
+            // not yet a process-group leader, so the call succeeds.
+            unsafe {
+                command.pre_exec(|| nix::unistd::setsid().map(|_| ()).map_err(io::Error::from));
+            }
+        } else {
+            command.process_group(0);
+        }
         Ok(())
     }
 
@@ -35,6 +54,7 @@ impl CommandWrapper for ProcessGroupOwner {
         _core: &CommandWrap,
     ) -> io::Result<Box<dyn ChildWrapper>> {
         let raw_process_id = child.id();
+        self.supervisor.record_root(raw_process_id);
         let process_id = i32::try_from(raw_process_id)
             .map_err(|_| io::Error::other("child PID exceeds Unix process-group range"))?;
         let group = Pid::from_raw(process_id);
@@ -50,8 +70,34 @@ impl CommandWrapper for ProcessGroupOwner {
 }
 
 /// Configure a wrapped command to own a Unix process group.
-pub fn configure(command: &mut CommandWrap) {
-    command.wrap(ProcessGroupOwner);
+///
+/// The returned [`Supervisor`] records the group leader during the spawn and
+/// can later terminate the whole tree beneath it, including a nested build
+/// that the leader's own runner placed in a separate group. The wrapper's
+/// existing single-group kill is unchanged.
+pub fn configure(command: &mut CommandWrap) -> Supervisor {
+    let supervisor = Supervisor::new();
+    command.wrap(ProcessGroupOwner {
+        supervisor: supervisor.clone(),
+        new_session: false,
+    });
+    supervisor
+}
+
+/// Configure a wrapped command to lead its own session and process group.
+///
+/// A session leader's descendants remain in its session even when their own
+/// parent exits and they are re-parented, so teardown can bound the whole tree
+/// by session rather than by parent links. Nested runners still give their
+/// children separate process groups, so the runner's per-tree deadline kill is
+/// unaffected.
+pub fn configure_session(command: &mut CommandWrap) -> Supervisor {
+    let supervisor = Supervisor::new_session();
+    command.wrap(ProcessGroupOwner {
+        supervisor: supervisor.clone(),
+        new_session: true,
+    });
+    supervisor
 }
 
 #[derive(Debug)]
@@ -290,6 +336,17 @@ fn group_has_writers(group: Pid) -> io::Result<bool> {
 
 #[cfg(target_os = "linux")]
 fn proc_stat_has_writer(stat: &str, group: i32) -> io::Result<bool> {
+    let (state, _parent, process_group, _session) = proc_stat_fields(stat)?;
+    Ok(process_group == group && !matches!(state, 'Z' | 'X'))
+}
+
+/// The `/proc/<pid>/stat` fields the tree wrappers read.
+///
+/// The command name may contain spaces and parentheses, so the fields are
+/// read after its closing parenthesis; the state, parent, process group, and
+/// session follow in that order.
+#[cfg(target_os = "linux")]
+fn proc_stat_fields(stat: &str) -> io::Result<(char, u32, i32, i32)> {
     let (_, remaining_stat_fields) = stat
         .rsplit_once(')')
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "malformed proc stat"))?;
@@ -298,14 +355,19 @@ fn proc_stat_has_writer(stat: &str, group: i32) -> io::Result<bool> {
         .next()
         .and_then(|value| value.chars().next())
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing proc state"))?;
-    let _parent = fields
+    let parent = fields
         .next()
+        .and_then(|value| value.parse::<u32>().ok())
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing proc parent ID"))?;
     let process_group = fields
         .next()
         .and_then(|value| value.parse::<i32>().ok())
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing proc group ID"))?;
-    Ok(process_group == group && !matches!(state, 'Z' | 'X'))
+    let session = fields
+        .next()
+        .and_then(|value| value.parse::<i32>().ok())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing proc session ID"))?;
+    Ok((state, parent, process_group, session))
 }
 
 #[cfg(test)]
