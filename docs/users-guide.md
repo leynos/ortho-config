@@ -3468,13 +3468,15 @@ reason = "kept for one release while downstream scripts migrate"
 command_path = "demo render"
 ```
 
-The `mode` entry is the application's effective mode. A standalone check must
-pass that same effective mode to `check_global_options`; the example above fixes
-`PolicyMode::Warn`, so a `deny` setting changes the application's severity,
-not that call's. Adding the exception to the manifest does not modify an
-`agent-context.json` that has already been generated: regenerate the context,
-then rerun the check, and the finding disappears. Omit `command_path` to cover
-every command.
+The `mode` entry is the configured mode. The effective mode also applies any
+[`--policy-mode`](#agent-native-policy-checking) override; a standalone check
+must apply that override too and pass the resulting effective mode to
+`check_global_options`, so its severity matches the application's. The example
+above fixes `PolicyMode::Warn`, so a configured `deny` changes the
+application's severity, not that call's. Adding the exception to the manifest
+does not modify an `agent-context.json` that has already been generated:
+regenerate the context, then rerun the check, and the finding disappears. Omit
+`command_path` to cover every command.
 
 **Migrate a deprecated spelling.** Hide the old option for one release, add the
 canonical one, then remove the hidden option. Exceptions keep the policy
