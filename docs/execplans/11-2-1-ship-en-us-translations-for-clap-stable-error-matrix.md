@@ -1860,8 +1860,10 @@ stopping and reporting.
       the compiler expands to the inventory. The lookup now fails closed when
       any matching definition carries `cfg` or `cfg_attr`; the new `rstest`
       case failed with `found [false]` before the fix, and an integrated
-      `audit_glob_sources` control pins the refusal. The focused
-      `clap_error_coverage` suite passes 171 tests.
+      `audit_glob_sources` control pins the refusal. A second pair of controls
+      covers the `cfg_attr(all(), cfg(any()))` route, and removing only the
+      `cfg_attr` half of the guard turns both red. The focused
+      `clap_error_coverage` suite passes 173 tests.
 
 - [x] (2026-12-03) Round-66 certificate on `97a1a513c`. The host's
       compile-admission queue drained enough for the full sequential local

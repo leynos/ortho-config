@@ -325,6 +325,18 @@ mod tests {
     }
 
     #[test]
+    fn reviewed_glob_refuses_a_cfg_attr_gated_redefinition() {
+        // `cfg_attr` applies the gate conditionally, so it is just as
+        // unprovable as a directly written `cfg`.
+        assert_refused_macro(
+            "macro_rules! wrapper { () => { pub enum ErrorKind { A } }; } \
+             #[cfg_attr(all(), cfg(any()))] macro_rules! wrapper { () => { pub struct Marker; }; } \
+             wrapper!();",
+            "a cfg_attr-gated redefinition must be refused",
+        );
+    }
+
+    #[test]
     fn reviewed_glob_refuses_a_wrapper_emitting_a_binding() {
         assert_refused_macro(
             "macro_rules! wrapper { () => { use inventory_macros::Inject as Debug; \

@@ -185,6 +185,12 @@ mod macro_tests {
         true,
         "a cfg-gated redefinition makes the definition in scope unknowable"
     )]
+    // The same gate applied through `cfg_attr` is just as conditional.
+    #[case::cfg_attr_gated_redefinition(
+        "macro_rules! wrapper { () => { pub enum ErrorKind { A } }; } #[cfg_attr(all(), cfg(any()))] macro_rules! wrapper { () => { pub struct Marker; }; } wrapper!();",
+        true,
+        "a cfg_attr-gated redefinition makes the definition in scope unknowable"
+    )]
     // A wrapper that splices a file the walk never reads must be refused.
     #[case::include(
         "macro_rules! wrapper { () => { include!(\"inventory.inc\"); }; } wrapper!();",
