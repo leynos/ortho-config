@@ -118,6 +118,14 @@ pub fn configure(command: &mut CommandWrap) -> Supervisor {
     supervisor
 }
 
+/// Configure a wrapped command for session isolation.
+///
+/// Windows has no session-scoped descendant boundary; the Job Object already
+/// contains every descendant, so this is the same owner as [`configure`].
+pub fn configure_session(command: &mut CommandWrap) -> Supervisor {
+    configure(command)
+}
+
 fn lock_job(job: &Mutex<Option<OwnedHandle>>) -> MutexGuard<'_, Option<OwnedHandle>> {
     job.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)

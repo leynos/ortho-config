@@ -8,11 +8,14 @@
 //! released as soon as the supervisor's own handle closes.
 //!
 //! Teardown supplies the missing half. It freezes the supervisor's group with
-//! `SIGSTOP`, repeatedly scans for descendant groups and freezes each one,
-//! then kills the nested groups before the supervisor's group and confirms
-//! that no recorded group has a live member. Enumeration ends only after a
-//! scan taken when every recorded member is stopped adds no new group, so a
-//! running descendant cannot slip a new group past the kill.
+//! `SIGSTOP`, repeatedly scans the tree's boundary and freezes every newly
+//! discovered group, then kills the nested groups before the supervisor's
+//! group and confirms that no recorded group has a live member. A
+//! session-isolated supervisor is bounded by its dedicated session, so a
+//! writer re-parented after its own parent exits is still reachable; a
+//! parent-link supervisor is bounded by the root's descendants. Enumeration
+//! ends only after a scan taken when every recorded member is stopped adds no
+//! new group, so a running descendant cannot slip a new group past the kill.
 //!
 //! A supervisor left stopped by a failed teardown keeps its inherited lease.
 //! That is deliberate: a replacement cannot acquire the target while an
@@ -85,12 +88,22 @@ impl fmt::Display for TreeTermination {
 pub struct Supervisor {
     /// The root process ID, recorded once the wrapper has spawned it.
     root: Arc<Mutex<Option<u32>>>,
+    /// Whether the root leads a dedicated session that bounds its tree.
+    isolated_session: bool,
 }
 
 impl Supervisor {
-    /// Create a supervisor that has not observed a root yet.
+    /// Create a supervisor for a root that shares the caller's session.
     pub(super) fn new() -> Self {
         Self::default()
+    }
+
+    /// Create a supervisor for a root that leads its own session.
+    pub(super) fn new_session() -> Self {
+        Self {
+            root: Arc::default(),
+            isolated_session: true,
+        }
     }
 
     /// Record the spawned group leader.
@@ -112,9 +125,12 @@ impl Supervisor {
     /// no replacement can acquire the target while an unconfirmed descendant
     /// might be writing. The caller must terminate the frozen root explicitly.
     ///
-    /// Confirmation covers the groups enumerated here. A descendant that is
-    /// re-parented when its own parent exits before it can be frozen is not a
-    /// descendant of the root any more; ADR-0033 records that limit.
+    /// When the supervisor was configured for session isolation, the scan is
+    /// bounded by the root's dedicated session, so a descendant that is
+    /// re-parented after its own parent exits remains reachable. Without that
+    /// isolation the scan follows parent links, and such an orphan is outside
+    /// the boundary. A descendant that calls `setsid` leaves either boundary;
+    /// ADR-0033 records that limit.
     ///
     /// # Errors
     ///
@@ -152,15 +168,26 @@ impl Supervisor {
         // re-parented its children, so a scan from the root would find
         // nothing and report a clean teardown it did not achieve.
         confirm_stopped(root, deadline)?;
-        let caller_group = getpgrp().as_raw();
-        let nested_groups = freeze_descendant_groups(
-            &TreeScan::new(
+        let caller_group = scan::GroupId::new(getpgrp().as_raw());
+        let tree = if self.isolated_session {
+            let session = root_session(root)?;
+            let caller_session = nix::unistd::getsid(None).map_err(io::Error::from)?;
+            if session == caller_session.as_raw() {
+                return Err(io::Error::other(concat!(
+                    "refusing to scan the caller's own session; ",
+                    "the supervisor is not a session leader",
+                )));
+            }
+            TreeScan::session(
                 scan::ProcessId::new(root),
+                session,
                 supervisor_group,
-                scan::GroupId::new(caller_group),
-            ),
-            deadline,
-        )?;
+                caller_group,
+            )
+        } else {
+            TreeScan::descendants(scan::ProcessId::new(root), supervisor_group, caller_group)
+        };
+        let nested_groups = freeze_descendant_groups(&tree, deadline)?;
         signal_groups(&nested_groups);
         // Confirm the nested groups are empty while the supervisor still
         // holds its own lease handle. Killing the supervisor group first
@@ -205,6 +232,20 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The session the recorded root leads.
+fn root_session(root: u32) -> io::Result<i32> {
+    let raw = i32::try_from(root)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid supervised root"))?;
+    match nix::unistd::getsid(Some(Pid::from_raw(raw))) {
+        Ok(session) => Ok(session.as_raw()),
+        Err(Errno::ESRCH) => Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("the supervised process {root} no longer exists"),
+        )),
+        Err(error) => Err(io::Error::from(error)),
+    }
 }
 
 /// The process group the recorded root leads.

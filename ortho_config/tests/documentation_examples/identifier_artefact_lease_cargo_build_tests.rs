@@ -191,7 +191,7 @@ fn a_real_cargo_build_keeps_the_lease_after_its_helper_dies() -> Result<()> {
     wait_for_heartbeat(&mut helper, &target_directory, 2, HELPER_STARTUP)?;
 
     #[cfg(unix)]
-    let descendants = DescendantGuard::new(snapshot_descendants(helper.pid())?);
+    let descendants = DescendantGuard::new(snapshot_descendants(helper.pid()?)?);
     helper.kill_alone()?;
     let mut observation = BuildObservation {
         target,

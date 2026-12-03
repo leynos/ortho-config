@@ -7,7 +7,7 @@
 //! Teardown must reach the nested group without touching an unrelated process,
 //! and the wrapper's own single-group kill must remain independent of it.
 
-use super::super::configure;
+use super::super::{configure, configure_session};
 use super::Supervisor;
 use super::scan::ProcessId;
 use nix::sys::signal::{Signal, kill, killpg};
@@ -29,8 +29,14 @@ const BUDGET: Duration = Duration::from_secs(5);
 /// The qualified name of the ignored probe this suite drives.
 const NESTED_WRITER_PROBE: &str = "process::tree::supervisor::tests::nested_writer_probe";
 
+/// The qualified name of the ignored orphaned-writer probe.
+const ORPHANED_WRITER_PROBE: &str = "process::tree::supervisor::tests::orphaned_writer_probe";
+
 /// The marker the probe prints before the nested writer's PID.
 const WRITER_PID_MARKER: &str = "LEASE_NESTED_WRITER_PID=";
+
+/// The marker the orphaned-writer probe prints before the orphan's PID.
+const ORPHAN_PID_MARKER: &str = "LEASE_ORPHANED_WRITER_PID=";
 
 /// Start `sleep` in a process group of its own and report its PID.
 ///
@@ -54,8 +60,30 @@ fn nested_writer_probe() {
     std::thread::sleep(Duration::from_secs(60));
 }
 
-/// Spawn the probe under the shared Unix tree owner.
-fn spawn_supervised() -> std::io::Result<(Box<dyn ChildWrapper>, Supervisor)> {
+/// Start a writer whose own parent exits, orphaning it into the session.
+///
+/// Ignored so an ordinary run never starts it; the orphan regression selects
+/// it by exact name. The shell leads a new process group in the probe's
+/// session; its background `sleep` inherits that group, and the shell exits
+/// immediately. The writer is therefore no longer a descendant of the probe
+/// when the test starts teardown, but it is still in the probe's session.
+#[test]
+#[ignore = "executed as a session-scan root by the orphan regression"]
+fn orphaned_writer_probe() {
+    let mut shell = Command::new("sh")
+        .args(["-c", "sleep 60 & echo LEASE_ORPHANED_WRITER_PID=$!; exit 0"])
+        .process_group(0)
+        .spawn()
+        .expect("the intermediate process should start");
+    let _status = shell.wait().expect("the intermediate process should exit");
+    std::thread::sleep(Duration::from_secs(60));
+}
+
+/// Spawn `probe` under the selected Unix tree owner.
+fn spawn_probe(
+    probe: &str,
+    configure_tree: fn(&mut CommandWrap) -> Supervisor,
+) -> std::io::Result<(Box<dyn ChildWrapper>, Supervisor)> {
     let executable = std::env::current_exe()?;
     let mut command = Command::new(executable);
     command
@@ -65,22 +93,42 @@ fn spawn_supervised() -> std::io::Result<(Box<dyn ChildWrapper>, Supervisor)> {
             "--quiet",
             "--nocapture",
             "--test-threads=1",
-            NESTED_WRITER_PROBE,
+            probe,
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     let mut wrapped = CommandWrap::from(command);
-    let supervisor = configure(&mut wrapped);
+    let supervisor = configure_tree(&mut wrapped);
     let child = wrapped.spawn()?;
     Ok((child, supervisor))
 }
 
+/// Spawn the nested-writer probe under the group-only owner.
+fn spawn_supervised() -> std::io::Result<(Box<dyn ChildWrapper>, Supervisor)> {
+    spawn_probe(NESTED_WRITER_PROBE, configure)
+}
+
+/// Spawn the orphaned-writer probe under the session-isolating owner.
+fn spawn_isolated() -> std::io::Result<(Box<dyn ChildWrapper>, Supervisor)> {
+    spawn_probe(ORPHANED_WRITER_PROBE, configure_session)
+}
+
 /// Read the nested writer's PID from the probe's marked output line.
+fn read_writer_pid(child: &mut dyn ChildWrapper) -> std::io::Result<u32> {
+    read_marked_pid(child, WRITER_PID_MARKER)
+}
+
+/// Read the orphaned writer's PID from the probe's marked output line.
+fn read_orphan_pid(child: &mut dyn ChildWrapper) -> std::io::Result<u32> {
+    read_marked_pid(child, ORPHAN_PID_MARKER)
+}
+
+/// Read a PID after `marker` from the probe's output.
 ///
 /// The test harness writes its own header lines, so the reader skips until the
 /// marker rather than assuming the first line carries the PID.
-fn read_writer_pid(child: &mut dyn ChildWrapper) -> std::io::Result<u32> {
+fn read_marked_pid(child: &mut dyn ChildWrapper, marker: &str) -> std::io::Result<u32> {
     let stdout = child
         .stdout()
         .take()
@@ -94,7 +142,7 @@ fn read_writer_pid(child: &mut dyn ChildWrapper) -> std::io::Result<u32> {
                 "the supervised probe exited before reporting its writer PID",
             ));
         }
-        if let Some(raw) = line.trim().strip_prefix(WRITER_PID_MARKER) {
+        if let Some(raw) = line.trim().strip_prefix(marker) {
             return raw
                 .parse()
                 .map_err(|_| std::io::Error::other("the probe reported a non-numeric PID"));
@@ -108,6 +156,15 @@ fn writer_leads_its_own_group(process_id: u32) -> std::io::Result<bool> {
         .map_err(|_| std::io::Error::other("invalid writer process ID"))?;
     let pid = Pid::from_raw(raw);
     Ok(getpgid(Some(pid))? == pid)
+}
+
+/// The process group `process_id` belongs to.
+fn process_group_of(process_id: u32) -> std::io::Result<u32> {
+    let raw = i32::try_from(process_id)
+        .map_err(|_| std::io::Error::other("invalid writer process ID"))?;
+    let group = getpgid(Some(Pid::from_raw(raw)))?;
+    u32::try_from(group.as_raw())
+        .map_err(|_| std::io::Error::other("process group exceeds the reported range"))
 }
 
 /// Kill a recorded nested group even when an assertion fails first.
@@ -265,6 +322,43 @@ fn teardown_leaves_an_unrelated_process_running() {
     wait_until_inactive(ProcessId::new(probe.writer), BUDGET)
         .expect("the nested writer should be gone");
     probe.guard.disarm();
+}
+
+#[test]
+fn teardown_reaches_a_writer_orphaned_before_enumeration() {
+    let (mut child, supervisor) = spawn_isolated().expect("the isolated probe should start");
+    let root = child.id();
+    let orphan = read_orphan_pid(child.as_mut()).expect("the probe should report its orphan");
+    let orphan_group =
+        process_group_of(orphan).expect("the orphan's process group should be observable");
+    let mut guard = WriterGuard::new(orphan_group);
+    // The shell that led the orphan's group exits immediately after printing
+    // the PID; wait for that, so the writer is no longer reachable through
+    // parent links from the probe when teardown starts.
+    wait_until_inactive(ProcessId::new(orphan_group), BUDGET)
+        .expect("the intermediate group leader should exit");
+    assert!(
+        process_is_active(ProcessId::new(orphan), Instant::now() + BUDGET)
+            .expect("the orphan should be observable"),
+        "the orphaned writer should still be running before teardown",
+    );
+
+    let report = supervisor
+        .terminate(child.as_mut(), BUDGET)
+        .expect("session teardown should confirm the whole tree");
+
+    assert!(
+        report.survivors().is_empty(),
+        "a confirmed teardown reports no survivors: {report}",
+    );
+    assert!(
+        report.signalled_groups().contains(&orphan_group),
+        "teardown signals the orphan's group even though its leader exited: {report}",
+    );
+    wait_until_inactive(ProcessId::new(orphan), BUDGET)
+        .expect("the orphaned writer should be gone");
+    wait_until_inactive(ProcessId::new(root), BUDGET).expect("the supervisor should be gone");
+    guard.disarm();
 }
 
 #[test]

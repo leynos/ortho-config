@@ -12,6 +12,7 @@
 //! termination is still inside the job and is killed by that termination.
 
 use super::{as_handle, windows_api_error};
+use std::collections::BTreeSet;
 use std::io;
 use std::mem::{offset_of, size_of};
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
@@ -34,18 +35,46 @@ use windows::core::HRESULT;
 /// than silently truncating the descendants that must be terminated.
 const JOB_PROCESS_CAPACITY: usize = 4096;
 
-/// Suspend every thread of `process_id`.
+/// Suspend every thread of `process_id`, including threads created while the
+/// suspension is in progress.
 ///
-/// Suspension increments each thread's suspend count, so a retry after a
-/// failed teardown leaves the root suspended rather than running.
+/// A thread snapshot can become stale: a thread that has not been suspended
+/// yet can create another thread after the snapshot. Each round suspends every
+/// thread not seen before, then takes a fresh snapshot. A round that finds no
+/// new thread proves that every existing thread is suspended, because a
+/// suspended thread cannot create another. Suspension increments each thread's
+/// suspend count, so a retry after a failed teardown leaves the root suspended
+/// rather than running.
 pub(super) fn suspend_root_threads(process_id: u32) -> io::Result<()> {
-    if for_each_thread(process_id, suspend_thread)? {
+    let mut known = BTreeSet::new();
+    while suspend_round(process_id, &mut known)? {}
+    Ok(())
+}
+
+/// Suspend every thread of `process_id` not yet in `known`.
+///
+/// Returns whether any new thread was suspended. An empty snapshot is an
+/// error: the root has exited and cannot be treated as suspended.
+fn suspend_round(process_id: u32, known: &mut BTreeSet<u32>) -> io::Result<bool> {
+    let mut new_threads = Vec::new();
+    let found = for_each_thread(process_id, |thread_id| {
+        if known.insert(thread_id) {
+            new_threads.push(thread_id);
+        }
         Ok(())
-    } else {
-        Err(io::Error::other(
+    })?;
+    if !found {
+        return Err(io::Error::other(
             "the supervised root has no enumerated thread to suspend",
-        ))
+        ));
     }
+    if new_threads.is_empty() {
+        return Ok(false);
+    }
+    for thread_id in new_threads {
+        suspend_thread(thread_id)?;
+    }
+    Ok(true)
 }
 
 /// Resume every thread of the suspended root after its spawn.

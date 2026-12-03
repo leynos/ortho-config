@@ -59,8 +59,9 @@ supposed to contain it.
 ### Functional requirements
 
 - A helper's supervisor-tree teardown terminates the helper's group and every
-  distinct nested process group beneath it, or the helper's job and every
-  nested job in its hierarchy.
+  distinct nested process group in its boundary, or the helper's job and every
+  nested job in its hierarchy. The boundary is the helper's dedicated session
+  when the helper was spawned as a session leader.
 - Teardown confirms that no recorded group still has a live member before it
   reports success.
 - A teardown that cannot confirm completion leaves the helper stopped or
@@ -80,17 +81,23 @@ supposed to contain it.
 - Unix teardown is available only where non-reaping root observation exists:
   Linux, Android, FreeBSD, Haiku, and macOS. Other Unix targets report
   `Unsupported` rather than observing the root by reaping it.
-- Linux reads parent, process group, and state from `/proc/<pid>/stat`; other
-  supported Unix targets take a `ps -A -o pid=,ppid=,pgid=` snapshot while the
-  supervisor is frozen.
-- Teardown never signals the caller's group, group 0, or group 1.
-- Unix enumeration freezes each newly discovered nested group and repeats
-  until a pass taken after every recorded member is stopped adds no group.
-- Windows teardown suspends the root's threads, terminates the job's other
-  processes, confirms the job's process list names only the root, then
-  terminates the job and polls `QueryInformationJobObject` until the aggregated
-  `ActiveProcesses` count reaches zero. Completion ports are deliberately
-  unused because their notifications are not guaranteed.
+- Linux reads parent, process group, session, and state from
+  `/proc/<pid>/stat`; other supported Unix targets take a
+  `ps -A -o pid=,ppid=,pgid=,sid=` snapshot while the supervisor is frozen.
+- A supervisor that needs the stronger boundary is spawned as a session leader
+  with `setsid`. Teardown scans that dedicated session, so a writer whose own
+  parent exited and re-parented it remains reachable. A descendant that calls
+  `setsid` leaves the boundary and is recorded as a limitation.
+- Teardown never signals the caller's group, group 0, or group 1, and refuses
+  to scan a session that is the caller's own.
+- Unix enumeration freezes each newly discovered group and repeats until a pass
+  taken after every recorded member is stopped adds no group.
+- Windows teardown suspends the root's threads repeatedly until a fresh
+  snapshot finds no unsuspended thread, terminates the job's other processes,
+  confirms the job's process list names only the root, then terminates the job
+  and polls `QueryInformationJobObject` until the aggregated `ActiveProcesses`
+  count reaches zero. Completion ports are deliberately unused because their
+  notifications are not guaranteed.
 - Neither the outer job nor any nested job sets `JOB_OBJECT_LIMIT_BREAKAWAY_OK`
   or `JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK`, and spawning passes no
   `CREATE_BREAKAWAY_FROM_JOB` flag.
@@ -120,7 +127,9 @@ runner's own, earlier deadline kill.
 Rejected. The helper's runner kills its child's group at the deadline. If Cargo
 shared the helper's group, that kill would signal the helper itself, and a
 shared group cannot be arranged before the helper has been spawned into its own
-group. A shared session has the same problem.
+group. A *dedicated* session is different: the helper is a session leader, and
+the nested build keeps its own process group inside that session, so the
+runner's group kill still reaches only that build.
 
 ### Option D: Rely on escaped groups or sessions
 
@@ -130,49 +139,64 @@ The lease still protects the target while every inherited handle is open, and
 teardown reports survivors it can observe. Escaped descendants are recorded as
 a known limitation rather than silently treated as covered.
 
-_Table 1: Comparison of teardown mechanisms._
+### Option E: Depend only on parent-link scans
 
-| Topic                    | Supervisor tree  | PDEATHSIG  | Shared group     |
-| ------------------------ | ---------------- | ---------- | ---------------- |
-| Reaches Cargo's children | Yes              | No         | Yes              |
-| Preserves deadline kill  | Yes              | Yes        | No               |
-| Platform coverage        | Unix and Windows | Linux only | Unix and Windows |
-| Needs `unsafe`           | Only Windows API | Yes        | No               |
-| Confirms empty tree      | Yes              | No         | No               |
+Rejected for the lease helper. A Cargo that exits before teardown observes it
+re-parents its build script, so a scan from the helper root no longer finds the
+writer. The helper therefore leads a dedicated session and teardown scans the
+session; parent-link scans remain for callers that do not need that boundary.
+
+*Table 1: Comparison of teardown mechanisms.*
+
+| Topic                    | Supervisor tree  | Dedicated session | PDEATHSIG  | Shared group     |
+| ------------------------ | ---------------- | ----------------- | ---------- | ---------------- |
+| Reaches Cargo's children | Yes              | Yes               | No         | Yes              |
+| Reaches re-parented work | No               | Yes               | No         | Yes              |
+| Preserves deadline kill  | Yes              | Yes               | Yes        | No               |
+| Platform coverage        | Unix and Windows | Unix              | Linux only | Unix and Windows |
+| Needs `unsafe`           | Only Windows API | `setsid` wrapper  | Yes        | No               |
+| Confirms empty tree      | Yes              | Yes               | No         | No               |
 
 ## Decision outcome / proposed direction
 
-`test_helpers::process::tree::configure` now returns a `Supervisor` handle that
-records the spawned group leader (Unix) or a duplicate of the owned job handle
-(Windows). Its `terminate` operation performs a confirmed teardown:
+`test_helpers::process::tree::configure` and `configure_session` both return a
+`Supervisor` handle that records the spawned group leader (Unix) or a duplicate
+of the owned job handle (Windows). `configure_session` also makes the root a
+session leader. The handle's `terminate` operation performs a confirmed
+teardown:
 
 - **Unix.** Refuse if the root was reaped. Send `SIGSTOP` to the supervisor's
-  group, then repeat a scan of the root's descendants: `SIGSTOP` every newly
-  discovered nested group and rescan until a pass taken after every recorded
-  member is stopped adds no group. `SIGKILL` the recorded nested groups before
-  the supervisor's own group, and poll them until no non-zombie member remains.
-  A failed scan, a group that will not stop, or a surviving group returns with
-  the supervisor still stopped; its inherited lease therefore stays held. A
-  root that exited before enumeration is reported rather than treated as a
-  clean teardown, because its children were re-parented when it exited.
-- **Windows.** Suspend the root's threads so it cannot start another process,
-  terminate every other process the job's process list exposes, then terminate
-  the job and poll `ActiveProcesses` to zero. Microsoft documents that
+  group. A session-isolated supervisor then scans its dedicated session; a
+  parent-link supervisor scans the root's descendants. In either case, repeat
+  the scan: `SIGSTOP` every newly discovered group and rescan until a pass
+  taken after every recorded member is stopped adds no group. `SIGKILL` the
+  recorded groups before the supervisor's own group, and poll them until no
+  non-zombie member remains. A failed scan, a group that will not stop, or a
+  surviving group returns with the supervisor still stopped; its inherited
+  lease therefore stays held. A root that exited before enumeration is reported
+  rather than treated as a clean teardown, because its children were
+  re-parented when it exited.
+- **Windows.** Suspend the root's threads until a fresh snapshot finds no
+  unsuspended thread, terminate every other process the job's process list
+  exposes, then terminate the job and poll `ActiveProcesses` to zero. A thread
+  created after an earlier snapshot is seen by the next round and suspended;
+  only a round with no new thread ends the suspension. Microsoft documents that
   terminating a nested job hierarchy starts with the child job at the bottom,
   so the root's own job entry is terminated after the nested build's processes;
-  the suspended root keeps its inherited lease until that point. The manual
-  descendant pass is a best-effort drain where the process list exposes nested
-  members, and the final job termination covers any child that appeared after
-  the last list. A failure after the suspension leaves the root suspended; the
-  helper keeps a job handle alive so `KILL_ON_JOB_CLOSE` does not release that
-  lease until the process exits. Nested assignment is available from Windows 8;
-  on older hosts `AssignProcessToJobObject` fails and the spawn fails closed.
+  the fully suspended root keeps its inherited lease until that point. The
+  manual descendant pass is a best-effort drain where the process list exposes
+  nested members, and the final job termination covers any child that appeared
+  after the last list. A failure after the suspension leaves the root
+  suspended; the helper keeps a job handle alive so `KILL_ON_JOB_CLOSE` does
+  not release that lease until the process exits. Nested assignment is
+  available from Windows 8; on older hosts `AssignProcessToJobObject` fails and
+  the spawn fails closed.
 
-The identifier-artefact helper is spawned through these wrappers. Its
-`await_exit` expiry and `Drop` both run the teardown before returning or
-unwinding; a failed attempt remains retryable, so `Drop` makes one recovery
-attempt. A confirmed teardown is attached to the timeout error so a regression
-can assert it; an unconfirmed one is marked through the runner's
+The identifier-artefact helper is spawned through the session-isolating
+wrapper. Its `await_exit` expiry and `Drop` both run the teardown before
+returning or unwinding; a failed attempt remains retryable, so `Drop` makes one
+recovery attempt. A confirmed teardown is attached to the timeout error so a
+regression can assert it; an unconfirmed one is marked through the runner's
 cleanup-incomplete convention. When the recovery attempt also fails, the helper
 keeps a job handle alive past its own drop, so the suspended Windows root's
 lease is held until the process exits. The helper's own `kill_alone` still
@@ -203,9 +227,10 @@ tree; it does not replace the deadline path.
 ## Migration plan
 
 1. Add the `Supervisor` handle and confirmed teardown to the shared Unix and
-   Windows tree wrappers, leaving the wrapper's existing kill untouched.
-2. Move the identifier-artefact helper onto those wrappers and run teardown
-   from `await_exit` expiry and `Drop`.
+   Windows tree wrappers, including a session-isolating Unix wrapper, leaving
+   the wrapper's existing kill untouched.
+2. Move the identifier-artefact helper onto the session-isolating wrapper and
+   run teardown from `await_exit` expiry and `Drop`.
 3. Add real-Cargo regressions for lease handoff and for the independent
    runner deadline, gated to Windows and to Unix targets with non-reaping root
    observation.
@@ -214,20 +239,26 @@ tree; it does not replace the deadline path.
 
 ## Known risks and limitations
 
-- Freezing nested groups closes the spawn interval for every process the scan
-  can reach. A descendant that exits before it is frozen has already
-  re-parented its children, so those children are no longer reachable from the
-  root; teardown can report a clean recorded set while such an orphan still
-  writes. The inherited lease protects the target only while a holder remains:
-  a build script or `rustc` that escapes enumeration never inherited the
-  handle, so the target can become acquirable while it still writes.
+- A session-isolated helper keeps a re-parented writer reachable because the
+  writer remains in the helper's session. A caller that uses the parent-link
+  `configure` instead, or a descendant that calls `setsid`, leaves that
+  boundary; teardown then reports only what it observed. The inherited lease
+  protects the target only while a holder remains: a build script or `rustc`
+  that escapes enumeration never inherited the handle, so the target can become
+  acquirable while it still writes.
+- Windows terminates child jobs before the parent job's processes, but
+  `TerminateProcess` is asynchronous: a terminated child can still have kernel
+  I/O in flight when the root's lease closes. No user-mode API confirms that
+  I/O has completed. Suspending the root and draining the job's process list
+  before the final job termination is the strongest ordering the platform
+  exposes; the ADR does not claim that pending kernel I/O is quiescent.
 - A root that exited before enumeration has already re-parented its children.
   Teardown reports that state as unconfirmed rather than pretending it stopped
   the tree. A failed Unix teardown leaves the root stopped and holding its
   lease; the caller must terminate it explicitly. A failed Windows teardown
   leaves the root suspended and the helper keeps a job handle alive until the
   process exits, so `KILL_ON_JOB_CLOSE` cannot release the lease early.
-- An abrupt death of the supervising _test_ process, without `Drop` running,
+- An abrupt death of the supervising *test* process, without `Drop` running,
   leaves no agent to perform teardown. No kernel tie is established here.
 - A descendant that calls `setpgid` or `setsid` escapes group enumeration.
 - Windows hosts before Windows 8 cannot nest jobs, so the helper's spawn fails

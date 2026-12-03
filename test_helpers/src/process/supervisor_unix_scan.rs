@@ -13,6 +13,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io;
 use std::time::Instant;
 
+#[path = "supervisor_unix_members.rs"]
+mod members;
 #[cfg(not(target_os = "linux"))]
 #[path = "supervisor_unix_ps.rs"]
 mod ps;
@@ -133,7 +135,7 @@ pub(super) fn process_state(
     else {
         return Ok(None);
     };
-    let (state, _, _) = super::super::proc_stat_fields(&stat)?;
+    let (state, _, _, _) = super::super::proc_stat_fields(&stat)?;
     Ok(Some(ProcessState::new(state)))
 }
 
@@ -189,6 +191,40 @@ pub(super) fn descendant_groups(
     Ok(groups.into_iter().collect())
 }
 
+/// The distinct groups of every process in `session`.
+///
+/// A process re-parented after its own parent exits remains in the session,
+/// so this scan still reaches a build script that Cargo orphaned before
+/// teardown began. A process that calls `setsid` leaves the session and is
+/// outside this boundary, as ADR-0033 records.
+pub(super) fn session_groups(
+    session: i32,
+    supervisor_group: Pid,
+    caller_group: GroupId,
+    deadline: Instant,
+) -> io::Result<Vec<u32>> {
+    if session <= 1 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "refusing to scan a reserved session",
+        ));
+    }
+    let entries = process_snapshot(deadline)?;
+    let supervisor_number = GroupId::new(supervisor_group.as_raw());
+    let mut groups = BTreeSet::new();
+    for entry in entries {
+        if entry.session != session {
+            continue;
+        }
+        if let Some(number) =
+            nested_group_number(GroupId::new(entry.group), supervisor_number, caller_group)
+        {
+            groups.insert(number);
+        }
+    }
+    Ok(groups.into_iter().collect())
+}
+
 /// The group number when `group` is a signallable nested group.
 ///
 /// Groups 0 and 1 are never signalled, members of the supervisor's own group
@@ -231,7 +267,7 @@ fn descendants(entries: &[ProcessEntry], root: ProcessId) -> Vec<u32> {
     found
 }
 
-/// One process-table row: identifier, parent, and process group.
+/// One process-table row.
 #[derive(Debug, Clone, Copy)]
 struct ProcessEntry {
     /// The process identifier.
@@ -240,6 +276,10 @@ struct ProcessEntry {
     parent: u32,
     /// The process-group identifier; kernel threads report zero.
     group: i32,
+    /// The session identifier; kernel threads report zero.
+    session: i32,
+    /// The process state.
+    state: ProcessState,
 }
 
 /// Read the process table while the supervisor is frozen.
@@ -258,11 +298,13 @@ fn process_snapshot(_deadline: Instant) -> io::Result<Vec<ProcessEntry>> {
         else {
             continue;
         };
-        let (_, parent, group) = super::super::proc_stat_fields(&stat)?;
+        let (state, parent, group, session) = super::super::proc_stat_fields(&stat)?;
         entries.push(ProcessEntry {
             process_id,
             parent,
             group,
+            session,
+            state: ProcessState::new(state),
         });
     }
     Ok(entries)
@@ -274,28 +316,9 @@ fn process_snapshot(deadline: Instant) -> io::Result<Vec<ProcessEntry>> {
     ps::snapshot(deadline)
 }
 
-/// Which members of a recorded group matter to a teardown step.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum MemberKind {
-    /// A non-zombie member: teardown has not finished with the group.
-    Live,
-    /// A member that could still start another descendant.
-    Running,
-}
-
-impl MemberKind {
-    /// Whether `state` is a member of this kind.
-    const fn accepts(self, state: ProcessState) -> bool {
-        match self {
-            Self::Live => state.is_live(),
-            Self::Running => state.is_running(),
-        }
-    }
-}
-
 /// The recorded groups that still have a live (non-zombie) member.
 pub(super) fn groups_with_live_members(groups: &[u32], deadline: Instant) -> io::Result<Vec<u32>> {
-    groups_with_members(groups, deadline, MemberKind::Live)
+    members::groups_with_live_members(groups, deadline)
 }
 
 /// The recorded groups that still have a member that could start a child.
@@ -303,98 +326,5 @@ pub(super) fn groups_with_running_members(
     groups: &[u32],
     deadline: Instant,
 ) -> io::Result<Vec<u32>> {
-    groups_with_members(groups, deadline, MemberKind::Running)
-}
-
-/// The recorded groups that still have a member matching `kind`.
-fn groups_with_members(
-    groups: &[u32],
-    deadline: Instant,
-    kind: MemberKind,
-) -> io::Result<Vec<u32>> {
-    if groups.is_empty() {
-        return Ok(Vec::new());
-    }
-    let wanted = wanted_groups(groups);
-    let mut matched = BTreeSet::new();
-    for (group, state) in group_members(&wanted, deadline)? {
-        if let Some(number) = member_group_number(group, state, &wanted, kind) {
-            matched.insert(number);
-        }
-    }
-    Ok(matched.into_iter().collect())
-}
-
-/// Members of the wanted groups, read from `/proc`.
-#[cfg(target_os = "linux")]
-fn group_members(
-    wanted: &HashSet<GroupId>,
-    _deadline: Instant,
-) -> io::Result<Vec<(GroupId, ProcessState)>> {
-    let proc_directory = Dir::open_ambient_dir("/proc", ambient_authority())?;
-    let mut members = Vec::new();
-    for entry_result in proc_directory.read_dir(".")? {
-        let entry = entry_result?;
-        let Ok(process_id) = entry.file_name()?.parse::<u32>() else {
-            continue;
-        };
-        let relative_stat = format!("{process_id}/stat");
-        let Some(stat) =
-            super::super::read_proc_stat(|| proc_directory.read_to_string(relative_stat.as_str()))?
-        else {
-            continue;
-        };
-        let (state, _, group) = super::super::proc_stat_fields(&stat)?;
-        let member_group = GroupId::new(group);
-        if wanted.contains(&member_group) {
-            members.push((member_group, ProcessState::new(state)));
-        }
-    }
-    Ok(members)
-}
-
-/// Members of the wanted groups, read through `ps`.
-#[cfg(not(target_os = "linux"))]
-fn group_members(
-    wanted: &HashSet<GroupId>,
-    deadline: Instant,
-) -> io::Result<Vec<(GroupId, ProcessState)>> {
-    let output = ps::run_ps(&["-A", "-o", "pgid=,stat="], deadline)?;
-    let table = ps::ps_table(&output)?;
-    let mut members = Vec::new();
-    for line in table.lines() {
-        let mut fields = line.split_whitespace();
-        let Some(group) = fields.next().and_then(|value| value.parse::<i32>().ok()) else {
-            continue;
-        };
-        let Some(state) = fields.next().and_then(|value| value.chars().next()) else {
-            continue;
-        };
-        let member_group = GroupId::new(group);
-        if wanted.contains(&member_group) {
-            members.push((member_group, ProcessState::new(state)));
-        }
-    }
-    Ok(members)
-}
-
-/// The recorded group numbers as the numeric form the process table reports.
-fn wanted_groups(groups: &[u32]) -> HashSet<GroupId> {
-    groups
-        .iter()
-        .filter_map(|group| i32::try_from(*group).ok().map(GroupId::new))
-        .collect()
-}
-
-/// The group number when the row names a member matching `kind`.
-fn member_group_number(
-    group: GroupId,
-    state: ProcessState,
-    wanted: &HashSet<GroupId>,
-    kind: MemberKind,
-) -> Option<u32> {
-    if !wanted.contains(&group) || !kind.accepts(state) {
-        return None;
-    }
-    group.number()
+    members::groups_with_running_members(groups, deadline)
 }

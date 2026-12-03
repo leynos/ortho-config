@@ -130,7 +130,7 @@ fn a_nested_writer_cannot_outlive_a_killed_helper() -> Result<()> {
     // re-parents its children, and their parent links are the only way to find
     // them afterwards.
     #[cfg(unix)]
-    let descendants = DescendantGuard::new(snapshot_descendants(helper.pid())?);
+    let descendants = DescendantGuard::new(snapshot_descendants(helper.pid()?)?);
     helper.kill_alone()?;
     let mut observation = Observation {
         target,

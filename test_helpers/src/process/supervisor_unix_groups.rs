@@ -22,34 +22,81 @@ pub(super) fn freeze(group: Pid) -> io::Result<()> {
     signal_group_with(group, Signal::SIGSTOP)
 }
 
-/// The root and groups one supervisor teardown scans.
+/// The boundary one supervisor teardown scans.
+#[derive(Debug, Clone, Copy)]
+enum TreeScope {
+    /// Parent links from the root; used when the root is not a session leader.
+    Descendants {
+        /// The supervisor's own group, excluded from nested results.
+        supervisor_group: Pid,
+        /// The caller's group, never signalled.
+        caller_group: GroupId,
+    },
+    /// Every process in the root's dedicated session.
+    Session {
+        /// The session the root leads.
+        session: i32,
+        /// The supervisor's own group, excluded from nested results.
+        supervisor_group: Pid,
+        /// The caller's group, never signalled.
+        caller_group: GroupId,
+    },
+}
+
+/// The root and boundary one supervisor teardown scans.
 pub(super) struct TreeScan {
     /// The unreaped supervisor root.
     root: ProcessId,
-    /// The supervisor's own group, excluded from nested results.
-    supervisor_group: Pid,
-    /// The caller's group, never signalled.
-    caller_group: GroupId,
+    /// How the supervised tree is bounded.
+    scope: TreeScope,
 }
 
 impl TreeScan {
-    /// Describe one supervisor-tree scan.
-    pub(super) const fn new(root: ProcessId, supervisor_group: Pid, caller_group: GroupId) -> Self {
+    /// Bound the tree by parent links from `root`.
+    pub(super) const fn descendants(
+        root: ProcessId,
+        supervisor_group: Pid,
+        caller_group: GroupId,
+    ) -> Self {
         Self {
             root,
-            supervisor_group,
-            caller_group,
+            scope: TreeScope::Descendants {
+                supervisor_group,
+                caller_group,
+            },
         }
     }
 
-    /// The distinct nested groups beneath the root.
+    /// Bound the tree by the dedicated session `root` leads.
+    pub(super) const fn session(
+        root: ProcessId,
+        session: i32,
+        supervisor_group: Pid,
+        caller_group: GroupId,
+    ) -> Self {
+        Self {
+            root,
+            scope: TreeScope::Session {
+                session,
+                supervisor_group,
+                caller_group,
+            },
+        }
+    }
+
+    /// The distinct nested groups inside this scan's boundary.
     fn descendant_groups(&self, deadline: Instant) -> io::Result<Vec<u32>> {
-        scan::descendant_groups(
-            self.root,
-            self.supervisor_group,
-            self.caller_group,
-            deadline,
-        )
+        match self.scope {
+            TreeScope::Descendants {
+                supervisor_group,
+                caller_group,
+            } => scan::descendant_groups(self.root, supervisor_group, caller_group, deadline),
+            TreeScope::Session {
+                session,
+                supervisor_group,
+                caller_group,
+            } => scan::session_groups(session, supervisor_group, caller_group, deadline),
+        }
     }
 }
 

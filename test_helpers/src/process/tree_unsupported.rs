@@ -50,3 +50,9 @@ impl Supervisor {
 pub fn configure(_command: &mut CommandWrap) -> Supervisor {
     Supervisor
 }
+
+/// Configure a wrapped command for session isolation, which this platform
+/// cannot own.
+pub fn configure_session(_command: &mut CommandWrap) -> Supervisor {
+    Supervisor
+}

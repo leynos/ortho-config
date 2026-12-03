@@ -6,15 +6,17 @@
 //! is torn down, so the spawning, polling and teardown live here rather than
 //! being repeated in each regression.
 //!
-//! Every helper is spawned with the same shared supervisor-tree owner the
-//! runner uses. The wrapper gives the helper its own process group (Unix) or
-//! Job Object (Windows), and the returned [`Supervisor`] can terminate the
-//! helper *and* every nested group beneath it. That second half matters: the
-//! helper's own nested Cargo is started through the runner, which gives the
-//! build another group, so killing the helper alone would leave Cargo writing
-//! to a target whose inherited lease died with its supervisor. [`Helper`]
-//! therefore runs the supervisor-tree teardown when its wait bound expires and
-//! from [`Drop`], before any replacement can acquire the target.
+//! Every helper is spawned with the shared supervisor-tree owner. On Unix the
+//! wrapper makes the helper a session leader as well as a group leader; on
+//! Windows it gives the helper a Job Object. The returned [`Supervisor`] can
+//! terminate the helper *and* every nested group in its session or job
+//! hierarchy. That second half matters: the helper's own nested Cargo is
+//! started through the runner in another group, so killing the helper alone
+//! would leave Cargo writing to a target whose inherited lease died with its
+//! supervisor. [`Helper`] therefore runs the supervisor-tree teardown when its
+//! wait bound expires and from [`Drop`], before any replacement can acquire the
+//! target. A writer orphaned by its exited Cargo stays in the helper's session,
+//! so the session scan still reaches it.
 
 use anyhow::{Context, Result, anyhow, ensure};
 use cap_std::{ambient_authority, fs::Dir};
@@ -110,7 +112,10 @@ pub(super) const HEARTBEAT_INTERVAL: Duration = Duration::from_millis(50);
 /// initiates.
 pub(super) struct Helper {
     /// The helper and the platform tree wrapper that owns its group or job.
-    child: Box<dyn ChildWrapper>,
+    ///
+    /// A failed teardown takes and leaks this handle so the wrapper's drop
+    /// cannot signal the root after the failure has been reported.
+    child: Option<Box<dyn ChildWrapper>>,
     /// The handle that terminates the helper's whole supervised tree.
     tree: Supervisor,
     /// Set once the child has been reaped, so teardown does not signal a
@@ -160,11 +165,11 @@ impl Helper {
         // wrapper failure cannot leave a spawned root unsupervised.
         let guard = SpawnGuard::new();
         guard.install(&mut wrapped);
-        let tree = tree::configure(&mut wrapped);
+        let tree = tree::configure_session(&mut wrapped);
         let child = process_runner::finish_wrapped_spawn(&mut wrapped, &guard)
             .context("start the second test process")?;
         Ok(Self {
-            child,
+            child: Some(child),
             tree,
             status: None,
             teardown: TeardownState::NotAttempted,
@@ -176,8 +181,11 @@ impl Helper {
     /// Only Unix teardown needs it: Windows relies on the helper's Job Object
     /// and never records descendants.
     #[cfg(unix)]
-    pub(super) fn pid(&self) -> u32 {
-        self.child.id()
+    pub(super) fn pid(&self) -> Result<u32> {
+        self.child
+            .as_ref()
+            .map(|child| child.id())
+            .ok_or_else(|| anyhow!("the second test process was already released"))
     }
 
     /// Reap the child if it has exited, remembering the result.
@@ -190,7 +198,11 @@ impl Helper {
             return Ok(self.status);
         }
         if self.status.is_none() {
-            self.status = self.child.try_wait()?;
+            let child = self
+                .child
+                .as_mut()
+                .ok_or_else(|| anyhow!("the second test process was already released"))?;
+            self.status = child.try_wait()?;
         }
         Ok(self.status)
     }
@@ -224,9 +236,13 @@ impl Helper {
             self.teardown != TeardownState::Confirmed,
             "supervisor-tree teardown was already confirmed for the second test process",
         );
+        let child = self
+            .child
+            .as_mut()
+            .ok_or_else(|| anyhow!("the second test process was already released"))?;
         match self
             .tree
-            .terminate(self.child.as_mut(), TEARDOWN)
+            .terminate(child.as_mut(), TEARDOWN)
             .context("terminate the second test process tree")
         {
             Ok(report) => {
@@ -268,6 +284,8 @@ impl Helper {
             "the second test process had already exited before it was killed",
         );
         self.child
+            .as_mut()
+            .ok_or_else(|| anyhow!("the second test process was already released"))?
             .start_kill()
             .context("kill the second test process")?;
         let _status = self.await_exit(TEARDOWN)?;
@@ -282,10 +300,13 @@ impl Drop for Helper {
         }
         if let Err(error) = self.terminate_tree() {
             // A failed teardown leaves the root stopped or suspended while it
-            // still owns the lease. Keep one supervisor handle alive past
-            // this drop so the Windows job cannot close underneath it; the
-            // Unix supervisor has no close-time kill, so the leak only avoids
-            // discarding the recorded root. The process exit releases the job.
+            // still owns the lease. Leak the child wrapper so its drop cannot
+            // signal the root group, and keep one supervisor handle alive so
+            // the Windows job cannot close underneath the suspended root.
+            // Process exit releases both.
+            if let Some(child) = self.child.take() {
+                std::mem::forget(child);
+            }
             std::mem::forget(self.tree.clone());
             report_teardown_failure(&error);
         }
