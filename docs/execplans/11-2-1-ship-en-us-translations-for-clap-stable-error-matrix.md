@@ -1862,7 +1862,10 @@ stopping and reporting.
       case failed with `found [false]` before the fix, and an integrated
       `audit_glob_sources` control pins the refusal. A second pair of controls
       covers the `cfg_attr(all(), cfg(any()))` route, and removing only the
-      `cfg_attr` half of the guard turns both red. The focused
+      `cfg_attr` half of the guard turns both red. The refreshed pre-merge
+      Developer Documentation row then asked for a complete module inventory;
+      the developers' guide's "Ownership and pieces" list now names all 27
+      `clap_publication` modules with one-line purposes. The focused
       `clap_error_coverage` suite passes 173 tests.
 
 - [x] (2026-12-03) Round-66 certificate on `97a1a513c`. The host's
