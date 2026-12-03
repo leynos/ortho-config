@@ -32,15 +32,17 @@ use test_helpers::process::{Supervisor, TreeTermination};
 
 use super::process_runner;
 
+#[path = "identifier_artefact_lease_paths.rs"]
+mod paths;
 #[path = "identifier_artefact_lease_waits.rs"]
 mod waits;
 
+pub(super) use paths::{
+    announced_target, child_test_command, required_scratch, required_scratch_path,
+};
 pub(super) use waits::{
     heartbeat_after, heartbeat_length, report_field, wait_for_heartbeat, wait_for_marker,
 };
-
-/// Environment variable naming the scratch directory shared with the child.
-pub(super) const SCRATCH_VARIABLE: &str = "IDENTIFIER_LEASE_SCRATCH";
 
 /// Environment marker telling a helper it receives the parent's lease on stdin.
 pub(super) const INHERITED_LEASE_VARIABLE: &str = "IDENTIFIER_LEASE_INHERITED";
@@ -378,47 +380,4 @@ fn report_teardown_failure(root: Option<u32>, scratch: &Path, error: &anyhow::Er
         "failed to terminate the second test process tree (root {root:?}, target {}): {error:#}",
         target.as_deref().unwrap_or("<not announced>"),
     );
-}
-
-/// The scratch directory named by the parent, as a path.
-pub(super) fn required_scratch_path() -> Result<PathBuf> {
-    let path = std::env::var_os(SCRATCH_VARIABLE)
-        .with_context(|| format!("{SCRATCH_VARIABLE} should name the scratch directory"))?;
-    Ok(PathBuf::from(path))
-}
-
-/// Read the target path the helper announced before leasing it.
-pub(super) fn announced_target(scratch: &Dir) -> Result<PathBuf> {
-    Ok(PathBuf::from(
-        scratch
-            .read_to_string("target.txt")
-            .context("read the leased target path")?
-            .trim(),
-    ))
-}
-
-/// Open the scratch directory named by the parent.
-pub(super) fn required_scratch() -> Result<Dir> {
-    let path = required_scratch_path()?;
-    Dir::open_ambient_dir(&path, ambient_authority())
-        .with_context(|| format!("open the scratch directory {}", path.display()))
-}
-
-/// Run `test_name` from this binary as an ignored child test.
-///
-/// `test_name` is qualified by its module path, as `--exact` requires.
-pub(super) fn child_test_command(test_name: &str, scratch: &Path) -> Result<Command> {
-    let executable = std::env::current_exe().context("the test binary should have a path")?;
-    let mut command = Command::new(executable);
-    command
-        .args([
-            "--ignored",
-            "--exact",
-            "--quiet",
-            "--nocapture",
-            "--test-threads=1",
-            test_name,
-        ])
-        .env(SCRATCH_VARIABLE, scratch);
-    Ok(command)
 }
