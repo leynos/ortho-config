@@ -8,7 +8,7 @@ all in place; M3 is delivered and delivery continues through review and merge.
 The branch was first replayed onto `origin/main` at `0dbd7bd7`, after main
 released v0.11.0 and published its own ADR-0023, so this branch's notes were
 re-versioned to v0.12.0 and its gate ADR was renumbered then to 0024. It now
-sits on `origin/main` at `7c9f34ab`, and the gate ADR is **ADR-0033**: main has
+sits on `origin/main` at `4513bf4e`, and the gate ADR is **ADR-0033**: main has
 since published ADR-0024 through ADR-0032, so the renumbers at each replay
 followed, most recently past main's ADR-0030, ADR-0031 and ADR-0032. Candidate
 `a0ba5f1b` passed the full nine-gate certificate; its two documentation
@@ -1851,6 +1851,20 @@ stopping and reporting.
       current base and ADR while keeping the earlier replay as history. The
       full target passes 110 tests on the replayed head, Clippy is clean, and
       the PR reports `MERGEABLE` again.
+
+- [x] (2026-12-03) Round-66 replay onto `origin/main` `4513bf4e` and the
+      yanked-dependency repair. Main landed #796 (pinning and verifying the
+      Markdown formatter); the 134-commit series replayed with no conflicts.
+      Hosted CI then exposed an environment change rather than a branch defect:
+      every published `pin-project-lite` release up to 0.2.18 was yanked, and
+      the boundary fixture's fresh offline resolution could no longer select
+      the workspace's pinned 0.2.16, so `boundary-prepare` failed with
+      "version 0.2.16 is yanked". Upstream's v0.2.19 release notes and issue
+      #100 confirm a soundness fix (`project_replace` accepted beside
+      `PinnedDrop`), and `cargo update -p pin-project-lite --precise 0.2.19`
+      moves the workspace lock to the only non-yanked release, whose warmup
+      download also restores the fixture's offline resolution. The plan base
+      and the replay records were refreshed.
 
 - [x] (2026-12-02) Round-65 assessment repairs on head `d9199a3ee`. The
       whole-plan assessment found the macro classifier still checked a
