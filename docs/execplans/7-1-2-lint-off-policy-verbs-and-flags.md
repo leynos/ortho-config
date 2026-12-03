@@ -1197,9 +1197,10 @@ The work is accepted when all of the following are observable:
 - `--format text` produces no finding from `check_vocabulary` and no advice
   from the skill validator, and nothing in the repository maps `text` to
   `--plain`.
-- Exactly one exception matcher exists:
-  `git grep -n "fn covers\|fn names_match\|fn scope_matches" cargo-orthohelp/src`
-  lists only `ExceptionScope::covers`.
+- Exactly one exception matcher exists. The check must name the whole
+  function, because `fn covers` also matches `ExceptionScope::covers_path`:
+  `git grep -nE "fn (covers|names_match|scope_matches)\(" cargo-orthohelp/src`
+  lists only `ExceptionScope::covers` and its private `covers_path` helper.
 - Existing golden snapshots and `--check-agent-native` behaviour are unchanged.
 - `make check-fmt`, `make lint`, `make test`,
   `cargo test --doc -p cargo-orthohelp`, `make test-workflow-contracts`,

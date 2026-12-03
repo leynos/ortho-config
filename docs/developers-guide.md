@@ -2628,7 +2628,7 @@ the named situations and their expected rows, `vocabulary_tests` the assertions,
 `vocabulary_proptests` the properties, and `vocabulary_controls` the
 fixed-input mutation controls and the witnesses per finding, exception, and
 silent class. The skill validator's own property test in
-`skill_validation/proptests.rs` compares `ExceptionScope::covers` with a
+`skill_validation/scope_proptests.rs` compares `ExceptionScope::covers` with a
 restatement of the predicate it replaced, so moving the matcher cannot change a
 verdict.
 

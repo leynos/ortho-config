@@ -488,7 +488,13 @@ the vocabulary group, `check_vocabulary`:
   *leaf* command whose final path segment is `info` or `ls`, and names `get` or
   `list` as the replacement. The first segment is the binary name, so a program
   called `info` is not a verb; in the noun-then-verb grammar a group such as
-  `system info status` uses `info` as a noun, so only a leaf counts.
+  `system info status` uses `info` as a noun, so only a leaf counts. Leaf
+  status is decided against the command paths the supplied context represents,
+  not against the complete CLI tree: a real group whose children are absent
+  from the context — because the generator omitted them, or because the
+  consumer filtered them — is reported as a leaf, and its verb finding is a
+  false positive the caller must account for. The rule reports only what the
+  context states.
 - `agent-native.vocabulary.noncanonical-flag` (`noncanonical_flag`) fires once
   per offending input. `--skip-confirmations` names `--force`, as §6.1 requires.
   `--format` and `--output` are value-sensitive: they are reported only when
@@ -937,7 +943,8 @@ Each group is total in the same way: `off` returns an empty report, `warn`
 reports findings without failing the command, and `deny` marks them as
 failures. None of these groups is wired into the deprecated
 `--check-agent-native` path, which evaluates configuration only and builds no
-bridge; roadmap 7.2.8's `cargo orthohelp check` composes them.
+bridge, and the current CLI does not call any of them. The planned roadmap 7.2.8
+`cargo orthohelp check` will compose them into one report.
 
 The first implementation phase should introduce agent-native support behind
 explicit formats, commands, or metadata attributes. Existing generated

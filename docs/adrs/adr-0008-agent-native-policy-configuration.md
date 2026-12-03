@@ -256,10 +256,12 @@ as written because an accepted record is not rewritten in place.
 configuration-scoped inputs such as per-rule levels. Two reasons decide this.
 First, the configuration-only check keeps D11's no-bridge guarantee: a rule
 that needs command metadata takes the metadata as an argument rather than
-forcing `evaluate` to acquire it. Second, 7.2.8 composes one report from
-per-group evaluators and records per-group coverage, so the composed report can
-say which rules it evaluated; a single evaluator fed through one input struct
-could not distinguish a group that ran from one that did not.
+forcing `evaluate` to acquire it. Second, the planned 7.2.8 will compose one
+report from per-group evaluators and record per-group coverage, so the composed
+report can say which rules it evaluated; a single evaluator fed through one
+input struct could not distinguish a group that ran from one that did not. No
+current CLI path calls these groups; they are library entry points awaiting
+that composition.
 
 The shared foundation is delivered with 7.1.2:
 

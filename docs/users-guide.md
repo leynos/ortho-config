@@ -3586,9 +3586,9 @@ same limit applies to clap subcommand and flag aliases, short-only flags, and
 hidden fields: agent context does not carry them. Recording clap's own possible
 values is a follow-up roadmap item.
 
-Exceptions are matched exactly. Copy the command's `path` from
-`agent-context.json` — its segments joined by single spaces, starting with the
-binary name — into the exception's `command_path`:
+A `command_path` scope matches exactly: it must equal the command's path, its
+segments joined by single spaces, starting with the binary name. Copy that
+`path` from `agent-context.json`:
 
 <!-- tested-example: guide-check-vocabulary-exception -->
 ```toml
