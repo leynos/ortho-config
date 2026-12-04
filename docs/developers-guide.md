@@ -4690,9 +4690,9 @@ inline rather than taken from `scripts/requirements-test.txt`, so the gate
 stays runnable on a checkout with no virtual environment. Each is bounded, and
 `pytest-xdist` is pinned exactly, because the target has no lockfile and a
 future major release of any of them could change collection or doctest
-behaviour with no edit to this repository. `-n auto --dist loadfile` spreads the
-contract files across the available cores while keeping each file's tests on
-one worker, so a file's module-level state is never shared between workers.
+behaviour with no edit to this repository. `-n auto --dist loadfile` spreads
+the contract files across the available cores while keeping each file's tests
+on one worker, so a file's module-level state is never shared between workers.
 And `--doctest-modules` collects the examples in the support modules, so an
 example that stops matching the helper it documents fails the gate rather than
 ageing quietly.
