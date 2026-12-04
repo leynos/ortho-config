@@ -145,9 +145,12 @@ and A4 were decided on 2026-11-30 and are kept here as a record.
   shape. They must never infer that a concept is supported, never report a
   missing option, and never draw a conclusion from an undeclared value set.
 - `ExceptionScope` is the only implementation of exception matching, and
-  `PolicyResult` the only diagnostic type. No rule group, validator, or test
-  helper restates how a kind, a name, or a command-scoped exception matches;
-  each converts to `ExceptionScope` and calls `covers` (A1).
+  `PolicyResult` the only diagnostic type for the global-option rule group; the
+  skill validator keeps its `ValidationFinding` report. No rule group or
+  validator restates how a kind, a name, or a command-scoped exception matches;
+  each converts to `ExceptionScope` and calls `covers` (A1). Independent test
+  oracles may restate the rules, because comparing an implementation with an
+  independent model is what makes those tests meaningful.
 - The glossary has one owner,
   `cargo-orthohelp/src/policy/vocabulary/global_options.rs`. No rule restates a
   spelling, a value list, or usage text. Lint scoping lives in the rule module,
