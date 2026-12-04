@@ -4290,9 +4290,10 @@ variables for tests.
 - `ScanEnvSource` is owned by the merge boundary. `CsvEnv` accepts one through
   `with_source`, and the derived loader receives it through
   `OrthoConfig::load_from_iter_with_sources`.
-- The discovery candidate reader and subcommand file discovery are the only
-  production readers of `EnvSource`, and neither calls `std::env::var_os`
-  directly: both go through the `EnvSource` implementation they are handed.
+- The discovery candidate reader, subcommand file discovery, and
+  `EnvLocaleResolver` are the production readers of `EnvSource`, and none calls
+  `std::env::var_os` directly: each goes through the `EnvSource` implementation
+  it is handed.
 - The process-backed loaders are the legacy/default wrappers. They route their
   lookups through `ProcessEnv`, whose `get` is the crate's only
   `std::env::var_os` call.
@@ -4386,10 +4387,11 @@ variables for tests.
   `SharedEnvSource` and `SharedScanEnvSource`;
   [#412](https://github.com/leynos/ortho-config/issues/412) completed this path.
 - **`EnvSource` injection into `CsvEnv` remains out of scope.** The merge
-  layer accepts only the scanning capability; `EnvSource` is discovery-only.
-  Adding an `EnvSource`-shaped constructor to `CsvEnv` would either require
-  enumeration on that trait — voiding the guarantee above — or silently read
-  the process environment behind an injected-looking API.
+  layer accepts only the scanning capability; `EnvSource` is a lookup-only
+  capability shared by discovery and locale resolution. Adding an
+  `EnvSource`-shaped constructor to `CsvEnv` would either require enumeration
+  on that trait — voiding the guarantee above — or silently read the process
+  environment behind an injected-looking API.
 - **Injected merge providers are declarative.** Injected `CsvEnv` loading
   replays only the declarative prefix, case, split, and CSV options. Calling
   `CsvEnv::with_source` after `map()` or `filter_map()` is rejected because

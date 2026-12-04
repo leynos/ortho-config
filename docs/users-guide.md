@@ -1897,9 +1897,9 @@ fn main() {
 `ProcessEnv` remains the default, so production applications do not need to
 change. `EnvSource` deliberately supports lookup by name but not enumeration;
 discovery cannot accidentally scan or log unrelated environment values.
-`EnvSource` is **discovery-only**: it answers the configuration-path selector
-and the platform base-directory lookups, and does not replace the `APP_*`
-configuration-value merge layer, which is supplied separately as a
+`EnvSource` is **lookup-only**: it answers the configuration-path selector, the
+platform base-directory lookups, and the locale variables, and does not replace
+the `APP_*` configuration-value merge layer, which is supplied separately as a
 `SharedScanEnvSource`.
 
 Discovery emits decision and outcome telemetry as it runs, but the events carry

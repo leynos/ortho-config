@@ -1102,8 +1102,9 @@ on configuration, derives, Figment, or Clap. This is the accepted boundary in
   `FixedLocaleResolver`, which fixes the boot locale; and
   `ConfigLocaleResolver`, which applies an explicit override, then a locale
   read from merged configuration, then its primary resolver's answer.
-  Environment detection is opt-in, and the provided `merged_locale` keeps the
-  override rules and the rejection warning for every implementation. See
+  Environment detection is opt-in. The provided `merged_locale` applies the
+  override rules and the rejection warning; an implementation that overrides it
+  is responsible for its own rules. See
   [ADR-0034](adrs/adr-0034-locale-resolution-for-command-line-applications.md).
 
 - **Fluent-backed implementation:** `FluentLocalizer` wraps a default bundle of
