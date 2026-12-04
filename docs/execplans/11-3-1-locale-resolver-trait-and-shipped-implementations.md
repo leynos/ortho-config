@@ -5,7 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: COMPLETE (implemented and validated; stacked on PR #588 per D19)
+Status: COMPLETE (implemented and validated; restacked onto `main` after
+[#588](https://github.com/leynos/ortho-config/pull/588) merged)
 
 Branch: `11-3-1-locale-resolver-trait-and-shipped-implementations`
 
