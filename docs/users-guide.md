@@ -1508,6 +1508,10 @@ message, and the original `clap` error is returned.
 
 ### Resolve the user's locale
 
+**Unreleased.** `LocaleResolver` and its shipped implementations are merged
+after v0.12.0 and are not part of the published 0.12.0 crate; they will ship in
+the next release.
+
 Choosing a locale is its own problem: a `--locale` flag has to be parsed before
 its value can be used, so a parse error in that flag must already be translated.
 `LocaleResolver` names both moments. `boot_locale` answers before any flag is
