@@ -485,7 +485,11 @@ Unless stated otherwise, each decision was made by the planner on 2026-11-24.
   the user and the PR gate rather than silently assumed. The test budget was
   planned at nearly three times production to absorb review repairs; the
   estimates undercounted Rustdoc and comment lines, and the overage is the
-  mandated evidence rather than incidental growth.
+  mandated evidence rather than incidental growth. Resolved (2026-12-04): the
+  user directed that outstanding recommendations be accepted and then directed
+  the merge once the PR reached equilibrium. Both directives grant option (a):
+  the size exception stands, and the stack base `870730b5` is the accepted
+  comparison base. No verification was removed to meet the tolerances.
 - D20. Decision (2026-12-01, `EP-M1`): split the locale telemetry capture
   harness out of `locale_resolver_cases/telemetry.rs` into
   `locale_resolver_cases/capture.rs`. Rationale: the plan's two telemetry
@@ -1514,3 +1518,27 @@ The trybuild fixture defines `ExternalResolver`, an implementor outside the
 crate; holds `FixedLocaleResolver`, `EnvLocaleResolver`, and
 `ConfigLocaleResolver` as `Arc<dyn LocaleResolver>`; and passes
 (`/tmp/trybuild-external.out`).
+
+### Parent merge and restack onto `main` (2026-12-04)
+
+PR #588 merged as the squash commit `b2170af253b9a1d7a1cbabc141bceab80928eaf1`,
+so GitHub retargeted this PR from the stack branch to `main`. `main` had also
+advanced to `94a8c59603a844f5376dd544c8038146bd144fca` with the Markdown
+formatter pin (#796) and the workflow-test changes (#803, #805).
+
+The final parent head `320bc682` was not an ancestor of this branch: the parent
+branch had been force-rewritten after the last replay, so the inherited base
+`870730b5` no longer appeared in its history. The replay boundary is still
+established by two independent reflogs. The parent branch's origin reflog shows
+`870730b5` as a published fast-forward state before a later forced update, and
+this branch's reflog shows its last replay finishing onto `870730b5`. The
+executive series `870730b5..HEAD` contains 15 commits, no merges, and only this
+plan's own work. Recovery refs were written under
+`refs/agent-rebase/741restack-20261204140717/` before the rewrite.
+
+The series was replayed with `git rebase --onto origin/main 870730b5` under the
+repository's rebase safety options. All 15 commits applied cleanly;
+`range-diff` maps each one 1:1 with identical patches, and the net child patch
+has the same patch ID as before the restack (`ddba21d9`), differing only in
+context-line offsets from `main`'s newer commits. The restacked candidate
+contains no file deletion or rename relative to `main`.
