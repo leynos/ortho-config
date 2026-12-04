@@ -31,6 +31,46 @@ struct Replacements {
     fourth: String,
 }
 
+/// Two leaf command paths.
+#[derive(Debug, StepArgs)]
+struct LeafCommands {
+    /// First leaf command path.
+    first: String,
+    /// Second leaf command path.
+    second: String,
+}
+
+/// One command path and one flag name.
+#[derive(Debug, StepArgs)]
+struct PathAndFlag {
+    /// Command path the option belongs to.
+    path: String,
+    /// Long flag name.
+    flag: String,
+}
+
+/// One command declaring a valued option.
+#[derive(Debug, StepArgs)]
+struct ValuedOption {
+    /// Command path the option belongs to.
+    path: String,
+    /// Long flag name.
+    flag: String,
+    /// Comma-separated declared values.
+    values: String,
+}
+
+/// One command-scoped exception.
+#[derive(Debug, StepArgs)]
+struct ScopedException {
+    /// Exception kind, `verb` or `flag`.
+    kind: String,
+    /// Verb or flag name.
+    name: String,
+    /// Space-joined command path the exception is scoped to.
+    scope: String,
+}
+
 /// One expected finding, as the feature file states it.
 #[derive(Debug, StepArgs)]
 struct FindingRow {
@@ -45,39 +85,34 @@ struct FindingRow {
 }
 
 #[given("a command surface with leaf commands \"{first}\" and \"{second}\"")]
-fn declare_leaf_commands(context: &VocabularyPolicyContext, first: String, second: String) {
-    ensure_command(context, &first);
-    ensure_command(context, &second);
+fn declare_leaf_commands(context: &VocabularyPolicyContext, #[step_args] leaves: LeafCommands) {
+    ensure_command(context, &leaves.first);
+    ensure_command(context, &leaves.second);
 }
 
 #[given("the command \"{path}\" declaring \"{flag}\" with values \"{values}\"")]
-fn declare_valued_option(
-    context: &VocabularyPolicyContext,
-    path: String,
-    flag: String,
-    values: String,
-) {
-    let declared = values.split(',').collect::<Vec<_>>();
-    push_input(context, &path, option(&flag, &declared));
+fn declare_valued_option(context: &VocabularyPolicyContext, #[step_args] declared: ValuedOption) {
+    let values = declared.values.split(',').collect::<Vec<_>>();
+    push_input(context, &declared.path, option(&declared.flag, &values));
 }
 
 #[given("the command \"{path}\" declaring flag \"{flag}\"")]
-fn declare_flag(context: &VocabularyPolicyContext, path: String, flag: String) {
-    push_input(context, &path, option(&flag, &[]));
+fn declare_flag(context: &VocabularyPolicyContext, #[step_args] declared: PathAndFlag) {
+    push_input(context, &declared.path, option(&declared.flag, &[]));
 }
 
 #[given("the command \"{path}\" declaring option \"{flag}\" without values")]
-fn declare_path_option(context: &VocabularyPolicyContext, path: String, flag: String) {
-    push_input(context, &path, path_option(&flag));
+fn declare_path_option(context: &VocabularyPolicyContext, #[step_args] declared: PathAndFlag) {
+    push_input(context, &declared.path, path_option(&declared.flag));
 }
 
 #[given("the agent context declares a \"{kind}\" exception for \"{name}\" scoped to \"{scope}\"")]
-fn declare_exception(context: &VocabularyPolicyContext, kind: String, name: String, scope: String) {
+fn declare_exception(context: &VocabularyPolicyContext, #[step_args] declared: ScopedException) {
     let mut exceptions = context.exceptions.get_or_insert_with(Vec::new);
     exceptions.push(PolicyException {
-        kind,
-        name,
-        command_path: Some(scope),
+        kind: declared.kind,
+        name: declared.name,
+        command_path: Some(declared.scope),
     });
 }
 

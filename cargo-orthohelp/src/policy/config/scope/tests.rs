@@ -36,60 +36,142 @@ fn path(segments: &[&str]) -> Vec<String> {
         .collect()
 }
 
-#[rstest]
-fn a_global_exception_covers_every_path() {
-    let configured = exception(ExceptionKind::Verb, "info", None);
-    let scope = ExceptionScope::from(&configured);
-
-    assert!(
-        scope.covers(ExceptionKind::Verb, "info", &path(&["tool", "info"])),
-        "a global exception must cover a nested command"
-    );
-    assert!(
-        scope.covers(ExceptionKind::Verb, "info", &path(&["info"])),
-        "a global exception must cover the root spellings too"
-    );
+/// One row of the matcher table.
+///
+/// The table replaces a family of near-identical test functions: each row
+/// states only the exception, the observed finding, and the verdict, so the
+/// cases stay comparable and a new rule is one row rather than one function.
+struct MatcherCase {
+    /// Kind named by the exception.
+    exception_kind: ExceptionKind,
+    /// Name named by the exception.
+    exception_name: &'static str,
+    /// Scope named by the exception, if any.
+    exception_path: Option<&'static str>,
+    /// Kind the observed finding carries.
+    observed_kind: ExceptionKind,
+    /// Name the observed finding carries.
+    observed_name: &'static str,
+    /// Path the observed finding carries.
+    observed_path: &'static [&'static str],
+    /// Whether the exception must cover the finding.
+    expected: bool,
 }
 
 #[rstest]
-fn a_scoped_exception_covers_only_its_exact_path() {
-    let configured = exception(ExceptionKind::Verb, "info", Some("widgets info"));
-    let scope = ExceptionScope::from(&configured);
+#[case::global_nested(MatcherCase {
+    exception_kind: ExceptionKind::Verb,
+    exception_name: "info",
+    exception_path: None,
+    observed_kind: ExceptionKind::Verb,
+    observed_name: "info",
+    observed_path: &["tool", "info"],
+    expected: true,
+})]
+#[case::global_root(MatcherCase {
+    exception_kind: ExceptionKind::Verb,
+    exception_name: "info",
+    exception_path: None,
+    observed_kind: ExceptionKind::Verb,
+    observed_name: "info",
+    observed_path: &["info"],
+    expected: true,
+})]
+#[case::scoped_own_path(MatcherCase {
+    exception_kind: ExceptionKind::Verb,
+    exception_name: "info",
+    exception_path: Some("widgets info"),
+    observed_kind: ExceptionKind::Verb,
+    observed_name: "info",
+    observed_path: &["widgets", "info"],
+    expected: true,
+})]
+#[case::scoped_sibling_path(MatcherCase {
+    exception_kind: ExceptionKind::Verb,
+    exception_name: "info",
+    exception_path: Some("widgets info"),
+    observed_kind: ExceptionKind::Verb,
+    observed_name: "info",
+    observed_path: &["gadgets", "info"],
+    expected: false,
+})]
+#[case::scoped_prefix_path(MatcherCase {
+    exception_kind: ExceptionKind::Verb,
+    exception_name: "info",
+    exception_path: Some("widgets info"),
+    observed_kind: ExceptionKind::Verb,
+    observed_name: "info",
+    observed_path: &["widgets"],
+    expected: false,
+})]
+#[case::scoped_longer_path(MatcherCase {
+    exception_kind: ExceptionKind::Verb,
+    exception_name: "info",
+    exception_path: Some("widgets info"),
+    observed_kind: ExceptionKind::Verb,
+    observed_name: "info",
+    observed_path: &["outer", "widgets", "info"],
+    expected: false,
+})]
+#[case::flag_exception_covers_flag(MatcherCase {
+    exception_kind: ExceptionKind::Flag,
+    exception_name: "--format",
+    exception_path: None,
+    observed_kind: ExceptionKind::Flag,
+    observed_name: "--format",
+    observed_path: &["tool", "export"],
+    expected: true,
+})]
+#[case::flag_exception_ignores_verb(MatcherCase {
+    exception_kind: ExceptionKind::Flag,
+    exception_name: "--format",
+    exception_path: None,
+    observed_kind: ExceptionKind::Verb,
+    observed_name: "format",
+    observed_path: &["tool", "export"],
+    expected: false,
+})]
+#[case::verb_name_rejects_leading_dash(MatcherCase {
+    exception_kind: ExceptionKind::Verb,
+    exception_name: "info",
+    exception_path: None,
+    observed_kind: ExceptionKind::Verb,
+    observed_name: "-info",
+    observed_path: &["tool", "info"],
+    expected: false,
+})]
+#[case::verb_name_is_case_sensitive(MatcherCase {
+    exception_kind: ExceptionKind::Verb,
+    exception_name: "info",
+    exception_path: None,
+    observed_kind: ExceptionKind::Verb,
+    observed_name: "Info",
+    observed_path: &["tool", "info"],
+    expected: false,
+})]
+fn the_matcher_decides_each_case(#[case] case: MatcherCase) {
+    let configured = exception(
+        case.exception_kind,
+        case.exception_name,
+        case.exception_path,
+    );
+    let observed = path(case.observed_path);
 
-    assert!(
-        scope.covers(ExceptionKind::Verb, "info", &path(&["widgets", "info"])),
-        "the exception must cover the path it names"
-    );
-    assert!(
-        !scope.covers(ExceptionKind::Verb, "info", &path(&["gadgets", "info"])),
-        "a sibling command must stay uncovered"
-    );
-    assert!(
-        !scope.covers(ExceptionKind::Verb, "info", &path(&["widgets"])),
-        "a path the scope merely prefixes must stay uncovered"
-    );
-    assert!(
-        !scope.covers(
-            ExceptionKind::Verb,
-            "info",
-            &path(&["outer", "widgets", "info"])
-        ),
-        "a longer path that ends with the scope must stay uncovered"
-    );
-}
-
-#[rstest]
-fn the_kind_must_match() {
-    let configured = exception(ExceptionKind::Flag, "--format", None);
-    let scope = ExceptionScope::from(&configured);
-
-    assert!(
-        scope.covers(ExceptionKind::Flag, "--format", &path(&["tool", "export"])),
-        "the flag exception must cover a flag finding"
-    );
-    assert!(
-        !scope.covers(ExceptionKind::Verb, "format", &path(&["tool", "export"])),
-        "a flag exception must never silence a verb finding"
+    assert_eq!(
+        ExceptionScope::from(&configured)
+            .covers(case.observed_kind, case.observed_name, &observed,),
+        case.expected,
+        "{} exception `{}` scoped {:?} against {:?} `{}` on {:?}",
+        if case.expected {
+            "expected"
+        } else {
+            "unexpected"
+        },
+        case.exception_name,
+        case.exception_path,
+        case.observed_kind,
+        case.observed_name,
+        case.observed_path,
     );
 }
 
@@ -105,21 +187,6 @@ fn flag_names_ignore_every_leading_dash(#[case] exception_name: &str) {
     assert!(
         scope.covers(ExceptionKind::Flag, "format", &path(&["tool", "export"])),
         "`{exception_name}` must cover the bare flag name"
-    );
-}
-
-#[rstest]
-fn verb_names_compare_exactly() {
-    let configured = exception(ExceptionKind::Verb, "info", None);
-    let scope = ExceptionScope::from(&configured);
-
-    assert!(
-        !scope.covers(ExceptionKind::Verb, "-info", &path(&["tool", "info"])),
-        "a verb exception must not strip dashes"
-    );
-    assert!(
-        !scope.covers(ExceptionKind::Verb, "Info", &path(&["tool", "info"])),
-        "verb names are case-sensitive"
     );
 }
 

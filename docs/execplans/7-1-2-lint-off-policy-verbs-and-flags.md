@@ -816,12 +816,17 @@ Behavioural contracts introduced or affected:
 - C9 (exception monotonicity). Adding an exception never adds a finding.
 - C10 (command locality). The findings for two contexts whose command paths are
   disjoint *and not prefix-related* — neither context has a path that is a
-  prefix of a path in the other — equal the multiset union of their separate
-  findings. Prefix-related paths are excluded because the verb rule depends on
+  prefix of a path in the other — and which carry the *same* exception set,
+  equal the multiset union of their separate findings. Both qualifications are
+  necessary. Prefix-related paths are excluded because the verb rule depends on
   leaf-ness: `app info` alone yields a verb finding, but adding the distinct
-  path `app info status` makes `info` a group and removes it. 7.2.8's
-  composition of per-context results relies on the qualified property, and the
-  property test builds it by prefixing each side with a distinct first segment.
+  path `app info status` makes `info` a group and removes it. Different
+  exception sets are excluded because an exception is global by default: a
+  context carrying `verb/info` would suppress the other context's `info`
+  finding once the two are combined, even though their paths are disjoint.
+  7.2.8's composition of per-context results relies on the qualified property,
+  and the property test builds it by prefixing each side with a distinct first
+  segment and passing no exceptions to either.
 - C11 (group disjointness). No spelling in the off-policy table is a glossary
   canonical name or near miss, so the vocabulary and glossary groups never
   report the same input. Pinned on the shared tables, which both groups read.
