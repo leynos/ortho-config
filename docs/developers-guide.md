@@ -4681,8 +4681,8 @@ Python test requirements. The second stage is this command:
 
 ```bash
 uv run --with 'pytest>=8,<10' --with 'pyyaml>=6,<7' \
-    --with 'hypothesis>=6,<7' pytest \
-    tests/workflow_contracts --doctest-modules -q
+    --with 'hypothesis>=6,<7' --with 'pytest-xdist==3.8.0' pytest \
+    tests/workflow_contracts --doctest-modules -q -n auto --dist loadfile
 ```
 
 Three things about that command are deliberate. The requirements are named
@@ -4693,6 +4693,11 @@ them could change collection or doctest behaviour with no edit to this
 repository. And `--doctest-modules` collects the examples in the support
 modules, so an example that stops matching the helper it documents fails the
 gate rather than ageing quietly.
+
+The contracts run in parallel under `pytest-xdist` (`-n auto --dist loadfile`),
+pinned exactly because the options it adds change scheduling. `loadfile` keeps
+each module on one worker. A contract that waits on a timing window must leave
+slack for a delayed worker.
 
 `tests/workflow_contracts/makefile_support.py` holds the helpers the contracts
 share for reading a Makefile: recognizing a recipe line, and extracting the

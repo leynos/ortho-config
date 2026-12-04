@@ -246,7 +246,7 @@ def test_timeout_kills_descendant_ignoring_sigterm(tmp_path: pathlib.Path) -> No
     """Timeout cleanup kills a child that ignores SIGTERM and closes its pipes."""
     marker_path = tmp_path / "surviving-child.txt"
     script = (
-        f"( trap '' TERM; sleep 1; printf alive > {shlex.quote(str(marker_path))} ) "
+        f"( trap '' TERM; sleep 3; printf alive > {shlex.quote(str(marker_path))} ) "
         "</dev/null >/dev/null 2>&1 &\n"
         "wait\n"
     )
@@ -259,7 +259,9 @@ def test_timeout_kills_descendant_ignoring_sigterm(tmp_path: pathlib.Path) -> No
             timeout_seconds=0.2,
         )
 
-    time.sleep(1.1)
+    # The child sleeps 3 s, so a worker delayed by xdist load for up to about 2.8 s
+    # still reaches cleanup before the child could write.
+    time.sleep(3.2)
     marker_contents = (
         marker_path.read_text(encoding="utf-8") if marker_path.exists() else None
     )
