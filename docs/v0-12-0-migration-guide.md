@@ -19,7 +19,6 @@ resolution, check the relevant row before upgrading.
 | Builds documentation or agent metadata with Rust struct literals | [Update metadata construction](#update-metadata-construction)                                |
 | Calls the roff escaping helpers directly                         | [Update roff helper calls](#update-roff-helper-calls)                                        |
 | Generates command documentation or snapshots agent context       | [Review generated documentation](#review-generated-documentation)                            |
-| Resolves its user interface locale                               | [Adopt a locale resolver](#adopt-a-locale-resolver)                                          |
 | Wants more precise metadata or different localized output        | [Adopt new capabilities](#adopt-new-capabilities)                                            |
 
 _Table 1: Upgrade checks by application behaviour._
@@ -359,40 +358,6 @@ same values. Call `.as_ref()` to pass a string slice from a `Box<str>`,
   surface. Feed the validator the command surface the application exposes.
 - [Use the Cargo subcommand template](users-guide.md#derive-based-template)
   when publishing a `cargo <name>` tool that uses a derive-based Clap parser.
-- [Resolve the user's locale](users-guide.md#resolve-the-users-locale) to
-  choose a boot locale before parsing and a merged locale afterwards.
-  Environment detection is opt-in, and nothing constructs it automatically.
-
-### Adopt a locale resolver
-
-`ortho_config` now ships `LocaleResolver`, with `EnvLocaleResolver`,
-`FixedLocaleResolver`, and `ConfigLocaleResolver`. Nothing constructs an
-environment-backed resolver automatically and the type has no `Default`, so an
-application that does nothing behaves exactly as before.
-
-Adopt a resolver when the application must translate a parse error in the
-locale the user asked for, or must apply a locale that is itself read from
-configuration. The boot locale is resolved before parsing and the merged locale
-after configuration merges. `EnvLocaleResolver::from_process_env` reads
-`LC_ALL`, then `LC_MESSAGES`, then `LANG`, discards a codeset or `@modifier`
-suffix, maps `C` and `POSIX` to `en-US`, and falls back to `en-US`; it skips a
-value that names no locale. Because `LC_ALL` outranks `LANG`, a container
-exporting `LC_ALL=C.UTF-8` selects English even when the user set only `LANG`.
-
-Pass the merged locale to `merged_locale` as the override. An override is
-trimmed and parsed as a language tag, and a blank or unparsable one counts as
-no override; an unparsable one emits a warning that omits the text. An
-application that promises JSON-only standard error must filter library events
-or validate the flag first, for example with
-`clap::value_parser!(ortho_config::LanguageIdentifier)`. That parser removes
-the parse failure but not the resolver's byte restriction, so a typed tag bound
-for a path, log, or terminal still needs the caller's own check.
-
-A daemon, an embedded interface without a process environment, or a Windows
-service should implement `LocaleResolver` against its own source of truth
-rather than read the process environment. See
-[Resolve the user's locale](users-guide.md#resolve-the-users-locale) and
-[ADR-0034](adrs/adr-0034-locale-resolution-for-command-line-applications.md).
 
 ### Choose whether Fluent adds Unicode isolation marks
 

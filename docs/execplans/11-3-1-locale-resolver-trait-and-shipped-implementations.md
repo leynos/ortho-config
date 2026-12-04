@@ -1543,3 +1543,9 @@ repository's rebase safety options. All 15 commits applied cleanly;
 has the same patch ID as before the restack (`ddba21d9`), differing only in
 context-line offsets from `main`'s newer commits. The restacked candidate
 contains no file deletion or rename relative to `main`.
+
+The squash also introduced `docs/unreleased-migration-notes.md` for changes
+merged after the published v0.12.0 release. This plan's locale support is
+unreleased, so its migration section moved from
+`docs/v0-12-0-migration-guide.md` into that file, and the contents index and
+the users' guide now name locale resolution among those notes.

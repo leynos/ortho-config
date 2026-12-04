@@ -205,7 +205,8 @@
   environment keys, missing-value errors, subcommand bounds, and generated
   documentation when upgrading from v0.11.0.
 - [Unreleased migration notes](unreleased-migration-notes.md): review the
-  forthcoming clap missing-input and translated-inventory changes.
+  forthcoming clap missing-input, translated-inventory, and locale-resolution
+  changes.
 
 ## Testing and documentation references
 
