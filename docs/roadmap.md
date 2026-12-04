@@ -729,29 +729,48 @@ This step tests whether localization can retain the diagnostics and control
 flow of the supported Clap release. The result determines which Netsuke error
 workarounds consumers can remove. See RFC 0005 C1 and its acceptance matrix.
 
-- [ ] 11.2.1. Ship en-US translations for the complete clap stable error
+- [x] 11.2.1. Ship en-US translations for the complete clap stable error
   matrix.
   - Requires 11.1.1.
   - See cli-localization-design.md §6.1 and §6.2.
-  - [ ] Add Fluent strings for `NoEquals`, `ValueValidation`, `TooManyValues`,
+  - Completed on head `97a1a513c` with the full sequential local certificate:
+    `make check-fmt`, `make typecheck`, `make lint`, `make test` (4188 tests
+    passed, 0 failed, including `make boundary` at 72 passed, 0 failed and 11
+    ignored, plus 115 Python tests), `make markdownlint`, `make nixie`,
+    `make test-workflow-contracts` (785 passed, 2 skipped) and the focused
+    `clap_error_coverage` target (169 passed). Hosted pull-request run
+    `47041579223` and dispatch run `47041606700` are green on every job; the
+    dispatch run's `Publish dry run` passes on both legs now that v0.12.0 is
+    published for both `ortho_config` and `ortho_config_macros`. Issue #761
+    remains the structural follow-up for the next release window and does not
+    describe this tree.
+  - [x] Add Fluent strings for `NoEquals`, `ValueValidation`, `TooManyValues`,
     `TooFewValues`, `WrongNumberOfValues`, `ArgumentConflict`,
     `InvalidUtf8`, `Io`, and `Format` (alongside the four existing
     identifiers).
-  - [ ] Define `pub enum ClapErrorTranslation { Translated(&'static str),
+  - [x] Define `pub enum ClapErrorTranslation { Translated(&'static str),
     DisplayOnly }` and expose `pub const CLAP_ERROR_IDS:
     &[(clap::error::ErrorKind, ClapErrorTranslation)]`. The matrix is
     **exhaustive** over `ErrorKind`: display-only variants
     (`DisplayHelp`, `DisplayHelpOnMissingArgumentOrSubcommand`,
-    `DisplayVersion`) appear with the `DisplayOnly` sentinel, so the gate
-    reduces to a simple length comparison.
-  - [ ] Implement the mechanical coverage gate (build script plus
-    `const_assert_eq!`) as specified in
-    [cli-localization-design.md §6.1.1](cli-localization-design.md). The
-    design document owns the mechanism; this task implements it. The
-    build script emits the **total** `ErrorKind` variant count without
-    classifying display-only variants, because the exhaustive matrix
-    pairs each variant with either a translated identifier or the
-    sentinel.
+    `DisplayVersion`) appear with the `DisplayOnly` sentinel. The compile-time
+    `const_assert_eq!` checks only length agreement; the pre-publication gate
+    separately verifies the resolved dependency identity and audits its
+    source.
+  - [x] Implement the mechanical coverage gate (a test-only pre-publication
+    check plus `const_assert_eq!`) as specified in
+    [cli-localization-design.md §6.1.1](cli-localization-design.md#611-pre-publication-coverage-gate).
+    The design document owns the mechanism; this task implements it. No build
+    script, `rustc-env` value, or generated build output is introduced, and no
+    consumer build is required to run the check. The gate counts the **total**
+    `ErrorKind` variants of this workspace's resolved `clap_builder` without
+    classifying display-only variants, because the exhaustive matrix pairs each
+    variant with either a translated identifier or the sentinel.
+  - Finding: the gate lives in `ortho_config/tests/clap_error_coverage.rs`; the
+    developers' guide owns its operating procedure, and the users' guide lists
+    the shipped identifiers.
+  - Validation: `make check-fmt`, `make typecheck`, `make lint`, `make test`,
+    `make markdownlint`, and `make nixie` passed on 2026-11-15.
 
 - [ ] 11.2.2. Preserve Clap diagnostics through supported localization APIs.
   - Requires 11.2.1.

@@ -138,6 +138,9 @@
 - [ADR-0032: Phase 11 localization reference model](adrs/adr-0032-phase-11-localization-reference-model.md):
   review the proposed use of Netsuke's feature set and consumer evidence within
   the existing runtime, configuration, tooling, and application boundaries.
+- [ADR-0033: Pre-publication clap coverage gate](adrs/adr-0033-pre-publication-clap-coverage-gate.md):
+  review the test-only workspace gate for `ErrorKind` growth, the build-time
+  identity mechanism it supersedes, and the limits of the guarantee.
 - [Archived v0.8.0 roadmap](archive/v0-8-0-roadmap.md): review completed
   phases, steps, and tasks from the roadmap that preceded the active
   agent-native plan.
@@ -198,6 +201,8 @@
 - [v0.12.0 migration guide](v0-12-0-migration-guide.md): review nested
   environment keys, missing-value errors, subcommand bounds, and generated
   documentation when upgrading from v0.11.0.
+- [Unreleased migration notes](unreleased-migration-notes.md): review the
+  forthcoming clap missing-input and translated-inventory changes.
 
 ## Testing and documentation references
 
@@ -246,6 +251,9 @@
 - [Phase 11 Netsuke reference model](execplans/phase-11-netsuke-reference-model.md):
   review the evidence, scope, and validation plan for the localization RFC,
   design, and roadmap documentation change.
+- [Ship the en-US clap error matrix](execplans/11-2-1-ship-en-us-translations-for-clap-stable-error-matrix.md):
+  approval-gated plan for roadmap task 11.2.1, exhaustive translation coverage,
+  and the mechanical clap variant-count gate.
 
 - [Import Kani and Verus tooling](execplans/import-prover-tools.md): review
   the proposed pinned prover integration and its feature-adoption boundary.
