@@ -1,12 +1,12 @@
 # Design amendment: explicit cargo-orthohelp check and gen commands
 
-Status: design amendment for review; implementation pending roadmap item 7.2.8.
+Status: design amendment for review; implementation pending roadmap item 7.2.9.
 
 Scope: command routing, policy orchestration, compatibility, and the
 integration boundary with 7.2.3. This amendment changes no executable behaviour
 by itself.
 
-Audience: maintainers and the agents implementing 7.2.3 and 7.2.8.
+Audience: maintainers and the agents implementing 7.2.3 and 7.2.9.
 
 ## 1. Problem and governing decisions
 
@@ -32,13 +32,13 @@ This amendment governs the target operation surface in
 It amends the command-surface scope of
 [ADR-0008](adrs/adr-0008-agent-native-policy-configuration.md), not its policy
 defaults, exception semantics, or process statuses. Existing command examples
-continue to describe supported compatibility forms until 7.2.8 lands. The
+continue to describe supported compatibility forms until 7.2.9 lands. The
 [Cargo dispatch boundary](adrs/adr-0004-cargo-external-subcommand-entry-point.md)
 and
 [schema ownership](adrs/adr-0003-define-schema-ownership-for-agent-native-contracts.md)
 remain unchanged.
 
-The 7.2.3 agent continues its approved work. Neither this amendment nor 7.2.8
+The 7.2.3 agent continues its approved work. Neither this amendment nor 7.2.9
 adds CLI implementation to that agent's acceptance criteria. The agents meet at
 the public metadata and policy API boundary described in section 6.
 
@@ -73,7 +73,7 @@ second generator, configuration loader, or metadata schema.
 policy configuration and all implemented, applicable command-metadata rule
 groups. The initial complete set includes configuration checks, the existing
 behaviour checker, and the output checker delivered by 7.2.3. Later vocabulary
-and other rules join when their own roadmap items land; 7.2.8 does not claim to
+and other rules join when their own roadmap items land; 7.2.9 does not claim to
 implement or require unfinished rules.
 
 The command obtains recursive command metadata through the existing bridge and
@@ -186,7 +186,7 @@ scope. For command rules, expose visited and applicable command counts so zero
 eligible declarations cannot masquerade as comprehensive validation. An older
 report without coverage means unknown coverage, never an implicit pass.
 
-The 7.2.8 agent owns the precise additive report shape and compatibility tests.
+The 7.2.9 agent owns the precise additive report shape and compatibility tests.
 It must preserve schema ownership and existing field meanings, update the
 policy-report contract documentation, and obtain an explicit schema-evolution
 decision if additive evolution cannot represent the required facts. Coverage
@@ -228,9 +228,9 @@ IR and mirror types, conversion into `AgentContext`, the reusable
 `check_output(context: &AgentContext, mode: PolicyMode) -> PolicyReport` API,
 and its rule semantics, stable identifiers, and public consumer examples. It
 also owns evidence for the existing exit statuses. Its current scope and
-completion criteria remain unchanged; it does not wait for 7.2.8.
+completion criteria remain unchanged; it does not wait for 7.2.9.
 
-7.2.8 is the consumer. It owns `check`/`gen` routing, deprecated aliases,
+7.2.9 is the consumer. It owns `check`/`gen` routing, deprecated aliases,
 metadata acquisition orchestration, composition of the behaviour and output
 reports, execution coverage, process tests, and command migration guidance. It
 may implement routing, generator extraction, configuration-only checking, and
@@ -238,7 +238,7 @@ tests against the established interfaces while 7.2.3 proceeds.
 
 The cross-over is the real public 7.2.3 API and its agent-context metadata, not
 a copied rule or speculative alternate schema. Record the producer commit and
-agreed interface in the 7.2.8 ExecPlan before final integration. If producer
+agreed interface in the 7.2.9 ExecPlan before final integration. If producer
 signatures change, coordinate the adapter update; do not stabilize a duplicate
 API merely to avoid the integration. Test doubles may support isolated tests,
 but cannot satisfy the final acceptance gate.
@@ -252,8 +252,8 @@ supported-data command must pass that rule. A command with no output
 declaration retains 7.2.3's no-inference behaviour, with applicability visible
 in coverage.
 
-7.2.8 cannot be marked complete or advertised as full checking until this
-integration passes. 7.2.3 may land first without modification; 7.2.8 then
+7.2.9 cannot be marked complete or advertised as full checking until this
+integration passes. 7.2.3 may land first without modification; 7.2.9 then
 integrates that landed implementation. Planning and independent implementation
 are parallel, while completion depends on 7.2.3. Neither item waits for 7.2.4
 or 7.2.5. Preserve each agent's changes when reconciling shared design, index,
@@ -261,7 +261,7 @@ roadmap, and report files; do not rewrite the active 7.2.3 ExecPlan in this PR.
 
 ## 7. Acceptance and implementation hand-off
 
-The implementing agent prepares a separate ExecPlan for 7.2.8, citing this
+The implementing agent prepares a separate ExecPlan for 7.2.9, citing this
 amendment and the producer's public contracts. Required evidence includes:
 
 - Parser tests for canonical operations, all legacy forms, argument conflicts,
@@ -289,7 +289,7 @@ Run the repository's applicable formatting, lint, unit, behavioural,
 integration, documentation, and explicit Rustdoc gates sequentially. Select
 verification proportionately: routing tables, report properties, and real
 process tests establish this orchestration contract; no artificial proof layer
-is required. Keep 7.2.8 unchecked until its integration and migration evidence
+is required. Keep 7.2.9 unchecked until its integration and migration evidence
 passes. This design-only PR does not claim those implementation gates ran.
 
 ## 8. Alternatives and consequences
