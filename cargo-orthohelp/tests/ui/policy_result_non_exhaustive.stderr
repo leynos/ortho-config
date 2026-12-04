@@ -1,0 +1,12 @@
+error[E0639]: cannot create non-exhaustive struct using struct expression
+  --> tests/ui/policy_result_non_exhaustive.rs:6:20
+   |
+ 6 |       let _finding = PolicyResult {
+   |  ____________________^
+ 7 | |         rule_id: "rule".to_owned(),
+ 8 | |         code: "code".to_owned(),
+ 9 | |         severity: PolicySeverity::Warn,
+...  |
+12 | |         replacement: None,
+13 | |     };
+   | |_____^
