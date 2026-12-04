@@ -4945,7 +4945,6 @@ they take.
 | `clippy-beta` lane                                   | `-D warnings` alone, with `BUILD_STANDARD=0` on `cargo +beta`                | Advisory beta        |
 | Coverage in CI                                       | `-D warnings` from the job; `cargo llvm-cov` appends `-Cinstrument-coverage` | Coverage             |
 | Release builds and packaging in CI                   | `-D warnings` from an explicit job-level `RUSTFLAGS`                         | Production           |
-| `cargo +1.95.0 install merman-cli` in CI             | `-D warnings` from the job-level `RUSTFLAGS`                                 | Shielded             |
 | Mutation testing                                     | `-D warnings` from the shared action's default                               | Shared workflow      |
 
 *Table: How each invocation obtains its Cargo flags, and whether it takes the
@@ -4980,9 +4979,6 @@ Notes on individual rows:
 - Release builds (`release.yml`, job `build-assets`) and packaging (`ci.yml`,
   job `binstall-packaging`) set the same explicit job-level value and take the
   production route.
-- `cargo +1.95.0 install merman-cli` reads this checkout's configuration on a
-  stable compiler that refuses `-Zthreads`. The job-level `RUSTFLAGS` shields
-  it.
 - Mutation testing is a shared reusable workflow whose `setup-rust` default
   exports `RUSTFLAGS=-D warnings`, so the configuration is displaced. This
   repository does not set that value and no repository contract covers it; the
