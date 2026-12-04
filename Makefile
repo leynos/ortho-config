@@ -361,9 +361,9 @@ python-test-deps: ## Ensure Python test dependencies are provisioned
 test-workflow-contracts: ## Validate the workflow caller contracts, including the shared CV-005 shape
 	$(CV005_CONTRACTS) check --repository .
 	$(UV) run --with 'pytest>=8,<10' --with 'pyyaml>=6,<7' \
-		--with 'hypothesis>=6,<7' pytest \
+		--with 'hypothesis>=6,<7' --with 'pytest-xdist>=3' pytest \
 		tests/workflow_contracts \
-		--doctest-modules -q
+		--doctest-modules -q -n auto --dist loadfile
 
 # The confinement suite drives the pinned Lading revision against temporary
 # workspaces. Its rejection cases assert that a `Preflight error:` leaves every
