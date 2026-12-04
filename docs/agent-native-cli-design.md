@@ -521,8 +521,9 @@ path has one segment — every near-miss spelling is reported. On a nested
 command it is reported only when the declaration is evidence: it declares
 values containing every identifying value of the concept, or it is boolean for
 a concept with no free value and its spelling is compound or is `accessible`. A
-structured-output spelling whose declared values exclude `json` is silent,
-because the declaration rules the concept out.
+structured-output spelling declared with enumerated values that exclude `json`
+is silent because the declaration rules the concept out; a boolean declaration
+is not counter-evidence, whatever values it records.
 
 Each finding's `replacement` is the canonical usage from the glossary, so the
 first token is the canonical spelling and any remainder describes its value.

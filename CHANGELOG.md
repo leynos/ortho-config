@@ -76,7 +76,8 @@ All notable changes to this project will be documented in this file.
   boolean. Each finding carries the canonical usage in its new `replacement`
   field. An absent concept is never a finding, a `flag` exception suppresses
   one by name and scope, and a compound near miss on a subcommand is reported
-  so a domain command's own `--color` stays unjudged (roadmap 7.1.3,
+  when its declaration is evidence, so a domain command's own `--color` stays
+  unjudged (roadmap 7.1.3,
   [ADR-0035](docs/adrs/adr-0035-global-option-glossary-lint-scope.md)).
 - **`ExceptionScope`.** `cargo_orthohelp::policy::ExceptionScope` is the single
   implementation of exception matching, shared by the skill-manifest validator

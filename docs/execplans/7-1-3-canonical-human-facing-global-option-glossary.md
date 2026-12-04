@@ -290,26 +290,25 @@ contingency. Configuration is two nextest filter entries.
   since this plan was drafted, and other open plans reserve numbers. Severity:
   low. Likelihood: high. Mitigation: take the next free number on `main` at
   implementation time.
-- Realized and dispositioned (2026-12-01; re-measured 2026-12-02): two
-  tolerances are breached. Against the current base `7c9f34ab` and candidate
-  `687ceaa5`, the diff touches 61 non-ExecPlan files and changes 6,745 net code
-  lines. The Rust sources account for 6,559 of those (6,653 added, 94 deleted);
-  snapshots and the BDD feature file account for the rest, and documentation is
-  excluded. The limits are 36 files and 3,400 net code lines.
-  `00d273c3..a8c48f6d` is retained as the historical base and candidate for an
-  earlier measurement of 7,317 net lines across all non-ExecPlan files,
-  documentation included; both figures move whenever the candidate or its base
-  changes. The overage is structural rather than scope creep: the 400-line cap
-  forces the rule group's rule, diagnostic, tests, oracle, generators,
-  properties, and mutant controls into separate modules, the glossary's tests
-  into three, and the behavioural harness into three, while the two compiled
-  examples the plan requires add their own registration files. Every module is
-  at or under 398 lines. No interface, dependency, architecture, table, or
-  documented-behaviour tolerance is breached. Reducing either count further
-  would mean deleting required verification (the enumeration, the properties,
-  the mutant controls, the BDD harness, or the end-to-end fixture) or exceeding
-  the line cap, so the breach is accepted and recorded rather than absorbed
-  silently.
+- Realized and dispositioned (2026-12-01; re-measured 2026-12-04): two
+  tolerances are breached. Against the current base `66cfaba5` and candidate
+  `0bb13d15`, the diff touches 61 non-ExecPlan files and changes 6,761 net code
+  lines across the 49 code files (6,857 added, 96 deleted); documentation is
+  excluded. The limits are 36 files and 3,400 net code lines. Earlier
+  measurements are retained as history: `7c9f34ab..687ceaa5` reported 6,745 net
+  code lines, and `00d273c3..a8c48f6d` reported 7,317 net lines across all
+  non-ExecPlan files, documentation included. The figures move whenever the
+  candidate or its base changes. The overage is structural rather than scope
+  creep: the 400-line cap forces the rule group's rule, diagnostic, tests,
+  oracle, generators, properties, and mutant controls into separate modules,
+  the glossary's tests into three, and the behavioural harness into three,
+  while the two compiled examples the plan requires add their own registration
+  files. Every module is at or under 398 lines. No interface, dependency,
+  architecture, table, or documented-behaviour tolerance is breached. Reducing
+  either count further would mean deleting required verification (the
+  enumeration, the properties, the mutant controls, the BDD harness, or the
+  end-to-end fixture) or exceeding the line cap, so the breach is accepted and
+  recorded rather than absorbed silently.
 - Realized and dispositioned (2026-12-01): the end-to-end binary's warm
   measurement, 48.79 s, is 1.8 s above the plan's 47 s headroom figure. The
   budget was not raised. The hosted `build-test` jobs, which are the real
@@ -439,11 +438,12 @@ contingency. Configuration is two nextest filter entries.
   takes no free value, and the spelling is compound (contains `-`) or is
   `accessible`, whose boolean form §5 names. The identifying values are the
   concept's `accepted_values`, or `json` for the structured-output concept;
-  other concepts have none. In both places, a structured-output spelling whose
-  declared values exclude `json` is silent, because the declaration rules the
-  concept out. Rationale: position and declared shape are facts recorded in
-  agent context. `paint --colour red`, boolean `print --colour` and
-  `search --text`, `export --columns a,b`, and
+  other concepts have none. In both places, a structured-output spelling
+  declared with enumerated values that exclude `json` is silent because the
+  declaration rules the concept out; a boolean declaration is not
+  counter-evidence, whatever values it records. Rationale: position and
+  declared shape are facts recorded in agent context. `paint --colour red`,
+  boolean `print --colour` and `search --text`, `export --columns a,b`, and
   `convert --output-format png|webp` stay silent, while nested `--no-emoji`,
   boolean `--accessible`, and `--output-format json|yaml` are caught. Single
   words are not judged as nested booleans, so renaming a nested boolean
