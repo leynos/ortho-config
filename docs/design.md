@@ -1094,6 +1094,19 @@ on configuration, derives, Figment, or Clap. This is the accepted boundary in
   values. `NoOpLocalizer` declines translation so callers retain their own
   fallback copy. See the [runtime implementation](../ortho_l10n/src/lib.rs).
 
+- **Locale resolution:** `LocaleResolver` names the two moments at which an
+  application chooses a locale: the boot moment before any flag is parsed, and
+  the merged moment after configuration has merged. The crate ships
+  `EnvLocaleResolver`, which reads `LC_ALL`, `LC_MESSAGES`, and `LANG` through
+  the injectable `EnvSource` and interprets them as POSIX locales;
+  `FixedLocaleResolver`, which fixes the boot locale; and
+  `ConfigLocaleResolver`, which applies an explicit override, then a locale
+  read from merged configuration, then its primary resolver's answer.
+  Environment detection is opt-in. The provided `merged_locale` applies the
+  override rules and the rejection warning; an implementation that overrides it
+  is responsible for its own rules. See
+  [ADR-0034](adrs/adr-0034-locale-resolution-for-command-line-applications.md).
+
 - **Fluent-backed implementation:** `FluentLocalizer` wraps a default bundle of
   library strings and an optional consumer bundle. Lookups favour the consumer
   bundle, falling back to the defaults when a message value is missing. The

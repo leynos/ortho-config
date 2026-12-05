@@ -364,6 +364,26 @@ fn assert_locale_precedence(
     "layered greetings",
     "expected English text when LC_ALL=en"
 )]
+// The portable name disables localization even with a codeset suffix, so the
+// Japanese LANG must not be consulted.
+#[case::portable_with_codeset(
+    &[("LC_ALL", "C.UTF-8"), ("LANG", "ja_JP.UTF-8")],
+    "layered greetings",
+    "expected English text when LC_ALL=C.UTF-8"
+)]
+// `POSIX.UTF-8` is the portable name plus a codeset, not a language called
+// `posix`.
+#[case::portable_posix_with_codeset(
+    &[("LC_ALL", "POSIX.UTF-8"), ("LANG", "ja_JP.UTF-8")],
+    "layered greetings",
+    "expected English text when LC_ALL=POSIX.UTF-8"
+)]
+// A modifier is not part of the language, so Japanese is still selected.
+#[case::modifier_keeps_the_language(
+    &[("LANG", "ja_JP@x")],
+    "挨拶",
+    "expected Japanese text when LANG=ja_JP@x"
+)]
 fn locale_env_vars_follow_precedence(
     #[case] env_vars: &[(&str, &str)],
     #[case] expected_substring: &str,

@@ -329,6 +329,14 @@ script/region/alias rules are test policies, not universal defaults. Resolve
 preferences before selecting registered catalogues; build each bundle under its
 own catalogue locale.
 
+The rules shipped in 11.3.1 are recorded in
+[ADR-0034](adrs/adr-0034-locale-resolution-for-command-line-applications.md):
+the interpretation, the rejected-override warning, the tag byte check, and the
+decision to keep detection opt-in. That resolver discards a modifier and does
+not preserve Weaver's full locale; keeping an unsupported but meaningful
+modifier observable is future lifecycle work under RFC 0004, not a property of
+the shipped `EnvLocaleResolver`.
+
 ### 5.2 `BootLocalizer` factory and `BootHandle` typestate
 
 The factory accepts a resolver and an application-supplied construction seam

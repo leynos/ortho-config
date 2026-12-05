@@ -1701,6 +1701,19 @@ formatting setting; it does not sanitize catalogue text. See
 [the design document](design.md#412-localization-architecture) for the contract
 and why a locale-script default was rejected.
 
+Locale resolution is implemented rather than proposed. `LocaleResolver` names
+the boot moment before parsing and the merged moment after configuration merges.
+`EnvLocaleResolver` reads `LC_ALL`, `LC_MESSAGES`, and `LANG` through
+`EnvSource`, `FixedLocaleResolver` fixes the boot locale, and
+`ConfigLocaleResolver` composes a primary resolver with a locale parsed from
+merged configuration. Detection is opt-in, and
+`EnvLocaleResolver::from_process_env` is its only process-backed constructor.
+See
+[ADR-0034](adrs/adr-0034-locale-resolution-for-command-line-applications.md)
+for the interpretation and override rules, and the
+[users' guide](users-guide.md#resolve-the-users-locale) for the adoption
+pattern.
+
 The remaining proposals belong at clear ownership boundaries: locale lifecycle,
 Clap coverage, and translation interfaces in the core localizer; identifier
 generation in `ortho_config_macros`; and aggregate translation reports in
@@ -4277,9 +4290,10 @@ variables for tests.
 - `ScanEnvSource` is owned by the merge boundary. `CsvEnv` accepts one through
   `with_source`, and the derived loader receives it through
   `OrthoConfig::load_from_iter_with_sources`.
-- The discovery candidate reader and subcommand file discovery are the only
-  production readers of `EnvSource`, and neither calls `std::env::var_os`
-  directly: both go through the `EnvSource` implementation they are handed.
+- The discovery candidate reader, subcommand file discovery, and
+  `EnvLocaleResolver` are the production readers of `EnvSource`, and none calls
+  `std::env::var_os` directly: each goes through the `EnvSource` implementation
+  it is handed.
 - The process-backed loaders are the legacy/default wrappers. They route their
   lookups through `ProcessEnv`, whose `get` is the crate's only
   `std::env::var_os` call.
@@ -4325,6 +4339,12 @@ variables for tests.
   fixture composes the existing lookup and merge boundaries rather than
   expanding the environment API. Cycle and missing-file cases inject a valid
   merge value to isolate the file error.
+- `EnvLocaleResolver` is a permitted third reader. It looks up the exact names
+  `LC_ALL`, `LC_MESSAGES`, and `LANG`, in that order, and stops at the first
+  usable value, so it never enumerates and never requests a name outside that
+  fixed list. An injected source is the norm;
+  `EnvLocaleResolver::from_process_env` is the only process-backed constructor,
+  and nothing in the crate calls it.
 - It is **not** a general environment service. Adding readers elsewhere in the
   crate requires a decision about scope, not a call site.
 - Subcommand file loading may use `SubcommandFileContext` for named lookup of
@@ -4353,6 +4373,12 @@ variables for tests.
   them enumerated, copied, or logged. An enumeration method here would void
   that guarantee for every holder of an `EnvSource`, however careful individual
   callers were.
+- **New locale sources implement `LocaleResolver`.** The POSIX interpreter and
+  the tag parser are private to the locale-resolution module, so a new source
+  supplies a boot locale and reuses the provided override rules rather than
+  growing `EnvSource` or duplicating the rules. Mapping a new
+  environment-shaped input into `EnvSource` is the wrong tool unless it is also
+  a legitimate discovery input.
 - **The merge layer uses a different abstraction.** `CsvEnv` legitimately scans
   a prefix because `figment::providers::Env` does, so its injectable path takes
   `ScanEnvSource`, a separate explicitly named type. The scanning capability is
@@ -4361,10 +4387,11 @@ variables for tests.
   `SharedEnvSource` and `SharedScanEnvSource`;
   [#412](https://github.com/leynos/ortho-config/issues/412) completed this path.
 - **`EnvSource` injection into `CsvEnv` remains out of scope.** The merge
-  layer accepts only the scanning capability; `EnvSource` is discovery-only.
-  Adding an `EnvSource`-shaped constructor to `CsvEnv` would either require
-  enumeration on that trait — voiding the guarantee above — or silently read
-  the process environment behind an injected-looking API.
+  layer accepts only the scanning capability; `EnvSource` is a lookup-only
+  capability shared by discovery and locale resolution. Adding an
+  `EnvSource`-shaped constructor to `CsvEnv` would either require enumeration
+  on that trait — voiding the guarantee above — or silently read the process
+  environment behind an injected-looking API.
 - **Injected merge providers are declarative.** Injected `CsvEnv` loading
   replays only the declarative prefix, case, split, and CSV options. Calling
   `CsvEnv::with_source` after `map()` or `filter_map()` is rejected because

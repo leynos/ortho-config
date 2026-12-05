@@ -62,3 +62,34 @@ defines it — neither the embedded one nor an override — does the error keep
 [pre-publication coverage gate](developers-guide.md#the-pre-publication-clap-coverage-gate)
 and [ADR-0033](adrs/adr-0033-pre-publication-clap-coverage-gate.md) for how
 the table stays bound to the resolved version.
+
+## Adopt a locale resolver
+
+The next release ships `LocaleResolver`, with `EnvLocaleResolver`,
+`FixedLocaleResolver`, and `ConfigLocaleResolver`. Nothing constructs an
+environment-backed resolver automatically and the type has no `Default`, so an
+application that does nothing behaves exactly as before.
+
+Adopt a resolver when the application must translate a parse error in the
+locale the user asked for, or must apply a locale that is itself read from
+configuration. The boot locale is resolved before parsing and the merged locale
+after configuration merges. `EnvLocaleResolver::from_process_env` reads
+`LC_ALL`, then `LC_MESSAGES`, then `LANG`, discards a codeset or `@modifier`
+suffix, maps `C` and `POSIX` to `en-US`, and falls back to `en-US`; it skips a
+value that names no locale. Because `LC_ALL` outranks `LANG`, a container
+exporting `LC_ALL=C.UTF-8` selects English even when the user set only `LANG`.
+
+Pass the merged locale to `merged_locale` as the override. An override is
+trimmed and parsed as a language tag, and a blank or unparsable one counts as
+no override; an unparsable one emits a warning that omits the text. An
+application that promises JSON-only standard error must filter library events
+or validate the flag first, for example with
+`clap::value_parser!(ortho_config::LanguageIdentifier)`. That parser removes
+the parse failure but not the resolver's byte restriction, so a typed tag bound
+for a path, log, or terminal still needs the caller's own check.
+
+A daemon, an embedded interface without a process environment, or a Windows
+service should implement `LocaleResolver` against its own source of truth
+rather than read the process environment. See
+[Resolve the user's locale](users-guide.md#resolve-the-users-locale) and
+[ADR-0034](adrs/adr-0034-locale-resolution-for-command-line-applications.md).

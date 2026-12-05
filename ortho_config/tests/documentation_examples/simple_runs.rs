@@ -90,6 +90,11 @@ const SIMPLE_RUNS: &[SimpleRun] = &[
         stdout: "verbose=true\n",
     },
     SimpleRun {
+        id: "guide-locale-resolver",
+        args: &[],
+        stdout: "",
+    },
+    SimpleRun {
         id: "guide-hermetic-discovery",
         args: &[],
         stdout: HERMETIC_DISCOVERY_CANDIDATE,

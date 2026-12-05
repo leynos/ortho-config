@@ -3,8 +3,8 @@
 Start by updating the OrthoConfig dependencies. An application that derives its
 configuration and handles load errors generically can usually stop there. If it
 uses nested environment variables, long inheritance chains, custom CLI
-attributes, Windows paths, or generated documentation, check the relevant row
-before upgrading.
+attributes, Windows paths, generated documentation, or its own locale
+resolution, check the relevant row before upgrading.
 
 | If the application…                                              | Review this change                                                                           |
 | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
