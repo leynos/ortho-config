@@ -3536,7 +3536,10 @@ the canonical replacement in the message and in the machine-readable
   _leaf_ command with at least two path segments whose final segment is `info`
   or `ls`, and names `get` or `list`. The first segment is the binary name, so
   a program called `info` is not a verb; a group such as `system info status`
-  uses `info` as a noun, so only a leaf counts.
+  uses `info` as a noun, so only a leaf counts. Leaf status is decided from the
+  commands the context contains, so a consumer that removes a group's children
+  makes the group look like a leaf and invites a finding; keep the children in
+  the context when checking.
 - `agent-native.vocabulary.noncanonical-flag` (`noncanonical_flag`) fires once
   per offending input. `--skip-confirmations` names `--force`. `--format` and
   `--output` are value-sensitive and are reported only when the input declares

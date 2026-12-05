@@ -2612,14 +2612,17 @@ collection-shaped checks in `ortho_config` agent-context tests (Decision D8).
 
 The exception matcher has one owner too:
 `cargo_orthohelp::policy::ExceptionScope`, in `policy/config/scope/mod.rs`. It
-is the only implementation of "does this exception cover this finding". Every
-rule group and the skill validator convert to it — `From<&PolicyException>` for
-a configured exception, `ExceptionScope::from_wire` for the string-typed form
-published in agent context — and call `covers`; nothing restates the scope or
-dash-normalization rules. A wire kind the crate does not recognize yields
-`None` and covers nothing, so forward tolerance never widens what an exception
-silences. `scope.rs` joins the path itself rather than importing
-`skill_validation`, which keeps the dependency pointing one way.
+is the only implementation of "does this exception cover this finding". The
+vocabulary rule group and the skill validator convert to it —
+`From<&PolicyException>` for a configured exception,
+`ExceptionScope::from_wire` for the string-typed form published in agent
+context — and call `covers`; nothing restates the scope or dash-normalization
+rules. `check_behaviour` and `check_output` do not read exceptions at all, so
+an exception suppresses only vocabulary findings and skill-validation advice. A
+wire kind the crate does not recognize yields `None` and covers nothing, so
+forward tolerance never widens what an exception silences. `scope.rs` joins the
+path itself rather than importing `skill_validation`, which keeps the
+dependency pointing one way.
 
 The vocabulary rule group lives in `policy/rules/vocabulary.rs`, with its test
 modules registered beside it in `policy/rules/mod.rs`: `vocabulary_cases` holds

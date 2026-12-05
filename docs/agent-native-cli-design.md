@@ -505,11 +505,15 @@ the vocabulary group, `check_vocabulary`:
   `--plain` is a plain-text fallback for when human formatting breaks machine
   use, not the canonical form of a text format.
 
-Both rules report only declared metadata. Values reach agent context only
-through `#[ortho_config(value(type = "enum(...)"))]`, so an unannotated clap
-`ValueEnum` produces no finding until a follow-up roadmap item records its
-possible values in the documentation IR. The residual gaps are the same shape:
-clap subcommand and flag aliases, short-only flags, and hidden fields are not
+Both rules report only declared metadata. Through the derive, enumerated values
+reach agent context only through `#[ortho_config(value(type = "enum(…)"))]`, so
+an unannotated clap `ValueEnum` produces no finding until a follow-up roadmap
+item records its possible values in the documentation IR. A caller that builds
+the documentation IR itself can also set `CliMetadata.possible_values`; the
+bridge copies those into `AgentInput.enum_values` and the rule judges them
+without the attribute, so the limitation is about what the derive records, not
+about which IR the rule accepts. The residual gaps are the same shape: clap
+subcommand and flag aliases, short-only flags, and hidden fields are not
 represented in agent context, so an off-policy spelling there goes unreported.
 Projects may still opt out or configure exceptions, but exceptions must be
 explicit and visible in generated context.

@@ -125,7 +125,9 @@ fn main() {
 }
 ```
 
-`new` leaves both optional fields absent, which is what the literals did.
+`new` leaves both optional fields absent. A literal that set `location` to
+`Some(...)` must carry it across with `.with_location(...)`, because `new`
+drops it; only the literals that passed `None` are reproduced exactly.
 
 The attribute has a second consequence: an exhaustive pattern that names every
 field of `PolicyResult` no longer compiles outside `cargo_orthohelp`, because
@@ -179,8 +181,11 @@ off-policy table with the new vocabulary rule group:
 No configuration schema changed. A consumer relying on the old advice sees
 different message text in the `SkillValidationReport` that
 `cargo_orthohelp::skill_validation::validate` returns, and different messages
-in the `policy-report.json` of any rule group that reads the same table. A
-project that added an exception to silence the `--plain` advice can remove it.
+in the `policy-report.json` of any rule group that reads the same table. An
+exception added only to silence the `--plain` advice can be removed, but check
+what else it covers first: a `format` flag exception covers every value, so a
+manifest that also invokes `--format json` would start reporting that finding —
+and could start failing under `deny` — once the exception is gone.
 
 ## New vocabulary rule group
 

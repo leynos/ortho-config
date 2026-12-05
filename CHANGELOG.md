@@ -76,7 +76,8 @@ All notable changes to this project will be documented in this file.
   labels findings as warnings, and `deny` labels them as failures.
 - **One shared exception matcher.** `cargo_orthohelp::policy::ExceptionScope`
   is now the only implementation of "does this exception cover this finding";
-  the skill-manifest validator delegates to it and the rule groups call it.
+  the skill-manifest validator delegates to it and the vocabulary rule group
+  calls it. The behaviour and output rule groups do not read exceptions.
 
 ### Changed (agent-native policy)
 

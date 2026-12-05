@@ -786,13 +786,13 @@ Behavioural contracts introduced or affected:
   `warn`, every vocabulary result has severity `warn`. With `deny`, every
   result has severity `deny`. The results, ignoring severity, are identical in
   `warn` and `deny`.
-- C2 (detection, relative to declared metadata). For every leaf command with
-  at least two path segments whose final segment is `info` or `ls`, exactly one
-  verb finding is emitted. For every input, on any command, whose long name
-  (leading `-` stripped) is `skip-confirmations`, exactly one flag finding is
-  emitted; whose long name is `format` or `output` and which declares a value
-  equal to `json` ignoring ASCII case, exactly one flag finding is emitted.
-  Nothing else is emitted.
+- C2 (detection, relative to declared metadata). C2 is a statement about
+  *candidates*, before exception filtering: with no exception covering it, a
+  leaf command with at least two path segments whose final segment is `info` or
+  `ls` yields exactly one verb finding. Likewise, for every input on any
+  command whose long name (leading `-` stripped) is `skip-confirmations`, or is
+  `format` or `output` and declares a value equal to `json` ignoring ASCII
+  case, exactly one flag finding is emitted. Nothing else is emitted.
 - C3 (replacement totality). Every vocabulary finding has
   `replacement = Some(r)` where `r` is in `CANONICAL_VERBS` or
   `CANONICAL_FLAGS` (and therefore satisfies the shared canonical-usage
