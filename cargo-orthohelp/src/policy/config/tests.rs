@@ -226,12 +226,8 @@ fn any_policy_result() -> impl Strategy<Value = PolicyResult> {
         any_policy_severity(),
         "[A-Za-z0-9 .,;-]{0,64}",
     )
-        .prop_map(|(rule_id, code, severity, message)| PolicyResult {
-            rule_id,
-            code,
-            severity,
-            message,
-            location: None,
+        .prop_map(|(rule_id, code, severity, message)| {
+            PolicyResult::new(rule_id, code, severity, message)
         })
 }
 

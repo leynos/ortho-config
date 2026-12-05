@@ -231,10 +231,17 @@ also owns evidence for the existing exit statuses. Its current scope and
 completion criteria remain unchanged; it does not wait for 7.2.8.
 
 7.2.8 is the consumer. It owns `check`/`gen` routing, deprecated aliases,
-metadata acquisition orchestration, composition of the behaviour and output
-reports, execution coverage, process tests, and command migration guidance. It
-may implement routing, generator extraction, configuration-only checking, and
-tests against the established interfaces while 7.2.3 proceeds.
+metadata acquisition orchestration, composition of the behaviour, output, and
+vocabulary reports, execution coverage, process tests, and command migration
+guidance. The vocabulary group is
+`cargo_orthohelp::policy::rules::vocabulary::check_vocabulary(context, mode)`,
+separate from 7.1.3's glossary group `check_global_options`, so the composed
+report can name which rules it evaluated. It reads exceptions from the acquired
+context's `policy.exceptions`, so 7.2.8 must apply the configured policy to
+that context — `apply_policy_to_context` — before calling it; a context whose
+exceptions were never filled suppresses nothing. It may implement routing,
+generator extraction, configuration-only checking, and tests against the
+established interfaces while 7.2.3 proceeds.
 
 The cross-over is the real public 7.2.3 API and its agent-context metadata, not
 a copied rule or speculative alternate schema. Record the producer commit and

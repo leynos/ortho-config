@@ -41,6 +41,9 @@ mod example_flows;
 #[path = "documentation_examples/simple_runs.rs"]
 mod simple_runs;
 
+#[path = "documentation_examples/vocabulary_flows.rs"]
+mod vocabulary_flows;
+
 #[path = "documentation_examples/workspace.rs"]
 mod workspace;
 
@@ -84,6 +87,8 @@ const STANDARD_RUST_EXAMPLES: &[&str] = &[
     "guide-output-metadata",
     "guide-behaviour-metadata",
     "guide-check-command",
+    "guide-check-vocabulary",
+    "guide-check-vocabulary-derive",
     "guide-scoped-discovery",
     "api-guide-policy-report-constructors",
     "api-guide-policy-report-json",
@@ -138,6 +143,7 @@ fn documented_rust_compiles_and_runs() -> Result<()> {
     guide_flows::assert_collection_flow(&mut workspace)?;
     guide_flows::assert_localization_id_flow(&mut workspace)?;
     guide_flows::assert_behaviour_check_flow(&mut workspace)?;
+    vocabulary_flows::assert_vocabulary_check_flow(&mut workspace)?;
     guide_flows::assert_profile_metadata_flow(&mut workspace)?;
     guide_flows::assert_profile_redaction_flow(&mut workspace)?;
     migration_flows::assert_migration_flows(&mut workspace)?;

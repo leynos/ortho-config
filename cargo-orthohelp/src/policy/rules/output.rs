@@ -123,13 +123,12 @@ fn is_data_without_json(command: &AgentCommand) -> bool {
 
 /// Records the finding for one command.
 fn finding(command: &AgentCommand, severity: PolicySeverity, out: &mut Vec<PolicyResult>) {
-    out.push(PolicyResult {
-        rule_id: RULE_ID.to_owned(),
-        code: CODE.to_owned(),
+    out.push(PolicyResult::new(
+        RULE_ID,
+        CODE,
         severity,
-        message: missing_json_message(command),
-        location: None,
-    });
+        missing_json_message(command),
+    ));
 }
 
 /// Explains the failing declaration and gives the annotation to add.

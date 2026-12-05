@@ -81,10 +81,13 @@ pub use validate::validate;
 mod assertions;
 #[cfg(test)]
 mod proptests;
+
 #[cfg(test)]
 mod proptests_controls;
 #[cfg(test)]
 mod proptests_examples;
+#[cfg(test)]
+mod scope_proptests;
 #[cfg(test)]
 mod support;
 #[cfg(test)]
@@ -95,6 +98,9 @@ mod tests_bridge;
 mod tests_examples;
 #[cfg(test)]
 mod tests_policy;
+
+#[cfg(test)]
+mod tests_policy_advice;
 #[cfg(test)]
 mod tests_policy_exceptions;
 #[cfg(test)]
