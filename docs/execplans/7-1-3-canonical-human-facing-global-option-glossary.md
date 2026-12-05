@@ -294,25 +294,25 @@ contingency. Configuration is two nextest filter entries.
   low. Likelihood: high. Mitigation: take the next free number on `main` at
   implementation time.
 - Realized and dispositioned (2026-12-01; re-measured 2026-12-04): two
-  tolerances are breached. Against the current base `66cfaba5` and candidate
-  `0bb13d15`, the diff touches 61 non-ExecPlan files and changes 6,761 net code
-  lines across the 48 source files (6,855 added, 94 deleted); documentation and
-  a two-line nextest configuration change, which is net-zero, are excluded. The
-  limits are 36 files and 3,400 net code lines. Earlier measurements are
-  retained as history: `7c9f34ab..687ceaa5` reported 6,745 net code lines, and
-  `00d273c3..a8c48f6d` reported 7,317 net lines across all non-ExecPlan files,
-  documentation included. The figures move whenever the candidate or its base
-  changes. The overage is structural rather than scope creep: the 400-line cap
-  forces the rule group's rule, diagnostic, tests, oracle, generators,
-  properties, and mutant controls into separate modules, the glossary's tests
-  into three, and the behavioural harness into three, while the two compiled
-  examples the plan requires add their own registration files. Every module is
-  at or under 398 lines. No interface, dependency, architecture, table, or
-  documented-behaviour tolerance is breached. Reducing either count further
-  would mean deleting required verification (the enumeration, the properties,
-  the mutant controls, the BDD harness, or the end-to-end fixture) or exceeding
-  the line cap, so the breach is accepted and recorded rather than absorbed
-  silently.
+  tolerances are breached. Against the measured historical base `66cfaba5` and
+  candidate `0bb13d15`, the diff touches 61 non-ExecPlan files and changes
+  6,761 net code lines across the 48 source files (6,855 added, 94 deleted);
+  documentation and a two-line nextest configuration change, which is net-zero,
+  are excluded. The limits are 36 files and 3,400 net code lines. Earlier
+  measurements are retained as history: `7c9f34ab..687ceaa5` reported 6,745 net
+  code lines, and `00d273c3..a8c48f6d` reported 7,317 net lines across all
+  non-ExecPlan files, documentation included. The figures move whenever the
+  candidate or its base changes. The overage is structural rather than scope
+  creep: the 400-line cap forces the rule group's rule, diagnostic, tests,
+  oracle, generators, properties, and mutant controls into separate modules,
+  the glossary's tests into three, and the behavioural harness into three,
+  while the two compiled examples the plan requires add their own registration
+  files. Every module is at or under 398 lines. No interface, dependency,
+  architecture, table, or documented-behaviour tolerance is breached. Reducing
+  either count further would mean deleting required verification (the
+  enumeration, the properties, the mutant controls, the BDD harness, or the
+  end-to-end fixture) or exceeding the line cap, so the breach is accepted and
+  recorded rather than absorbed silently.
 - Realized and dispositioned (2026-12-01): the end-to-end binary's warm
   measurement, 48.79 s, is 1.8 s above the plan's 47 s headroom figure. The
   budget was not raised. The hosted `build-test` jobs, which are the real
@@ -1067,11 +1067,13 @@ Acceptance: new cases pass, every skill-validation test passes unchanged,
 `git diff --stat -- '*.snap'` is empty, and
 `cargo test --doc -p cargo-orthohelp policy` passes. Conformance check: no
 schema version changes; `ExceptionScope` is the only matcher left in the tree
-(`git grep -n "fn names_match\|fn scope_matches" cargo-orthohelp/src` prints
-nothing); the migration note and ADR-0008 amendment are queued for EP-M5. This
-plateau may be merged on its own (see `Risks`). Recovery: revert the commit.
-Compatibility decision: none (pre-1.0; no deployed reader rejects an additional
-optional key). Remaining gaps: no glossary change.
+(`git grep -n "fn names_match\|fn scope_matches" cargo-orthohelp/src` finds
+only the private `names_match` helper inside `ExceptionScope` in
+`cargo-orthohelp/src/policy/config/scope.rs`); the migration note and ADR-0008
+amendment are queued for EP-M5. This plateau may be merged on its own (see
+`Risks`). Recovery: revert the commit. Compatibility decision: none (pre-1.0;
+no deployed reader rejects an additional optional key). Remaining gaps: no
+glossary change.
 
 ### `EP-M2` glossary usage text and well-formedness
 

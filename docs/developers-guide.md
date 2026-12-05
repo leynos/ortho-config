@@ -2633,15 +2633,16 @@ Lint *scoping* — where a spelling is judged, and what declared evidence a
 nested command owes — stays in the rule module, so the skill validator's
 behaviour cannot change by editing shared data. The table's own
 well-formedness, usage text, and spellings are pinned by
-`global_options_table_tests`, which also fails when this guide's glossary table
-drifts.
+`global_options_table_tests`; `global_options_doc_tests` fails when the users'
+guide's glossary table drifts.
 
 `cargo-orthohelp/src/policy/config/scope.rs` owns `ExceptionScope`, the only
 implementation of "does this exception cover this finding". Every rule group
 and the skill validator converts its exception to that type and calls `covers`;
 do not restate a kind, name, or command-scope comparison, and do not add a
-second matcher. `PolicyResult` is likewise the only finding type, and its
-`replacement` field always holds canonical usage.
+second matcher. `PolicyResult` is likewise the only finding type for the policy
+rule groups, and its `replacement` field always holds canonical usage; the
+skill validator keeps its `ValidationFinding` report.
 
 Fixtures: `tests/fixtures/orthohelp_policy_warn_fixture/` (mode `warn`, one
 redundant exception, one scoped exception) and
