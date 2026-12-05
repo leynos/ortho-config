@@ -144,47 +144,75 @@ fn an_oracle_missing_the_output_spelling_disagrees() {
     );
 }
 
+/// The finding tuple the rule must produce for one `--format` declaration.
+///
+/// This restates the structured-output template rather than calling the
+/// production message builder, so the control compares whole findings.
+fn expected_structured(replacement: Option<&str>) -> Vec<Expected> {
+    replacement
+        .map(|usage| {
+            vec![(
+                format!(
+                    "command `widgets export` declares `--format json`, which selects structured output; expose `{usage}` (other `--format` values may remain)"
+                ),
+                "noncanonical_flag".to_owned(),
+                Some(usage.to_owned()),
+            )]
+        })
+        .unwrap_or_default()
+}
+
+/// The case-insensitive rule, as an independent restatement.
+fn insensitive(values: &[&str]) -> Vec<Expected> {
+    expected_structured(
+        values
+            .iter()
+            .any(|value| value.eq_ignore_ascii_case("json"))
+            .then_some("--json"),
+    )
+}
+
+/// The same rule with an exact comparison, which is the fault modelled here.
+fn case_sensitive(values: &[&str]) -> Vec<Expected> {
+    expected_structured(values.contains(&"json").then_some("--json"))
+}
+
+/// Runs the rule over one `--format` declaration.
+fn report_for_values(values: &[&str]) -> Vec<Expected> {
+    let commands = vec![command(
+        &["widgets", "export"],
+        vec![input("format", values)],
+    )];
+    comparable(&check_vocabulary(
+        &context(commands, Vec::new()),
+        PolicyMode::Deny,
+    ))
+}
+
 #[test]
 fn a_case_sensitive_oracle_agrees_on_lowercase_and_disagrees_on_capitalized() {
     // The override records the author's spelling verbatim, so `enum(Json)` is
-    // the same declaration as `enum(json)`. The control restates the table with
-    // an exact comparison rather than deleting findings, so it shows the fault
-    // precisely: it agrees on lowercase `json` and disagrees on `Json`.
-    let case_sensitive = |values: &[&str]| values.contains(&"json").then_some("--json");
-
+    // the same declaration as `enum(json)`. Comparing whole finding tuples
+    // shows where the exact comparison agrees and where it diverges.
+    assert_eq!(
+        report_for_values(&["json"]),
+        insensitive(&["json"]),
+        "the rule must match the case-insensitive restatement on lowercase `json`"
+    );
     assert_eq!(
         case_sensitive(&["json"]),
-        Some("--json"),
-        "an exact comparison must still accept lowercase `json`"
+        insensitive(&["json"]),
+        "the faulted comparison must agree on lowercase `json`"
     );
     assert_eq!(
-        case_sensitive(&["Json"]),
-        None,
-        "an exact comparison must miss `Json`, which is the fault this control models"
+        report_for_values(&["Json"]),
+        insensitive(&["Json"]),
+        "the rule must still report the capitalised spelling"
     );
-
-    let commands = vec![command(
-        &["widgets", "export"],
-        vec![input("format", &["Json"])],
-    )];
-    let report = check_vocabulary(&context(commands.clone(), Vec::new()), PolicyMode::Deny);
-    assert_eq!(report.results.len(), 1, "`--format Json` must be reported");
-
-    // The same input judged by the case-sensitive rule would report nothing, so
-    // the production rule and the modelled fault differ on exactly this case.
-    let faulted = case_sensitive(&["Json"]);
     assert_ne!(
-        report
-            .results
-            .first()
-            .and_then(|finding| finding.replacement.as_deref()),
-        faulted,
-        "the case-insensitive rule must find a replacement the exact comparison misses"
-    );
-    assert_eq!(
-        comparable(&report),
-        oracle(&commands, &[], PolicyMode::Deny),
-        "the honest oracle must agree with the rule on this input"
+        report_for_values(&["Json"]),
+        case_sensitive(&["Json"]),
+        "the faulted comparison must miss `Json`, which is the fault this control models"
     );
 }
 

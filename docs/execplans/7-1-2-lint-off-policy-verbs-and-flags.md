@@ -833,11 +833,14 @@ Behavioural contracts introduced or affected:
 
 Axioms (external assumptions, not verified here): clap and the OrthoConfig
 derive faithfully record subcommand names, long names, and declared `enum(...)`
-values in the documentation IR; `apply_policy_to_context` copies configured
-exceptions into agent context; serde honours `skip_serializing_if` and
+values in the documentation IR; serde honours `skip_serializing_if` and
 `default`; `AgentContext` deserializes the generator's own output. The
-end-to-end test exercises these against the real pipeline rather than assuming
-them for the fixture.
+propagation of configured exceptions into agent context is *not* an axiom: the
+end-to-end test exercises the real derive and bridge but inserts its wire
+exception directly, matching EP-M4's stated procedure, so propagation is
+covered by the unit tests in `agent_context::policy` rather than by that test.
+The end-to-end test exercises these against the real pipeline rather than
+assuming them for the fixture.
 
 Lemmas (intermediate claims connecting the rules to the contracts):
 
