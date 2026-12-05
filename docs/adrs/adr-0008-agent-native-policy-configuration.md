@@ -233,3 +233,36 @@ not permission to fall back silently to configuration-only checking.
 producer. 7.2.8 owns CLI integration and meets that producer at its public API
 and real-process acceptance test. This amendment neither expands 7.2.3 nor
 blocks its implementation; full 7.2.8 completion requires that integration.
+
+## Amendment (2026-11-30): one diagnostic type and one replacement definition
+
+Roadmap items 7.1.2 and 7.1.3 both emit findings from reusable rule groups over
+a compiled agent context. They share two things and nothing else, so that a
+project configuring one exception sees one behaviour and a consumer parsing one
+report reads one shape.
+
+**One diagnostic type.** `PolicyResult` is the only finding type. It gains a
+`replacement` field and becomes `#[non_exhaustive]`; construction outside the
+crate uses `PolicyResult::new` with `with_replacement` and `with_location`.
+This is a source break of a type released in v0.11.0 and is recorded in the
+v0.13.0 migration guide. `replacement` is omitted from the wire when absent, so
+the report schema stays version `1` and existing reports serialize unchanged.
+
+**One definition of `replacement`.** For every rule group it holds the
+canonical *usage*: its first whitespace-delimited token is the canonical option
+or verb, and any remainder describes the value, as in `--json` or
+`--emoji auto|always|never`. This supersedes D14's narrower reading of a
+replacement as a bare canonical spelling. A consumer may therefore read the
+first token without parsing the rest, and a listener need not consult the
+report's `vocabulary` block to learn the recommended usage; D14's vocabulary
+block remains as it was.
+
+**One exception matcher.** `ExceptionScope` is the only implementation of "does
+this exception cover this finding". Every rule group and the skill-manifest
+validator converts its exception to that type and calls `covers`; no consumer
+restates how a kind, a name, or a command-scoped exception matches. An
+unrecognized wire exception kind covers nothing.
+
+D11's no-bridge guarantee for `--check-agent-native` is unchanged: these rule
+groups are library APIs over a compiled agent context, and roadmap 7.2.8 owns
+composing them into `cargo orthohelp check`.

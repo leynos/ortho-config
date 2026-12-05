@@ -1,7 +1,64 @@
 //! Policy rules evaluated by `cargo-orthohelp` agent-native checks.
 
+use crate::policy::{PolicyMode, PolicySeverity};
+
 pub mod behaviour;
+pub mod global_options;
 pub mod output;
+
+mod global_options_finding;
+
+/// Projects the enforcement mode onto the severity of one finding.
+///
+/// `off` never reaches a finding, because every rule returns an empty report in
+/// that mode; mapping it to `deny` keeps the function total without inventing a
+/// severity the report would then have to explain. The two enforcing modes map
+/// to themselves.
+pub(super) const fn severity_for(mode: PolicyMode) -> PolicySeverity {
+    match mode {
+        PolicyMode::Warn => PolicySeverity::Warn,
+        _ => PolicySeverity::Deny,
+    }
+}
+
+#[cfg(test)]
+mod global_options_control_exception_tests;
+
+#[cfg(test)]
+mod global_options_control_tests;
+
+#[cfg(test)]
+mod global_options_controls;
+
+#[cfg(test)]
+mod global_options_edge_tests;
+
+#[cfg(test)]
+mod global_options_exception_checks;
+
+#[cfg(test)]
+mod global_options_generators;
+
+#[cfg(test)]
+mod global_options_named_tests;
+
+#[cfg(test)]
+mod global_options_oracle;
+
+#[cfg(test)]
+mod global_options_property_checks;
+
+#[cfg(test)]
+mod global_options_proptests;
+
+#[cfg(test)]
+mod global_options_reachability_tests;
+
+#[cfg(test)]
+mod global_options_report_tests;
+
+#[cfg(test)]
+mod global_options_tests;
 
 #[cfg(test)]
 mod output_proptests;

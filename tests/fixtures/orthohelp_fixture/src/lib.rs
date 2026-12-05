@@ -7,7 +7,10 @@ use clap::{Parser, Subcommand, ValueEnum};
 use ortho_config::{OrthoConfig, OrthoConfigSubcommandDocs};
 use serde::{Deserialize, Serialize};
 
+pub mod global_options;
 pub mod redaction;
+
+pub use global_options::GlobalOptionsFixtureConfig;
 
 /// Log level for the fixture service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize, ValueEnum)]

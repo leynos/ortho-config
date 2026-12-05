@@ -2,10 +2,16 @@
 //!
 //! `docs/agent-native-cli-design.md` §5 names the concepts every agent-native
 //! CLI should express with one long option, the values that option accepts,
-//! and the legacy spellings that mean the same thing. Roadmap 7.1.3 owns
-//! wiring these rules into the bridge-IR policy pass; this module is the
-//! shared data contract, so the skill validator (6.3.2) and that later pass
-//! cannot disagree about the glossary.
+//! and the legacy spellings that mean the same thing. This module is the
+//! shared data contract: the skill validator (6.3.2) reads it, and the
+//! agent-context rule group (`policy::rules::global_options`, roadmap 7.1.3)
+//! reads the same table, so the two consumers cannot disagree about the
+//! glossary.
+//!
+//! Lint *scoping* — where a spelling is judged, and what declared evidence a
+//! nested command must supply — deliberately lives in the rule module, not
+//! here. The skill validator's behaviour depends on this table, so a change of
+//! policy scope must not reach it by editing shared data.
 //!
 //! The [`Vocabulary`] wire struct is deliberately not extended. Adding a
 //! field would change the policy-report schema, and the glossary is a
@@ -14,14 +20,29 @@
 //! [`Vocabulary`]: crate::policy::Vocabulary
 
 /// One canonical global option concept from design §5.
+///
+/// The type is `#[non_exhaustive]` because the table is a build-time constant
+/// that later work extends; a consumer reads these fields and never builds a
+/// row of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct GlobalOptionConcept {
     /// Stable concept identifier, for example `colour`.
     pub concept: &'static str,
     /// Canonical long option name including the leading `--`.
     pub canonical: &'static str,
-    /// Values the canonical option accepts; empty for a boolean option.
+    /// Closed policy values the canonical option accepts.
+    ///
+    /// Empty when the concept is a switch or takes a free value. A free value
+    /// is described by [`GlobalOptionConcept::placeholder`] instead, because
+    /// listing one would claim the option rejects everything else.
     pub accepted_values: &'static [&'static str],
+    /// Placeholder for a free value, written without angle brackets.
+    ///
+    /// `None` for a concept with closed values and for a switch. This is what
+    /// distinguishes `--width <columns>` from boolean `--quiet` in a usage
+    /// hint, since both have an empty `accepted_values`.
+    pub placeholder: Option<&'static str>,
     /// Legacy or malformed spellings that mean this concept.
     pub near_misses: &'static [&'static str],
 }
@@ -36,66 +57,77 @@ pub const GLOBAL_OPTION_CONCEPTS: &[GlobalOptionConcept] = &[
         concept: "structured-output",
         canonical: "--json",
         accepted_values: &[],
+        placeholder: None,
         near_misses: &["--output-format", "--diag-json", "--json-output"],
     },
     GlobalOptionConcept {
         concept: "plain-output",
         canonical: "--plain",
         accepted_values: &[],
+        placeholder: None,
         near_misses: &["--text", "--plain-output"],
     },
     GlobalOptionConcept {
         concept: "colour",
         canonical: "--color",
         accepted_values: &["auto", "always", "never"],
+        placeholder: None,
         near_misses: &["--colour", "--colour-policy", "--color-policy"],
     },
     GlobalOptionConcept {
         concept: "emoji",
         canonical: "--emoji",
         accepted_values: &["auto", "always", "never"],
+        placeholder: None,
         near_misses: &["--no-emoji", "--emoji-policy"],
     },
     GlobalOptionConcept {
         concept: "progress",
         canonical: "--progress",
         accepted_values: &["auto", "always", "never"],
+        placeholder: None,
         near_misses: &["--progress-policy"],
     },
     GlobalOptionConcept {
         concept: "accessibility",
         canonical: "--accessibility",
         accepted_values: &["auto", "on", "off"],
+        placeholder: None,
         near_misses: &["--accessible", "--accessibility-mode"],
     },
     GlobalOptionConcept {
         concept: "pager",
         canonical: "--no-pager",
         accepted_values: &[],
+        placeholder: None,
         near_misses: &["--no-paging", "--disable-pager"],
     },
     GlobalOptionConcept {
         concept: "width",
         canonical: "--width",
         accepted_values: &[],
+        placeholder: Some("columns"),
         near_misses: &["--columns", "--terminal-width"],
     },
     GlobalOptionConcept {
         concept: "locale",
         canonical: "--locale",
         accepted_values: &[],
+        placeholder: Some("locale"),
         near_misses: &["--lang", "--language"],
     },
     GlobalOptionConcept {
         concept: "quiet",
         canonical: "--quiet",
         accepted_values: &[],
+        placeholder: None,
         near_misses: &["--silent"],
     },
     GlobalOptionConcept {
         concept: "verbose",
         canonical: "--verbose",
         accepted_values: &[],
+        placeholder: None,
         near_misses: &[],
     },
 ];
@@ -232,7 +264,15 @@ pub fn off_policy_verb_replacement(verb: &str) -> Option<&'static str> {
         .map(|(_, replacement)| *replacement)
 }
 
-/// Builds the diagnostic hint for a concept, including accepted values.
+/// Builds the canonical usage text for a concept.
+///
+/// The text is what design §5 writes: the canonical spelling, followed by the
+/// accepted values joined with `|` when the concept has a closed set, or by the
+/// placeholder in angle brackets when it takes a free value. A switch has no
+/// remainder at all.
+///
+/// The first whitespace-delimited token is always the canonical spelling,
+/// which is the definition the policy report's `replacement` field relies on.
 ///
 /// # Examples
 ///
@@ -243,16 +283,34 @@ pub fn off_policy_verb_replacement(verb: &str) -> Option<&'static str> {
 ///
 /// let colour = concept_for_long_name("--color").expect("colour concept");
 /// assert_eq!(replacement_hint(colour), "--color auto|always|never");
+/// let width = concept_for_long_name("--width").expect("width concept");
+/// assert_eq!(replacement_hint(width), "--width <columns>");
+/// let quiet = concept_for_long_name("--quiet").expect("quiet concept");
+/// assert_eq!(replacement_hint(quiet), "--quiet");
 /// ```
 #[must_use]
 pub fn replacement_hint(concept: &GlobalOptionConcept) -> String {
-    if concept.accepted_values.is_empty() {
-        concept.canonical.to_owned()
-    } else {
+    if !concept.accepted_values.is_empty() {
         format!(
             "{} {}",
             concept.canonical,
             concept.accepted_values.join("|")
         )
+    } else if let Some(placeholder) = concept.placeholder {
+        format!("{} <{placeholder}>", concept.canonical)
+    } else {
+        concept.canonical.to_owned()
     }
 }
+
+#[cfg(test)]
+#[path = "global_options_doc_tests.rs"]
+mod doc_tests;
+
+#[cfg(test)]
+#[path = "global_options_table_controls.rs"]
+mod table_controls;
+
+#[cfg(test)]
+#[path = "global_options_table_tests.rs"]
+mod table_tests;

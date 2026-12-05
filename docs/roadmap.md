@@ -218,16 +218,16 @@ unsafe mutation surfaces before release.
   - [ ] Report the canonical replacement in every diagnostic.
   - [ ] Add tests for warning mode, deny mode, and configured exceptions.
 
-- [ ] 7.1.3. Add the canonical human-facing global option glossary.
+- [x] 7.1.3. Add the canonical human-facing global option glossary.
   - Requires 7.1.1.
   - See agent-native-cli-design.md §5 and §6.2.1.
-  - [ ] Standardize names for colour, emoji, progress, accessibility, plain
+  - [x] Standardize names for colour, emoji, progress, accessibility, plain
     output, pager control, width, locale, quiet, and verbose options when those
     concepts are present.
-  - [ ] Lint near-miss names such as `--output-format`, `--colour-policy`,
+  - [x] Lint near-miss names such as `--output-format`, `--colour-policy`,
     `--diag-json`, boolean `--progress`, `--no-emoji`, and boolean
     `--accessible`.
-  - [ ] Permit projects to omit unsupported concepts without forcing every CLI
+  - [x] Permit projects to omit unsupported concepts without forcing every CLI
     to implement every global flag.
 
 ### 7.2. Model behavioural semantics

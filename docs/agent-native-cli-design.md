@@ -355,7 +355,11 @@ keeps every decision the library cannot make safely:
   applies only to those, never to an option whose name merely resembles one.
   `EffectiveCommandSurface::from_agent_context` builds a surface from an
   `AgentContext` plus the `GlobalOption` list the consumer owns, and adds
-  nothing the caller did not list.
+  nothing the caller did not list. The agent-context lint in §5.1 scopes
+  differently on purpose: it has no supplied classification, so it judges a
+  spelling by the command's placement and by the form the declaration itself
+  records. The two consumers share the glossary and the exception matcher, not
+  their scoping rule.
 - **Library owns the comparison.** Given the claims and the surface, the
   validator reports unknown paths, flags absent from the referenced command,
   duplicate manifest IDs, examples that do not bind to a declared reference,
@@ -490,11 +494,50 @@ glossary, such as `--output-format`, `--colour-policy`, `--diag-json`, boolean
 
 The glossary above is implemented once, as data, in
 `cargo_orthohelp::policy::vocabulary::global_options`. The skill-manifest
-validator reads it today, so a new canonical option or accepted value is added
-in one place rather than re-stated per check. The roadmap 7.1.3 policy pass
-will read the same table when its lint rules are implemented. Accepted values
-are matched exactly; an unaccepted value produces advice that names the
-accepted set and never echoes the supplied value.
+validator and the agent-context lint below both read it, so a new canonical
+option or accepted value is added in one place rather than re-stated per check.
+Accepted values are matched exactly; an unaccepted value produces advice that
+names the accepted set and never echoes the supplied value.
+
+### 5.1 The agent-context lint
+
+`cargo_orthohelp::policy::rules::global_options::check_global_options(context,
+mode)`
+holds a compiled agent context to the glossary. It reports two rules:
+
+- `agent-native.global-options.near-miss` / `global_option_near_miss` — a
+  declared spelling from the near-miss column above.
+- `agent-native.global-options.value` / `global_option_value` — a concept with
+  a closed value set declared as a plain boolean, which cannot carry the policy
+  an agent would pass. Boolean `--progress` is reported on every command,
+  because the near-miss list names it; boolean `--color`, `--emoji`, and
+  `--accessibility` only on the root command, so a domain command's own
+  `--color` keeps its meaning.
+
+Placement and declared evidence decide where a spelling is judged, because
+agent context carries no global-option marker and §3.4.1 forbids classifying an
+option as global by resemblance. On the root command — the only command whose
+path has one segment — every near-miss spelling is reported. On a nested
+command it is reported only when the declaration is evidence: it declares
+values containing every identifying value of the concept, or it is boolean for
+a concept with no free value and its spelling is compound or is `accessible`. A
+structured-output spelling declared with enumerated values that exclude `json`
+is silent because the declaration rules the concept out; a boolean declaration
+is not counter-evidence, whatever values it records.
+
+Each finding's `replacement` is the canonical usage from the glossary, so the
+first token is the canonical spelling and any remainder describes its value.
+Absence is never a finding: a project that offers no emoji, no pager, and no
+progress display hears nothing about those concepts. A `flag` exception in the
+context's policy suppresses a finding by name and, when scoped, by command path.
+
+The lint does not compare declared value sets with the glossary, does not check
+the shape of switches or free values, and cannot see an option that never
+reaches agent context — for example one added to clap by hand rather than
+declared as a configuration field. A clean report therefore means "no declared
+near miss", not "this CLI conforms".
+`docs/adrs/adr-0035-global-option-glossary-lint-scope.md` records the decision
+and its limits.
 
 ## 6. Required command semantics
 

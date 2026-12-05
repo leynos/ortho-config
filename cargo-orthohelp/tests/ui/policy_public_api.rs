@@ -1,7 +1,8 @@
 //! Compile-pass test for the public policy API.
 
 use cargo_orthohelp::policy::{
-    ExceptionKind, PolicyConfig, PolicyException, PolicyInputs, evaluate,
+    ExceptionKind, ExceptionScope, PolicyConfig, PolicyException, PolicyInputs, PolicyResult,
+    PolicySeverity, SourceLocation, evaluate,
 };
 
 fn main() {
@@ -16,4 +17,31 @@ fn main() {
     };
     let report = evaluate(&config, &PolicyInputs::default());
     assert_eq!(report.exceptions, config.exceptions);
+
+    // `PolicyResult` is `#[non_exhaustive]`, so it is built through its
+    // constructors rather than a struct literal; an additive field must not
+    // stop this test from compiling.
+    let finding = PolicyResult::new(
+        "agent-native.example",
+        "example",
+        PolicySeverity::Warn,
+        "example message",
+    )
+    .with_replacement("--json")
+    .with_location(SourceLocation {
+        file: "Cargo.toml".to_owned(),
+        range: None,
+    });
+    assert_eq!(finding.replacement.as_deref(), Some("--json"));
+
+    let exception = report
+        .exceptions
+        .first()
+        .expect("one configured exception is published");
+    let scope = ExceptionScope::from(exception);
+    assert!(scope.covers(
+        ExceptionKind::Verb,
+        "list",
+        &["demo".to_owned(), "list".to_owned()]
+    ));
 }

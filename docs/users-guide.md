@@ -3369,6 +3369,126 @@ Annotate incrementally, starting with destructive commands:
 3. Run the check in warning mode before enforcing it in continuous
    integration.
 
+## Lint global option names
+
+The human-facing global option glossary gives each presentation concept one
+canonical long option, so an agent that has learned `--color auto|always|never`
+in one tool can use it in another. The rule group is exported as
+`cargo_orthohelp::policy::rules::global_options::check_global_options`, which
+takes a compiled agent context and a `PolicyMode`. Like the behaviour rules it
+reads that context rather than a package manifest, so generate
+`agent-context.json` first and check it:
+
+<!-- tested-example: guide-check-global-options -->
+```rust
+use cargo_orthohelp::policy::PolicyMode;
+use cargo_orthohelp::policy::rules::global_options::check_global_options;
+use ortho_config::{AgentContext, serde_json};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let json = std::fs::read_to_string("agent-context.json")?;
+    let agent_context: AgentContext = serde_json::from_str(&json)?;
+
+    let report = check_global_options(&agent_context, PolicyMode::Warn);
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(())
+}
+```
+
+The glossary the rules hold a surface to is:
+
+| Concept           | Canonical usage                  | Near misses                                       |
+| ----------------- | -------------------------------- | ------------------------------------------------- |
+| structured output | `--json`                         | `--output-format`, `--diag-json`, `--json-output` |
+| plain output      | `--plain`                        | `--text`, `--plain-output`                        |
+| colour            | `--color auto\|always\|never`    | `--colour`, `--colour-policy`, `--color-policy`   |
+| emoji             | `--emoji auto\|always\|never`    | `--no-emoji`, `--emoji-policy`                    |
+| progress          | `--progress auto\|always\|never` | `--progress-policy`; boolean `--progress`         |
+| accessibility     | `--accessibility auto\|on\|off`  | `--accessible`, `--accessibility-mode`            |
+| pager             | `--no-pager`                     | `--no-paging`, `--disable-pager`                  |
+| width             | `--width <columns>`              | `--columns`, `--terminal-width`                   |
+| locale            | `--locale <locale>`              | `--lang`, `--language`                            |
+| quiet             | `--quiet`                        | `--silent`                                        |
+| verbose           | `--verbose`                      | none                                              |
+
+The group reports two rules:
+
+- `agent-native.global-options.near-miss` / `global_option_near_miss` — a
+  declared spelling from the near-miss column.
+- `agent-native.global-options.value` / `global_option_value` — a concept that
+  takes `auto|always|never` or `auto|on|off` declared as a plain boolean, which
+  cannot carry the policy an agent would pass.
+
+Every finding's `replacement` is the canonical usage, so a consumer can act on
+it without parsing the message:
+
+<!-- tested-example: guide-check-global-options-report -->
+```json
+{
+  "rule_id": "agent-native.global-options.near-miss",
+  "code": "global_option_near_miss",
+  "severity": "warn",
+  "message": "command `demo` declares `--no-emoji`, a near miss for the emoji option; use `--emoji auto|always|never`",
+  "location": null,
+  "replacement": "--emoji auto|always|never"
+}
+```
+
+**Omission is not a finding.** A project that offers no emoji, no pager, and no
+progress display hears nothing about those concepts, and a project with no
+presentation options at all gets an empty report. The rules never ask a tool to
+implement a flag it does not need.
+
+**Where a name is judged.** On the root command every near-miss spelling is
+reported, whatever its declared form, with one exception: a structured-output
+spelling that declares enumerated values which exclude `json` is silent,
+because the declaration rules that concept out. A boolean declaration is not
+counter-evidence, whatever values it records. On a subcommand a spelling is
+reported only when the declaration itself is evidence for the concept: it
+declares the concept's values, or it is a boolean for a concept with no
+free-value placeholder whose compound spelling (`--no-emoji`) or `--accessible`
+name design §5 calls out. So `translate --language fr`, `export --columns a,b`,
+and `paint --colour red` stay silent, while a nested boolean `--no-emoji` is
+reported. Boolean `--progress` is reported on every command, because design §5
+names it as a near miss in its own right.
+
+**Preserve a legacy spelling with an exception.** Copy the offending command's
+`path` array from `agent-context.json`, join its segments with single spaces,
+and add that as the exception's `command_path` in the policy table:
+
+<!-- tested-example: guide-check-global-options-exception -->
+```toml
+[package.metadata.ortho_config.policy]
+mode = "deny"
+
+[[package.metadata.ortho_config.policy.exceptions]]
+kind = "flag"
+name = "--no-emoji"
+reason = "kept for one release while downstream scripts migrate"
+command_path = "demo render"
+```
+
+The `mode` entry is the configured mode. The effective mode also applies any
+[`--policy-mode`](#agent-native-policy-checking) override; a standalone check
+must apply that override too and pass the resulting effective mode to
+`check_global_options`, so its severity matches the application's. The example
+above fixes `PolicyMode::Warn`, so a configured `deny` changes the
+application's severity, not that call's. Adding the exception to the manifest
+does not modify an `agent-context.json` that has already been generated:
+regenerate the context, then rerun the check, and the finding disappears. Omit
+`command_path` to cover every command.
+
+**Migrate a deprecated spelling.** Hide the old option for one release, add the
+canonical one, then remove the hidden option. Exceptions keep the policy
+enforcing in the meantime without teaching anyone the old name.
+
+The rules check names and the boolean form only. They do not compare declared
+value sets with the glossary (`--color sometimes` is the parser's business), do
+not check the shape of switches or free values, and cannot see an option that
+never reaches agent context — for example one added to clap by hand rather than
+declared as a configuration field. A clean report therefore means "no
+_declared_ near miss", not "this CLI conforms".
+
 ## Validate skill manifests against commands
 
 A skill manifest claims what a tool can do. `cargo_orthohelp::skill_validation`
@@ -3458,13 +3578,17 @@ The keys to reading the report are:
   every policy mode, and an exception can never excuse them.
 - **Policy findings** carry vocabulary or global-option advice from the
   7.1 rules. They follow `off`, `warn`, and `deny`, and configured exceptions
-  suppress them. Vocabulary advice covers a command verb as the reference
-  spells it, as well as any canonical verb the surface declares, so an alias
-  such as `info` is advised even though a bridge only classifies canonical
-  segments. A one-segment path names the executable rather than a verb, so its
-  spelling contributes no verb to advise: renaming a program called `info` is
-  not the advice this rule gives. A surface that declares a canonical verb for
-  such a command is still advised on that metadata.
+  suppress them. A free-value global option's advice now carries its
+  placeholder, so a global `--columns`, `--terminal-width`, `--lang`, or
+  `--language` is advised with `--width <columns>` or `--locale <locale>`
+  rather than a bare canonical name; no finding appears or disappears.
+  Vocabulary advice covers a command verb as the reference spells it, as well
+  as any canonical verb the surface declares, so an alias such as `info` is
+  advised even though a bridge only classifies canonical segments. A
+  one-segment path names the executable rather than a verb, so its spelling
+  contributes no verb to advise: renaming a program called `info` is not the
+  advice this rule gives. A surface that declares a canonical verb for such a
+  command is still advised on that metadata.
 - **Coverage** counts what was actually checked. `examples_checked` counts the
   examples the consumer extracted; `examples_bound` counts those that then
   reached their option checks. An example the consumer could not extract is
