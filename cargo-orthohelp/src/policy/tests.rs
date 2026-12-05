@@ -103,13 +103,12 @@ fn summary_counts_severity_without_parsing_messages(
     #[case] severity: PolicySeverity,
     #[case] expected: (usize, usize, usize, usize),
 ) {
-    let result = PolicyResult {
-        rule_id: "agent-native.example".to_owned(),
-        code: "example".to_owned(),
+    let result = PolicyResult::new(
+        "agent-native.example",
+        "example",
         severity,
-        message: "message text is not a contract".to_owned(),
-        location: None,
-    };
+        "message text is not a contract",
+    );
 
     let summary = PolicySummary::from_results(&[result]);
     assert_eq!(
@@ -134,6 +133,61 @@ fn missing_required_report_fields_fail_deserialization(#[case] payload: Value) {
     );
 }
 
+#[rstest]
+fn a_absent_replacement_is_not_serialized() {
+    let result = PolicyResult::new("rule", "code", PolicySeverity::Warn, "message");
+    let value = serde_json::to_value(&result).expect("serialize a result without a replacement");
+
+    assert!(
+        field(&value, "replacement").is_err(),
+        "a `None` replacement must not appear on the wire"
+    );
+}
+
+#[rstest]
+fn a_present_replacement_serializes_verbatim() {
+    let result = PolicyResult::new("rule", "code", PolicySeverity::Warn, "message")
+        .with_replacement("--json");
+    let value = serde_json::to_value(&result).expect("serialize a result with a replacement");
+
+    assert_eq!(
+        field(&value, "replacement").ok().and_then(Value::as_str),
+        Some("--json"),
+        "the replacement must serialize verbatim"
+    );
+}
+
+#[rstest]
+fn a_report_written_before_the_replacement_field_deserializes() {
+    // Schema version 1 is unchanged: `replacement` is additive and defaulted,
+    // so a report captured from an earlier release still loads.
+    let legacy = json!({
+        "version": "1",
+        "tool": "cargo-orthohelp",
+        "mode": "warn",
+        "results": [{
+            "rule_id": "agent-native.example",
+            "code": "example",
+            "severity": "warn",
+            "message": "legacy finding"
+        }],
+        "summary": { "off": 0, "warn": 1, "deny": 0, "total": 1 }
+    });
+
+    let report: PolicyReport =
+        serde_json::from_value(legacy).expect("a version-1 report without the field must load");
+    let replacement = report
+        .results
+        .first()
+        .map(|finding| finding.replacement.as_deref());
+
+    assert_eq!(
+        replacement,
+        Some(None),
+        "a legacy finding must deserialize with no replacement"
+    );
+}
+
 fn field<'a>(value: &'a Value, name: &str) -> Result<&'a Value, String> {
     value
         .get(name)
@@ -148,25 +202,25 @@ fn first_array_item(value: &Value) -> Result<&Value, String> {
 }
 
 fn sample_policy_report() -> PolicyReport {
-    let result = PolicyResult {
-        rule_id: "agent-native.vocabulary.canonical-flag".to_owned(),
-        code: "canonical_flag_missing".to_owned(),
-        severity: PolicySeverity::Warn,
-        message: "Use --json for structured output.".to_owned(),
-        location: Some(SourceLocation {
-            file: "Cargo.toml".to_owned(),
-            range: Some(SourceRange {
-                start: SourcePosition {
-                    line: 12,
-                    column: 1,
-                },
-                end: SourcePosition {
-                    line: 12,
-                    column: 20,
-                },
-            }),
+    let result = PolicyResult::new(
+        "agent-native.vocabulary.canonical-flag",
+        "canonical_flag_missing",
+        PolicySeverity::Warn,
+        "Use --json for structured output.",
+    )
+    .with_location(SourceLocation {
+        file: "Cargo.toml".to_owned(),
+        range: Some(SourceRange {
+            start: SourcePosition {
+                line: 12,
+                column: 1,
+            },
+            end: SourcePosition {
+                line: 12,
+                column: 20,
+            },
         }),
-    };
+    });
 
     PolicyReport::with_results(PolicyMode::Warn, vec![result])
 }

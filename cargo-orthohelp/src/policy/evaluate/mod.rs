@@ -151,13 +151,7 @@ fn exception_result(
     severity: PolicySeverity,
     message: String,
 ) -> PolicyResult {
-    PolicyResult {
-        rule_id: rule_id.to_owned(),
-        code: code.to_owned(),
-        severity,
-        message,
-        location: None,
-    }
+    PolicyResult::new(rule_id, code, severity, message)
 }
 
 /// Copies the canonical constants into owned lists for a self-contained policy report.

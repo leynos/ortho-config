@@ -210,13 +210,13 @@ unsafe mutation surfaces before release.
     `--deliver`.
   - [x] Allow explicit project exceptions that are visible in policy output.
 
-- [ ] 7.1.2. Lint off-policy verbs and flags.
+- [x] 7.1.2. Lint off-policy verbs and flags.
   - Requires 7.1.1.
   - See agent-native-cli-design.md §5; ddlint-gap-analysis.md §Next steps.
-  - [ ] Flag `info`, `ls`, `--format=json`, `--output json`, and
+  - [x] Flag `info`, `ls`, `--format=json`, `--output json`, and
     `--skip-confirmations` under strict policy.
-  - [ ] Report the canonical replacement in every diagnostic.
-  - [ ] Add tests for warning mode, deny mode, and configured exceptions.
+  - [x] Report the canonical replacement in every diagnostic.
+  - [x] Add tests for warning mode, deny mode, and configured exceptions.
 
 - [ ] 7.1.3. Add the canonical human-facing global option glossary.
   - Requires 7.1.1.
@@ -229,6 +229,27 @@ unsafe mutation surfaces before release.
     `--accessible`.
   - [ ] Permit projects to omit unsupported concepts without forcing every CLI
     to implement every global flag.
+
+- [ ] 7.1.4. Record clap's possible values in the documentation IR.
+  - Requires 7.1.2.
+  - See agent-native-cli-design.md §5 and §8.1; execplan 7-1-2 Decision D11.
+  - [ ] Represent `ValueEnum` variants and `possible_values` in the
+    documentation IR and agent context, so the `--format`/`--output` rules can
+    read a value the derive was not told about. The rules currently see only
+    `#[ortho_config(value(type = "enum(...)"))]`, so an unannotated clap enum is
+    silent.
+  - [ ] Keep the no-inference boundary: a value is reported only when the
+    metadata declares it.
+
+- [ ] 7.1.5. Add per-rule severity levels to the policy configuration.
+  - Requires 7.1.2.
+  - See ADR-0008 D1 and its 2026-11-30 amendment.
+  - [ ] Implement the reserved `rules` key inside
+    `[package.metadata.ortho_config.policy]`, which the strict parser still
+    rejects.
+  - [ ] Carry the levels through `PolicyInputs`, the `#[non_exhaustive]` seam
+    reserved for configuration-scoped inputs, and apply them in every rule
+    group at once.
 
 ### 7.2. Model behavioural semantics
 

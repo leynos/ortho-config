@@ -480,21 +480,55 @@ The canonical human-facing global option glossary is:
 - `--locale <locale>` for localized human output;
 - `--quiet` and `--verbose` for diagnostic verbosity.
 
-The policy should flag or reject off-convention aliases such as `info`, `ls`,
-`--format=json`, `--output json`, and `--skip-confirmations` when strict mode
-is enabled. Projects may still opt out or configure exceptions, but exceptions
-must be explicit and visible in generated context. It should also flag
-near-miss global options when a project uses legacy names for a concept in the
-glossary, such as `--output-format`, `--colour-policy`, `--diag-json`, boolean
-`--progress`, `--no-emoji`, or boolean `--accessible`.
+The off-convention aliases are linted by two rule groups, each planned as a
+reusable library function over a compiled agent context. Roadmap 7.1.2 delivers
+the vocabulary group, `check_vocabulary`:
+
+- `agent-native.vocabulary.noncanonical-verb` (`noncanonical_verb`) fires for a
+  *leaf* command whose final path segment is `info` or `ls`, and names `get` or
+  `list` as the replacement. The first segment is the binary name, so a program
+  called `info` is not a verb; in the noun-then-verb grammar a group such as
+  `system info status` uses `info` as a noun, so only a leaf counts. Leaf
+  status is decided against the command paths the supplied context represents,
+  not against the complete CLI tree: a real group whose children are absent
+  from the context — because the generator omitted them, or because the
+  consumer filtered them — is reported as a leaf, and its verb finding is a
+  false positive the caller must account for. The rule reports only what the
+  context states.
+- `agent-native.vocabulary.noncanonical-flag` (`noncanonical_flag`) fires once
+  per offending input. `--skip-confirmations` names `--force`, as §6.1 requires.
+  `--format` and `--output` are value-sensitive: they are reported only when
+  the input declares the value `json`, and then name `--json`. A bare
+  `--format` or `--output` is a legitimate domain option — `--output` is
+  conventionally a destination path — so other values, including `text`, are
+  left to the project. Nothing recommends `--plain` for `--format text`:
+  `--plain` is a plain-text fallback for when human formatting breaks machine
+  use, not the canonical form of a text format.
+
+Both rules report only declared metadata. Through the derive, enumerated values
+reach agent context only through `#[ortho_config(value(type = "enum(…)"))]`, so
+an unannotated clap `ValueEnum` produces no finding until a follow-up roadmap
+item records its possible values in the documentation IR. A caller that builds
+the documentation IR itself can also set `CliMetadata.possible_values`; the
+bridge copies those into `AgentInput.enum_values` and the rule judges them
+without the attribute, so the limitation is about what the derive records, not
+about which IR the rule accepts. The residual gaps are the same shape: clap
+subcommand and flag aliases, short-only flags, and hidden fields are not
+represented in agent context, so an off-policy spelling there goes unreported.
+Projects may still opt out or configure exceptions, but exceptions must be
+explicit and visible in generated context.
 
 The glossary above is implemented once, as data, in
 `cargo_orthohelp::policy::vocabulary::global_options`. The skill-manifest
 validator reads it today, so a new canonical option or accepted value is added
-in one place rather than re-stated per check. The roadmap 7.1.3 policy pass
-will read the same table when its lint rules are implemented. Accepted values
-are matched exactly; an unaccepted value produces advice that names the
-accepted set and never echoes the supplied value.
+in one place rather than re-stated per check. The planned roadmap 7.1.3 policy
+group, `check_global_options`, will read the same table and will cover the
+near-miss names such as `--output-format`, `--colour-policy`, `--diag-json`,
+boolean `--progress`, `--no-emoji`, and boolean `--accessible`. It is a
+separate group from `check_vocabulary` so the composed report can say which
+rules ran. Accepted glossary values are matched exactly; an unaccepted value
+will produce advice that names the accepted set and never echoes the supplied
+value. None of that group is implemented yet.
 
 ## 6. Required command semantics
 
@@ -893,12 +927,28 @@ contract and do not imply that those fields exist today.
 | `renderer.human`            | `{ "supported": true }`  | planned | Existing documentation IR already supports human help material.               |
 | `renderer.machine`          | `{ "supported": false }` | planned | Machine renderer support must be declared before agents depend on it.         |
 
-In roadmap 7.1.1, `PolicyInputs` is empty and the evaluator does not inspect
-bridge metadata. Omitted bridge metadata therefore produces no `warn` or `deny`
-findings. Bridge-metadata findings and their mode-dependent behaviour are
-planned for roadmap 7.1.2. Once those rules exist, omitted metadata will follow
-the selected mode: `off` suppresses checks, `warn` reports findings without
-failing the command, and `deny` fails CI with validation diagnostics.
+`PolicyInputs` is empty and the evaluator does not inspect bridge metadata. The
+bridge-metadata rules are separate library groups over a compiled agent context
+— `check_behaviour`, `check_output`, and `check_vocabulary`. Whether omitted
+metadata is a finding depends on the group, and the difference is deliberate:
+
+- `check_behaviour` reports `agent-native.behaviour.undeclared` when a
+  command's interaction or mutation metadata is omitted, because the absent
+  declaration is exactly the safety property the rule asks for.
+- `check_output` reports `agent-native.output.json-missing` for a command
+  declared `stdout = "data"` whose JSON support is false or undeclared; the
+  omission is the missing capability, and only a declared
+  `supports_json = true` satisfies it.
+- `check_vocabulary` reports nothing for undeclared values, because it can
+  judge only a spelling the metadata states; an unannotated clap `ValueEnum`
+  therefore produces no finding.
+
+Each group is total in the same way: `off` returns an empty report, `warn`
+reports findings without failing the command, and `deny` marks them as
+failures. None of these groups is wired into the deprecated
+`--check-agent-native` path, which evaluates configuration only and builds no
+bridge, and the current CLI does not call any of them. The planned roadmap 7.2.8
+`cargo orthohelp check` will compose them into one report.
 
 The first implementation phase should introduce agent-native support behind
 explicit formats, commands, or metadata attributes. Existing generated

@@ -2,6 +2,7 @@
 
 pub mod behaviour;
 pub mod output;
+pub mod vocabulary;
 
 #[cfg(test)]
 mod output_proptests;
@@ -17,3 +18,18 @@ mod proptests;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod vocabulary_cases;
+
+#[cfg(test)]
+mod vocabulary_controls;
+
+#[cfg(test)]
+mod vocabulary_models;
+
+#[cfg(test)]
+mod vocabulary_proptests;
+
+#[cfg(test)]
+mod vocabulary_tests;
