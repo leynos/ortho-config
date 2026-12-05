@@ -353,9 +353,9 @@ contingency. Configuration is two nextest filter entries.
   snapshot, and property tests plus committed mutant controls.
 - [x] (2026-11-30) `EP-M4` Behavioural feature and bridge-backed end-to-end
   test, with the nextest group and warm-up entries.
-- [x] (2026-12-01) `EP-M5` Documentation, ADR (0034: main took 0029, 0030,
-  0031, 0032, and 0033 during the rebases), roadmap closure, and the completion
-  record.
+- [x] (2026-12-01) `EP-M5` Documentation, ADR (0035: main took 0029, 0030,
+  0031, 0032, 0033, and 0034 during the rebases), roadmap closure, and the
+  completion record.
 
 ## Surprises & discoveries
 
@@ -543,7 +543,7 @@ Delivered, subject to the gate evidence recorded in `Artefacts and notes`.
 options, and stays silent on absent and domain concepts. It shares
 `ExceptionScope` with the skill validator, while `PolicyResult` is its own
 diagnostic type; the validator keeps its `ValidationFinding` report. The
-glossary gained its placeholders, and the lint's scope is recorded in ADR-0034.
+glossary gained its placeholders, and the lint's scope is recorded in ADR-0035.
 
 Delivery facts recorded at completion: the change was rebased twice as `main`
 advanced, which renumbered the ADR from 0029 to 0030 and remerged the impact
@@ -1467,7 +1467,7 @@ second consumer that needs them must first move them to a shared module under
   numbers 0026 to 0028 are taken. Remaining work: approval of A2, A3, and A5 to
   A9, then EP-M0.
 - 2026-12-02: closed. Every milestone (EP-M0 to EP-M5) is delivered and
-  gate-verified; the ADR is renumbered to 0034 after main took 0032 and then
-  0033; the Status, Progress, and Outcomes sections agree. No remaining work is
-  planned for this item. Gate evidence, assessment identifiers, and the
-  delivery ledger live in the pull request.
+  gate-verified; the ADR is renumbered to 0035 after main took 0032, then 0033,
+  and then 0034; the Status, Progress, and Outcomes sections agree. No
+  remaining work is planned for this item. Gate evidence, assessment
+  identifiers, and the delivery ledger live in the pull request.
