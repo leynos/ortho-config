@@ -145,29 +145,46 @@ fn an_oracle_missing_the_output_spelling_disagrees() {
 }
 
 #[test]
-fn a_case_sensitive_oracle_disagrees_on_a_capitalized_value() {
+fn a_case_sensitive_oracle_agrees_on_lowercase_and_disagrees_on_capitalized() {
     // The override records the author's spelling verbatim, so `enum(Json)` is
-    // the same declaration as `enum(json)`. An oracle that compared exactly
-    // would miss it.
+    // the same declaration as `enum(json)`. The control restates the table with
+    // an exact comparison rather than deleting findings, so it shows the fault
+    // precisely: it agrees on lowercase `json` and disagrees on `Json`.
+    let case_sensitive = |values: &[&str]| values.contains(&"json").then_some("--json");
+
+    assert_eq!(
+        case_sensitive(&["json"]),
+        Some("--json"),
+        "an exact comparison must still accept lowercase `json`"
+    );
+    assert_eq!(
+        case_sensitive(&["Json"]),
+        None,
+        "an exact comparison must miss `Json`, which is the fault this control models"
+    );
+
     let commands = vec![command(
         &["widgets", "export"],
         vec![input("format", &["Json"])],
     )];
     let report = check_vocabulary(&context(commands.clone(), Vec::new()), PolicyMode::Deny);
-
     assert_eq!(report.results.len(), 1, "`--format Json` must be reported");
 
-    let case_sensitive =
-        |observed: &[AgentCommand], exceptions: &[WireException], mode: PolicyMode| {
-            oracle(observed, exceptions, mode)
-                .into_iter()
-                .filter(|(message, _, _)| !message.contains("--format"))
-                .collect::<Vec<_>>()
-        };
+    // The same input judged by the case-sensitive rule would report nothing, so
+    // the production rule and the modelled fault differ on exactly this case.
+    let faulted = case_sensitive(&["Json"]);
     assert_ne!(
+        report
+            .results
+            .first()
+            .and_then(|finding| finding.replacement.as_deref()),
+        faulted,
+        "the case-insensitive rule must find a replacement the exact comparison misses"
+    );
+    assert_eq!(
         comparable(&report),
-        case_sensitive(&commands, &[], PolicyMode::Deny),
-        "a case-sensitive value comparison must change the prediction"
+        oracle(&commands, &[], PolicyMode::Deny),
+        "the honest oracle must agree with the rule on this input"
     );
 }
 

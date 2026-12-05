@@ -1203,9 +1203,13 @@ The work is accepted when all of the following are observable:
   from the skill validator, and nothing in the repository maps `text` to
   `--plain`.
 - Exactly one exception matcher exists. The check must name the whole
-  function, because `fn covers` also matches `ExceptionScope::covers_path`:
+  function, because `fn covers` also matches `ExceptionScope::covers_path`, and
+  it must not expect the deleted predicate's private helpers to be gone by name
+  from the matcher's own module:
   `git grep -nE "fn (covers|names_match|scope_matches)\(" cargo-orthohelp/src`
-  lists only `ExceptionScope::covers` and its private `covers_path` helper.
+  returns exactly `policy/config/scope/mod.rs` — `ExceptionScope::covers` and
+  the private `names_match` helper that `covers` calls — and nothing in
+  `skill_validation`.
 - Existing golden snapshots and `--check-agent-native` behaviour are unchanged.
 - `make check-fmt`, `make lint`, `make test`,
   `cargo test --doc -p cargo-orthohelp`, `make test-workflow-contracts`,

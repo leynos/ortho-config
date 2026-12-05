@@ -127,13 +127,21 @@ pub(super) fn path_strategy() -> impl Strategy<Value = Vec<String>> {
     (
         prop::sample::select(PREFIXES.to_vec()),
         prop::sample::select(VERBS.to_vec()),
+        // A trailing segment makes a generated path the parent of another one,
+        // so contexts that contain both a group and its child are reachable and
+        // the leaf rule is exercised by generation rather than only by the
+        // fixed witness.
+        prop::option::of(prop::sample::select(VERBS.to_vec())),
     )
-        .prop_map(|(prefix, verb)| {
+        .prop_map(|(prefix, verb, child)| {
             let mut path = prefix
                 .iter()
                 .map(|segment| (*segment).to_owned())
                 .collect::<Vec<_>>();
             path.push(verb.to_owned());
+            if let Some(trailing) = child {
+                path.push(trailing.to_owned());
+            }
             path
         })
 }
