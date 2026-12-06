@@ -1334,7 +1334,8 @@ At the end of EP-M1 these items exist. PR #705 builds on this contract:
 
 ```rust
 // cargo-orthohelp/src/policy/config/scope/mod.rs
-/// Borrowed view of one exception, shared by every rule group and validator.
+/// Borrowed view of one exception, shared by every exception-matching
+/// consumer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExceptionScope<'a> {
     pub kind: ExceptionKind,
