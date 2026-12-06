@@ -147,9 +147,9 @@ The evaluator is
 `PolicyInputs` is `#[non_exhaustive]` and empty in 7.1.1. The report gains
 additive, serde-defaulted `exceptions` and `vocabulary` fields (the latter
 populated from the canonical `vocabulary` constants, D2), plus
-`PolicyReport::with_details`. Roadmap 7.1.2 passes the bridge IR through
-`PolicyInputs` and adds an additive `replacement: Option<String>` to
-`PolicyResult` without a schema bump.
+`PolicyReport::with_details`. The 2026-11-30 amendment records that rule groups
+take a compiled `AgentContext` instead, and that `PolicyResult` gained an
+additive `replacement: Option<String>` without a schema bump.
 
 ### Off-mode loudness (D13)
 
@@ -266,3 +266,60 @@ unrecognized wire exception kind covers nothing.
 D11's no-bridge guarantee for `--check-agent-native` is unchanged: these rule
 groups are library APIs over a compiled agent context, and roadmap 7.2.8 owns
 composing them into `cargo orthohelp check`.
+
+## Amendment (2026-11-30): vocabulary rules over agent context
+
+D14 expected the rule groups to receive bridge metadata through `PolicyInputs`.
+The delivered design instead gives each group its own entry point over a
+compiled `AgentContext`:
+
+- `check_behaviour(context, mode)` (7.2.1, delivered);
+- `check_output(context, mode)` (7.2.3, delivered);
+- `check_vocabulary(context, mode)` (7.1.2, delivered); and
+- `check_global_options(context, mode)` (7.1.3, delivered).
+
+This section supersedes the forward-looking statements the record makes about
+7.1.2 above: the "clean seam" in the decision summary, the `rules`-key
+reservation, the sentence that 7.1.2 passes the bridge IR through
+`PolicyInputs`, the goal that vocabulary diagnostics are 7.1.2, the matching
+non-goal, and the consequence about `PolicyInputs`. Those statements are left
+as written because an accepted record is not rewritten in place.
+
+`PolicyInputs` stays empty and `#[non_exhaustive]`, reserved for
+configuration-scoped inputs such as per-rule levels. Two reasons decide this.
+First, the configuration-only check keeps D11's no-bridge guarantee: a rule
+that needs command metadata takes the metadata as an argument rather than
+forcing `evaluate` to acquire it. Second, the planned 7.2.8 will compose one
+report from per-group evaluators and record per-group coverage, so the composed
+report can say which rules it evaluated; a single evaluator fed through one
+input struct could not distinguish a group that ran from one that did not. No
+current CLI path calls these groups; they are library entry points awaiting
+that composition.
+
+The shared foundation is delivered with 7.1.2:
+
+- `cargo_orthohelp::policy::ExceptionScope`, in
+  `policy/config/scope/mod.rs`, is the only implementation of "does this
+  exception cover this finding". The skill validator delegates to it and no
+  rule restates it. A wire exception whose `kind` the crate does not recognize
+  covers nothing, so forward tolerance cannot widen what an exception silences.
+- `PolicyResult` is `#[non_exhaustive]` and built with `new`,
+  `with_replacement`, and `with_location`. Its additive
+  `replacement: Option<String>` is canonical *usage*: the first
+  whitespace-delimited token is the canonical spelling and any remainder
+  describes the value. The field is defaulted and skipped when absent, so
+  reports and golden snapshots written before it existed remain byte-identical
+  and both schema versions stay `"1"`.
+
+D1's reserved `rules` key is not implemented here. A per-rule severity lattice
+has no consumer yet and would change every group's signature at once, so the
+reservation now points at a roadmap stub rather than at 7.1.2.
+
+The delivered rules are `agent-native.vocabulary.noncanonical-verb` and
+`agent-native.vocabulary.noncanonical-flag`. They read only declared metadata:
+values reach agent context only through
+`#[ortho_config(value(type = "enum(…)"))]`, so an unannotated clap `ValueEnum`
+produces no finding. Two table corrections accompany them and change the skill
+validator's unreleased advice: `--skip-confirmations` now maps to `--force`,
+`json` values compare ignoring ASCII case, and there is no `--plain` advice for
+`--format text`.

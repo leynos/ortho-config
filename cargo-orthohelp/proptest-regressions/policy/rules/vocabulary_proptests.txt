@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 08aaa127fab3281cd7e5bec41a5230cab1cbf06e3b9a52fa2cdbd229936d249e # shrinks to (commands, exceptions) = ([AgentCommand { path: ["tool", "info"], summary: None, canonical_verb: None, inputs: [], output_modes: [], interaction_mode: NonInteractive, mutation_effect: ReadOnly, bypass_flag: None, dry_run_flag: None, async_submission: None, delivery_route: None, pagination: None, examples: [], renderer: RendererContract { human: RendererRecord { supported: true, tty: None, closed_stdin: None, colour: None, emoji: None, progress: None, pager: None, width: None, accessibility: None, plain: None, stdout: None, stderr: None, progress_inheritance: None, subprocess_inheritance: None, fields: [] }, machine: RendererRecord { supported: false, tty: None, closed_stdin: None, colour: None, emoji: None, progress: None, pager: None, width: None, accessibility: None, plain: None, stdout: None, stderr: None, progress_inheritance: None, subprocess_inheritance: None, fields: [] } }, output: None }], []), mode = Warn

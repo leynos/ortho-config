@@ -132,15 +132,19 @@ pub const GLOBAL_OPTION_CONCEPTS: &[GlobalOptionConcept] = &[
     },
 ];
 
-/// Off-policy flag spellings from design §5 and their canonical replacement.
+/// The value-sensitive off-policy flags and their canonical replacement.
 ///
-/// `None` in the first column means the replacement depends on the option's
-/// value, so [`off_policy_flag_replacement`] applies a value-sensitive rule.
-const OFF_POLICY_FLAGS: &[(&str, Option<&str>)] = &[
-    ("--format", None),
-    ("--output", None),
-    ("--skip-confirmations", Some("--no-input")),
-];
+/// A bare `--format` or `--output` is a legitimate domain option — `--output`
+/// usually names a destination path (clig.dev: "`-o`, `--output`: Output
+/// file") — so only the `json` value is off policy. Design §5, §6.1, and the
+/// gap analysis in `docs/ddlint-gap-analysis.md` all leave the other values to
+/// the project; in particular no value selects `--plain`, which is a plain-text
+/// fallback for when human formatting breaks machine use, not the advice a
+/// `--format text` declaration should receive.
+const VALUE_SENSITIVE_FLAGS: &[&str] = &["format", "output"];
+
+/// The off-policy flag spellings whose replacement depends on no value.
+const PLAIN_OFF_POLICY_FLAGS: &[(&str, &str)] = &[("--skip-confirmations", "--force")];
 
 /// Off-policy command verbs from design §5 and their canonical replacement.
 const OFF_POLICY_VERBS: &[(&str, &str)] = &[("info", "get"), ("ls", "list")];
@@ -214,9 +218,15 @@ pub fn accepted_value(concept: &GlobalOptionConcept, value: &str) -> bool {
 
 /// Returns the canonical replacement for an off-policy flag spelling.
 ///
-/// `--format` and `--output` are value-sensitive: only the `json` and `text`
-/// spellings from design §5 have a canonical replacement, and other values
-/// are left to domain policy.
+/// `--format` and `--output` are value-sensitive: only the `json` value has a
+/// canonical replacement, which is `--json`, and other values are left to
+/// domain policy. The value comparison ignores ASCII case, because an author's
+/// `enum(Json, Yaml)` declaration describes the same values as
+/// `enum(json, yaml)` and clap kebab-cases enum variant names only for its own
+/// generated possible values.
+///
+/// There is deliberately no advice for `--format text`: `--plain` is not the
+/// same request, and no rule in this crate recommends it.
 ///
 /// # Examples
 ///
@@ -224,26 +234,30 @@ pub fn accepted_value(concept: &GlobalOptionConcept, value: &str) -> bool {
 /// use cargo_orthohelp::policy::vocabulary::global_options::off_policy_flag_replacement;
 ///
 /// assert_eq!(off_policy_flag_replacement("--format", Some("json")), Some("--json"));
-/// assert_eq!(off_policy_flag_replacement("--format", Some("text")), Some("--plain"));
+/// assert_eq!(off_policy_flag_replacement("--format", Some("Json")), Some("--json"));
+/// assert_eq!(off_policy_flag_replacement("--output", Some("JSON")), Some("--json"));
+/// assert_eq!(off_policy_flag_replacement("--format", Some("text")), None);
 /// assert_eq!(off_policy_flag_replacement("--format", Some("yaml")), None);
 /// assert_eq!(
 ///     off_policy_flag_replacement("--skip-confirmations", None),
-///     Some("--no-input")
+///     Some("--force")
 /// );
 /// ```
 #[must_use]
 pub fn off_policy_flag_replacement(name: &str, value: Option<&str>) -> Option<&'static str> {
     let wanted = bare_name(name);
-    OFF_POLICY_FLAGS
+    if let Some((_, replacement)) = PLAIN_OFF_POLICY_FLAGS
         .iter()
         .find(|(flag, _)| bare_name(flag) == wanted)
-        .and_then(|(_, replacement)| {
-            replacement.or_else(|| match (wanted, value) {
-                ("format" | "output", Some("json")) => Some("--json"),
-                ("format" | "output", Some("text")) => Some("--plain"),
-                _ => None,
-            })
-        })
+    {
+        return Some(replacement);
+    }
+    if !VALUE_SENSITIVE_FLAGS.contains(&wanted) {
+        return None;
+    }
+    value
+        .filter(|declared| declared.eq_ignore_ascii_case("json"))
+        .map(|_| "--json")
 }
 
 /// Returns the canonical replacement for an off-policy command verb.

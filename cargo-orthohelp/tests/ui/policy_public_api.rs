@@ -1,8 +1,8 @@
 //! Compile-pass test for the public policy API.
 
 use cargo_orthohelp::policy::{
-    ExceptionKind, ExceptionScope, PolicyConfig, PolicyException, PolicyInputs, PolicyResult,
-    PolicySeverity, SourceLocation, evaluate,
+    ExceptionKind, ExceptionScope, PolicyConfig, PolicyException, PolicyInputs, PolicyMode,
+    PolicyResult, PolicySeverity, SourceLocation, evaluate,
 };
 
 fn main() {
@@ -44,4 +44,6 @@ fn main() {
         "list",
         &["demo".to_owned(), "list".to_owned()]
     ));
+    assert_eq!(report.mode, PolicyMode::Off);
 }
+// weave: run 'weave explain cargo-orthohelp/tests/ui/policy_public_api.rs' for per-hunk detail, 'weave check' to verify your resolution

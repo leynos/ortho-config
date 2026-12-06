@@ -243,3 +243,4 @@ fn any_policy_severity() -> impl Strategy<Value = PolicySeverity> {
         Just(PolicySeverity::Deny),
     ]
 }
+// weave: run 'weave explain cargo-orthohelp/src/policy/config/tests.rs' for per-hunk detail, 'weave check' to verify your resolution

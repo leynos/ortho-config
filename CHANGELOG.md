@@ -79,26 +79,40 @@ All notable changes to this project will be documented in this file.
   when its declaration is evidence, so a domain command's own `--color` stays
   unjudged (roadmap 7.1.3,
   [ADR-0035](docs/adrs/adr-0035-global-option-glossary-lint-scope.md)).
-- **`ExceptionScope`.** `cargo_orthohelp::policy::ExceptionScope` is the single
-  implementation of exception matching, shared by the skill-manifest validator
-  and the rule groups.
 
-### Changed (policy report)
+### Added (agent-native vocabulary policy)
 
-- **`PolicyResult` gains `replacement` and becomes `#[non_exhaustive]`.**
-  Construction outside the crate now uses `PolicyResult::new` with
-  `with_replacement` and `with_location`. `replacement` holds the canonical
-  usage for every rule group and is omitted from the wire when absent, so the
-  policy-report schema stays version `1`.
+- **Off-policy verbs and flags are linted over agent context.**
+  `cargo_orthohelp::policy::rules::vocabulary::check_vocabulary(context, mode)`
+  reports `agent-native.vocabulary.noncanonical-verb` for a leaf _subcommand_
+  named `info` or `ls` (the root segment is the binary name, so a program called
+  `info` is not reported), and `agent-native.vocabulary.noncanonical-flag` for
+  `--skip-confirmations`, and for `--format` or `--output` declaring the value
+  `json`. Every finding names its canonical replacement in the message and in
+  the new machine-readable `replacement` field. `off` reports nothing, `warn`
+  labels findings as warnings, and `deny` labels them as failures.
+- **One shared exception matcher.** `cargo_orthohelp::policy::ExceptionScope`
+  is now the only implementation of "does this exception cover this finding";
+  the skill-manifest validator delegates to it and the vocabulary rule group
+  calls it. The behaviour and output rule groups do not read exceptions.
+
+### Changed (agent-native policy)
+
+- **`PolicyResult` is `#[non_exhaustive]`.** Build findings with
+  `PolicyResult::new` and the `with_replacement` and `with_location` builders.
+  The additive `replacement` field is skipped when absent, so existing reports
+  and golden snapshots are byte-identical and the report schema version stays
+  `"1"`.
+- **The shared off-policy table is corrected.** `--skip-confirmations` maps to
+  `--force` instead of `--no-input`, `json` values compare ignoring ASCII case,
+  and `--format text` no longer maps to `--plain`. The skill-manifest
+  validator's advice changes accordingly.
 - **The width and locale usage text gains its placeholder.** A skill
   validation finding for a global `--columns`, `--terminal-width`, `--lang`, or
   `--language` now advises `--width <columns>` or `--locale <locale>`, as
   design §5 writes it. No finding appears or disappears.
 
 ## [0.12.0] - 2026-11-30
-
-_Applications upgrading from v0.11.0 can follow the
-[v0.12.0 migration guide](docs/v0-12-0-migration-guide.md)._
 
 ### Changed (configuration discovery)
 

@@ -309,14 +309,18 @@ Two tests cover the current boundary:
 ### Scoped use of `googletest` and `pretty_assertions`
 
 The `googletest` and `pretty_assertions` dev dependencies (decision D9 of
-[execplan 9-1-1](execplans/9-1-1-profile-metadata.md)) are used by the profile
-test modules, the profile-layer tests, and the global-option rule tests
-(`global_options_tests`, `global_options_edge_tests`) added by roadmap 7.1.3.
-New tests elsewhere should keep using the existing `assert_eq!`/`ensure!`
-conventions; do not migrate existing tests to these crates. When a new
-assertion needs richer matcher output, prefer `googletest::assert_that!` with
-matchers for shape inspection and `pretty_assertions::assert_eq!` for scalar
-equality, and keep the use local to the module that needs it.
+[execplan 9-1-1](execplans/9-1-1-profile-metadata.md) and D16 of
+[execplan 7-1-2](execplans/7-1-2-lint-off-policy-verbs-and-flags.md)) are used
+by the profile test modules, the profile-layer tests, the vocabulary rule
+tests, and the global-option rule tests (`global_options_tests`,
+`global_options_edge_tests`) added by roadmap 7.1.3. New tests elsewhere should
+keep using the existing `assert_eq!`/`ensure!` conventions; do not migrate
+existing tests to these crates. When a new assertion needs richer matcher
+output, prefer `googletest::assert_that!` with matchers for shape inspection
+and `pretty_assertions::assert_eq!` for scalar equality, and keep the use local
+to the module that needs it. A finding *list* is the case `googletest` earns:
+one `elements_are!`-style expectation states the whole order, where a chain of
+`assert_eq!` calls would hide a missing or reordered row.
 
 ### Nextest test-group serialization
 
@@ -326,12 +330,12 @@ single-threaded `orthohelp_cache` group: `rstest_bdd`, `powershell_windows`,
 `documentation_examples_rust_tests`, `agent_context_contract`,
 `policy_report_contract`, `golden_tests`, `identifier_artefact_e2e`,
 `cli_dispatch`, `agent_context_renderer_end_to_end`,
-`agent_context_output_end_to_end` and `global_option_policy_e2e`. These
-binaries can clear the shared BDD cache or build documented examples against
-Cargo's shared target. A named process-local `Mutex` serializes scenarios
-within one test process, including direct `cargo test`. It cannot coordinate
-independent test processes, so filesystem leases also protect cache ownership
-across them.
+`agent_context_output_end_to_end`, `global_option_policy_e2e` and
+`vocabulary_policy_e2e`. These binaries can clear the shared BDD cache or build
+documented examples against Cargo's shared target. A named process-local
+`Mutex` serializes scenarios within one test process, including direct
+`cargo test`. It cannot coordinate independent test processes, so filesystem
+leases also protect cache ownership across them.
 
 `agent_context_output_end_to_end` and `global_option_policy_e2e` run the shipped
 `cargo-orthohelp` binary through `cargo_orthohelp_exe`, the same loader the
@@ -2276,7 +2280,9 @@ modules divide by one job each:
   call;
 - `validate` orchestrates the reference checks, and `validate::examples` the
   example checks;
-- `policy_check` turns the 7.1 policy and the §5 glossary into advice;
+- `policy_check` turns the 7.1 policy and the §5 glossary into advice, matching
+  exceptions through the shared `policy::ExceptionScope` rather than a private
+  predicate;
 - `surface` adapts an `AgentContext` plus an explicit `GlobalOption` list into
   an effective surface, inventing no inheritance; and
 - `report` holds the finding, coverage, and status types plus the stable
@@ -2612,13 +2618,39 @@ existing fixture families rather than duplicate them.
 Agent-native policy configuration (roadmap 7.1.1) follows the same layout. The
 canonical vocabulary is a single source of truth in
 `cargo-orthohelp/src/policy/vocabulary/mod.rs` (Decision D2); the agent-context
-verb mapper and the rule groups import its constants, so those consumers cannot
-drift. Assertions in new policy tests split by crate: `assert!`-style boolean
-checks in `cargo-orthohelp` configuration tests, and, in the rule groups added
-by roadmap 7.1.3, `googletest` matchers for finding lists with
-`pretty_assertions` for scalar equality. The rule-group assertion choice
-supersedes the original D8 sentence for new modules; existing modules are not
-migrated.
+verb mapper, the skill validator, and the vocabulary rule group all import its
+constants, so no consumer can drift. Assertions in new policy tests split by
+crate: `assert!`-style boolean checks in `cargo-orthohelp` configuration tests,
+`googletest` matchers for finding lists with `pretty_assertions` for scalar
+equality in the rule groups added by roadmap 7.1.3, and matcher- or
+collection-shaped checks in `ortho_config` agent-context tests (Decision D8).
+The rule-group assertion choice supersedes the original D8 sentence for new
+modules; existing modules are not migrated.
+
+The exception matcher has one owner too:
+`cargo_orthohelp::policy::ExceptionScope`, in `policy/config/scope/mod.rs`. It
+is the only implementation of "does this exception cover this finding". The
+vocabulary rule group and the skill validator convert to it —
+`From<&PolicyException>` for a configured exception,
+`ExceptionScope::from_wire` for the string-typed form published in agent
+context — and call `covers`; nothing restates the scope or dash-normalization
+rules. `check_behaviour` and `check_output` do not read exceptions at all, so
+an exception suppresses only vocabulary findings and skill-validation advice. A
+wire kind the crate does not recognize yields `None` and covers nothing, so
+forward tolerance never widens what an exception silences. `scope.rs` joins the
+path itself rather than importing `skill_validation`, which keeps the
+dependency pointing one way.
+
+The vocabulary rule group lives in `policy/rules/vocabulary.rs`, with its test
+modules registered beside it in `policy/rules/mod.rs`: `vocabulary_cases` holds
+the named situations and their expected rows, `vocabulary_tests` the assertions,
+`vocabulary_models` the generated command surfaces and the independent oracle,
+`vocabulary_proptests` the properties, and `vocabulary_controls` the
+fixed-input mutation controls and the witnesses per finding, exception, and
+silent class. The skill validator's own property test in
+`skill_validation/scope_proptests.rs` compares `ExceptionScope::covers` with a
+restatement of the predicate it replaced, so moving the matcher cannot change a
+verdict.
 
 The human-facing global-option glossary is a second table with one owner,
 `cargo-orthohelp/src/policy/vocabulary/global_options.rs`. Each entry pairs a
@@ -2643,6 +2675,17 @@ do not restate a kind, name, or command-scope comparison, and do not add a
 second matcher. `PolicyResult` is likewise the only finding type for the policy
 rule groups, and its `replacement` field always holds canonical usage; the
 skill validator keeps its `ValidationFinding` report.
+
+The real-pipeline evidence for the vocabulary rules is
+`cargo-orthohelp/tests/vocabulary_policy_e2e.rs`, which spawns the shipped
+binary once and runs every mode over the parsed `agent-context.json`. The
+fixture root type is `orthohelp_fixture::vocabulary::VocabularyFixtureConfig`,
+in `tests/fixtures/orthohelp_fixture/src/vocabulary.rs`; it declares the
+off-policy spellings deliberately, including the capitalized `enum(Json, Yaml)`
+override, so the case-insensitive comparison is proved through the derive. The
+behavioural scenarios are
+`cargo-orthohelp/tests/features/vocabulary_policy.feature` with steps in
+`cargo-orthohelp/tests/vocabulary_policy_bdd/steps.rs`.
 
 Fixtures: `tests/fixtures/orthohelp_policy_warn_fixture/` (mode `warn`, one
 redundant exception, one scoped exception) and

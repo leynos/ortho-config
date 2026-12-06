@@ -11,6 +11,9 @@ mod nested_environment;
 #[path = "documentation_examples/static_contracts.rs"]
 mod static_contracts;
 
+#[path = "documentation_examples/vocabulary_contracts.rs"]
+mod vocabulary_contracts;
+
 use anyhow::{Context, Result, ensure};
 use camino::Utf8PathBuf;
 use cap_std::{ambient_authority, fs::Dir};
@@ -40,6 +43,9 @@ const EXPECTED_EXAMPLE_IDS: &[&str] = &[
     "guide-check-global-options-exception",
     "guide-check-global-options-report",
     "guide-check-report",
+    "guide-check-vocabulary",
+    "guide-check-vocabulary-derive",
+    "guide-check-vocabulary-exception",
     "guide-clap-error-matrix",
     "guide-clap-only-parse",
     "guide-cli-spelling-opt-out",
@@ -367,3 +373,4 @@ fn parse_toml(id: &str) -> Result<toml::Value> {
 fn repository_root() -> Utf8PathBuf {
     Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
 }
+// weave: run 'weave explain ortho_config/tests/documentation_examples_tests.rs' for per-hunk detail, 'weave check' to verify your resolution

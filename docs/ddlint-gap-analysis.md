@@ -124,10 +124,15 @@ support; it is the broader agent-native command policy described in
 
 The following policy items supersede the original loading-focused checklist:
 
-1. **Vocabulary policy** – replaced by phase 7 agent-native policy work. Decide
-   how strict agent-native mode treats domain-specific format flags such as
-   ddlint's `--format <compact|json|rich>` when the cross-CLI structured-output
-   convention is `--json`.
+1. **Vocabulary policy** – replaced by phase 7 agent-native policy work, and
+   decided by roadmap 7.1.2. A domain format option such as ddlint's
+   `--format <compact|json|rich>` is reported only when it declares the value
+   `json`, because that value duplicates the cross-CLI `--json` convention; the
+   finding names `--json` and says other `--format` values may remain. The
+   domain values themselves, including `text`, earn no advice: `--plain` is a
+   plain-text fallback for broken human formatting, not the canonical form of a
+   text format. A project that must keep `--format json` declares a scoped
+   `flag` exception for `format` on that command.
 2. **Agent context** – replaced by phase 6 whole-CLI introspection work. Command
    trees such as `rules` and `explain` should be represented compactly for
    agents without making those DDLint commands OrthoConfig features.

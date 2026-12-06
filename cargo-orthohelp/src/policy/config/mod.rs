@@ -4,10 +4,14 @@
 //! one enforcement mode plus an explicit exception list. The wire form
 //! [`PolicyConfigMetadata`] is deserialized strictly from the metadata table
 //! (unknown keys are errors, per Decision D7), then resolved into the domain
-//! [`PolicyConfig`] consumed by the policy evaluator. Roadmap 7.1.2 reserves a
-//! `rules` key inside the table for per-rule levels; until then the strict
-//! deserializer rejects it, which is the documented version-skew consequence of
-//! the strictness trade-off.
+//! [`PolicyConfig`] consumed by the policy evaluator. A per-rule `rules` key is
+//! reserved by a roadmap stub rather than by a delivered item, so the strict
+//! deserializer rejects it until that item lands, which is the documented
+//! version-skew consequence of the strictness trade-off.
+//!
+//! [`scope`] holds the one exception matcher every rule group and validator
+//! shares; nothing in this crate re-implements how an exception covers a
+//! command.
 
 use std::fmt;
 
@@ -42,7 +46,8 @@ impl Default for PolicyConfig {
 ///
 /// Unknown keys inside the table are rejected so a misspelt option fails in
 /// all modes instead of silently disabling policy (Decision D7). The reserved
-/// `rules` key from Decision D1 is therefore also rejected until 7.1.2 lands.
+/// `rules` key from Decision D1 is therefore also rejected until per-rule
+/// levels are delivered.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PolicyConfigMetadata {
@@ -147,8 +152,11 @@ impl fmt::Display for ExceptionKind {
 
 /// Inputs to a policy evaluation besides the configuration.
 ///
-/// Empty in 7.1.1. Roadmap 7.1.2 passes the bridge IR command tree through
-/// this struct additively, so the evaluator seam stays source-compatible.
+/// Still empty. The vocabulary, behaviour, and output rule groups take a
+/// compiled agent context as their own argument, so a rule can be evaluated
+/// without a bridge build and 7.2.8's composition can report per-group
+/// coverage. Configuration-scoped inputs, such as per-rule levels, would join
+/// this struct additively through the `#[non_exhaustive]` seam.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct PolicyInputs {}
@@ -157,10 +165,6 @@ pub struct PolicyInputs {}
 const fn default_policy_mode() -> PolicyMode {
     PolicyMode::Off
 }
-
-#[cfg(test)]
-#[path = "scope_tests.rs"]
-mod scope_tests;
 
 #[cfg(test)]
 mod tests;

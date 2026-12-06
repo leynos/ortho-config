@@ -20,8 +20,10 @@ use super::report::codes;
 
 /// Policy configuration resolved for one validation call.
 ///
-/// Per-rule levels are reserved for roadmap 7.1.2; this feature honours the
-/// mode and the explicit exception list, which 7.1.1 already provides.
+/// This feature honours the mode and the explicit exception list, which 7.1.1
+/// provides. Exceptions are matched through the shared
+/// [`ExceptionScope`]; per-rule levels remain
+/// reserved for a later roadmap item.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ResolvedAgentPolicy {
     /// Enforcement mode.

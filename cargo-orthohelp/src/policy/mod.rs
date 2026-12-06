@@ -175,12 +175,9 @@ impl fmt::Display for PolicyMode {
 
 /// One policy finding.
 ///
-/// The type is `#[non_exhaustive]` so a later additive field is not a breaking
-/// change for a reader; construct findings with [`PolicyResult::new`] and the
-/// `with_*` builders. The `replacement` field has one definition across every
-/// rule group: it holds the canonical *usage* for the finding, so its first
-/// whitespace-delimited token is the canonical spelling and any remainder
-/// describes the value, as in `--json` or `--emoji auto|always|never`.
+/// The type is `#[non_exhaustive]` so a later field is an additive change for
+/// every consumer; build one with [`PolicyResult::new`] and the `with_*`
+/// builders rather than a struct literal.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct PolicyResult {
@@ -195,17 +192,22 @@ pub struct PolicyResult {
     /// Optional source location.
     #[serde(default)]
     pub location: Option<SourceLocation>,
-    /// Canonical usage the finding recommends, when there is one.
+    /// Canonical usage that would satisfy the rule.
     ///
     /// The first whitespace-delimited token is the canonical spelling; any
-    /// remainder describes its value. Absent when the finding recommends no
-    /// replacement. Additive within report schema version `1`.
+    /// remainder describes the value it should carry. That definition is the
+    /// same for every rule group, so a consumer can read the field without
+    /// knowing which group produced the finding. `None` means the rule has no
+    /// single canonical replacement to name.
+    ///
+    /// Additive schema-version-1 field: a report written before it existed
+    /// deserializes with `None`, and a `None` replacement is not serialized.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replacement: Option<String>,
 }
 
 impl PolicyResult {
-    /// Creates a finding with no location and no replacement.
+    /// Creates a finding with no source location and no replacement.
     ///
     /// # Examples
     ///
@@ -214,9 +216,9 @@ impl PolicyResult {
     ///
     /// let finding = PolicyResult::new(
     ///     "agent-native.example",
-    ///     "example",
+    ///     "example_code",
     ///     PolicySeverity::Warn,
-    ///     "example message",
+    ///     "an example finding",
     /// );
     /// assert!(finding.location.is_none());
     /// assert!(finding.replacement.is_none());
@@ -245,42 +247,45 @@ impl PolicyResult {
     /// ```rust
     /// use cargo_orthohelp::policy::{PolicyResult, PolicySeverity};
     ///
-    /// let finding = PolicyResult::new("r", "c", PolicySeverity::Deny, "m")
-    ///     .with_replacement("--json");
-    /// assert_eq!(finding.replacement.as_deref(), Some("--json"));
+    /// let finding = PolicyResult::new("rule", "code", PolicySeverity::Deny, "message")
+    ///     .with_replacement("get");
+    /// assert_eq!(finding.replacement.as_deref(), Some("get"));
     /// ```
     #[must_use]
-    pub fn with_replacement(mut self, replacement: impl Into<String>) -> Self {
-        self.replacement = Some(replacement.into());
-        self
+    pub fn with_replacement(self, replacement: impl Into<String>) -> Self {
+        Self {
+            replacement: Some(replacement.into()),
+            ..self
+        }
     }
 
-    /// Attaches the source location the finding refers to.
+    /// Attaches a source location.
     ///
     /// # Examples
     ///
     /// ```rust
     /// use cargo_orthohelp::policy::{PolicyResult, PolicySeverity, SourceLocation};
     ///
-    /// let location = SourceLocation {
-    ///     file: "Cargo.toml".to_owned(),
-    ///     range: None,
-    /// };
-    /// let finding = PolicyResult::new("r", "c", PolicySeverity::Warn, "m")
-    ///     .with_location(location.clone());
-    /// assert_eq!(finding.location, Some(location));
+    /// let finding = PolicyResult::new("rule", "code", PolicySeverity::Deny, "message")
+    ///     .with_location(SourceLocation {
+    ///         file: "Cargo.toml".to_owned(),
+    ///         range: None,
+    ///     });
+    /// assert_eq!(
+    ///     finding.location.as_ref().map(|location| location.file.as_str()),
+    ///     Some("Cargo.toml")
+    /// );
     /// ```
     #[must_use]
-    pub fn with_location(mut self, location: SourceLocation) -> Self {
-        self.location = Some(location);
-        self
+    pub fn with_location(self, location: SourceLocation) -> Self {
+        Self {
+            location: Some(location),
+            ..self
+        }
     }
 }
 
 /// Severity of one policy finding.
-///
-/// `Copy` because a severity is a fieldless label that every finding carries by
-/// value; making callers clone it would obscure that.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PolicySeverity {

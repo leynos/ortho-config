@@ -3,7 +3,9 @@
 use crate::policy::{PolicyMode, PolicySeverity};
 
 pub mod behaviour;
+
 pub mod global_options;
+
 pub mod output;
 
 mod global_options_finding;
@@ -60,6 +62,8 @@ mod global_options_report_tests;
 #[cfg(test)]
 mod global_options_tests;
 
+pub mod vocabulary;
+
 #[cfg(test)]
 mod output_proptests;
 
@@ -74,3 +78,18 @@ mod proptests;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod vocabulary_cases;
+
+#[cfg(test)]
+mod vocabulary_controls;
+
+#[cfg(test)]
+mod vocabulary_models;
+
+#[cfg(test)]
+mod vocabulary_proptests;
+
+#[cfg(test)]
+mod vocabulary_tests;

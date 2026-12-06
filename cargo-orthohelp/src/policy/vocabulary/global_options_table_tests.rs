@@ -31,13 +31,16 @@ fn bare(name: &str) -> &str {
 
 /// Returns the off-policy flag names, without their leading dashes.
 ///
-/// `crate::policy::vocabulary::global_options::OFF_POLICY_FLAGS` is private to
-/// this module's parent, which is why this test lives here.
+/// The plain and value-sensitive off-policy flag constants in
+/// `crate::policy::vocabulary::global_options` are private to this module's
+/// parent, which is why this test lives here.
 fn off_policy_flag_names() -> Vec<&'static str> {
-    super::OFF_POLICY_FLAGS
+    let mut names: Vec<&'static str> = super::PLAIN_OFF_POLICY_FLAGS
         .iter()
         .map(|(flag, _)| bare(flag))
-        .collect()
+        .collect();
+    names.extend(super::VALUE_SENSITIVE_FLAGS.iter().copied());
+    names
 }
 
 /// Returns whether `name` is ASCII lowercase kebab case.
