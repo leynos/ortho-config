@@ -493,10 +493,12 @@ the `json` value (`--format`, `--output`, matched ignoring ASCII case).
 Projects may still opt out or configure exceptions, but exceptions must be
 explicit and visible in generated context. The rules cannot see a command that
 never reaches agent context, so an option added to clap by hand is invisible to
-them. It should also flag near-miss global options when a project uses legacy
-names for a concept in the glossary, such as `--output-format`,
-`--colour-policy`, `--diag-json`, boolean `--progress`, `--no-emoji`, or boolean
-`--accessible`.
+them. Nor can they see a value the bridge did not declare: a clap `ValueEnum`
+that lacks an `enum(...)` metadata override reaches agent context without its
+possible values, so a `--format=json` invocation can go unreported. It should
+also flag near-miss global options when a project uses legacy names for a
+concept in the glossary, such as `--output-format`, `--colour-policy`,
+`--diag-json`, boolean `--progress`, `--no-emoji`, or boolean `--accessible`.
 
 The glossary above is implemented once, as data, in
 `cargo_orthohelp::policy::vocabulary::global_options`. The skill-manifest
@@ -947,9 +949,11 @@ bridge metadata, so it reports no `warn` or `deny` findings about a command
 surface. The bridge-metadata rule groups are separate library entry points over
 a compiled `AgentContext`: `check_behaviour` (7.2.1), `check_output` (7.2.3),
 `check_vocabulary` (7.1.2), and `check_global_options` (7.1.3), with 7.2.8
-composing them. Each group follows the selected mode: `off` suppresses checks,
-`warn` reports findings without failing the command, and `deny` fails CI with
-validation diagnostics.
+composing them. Each group follows the selected mode in the report it returns:
+`off` reports nothing, `warn` labels findings as warnings, and `deny` labels
+them as failures. A library group does not itself fail a process; 7.2.8, the
+planned composition point, turns deny-severity findings into a failing exit
+status.
 
 The first implementation phase should introduce agent-native support behind
 explicit formats, commands, or metadata attributes. Existing generated

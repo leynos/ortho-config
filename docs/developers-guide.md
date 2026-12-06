@@ -2630,16 +2630,16 @@ modules; existing modules are not migrated.
 The exception matcher has one owner too:
 `cargo_orthohelp::policy::ExceptionScope`, in `policy/config/scope/mod.rs`. It
 is the only implementation of "does this exception cover this finding". The
-vocabulary rule group and the skill validator convert to it —
+vocabulary and global-option rule groups and the skill validator convert to it —
 `From<&PolicyException>` for a configured exception,
 `ExceptionScope::from_wire` for the string-typed form published in agent
 context — and call `covers`; nothing restates the scope or dash-normalization
 rules. `check_behaviour` and `check_output` do not read exceptions at all, so
-an exception suppresses only vocabulary findings and skill-validation advice. A
-wire kind the crate does not recognize yields `None` and covers nothing, so
-forward tolerance never widens what an exception silences. `scope/mod.rs` joins
-the path itself rather than importing `skill_validation`, which keeps the
-dependency pointing one way.
+an exception suppresses only vocabulary, global-option, and skill-validation
+findings. A wire kind the crate does not recognize yields `None` and covers
+nothing, so forward tolerance never widens what an exception silences.
+`scope/mod.rs` joins the path itself rather than importing `skill_validation`,
+which keeps the dependency pointing one way.
 
 The vocabulary rule group lives in `policy/rules/vocabulary.rs`, with its test
 modules registered beside it in `policy/rules/mod.rs`: `vocabulary_cases` holds
@@ -2669,12 +2669,13 @@ well-formedness, usage text, and spellings are pinned by
 guide's glossary table drifts.
 
 `cargo-orthohelp/src/policy/config/scope/mod.rs` owns `ExceptionScope`, the
-only implementation of "does this exception cover this finding". Every rule
-group and the skill validator converts its exception to that type and calls
-`covers`; do not restate a kind, name, or command-scope comparison, and do not
-add a second matcher. `PolicyResult` is likewise the only finding type for the
-policy rule groups, and its `replacement` field always holds canonical usage;
-the skill validator keeps its `ValidationFinding` report.
+only implementation of "does this exception cover this finding". The vocabulary
+and global-option rule groups and the skill validator convert their exceptions
+to that type and call `covers`; `check_behaviour` and `check_output` do not
+read exceptions. Do not restate a kind, name, or command-scope comparison, and
+do not add a second matcher. `PolicyResult` is likewise the only finding type
+for the policy rule groups, and its `replacement` field always holds canonical
+usage; the skill validator keeps its `ValidationFinding` report.
 
 The real-pipeline evidence for the vocabulary rules is
 `cargo-orthohelp/tests/vocabulary_policy_e2e.rs`, which spawns the shipped
