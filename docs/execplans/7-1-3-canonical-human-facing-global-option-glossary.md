@@ -911,7 +911,7 @@ this is the existing matcher's behaviour and is preserved.
   spellings of the table against a literal list.
 - Report shape. Method: `insta` snapshots `global_options_report__warn` and
   `global_options_report__deny`, paired with the semantic assertions above.
-- Documentation agreement. Method: `table_tests::users_guide_matches_table`,
+- Documentation agreement. Method: `doc_tests::users_guide_matches_table`,
   added in EP-M5 and red before the table is written. It reads
   `concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/users-guide.md")`, takes the
   table rows under the heading "Lint global option names" up to the next
@@ -1068,12 +1068,12 @@ Acceptance: new cases pass, every skill-validation test passes unchanged,
 `cargo test --doc -p cargo-orthohelp policy` passes. Conformance check: no
 schema version changes; `ExceptionScope` is the only matcher left in the tree
 (`git grep -n "fn names_match\|fn scope_matches" cargo-orthohelp/src` finds
-only the private `names_match` helper inside `ExceptionScope` in
-`cargo-orthohelp/src/policy/config/scope.rs`); the migration note and ADR-0008
-amendment are queued for EP-M5. This plateau may be merged on its own (see
-`Risks`). Recovery: revert the commit. Compatibility decision: none (pre-1.0;
-no deployed reader rejects an additional optional key). Remaining gaps: no
-glossary change.
+only the private module-level `names_match` function called by
+`ExceptionScope::covers` in `cargo-orthohelp/src/policy/config/scope/mod.rs`);
+the migration note and ADR-0008 amendment are queued for EP-M5. This plateau
+may be merged on its own (see `Risks`). Recovery: revert the commit.
+Compatibility decision: none (pre-1.0; no deployed reader rejects an additional
+optional key). Remaining gaps: no glossary change.
 
 ### `EP-M2` glossary usage text and well-formedness
 

@@ -15,7 +15,6 @@ pub mod vocabulary;
 
 pub use global_options::GlobalOptionsFixtureConfig;
 
-
 /// Log level for the fixture service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize, ValueEnum)]
 pub enum LogLevel {

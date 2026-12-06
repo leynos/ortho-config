@@ -316,10 +316,10 @@ tests, and the global-option rule tests (`global_options_tests`,
 `global_options_edge_tests`) added by roadmap 7.1.3. New tests elsewhere should
 keep using the existing `assert_eq!`/`ensure!` conventions; do not migrate
 existing tests to these crates. When a new assertion needs richer matcher
-output, prefer `googletest::assert_that!` with matchers for shape inspection
-and `pretty_assertions::assert_eq!` for scalar equality, and keep the use local
-to the module that needs it. A finding *list* is the case `googletest` earns:
-one `elements_are!`-style expectation states the whole order, where a chain of
+output, prefer `googletest::assert_that!` with matchers for shape inspection and
+`pretty_assertions::assert_eq!` for scalar equality, and keep the use local to
+the module that needs it. A finding *list* is the case `googletest` earns: one
+`elements_are!`-style expectation states the whole order, where a chain of
 `assert_eq!` calls would hide a missing or reordered row.
 
 ### Nextest test-group serialization
