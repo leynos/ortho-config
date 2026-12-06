@@ -23,6 +23,7 @@
 use ortho_config::agent_context::StdoutPurpose;
 use ortho_config::{AgentCommand, AgentContext};
 
+use super::severity_for;
 use crate::policy::Vocabulary;
 use crate::policy::{PolicyMode, PolicyReport, PolicyResult, PolicySeverity};
 
@@ -98,14 +99,6 @@ fn collect_missing_json(context: &AgentContext, mode: PolicyMode, out: &mut Vec<
         if is_data_without_json(command) {
             finding(command, severity_for(mode), out);
         }
-    }
-}
-
-/// Projects the enforcement mode onto the severity of one finding.
-const fn severity_for(mode: PolicyMode) -> PolicySeverity {
-    match mode {
-        PolicyMode::Warn => PolicySeverity::Warn,
-        _ => PolicySeverity::Deny,
     }
 }
 

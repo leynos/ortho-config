@@ -225,9 +225,14 @@ fn any_policy_result() -> impl Strategy<Value = PolicyResult> {
         "[a-z][a-z0-9_]{0,32}",
         any_policy_severity(),
         "[A-Za-z0-9 .,;-]{0,64}",
+        option::of("--[a-z][a-z0-9|-]{0,24}"),
     )
-        .prop_map(|(rule_id, code, severity, message)| {
-            PolicyResult::new(rule_id, code, severity, message)
+        .prop_map(|(rule_id, code, severity, message, replacement)| {
+            let finding = PolicyResult::new(rule_id, code, severity, message);
+            match replacement {
+                Some(usage) => finding.with_replacement(usage),
+                None => finding,
+            }
         })
 }
 
@@ -238,3 +243,4 @@ fn any_policy_severity() -> impl Strategy<Value = PolicySeverity> {
         Just(PolicySeverity::Deny),
     ]
 }
+// weave: run 'weave explain cargo-orthohelp/src/policy/config/tests.rs' for per-hunk detail, 'weave check' to verify your resolution

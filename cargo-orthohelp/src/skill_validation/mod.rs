@@ -87,6 +87,8 @@ mod proptests_controls;
 #[cfg(test)]
 mod proptests_examples;
 #[cfg(test)]
+mod proptests_scope;
+#[cfg(test)]
 mod scope_proptests;
 #[cfg(test)]
 mod support;

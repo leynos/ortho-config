@@ -23,6 +23,9 @@ mod env_alias_chain;
 #[path = "documentation_examples/environment_probe.rs"]
 mod environment_probe;
 
+#[path = "documentation_examples/global_options_flows.rs"]
+mod global_options_flows;
+
 #[path = "documentation_examples/guide_flows.rs"]
 mod guide_flows;
 
@@ -87,12 +90,14 @@ const STANDARD_RUST_EXAMPLES: &[&str] = &[
     "guide-output-metadata",
     "guide-behaviour-metadata",
     "guide-check-command",
+    "guide-check-global-options",
     "guide-check-vocabulary",
     "guide-check-vocabulary-derive",
     "guide-scoped-discovery",
     "api-guide-policy-report-constructors",
     "api-guide-policy-report-json",
     "api-guide-output-policy",
+    "api-guide-global-options-policy",
     "api-guide-agent-context-constructor",
     "api-guide-agent-context-json",
     "guide-boolean-override",
@@ -143,6 +148,7 @@ fn documented_rust_compiles_and_runs() -> Result<()> {
     guide_flows::assert_collection_flow(&mut workspace)?;
     guide_flows::assert_localization_id_flow(&mut workspace)?;
     guide_flows::assert_behaviour_check_flow(&mut workspace)?;
+    global_options_flows::assert_global_options_check_flow(&mut workspace)?;
     vocabulary_flows::assert_vocabulary_check_flow(&mut workspace)?;
     guide_flows::assert_profile_metadata_flow(&mut workspace)?;
     guide_flows::assert_profile_redaction_flow(&mut workspace)?;
@@ -258,3 +264,4 @@ fn assert_run_with_environment<const N: usize, const E: usize>(
     );
     Ok(())
 }
+// weave: run 'weave explain ortho_config/tests/documentation_examples_rust_tests.rs' for per-hunk detail, 'weave check' to verify your resolution

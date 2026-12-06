@@ -62,6 +62,9 @@ impl ResolvedAgentPolicy {
     }
 
     /// Returns whether an exception excuses `name` on `path`.
+    ///
+    /// Matching belongs to [`ExceptionScope`], which the agent-context rule
+    /// groups also use, so the validator cannot drift from them.
     fn allows(&self, kind: ExceptionKind, name: &str, path: &[String]) -> bool {
         self.exceptions
             .iter()

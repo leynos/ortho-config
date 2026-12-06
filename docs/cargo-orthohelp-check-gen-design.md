@@ -243,6 +243,27 @@ exceptions were never filled suppresses nothing. It may implement routing,
 generator extraction, configuration-only checking, and tests against the
 established interfaces while 7.2.3 proceeds.
 
+### 6.1 Rule groups 7.2.8 composes
+
+Four reusable groups exist for composition, each a total function over a
+compiled agent context:
+
+- `check_behaviour(context, mode)` — `agent-native.behaviour.*` (7.2.1);
+- `check_output(context, mode)` — `agent-native.output.json-missing` (7.2.3);
+- `check_vocabulary(context, mode)` — `agent-native.vocabulary.*` (7.1.2);
+- `check_global_options(context, mode)` — `agent-native.global-options.*`
+  (7.1.3).
+
+`apply_policy_to_context` must run before `check_global_options`: the rule
+group suppresses a finding from the exceptions in the context's own policy, and
+a context built without them silently loses every configured exception. The
+same holds for any future group that reads `AgentContext::policy`.
+
+The group's *applicable* count for coverage is proposed as "commands that
+declare at least one input with a long name", which is what the rules actually
+visit. 7.2.8 accepts or replaces that definition; until then the group reports
+no coverage block of its own, like its siblings.
+
 The cross-over is the real public 7.2.3 API and its agent-context metadata, not
 a copied rule or speculative alternate schema. Record the producer commit and
 agreed interface in the 7.2.8 ExecPlan before final integration. If producer

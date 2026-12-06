@@ -188,6 +188,68 @@ fn a_report_written_before_the_replacement_field_deserializes() {
     );
 }
 
+/// An absent replacement stays off the wire rather than becoming `null`.
+///
+/// Consumers read `replacement` as advice; a serialized `null` would make an
+/// absent recommendation look like a present one that failed to render.
+#[rstest]
+fn absent_replacement_is_omitted_from_the_wire() {
+    let finding = PolicyResult::new("r", "c", PolicySeverity::Warn, "m");
+    let value = serde_json::to_value(&finding).expect("serialize finding");
+
+    assert!(
+        value.get("replacement").is_none(),
+        "absent replacement must not appear on the wire, got {value}"
+    );
+}
+
+/// A present replacement serializes as the canonical usage string.
+#[rstest]
+fn present_replacement_serializes_as_canonical_usage() {
+    let finding = PolicyResult::new("r", "c", PolicySeverity::Warn, "m")
+        .with_replacement("--emoji auto|always|never");
+    let value = serde_json::to_value(&finding).expect("serialize finding");
+
+    assert_eq!(
+        value.get("replacement").and_then(Value::as_str),
+        Some("--emoji auto|always|never"),
+        "the replacement must round-trip unchanged"
+    );
+}
+
+/// A version-1 report written before the field existed still deserializes.
+///
+/// The policy-report schema version stays `"1"`, so an older writer's report
+/// is a supported input and must not fail on the added key.
+#[rstest]
+fn version_one_report_without_replacement_deserializes() {
+    let payload = json!({
+        "version": "1",
+        "tool": "cargo-orthohelp",
+        "mode": "warn",
+        "results": [{
+            "rule_id": "agent-native.example",
+            "code": "example",
+            "severity": "warn",
+            "message": "message text is not a contract",
+            "location": null
+        }],
+        "summary": { "off": 0, "warn": 1, "deny": 0, "total": 1 }
+    });
+
+    let report: PolicyReport =
+        serde_json::from_value(payload).expect("a version-1 report predates the field");
+    let finding = report
+        .results
+        .first()
+        .expect("the payload declares one finding");
+
+    assert_eq!(
+        finding.replacement, None,
+        "an older report carries no replacement"
+    );
+}
+
 fn field<'a>(value: &'a Value, name: &str) -> Result<&'a Value, String> {
     value
         .get(name)
@@ -202,13 +264,7 @@ fn first_array_item(value: &Value) -> Result<&Value, String> {
 }
 
 fn sample_policy_report() -> PolicyReport {
-    let result = PolicyResult::new(
-        "agent-native.vocabulary.canonical-flag",
-        "canonical_flag_missing",
-        PolicySeverity::Warn,
-        "Use --json for structured output.",
-    )
-    .with_location(SourceLocation {
+    let location = SourceLocation {
         file: "Cargo.toml".to_owned(),
         range: Some(SourceRange {
             start: SourcePosition {
@@ -220,7 +276,15 @@ fn sample_policy_report() -> PolicyReport {
                 column: 20,
             },
         }),
-    });
+    };
+    let result = PolicyResult::new(
+        "agent-native.vocabulary.canonical-flag",
+        "canonical_flag_missing",
+        PolicySeverity::Warn,
+        "Use --json for structured output.",
+    )
+    .with_location(location);
 
     PolicyReport::with_results(PolicyMode::Warn, vec![result])
 }
+// weave: run 'weave explain cargo-orthohelp/src/policy/tests.rs' for per-hunk detail, 'weave check' to verify your resolution

@@ -17,9 +17,9 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::policy::PolicyMode;
-
 pub mod scope;
+
+use crate::policy::PolicyMode;
 
 /// Resolved policy configuration for one evaluation.
 ///

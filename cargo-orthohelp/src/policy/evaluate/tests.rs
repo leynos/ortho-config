@@ -314,7 +314,7 @@ proptest! {
             let actual_severities = report
                 .results
                 .iter()
-                .map(|result| result.severity.clone())
+                .map(|result| result.severity)
                 .collect::<Vec<_>>();
             let expected_severities = std::iter::repeat_n(PolicySeverity::Deny, malformed)
                 .chain(std::iter::repeat_n(

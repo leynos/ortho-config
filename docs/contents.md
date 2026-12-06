@@ -144,6 +144,10 @@
 - [ADR-0034: Locale resolution for command-line applications](adrs/adr-0034-locale-resolution-for-command-line-applications.md):
   review the boot and merged moments, the POSIX interpretation, the override
   warning, the tag byte check, and why the trait stays open and opt-in.
+- [ADR-0035: Global option glossary lint scope](adrs/adr-0035-global-option-glossary-lint-scope.md):
+  review the placement-and-evidence scoping rule, the boolean policy rule, the
+  shared exception matcher and diagnostic type, and the limits of what the lint
+  can see.
 - [Archived v0.8.0 roadmap](archive/v0-8-0-roadmap.md): review completed
   phases, steps, and tasks from the roadmap that preceded the active
   agent-native plan.
@@ -208,6 +212,8 @@
   forthcoming clap missing-input, translated-inventory, and locale-resolution
   changes, the `PolicyResult` constructors and `replacement` field, and the
   corrected vocabulary advice.
+- [v0.13.0 migration guide](v0-13-0-migration-guide.md): build
+  `cargo_orthohelp::policy::PolicyResult` findings with constructors.
 
 ## Testing and documentation references
 

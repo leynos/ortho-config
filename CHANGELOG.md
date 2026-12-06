@@ -63,6 +63,23 @@ All notable changes to this project will be documented in this file.
   `clap-error-invalid-subcommand` message. See:
   - [unreleased migration notes](docs/unreleased-migration-notes.md)
 
+### Added (agent-native policy)
+
+- **Global option glossary lint.**
+  `cargo_orthohelp::policy::rules::global_options` adds
+  `check_global_options(context, mode)`, which holds a compiled agent context
+  to the human-facing global option glossary in design §5. It reports
+  `agent-native.global-options.near-miss` / `global_option_near_miss` for a
+  declared legacy or improvised spelling such as `--no-emoji` or
+  `--colour-policy`, and `agent-native.global-options.value` /
+  `global_option_value` for a three-valued policy option declared as a plain
+  boolean. Each finding carries the canonical usage in its new `replacement`
+  field. An absent concept is never a finding, a `flag` exception suppresses
+  one by name and scope, and a compound near miss on a subcommand is reported
+  when its declaration is evidence, so a domain command's own `--color` stays
+  unjudged (roadmap 7.1.3,
+  [ADR-0035](docs/adrs/adr-0035-global-option-glossary-lint-scope.md)).
+
 ### Added (agent-native vocabulary policy)
 
 - **Off-policy verbs and flags are linted over agent context.**
@@ -90,6 +107,10 @@ All notable changes to this project will be documented in this file.
   `--force` instead of `--no-input`, `json` values compare ignoring ASCII case,
   and `--format text` no longer maps to `--plain`. The skill-manifest
   validator's advice changes accordingly.
+- **The width and locale usage text gains its placeholder.** A skill
+  validation finding for a global `--columns`, `--terminal-width`, `--lang`, or
+  `--language` now advises `--width <columns>` or `--locale <locale>`, as
+  design §5 writes it. No finding appears or disappears.
 
 ## [0.12.0] - 2026-11-30
 
