@@ -146,11 +146,13 @@ and A4 were decided on 2026-11-30 and are kept here as a record.
   missing option, and never draw a conclusion from an undeclared value set.
 - `ExceptionScope` is the only implementation of exception matching, and
   `PolicyResult` the only diagnostic type for the global-option rule group; the
-  skill validator keeps its `ValidationFinding` report. No rule group or
-  validator restates how a kind, a name, or a command-scoped exception matches;
-  each converts to `ExceptionScope` and calls `covers` (A1). Independent test
-  oracles may restate the rules, because comparing an implementation with an
-  independent model is what makes those tests meaningful.
+  skill validator keeps its `ValidationFinding` report. No exception-matching
+  consumer restates how a kind, a name, or a command-scoped exception matches;
+  the vocabulary and global-option rule groups and the skill validator each
+  convert to `ExceptionScope` and call `covers` (A1). The behaviour and output
+  rule groups do not read exceptions. Independent test oracles may restate the
+  rules, because comparing an implementation with an independent model is what
+  makes those tests meaningful.
 - The glossary has one owner,
   `cargo-orthohelp/src/policy/vocabulary/global_options.rs`. No rule restates a
   spelling, a value list, or usage text. Lint scoping lives in the rule module,
@@ -1051,20 +1053,20 @@ exists. If the glossary table has changed since `cbba0d03`, stop and reconcile.
 ### `EP-M1` shared foundation
 
 Requirements: `DES-5-exceptions`, D2, D9, D11. Add
-`cargo-orthohelp/src/policy/config/scope.rs` with `ExceptionScope`, and extend
-`PolicyResult` as written in `Interfaces and dependencies`. Red: `rstest` cases
-in `policy/config/tests.rs` (global, scoped match, scoped mismatch, kind
-mismatch, dash normalization, unknown wire kind), serialization cases in
-`policy/tests.rs` (`None` omits the key; a version-1 report without the key
-deserializes), a property in `skill_validation/proptests.rs` (or a sibling file
-if it would exceed 400 lines) that `covers` equals a restatement of the old
-matcher, and an extension of `cargo-orthohelp/tests/ui/policy_public_api.rs`.
-Green: move `names_match` and `scope_matches` out of
-`skill_validation/policy_check.rs`, delegate from `allows`, and replace every
-`PolicyResult` struct literal, including the compiled example in
-`docs/cargo-orthohelp-api-guide.md`. Refactor: delete the moved helpers.
-Acceptance: new cases pass, every skill-validation test passes unchanged,
-`git diff --stat -- '*.snap'` is empty, and
+`cargo-orthohelp/src/policy/config/scope/mod.rs` with `ExceptionScope`, and
+extend `PolicyResult` as written in `Interfaces and dependencies`. Red:
+`rstest` cases in `policy/config/tests.rs` (global, scoped match, scoped
+mismatch, kind mismatch, dash normalization, unknown wire kind), serialization
+cases in `policy/tests.rs` (`None` omits the key; a version-1 report without
+the key deserializes), a property in `skill_validation/proptests.rs` (or a
+sibling file if it would exceed 400 lines) that `covers` equals a restatement
+of the old matcher, and an extension of
+`cargo-orthohelp/tests/ui/policy_public_api.rs`. Green: move `names_match` and
+`scope_matches` out of `skill_validation/policy_check.rs`, delegate from
+`allows`, and replace every `PolicyResult` struct literal, including the
+compiled example in `docs/cargo-orthohelp-api-guide.md`. Refactor: delete the
+moved helpers. Acceptance: new cases pass, every skill-validation test passes
+unchanged, `git diff --stat -- '*.snap'` is empty, and
 `cargo test --doc -p cargo-orthohelp policy` passes. Conformance check: no
 schema version changes; `ExceptionScope` is the only matcher left in the tree
 (`git grep -n "fn names_match\|fn scope_matches" cargo-orthohelp/src` finds
@@ -1183,7 +1185,8 @@ Update:
   group list and count, the sentence that a nested-crate binary belongs in both
   the warm-up command and the filter, the stale sentence that the 7.1.2 rules
   do not import the vocabulary, and the `ExceptionScope` re-use policy (the
-  only matcher; every rule group and validator converts to it).
+  only matcher; the vocabulary and global-option rule groups and the validator
+  convert to it, while the behaviour and output groups do not read exceptions).
 - `docs/cargo-orthohelp-api-guide.md`: a subsection beside the structured-output
   rule, and the `PolicyReport::exceptions` field comment in code (D9).
 - `README.md` and `ortho_config_macros/README.md`: only if their "Next" wording
@@ -1330,7 +1333,7 @@ Implementation notes worth keeping:
 At the end of EP-M1 these items exist. PR #705 builds on this contract:
 
 ```rust
-// cargo-orthohelp/src/policy/config/scope.rs
+// cargo-orthohelp/src/policy/config/scope/mod.rs
 /// Borrowed view of one exception, shared by every rule group and validator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExceptionScope<'a> {
@@ -1385,8 +1388,8 @@ impl PolicyResult {
 `policy/config/mod.rs` declares `pub mod scope;`, and `policy/mod.rs` re-exports
 `pub use config::scope::ExceptionScope;`. The signatures omit documentation
 for brevity: `missing_docs` is denied, so every public item, field, and method
-gets a doc comment, and each method a doc example. `scope.rs` joins the path
-itself and must not import `skill_validation`.
+gets a doc comment, and each method a doc example. `scope/mod.rs` joins the
+path itself and must not import `skill_validation`.
 
 At the end of EP-M3 these items exist as well:
 
