@@ -156,6 +156,53 @@ fn main() -> Result<(), serde_json::Error> {
 }
 ```
 
+### Global option glossary rule
+
+`cargo_orthohelp::policy::rules::global_options::check_global_options` holds a
+compiled agent context to the human-facing global option glossary in
+`cargo_orthohelp::policy::vocabulary::global_options`. It reports
+`global_option_near_miss` for a declared legacy or improvised spelling, and
+`global_option_value` for a concept with a closed value set declared as a plain
+boolean. Each finding's `replacement` is the canonical usage, whose first token
+is the canonical spelling.
+
+The rule group reads only what the context declares. On the root command it
+reports every near-miss spelling; on a nested command it reports one only when
+the declaration itself is evidence for the concept, so a domain command's own
+`--color` is not judged. A concept the context does not declare is never a
+finding, and a `flag` exception in the context's policy suppresses one.
+
+<!-- tested-example: api-guide-global-options-policy -->
+```rust
+use cargo_orthohelp::policy::PolicyMode;
+use cargo_orthohelp::policy::rules::global_options::check_global_options;
+use ortho_config::AgentContext;
+
+fn main() -> Result<(), serde_json::Error> {
+    let context: AgentContext = serde_json::from_value(serde_json::json!({
+        "schema_version": "1",
+        "kind": "demo.agent_context",
+        "package": "demo",
+        "commands": [{
+            "path": ["demo"],
+            "inputs": [{
+                "name": "no_emoji",
+                "long": "no-emoji",
+                "value_type": "bool"
+            }]
+        }]
+    }))?;
+
+    let report = check_global_options(&context, PolicyMode::Deny);
+    assert_eq!(report.summary.deny, 1);
+    assert_eq!(
+        report.results.first().and_then(|finding| finding.replacement.as_deref()),
+        Some("--emoji auto|always|never")
+    );
+    Ok(())
+}
+```
+
 ## Agent context
 
 Use `ortho_config::agent_context` to describe an invocable command surface.
