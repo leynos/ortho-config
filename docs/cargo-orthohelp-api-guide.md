@@ -167,10 +167,14 @@ boolean. Each finding's `replacement` is the canonical usage, whose first token
 is the canonical spelling.
 
 The rule group reads only what the context declares. On the root command it
-reports every near-miss spelling; on a nested command it reports one only when
-the declaration itself is evidence for the concept, so a domain command's own
-`--color` is not judged. A concept the context does not declare is never a
-finding, and a `flag` exception in the context's policy suppresses one.
+reports every near-miss spelling, except that a structured-output spelling
+declared with enumerated values that exclude `json` is silent because the
+declaration rules the concept out; a boolean declaration is not
+counter-evidence, whatever values it records. On a nested command it reports
+one only when the declaration itself is evidence for the concept, so a domain
+command's own `--color` is not judged. A concept the context does not declare
+is never a finding, and a `flag` exception in the context's policy suppresses
+one.
 
 <!-- tested-example: api-guide-global-options-policy -->
 ```rust
