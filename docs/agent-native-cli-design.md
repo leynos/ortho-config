@@ -484,13 +484,19 @@ The canonical human-facing global option glossary is:
 - `--locale <locale>` for localized human output;
 - `--quiet` and `--verbose` for diagnostic verbosity.
 
-The policy should flag or reject off-convention aliases such as `info`, `ls`,
-`--format=json`, `--output json`, and `--skip-confirmations` when strict mode
-is enabled. Projects may still opt out or configure exceptions, but exceptions
-must be explicit and visible in generated context. It should also flag
-near-miss global options when a project uses legacy names for a concept in the
-glossary, such as `--output-format`, `--colour-policy`, `--diag-json`, boolean
-`--progress`, `--no-emoji`, or boolean `--accessible`.
+The policy flags off-convention aliases such as `info`, `ls`, `--format=json`,
+`--output json`, and `--skip-confirmations` when strict mode is enabled. The
+delivered vocabulary rule reports a leaf subcommand named `info` or `ls` (the
+root segment is the binary name, so a program called `info` is not reported)
+and a flag whose replacement depends on no value (`--skip-confirmations`) or on
+the `json` value (`--format`, `--output`, matched ignoring ASCII case).
+Projects may still opt out or configure exceptions, but exceptions must be
+explicit and visible in generated context. The rules cannot see a command that
+never reaches agent context, so an option added to clap by hand is invisible to
+them. It should also flag near-miss global options when a project uses legacy
+names for a concept in the glossary, such as `--output-format`,
+`--colour-policy`, `--diag-json`, boolean `--progress`, `--no-emoji`, or boolean
+`--accessible`.
 
 The glossary above is implemented once, as data, in
 `cargo_orthohelp::policy::vocabulary::global_options`. The skill-manifest
@@ -936,12 +942,14 @@ contract and do not imply that those fields exist today.
 | `renderer.human`            | `{ "supported": true }`  | planned | Existing documentation IR already supports human help material.               |
 | `renderer.machine`          | `{ "supported": false }` | planned | Machine renderer support must be declared before agents depend on it.         |
 
-In roadmap 7.1.1, `PolicyInputs` is empty and the evaluator does not inspect
-bridge metadata. Omitted bridge metadata therefore produces no `warn` or `deny`
-findings. Bridge-metadata findings and their mode-dependent behaviour are
-planned for roadmap 7.1.2. Once those rules exist, omitted metadata will follow
-the selected mode: `off` suppresses checks, `warn` reports findings without
-failing the command, and `deny` fails CI with validation diagnostics.
+The configuration-only evaluator keeps `PolicyInputs` empty and never inspects
+bridge metadata, so it reports no `warn` or `deny` findings about a command
+surface. The bridge-metadata rule groups are separate library entry points over
+a compiled `AgentContext`: `check_behaviour` (7.2.1), `check_output` (7.2.3),
+`check_vocabulary` (7.1.2), and `check_global_options` (7.1.3), with 7.2.8
+composing them. Each group follows the selected mode: `off` suppresses checks,
+`warn` reports findings without failing the command, and `deny` fails CI with
+validation diagnostics.
 
 The first implementation phase should introduce agent-native support behind
 explicit formats, commands, or metadata attributes. Existing generated

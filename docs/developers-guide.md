@@ -2637,8 +2637,8 @@ context — and call `covers`; nothing restates the scope or dash-normalization
 rules. `check_behaviour` and `check_output` do not read exceptions at all, so
 an exception suppresses only vocabulary findings and skill-validation advice. A
 wire kind the crate does not recognize yields `None` and covers nothing, so
-forward tolerance never widens what an exception silences. `scope.rs` joins the
-path itself rather than importing `skill_validation`, which keeps the
+forward tolerance never widens what an exception silences. `scope/mod.rs` joins
+the path itself rather than importing `skill_validation`, which keeps the
 dependency pointing one way.
 
 The vocabulary rule group lives in `policy/rules/vocabulary.rs`, with its test
@@ -2668,13 +2668,13 @@ well-formedness, usage text, and spellings are pinned by
 `global_options_table_tests`; `global_options_doc_tests` fails when the users'
 guide's glossary table drifts.
 
-`cargo-orthohelp/src/policy/config/scope.rs` owns `ExceptionScope`, the only
-implementation of "does this exception cover this finding". Every rule group
-and the skill validator converts its exception to that type and calls `covers`;
-do not restate a kind, name, or command-scope comparison, and do not add a
-second matcher. `PolicyResult` is likewise the only finding type for the policy
-rule groups, and its `replacement` field always holds canonical usage; the
-skill validator keeps its `ValidationFinding` report.
+`cargo-orthohelp/src/policy/config/scope/mod.rs` owns `ExceptionScope`, the
+only implementation of "does this exception cover this finding". Every rule
+group and the skill validator converts its exception to that type and calls
+`covers`; do not restate a kind, name, or command-scope comparison, and do not
+add a second matcher. `PolicyResult` is likewise the only finding type for the
+policy rule groups, and its `replacement` field always holds canonical usage;
+the skill validator keeps its `ValidationFinding` report.
 
 The real-pipeline evidence for the vocabulary rules is
 `cargo-orthohelp/tests/vocabulary_policy_e2e.rs`, which spawns the shipped

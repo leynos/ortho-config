@@ -245,11 +245,12 @@ established interfaces while 7.2.3 proceeds.
 
 ### 6.1 Rule groups 7.2.8 composes
 
-Three reusable groups exist for composition, each a total function over a
+Four reusable groups exist for composition, each a total function over a
 compiled agent context:
 
 - `check_behaviour(context, mode)` — `agent-native.behaviour.*` (7.2.1);
 - `check_output(context, mode)` — `agent-native.output.json-missing` (7.2.3);
+- `check_vocabulary(context, mode)` — `agent-native.vocabulary.*` (7.1.2);
 - `check_global_options(context, mode)` — `agent-native.global-options.*`
   (7.1.3).
 
