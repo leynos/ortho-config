@@ -125,7 +125,41 @@ pub(super) fn resolve_clap_args(
         }
     }
 
+    if container_trailing_var_arg && !indices_unknown {
+        apply_container_trailing_var_arg(&mut resolved);
+    }
     Ok(resolved)
+}
+
+/// Marks the highest-index published operand as consuming trailing values.
+///
+/// clap applies the container's `trailing_var_arg` to its last positional
+/// argument. An operand whose absolute index is unknown has no trustworthy
+/// position, so the resolution is left unchanged when any index is unknown.
+fn apply_container_trailing_var_arg(resolved: &mut HashMap<String, ResolvedClapArg>) {
+    let highest = resolved
+        .values()
+        .filter(|argument| !argument.is_unpublished)
+        .filter_map(|argument| {
+            argument
+                .positional
+                .as_ref()
+                .map(|positional| positional.index)
+        })
+        .max();
+    let Some(highest) = highest else {
+        return;
+    };
+    for argument in resolved.values_mut() {
+        if argument.is_unpublished {
+            continue;
+        }
+        if let Some(positional) = argument.positional.as_mut() {
+            if positional.index == highest {
+                positional.var_arg = true;
+            }
+        }
+    }
 }
 
 /// Marks an argument unpublished when its absolute index is unknown.

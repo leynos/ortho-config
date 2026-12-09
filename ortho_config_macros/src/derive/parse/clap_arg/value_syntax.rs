@@ -71,13 +71,6 @@ pub(super) fn parse_lit_str(meta: &ParseNestedMeta) -> syn::Result<Option<String
 }
 
 /// Parses an integer literal argument.
-pub(super) fn parse_usize(meta: &ParseNestedMeta) -> syn::Result<Option<usize>> {
-    literal_argument(meta, |lit| match literal_int(lit) {
-        Some(value) => Ok(Some(value.base10_parse()?)),
-        None => Ok(None),
-    })
-}
-
 /// Reads a literal integer expression as a `usize`, ignoring other shapes.
 pub(super) fn literal_usize(expression: &Expr) -> syn::Result<Option<usize>> {
     let Expr::Lit(literal) = expression else {
