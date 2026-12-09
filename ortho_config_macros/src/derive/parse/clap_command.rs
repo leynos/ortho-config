@@ -78,10 +78,11 @@ fn for_each_command_literal(
 pub(crate) fn clap_rename_all(attrs: &[syn::Attribute]) -> syn::Result<ClapRenameAll> {
     let mut rename_all = ClapRenameAll::default();
     for_each_command_literal(attrs, "rename_all", |literal| {
-        if let syn::Lit::Str(value) = literal {
-            if let Some(parsed) = ClapRenameAll::parse(&value.value()) {
-                rename_all = parsed;
-            }
+        let syn::Lit::Str(value) = literal else {
+            return;
+        };
+        if let Some(parsed) = ClapRenameAll::parse(&value.value()) {
+            rename_all = parsed;
         }
     })?;
     Ok(rename_all)
@@ -95,9 +96,10 @@ pub(crate) fn clap_rename_all(attrs: &[syn::Attribute]) -> syn::Result<ClapRenam
 pub(crate) fn clap_trailing_var_arg(attrs: &[syn::Attribute]) -> syn::Result<bool> {
     let mut enabled = false;
     for_each_command_literal(attrs, "trailing_var_arg", |literal| {
-        if let syn::Lit::Bool(value) = literal {
-            enabled = value.value;
-        }
+        let syn::Lit::Bool(value) = literal else {
+            return;
+        };
+        enabled = value.value;
     })?;
     Ok(enabled)
 }
