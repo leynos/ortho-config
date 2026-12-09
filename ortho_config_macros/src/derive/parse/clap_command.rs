@@ -51,7 +51,7 @@ pub(super) fn literal_string(expression: Option<syn::Expr>) -> Option<syn::LitSt
 fn for_each_command_literal(
     attrs: &[syn::Attribute],
     key: &str,
-    mut visit: impl FnMut(syn::LitStr),
+    mut visit: impl FnMut(&syn::Lit),
 ) -> syn::Result<()> {
     for attr in attrs.iter().filter(|attr| is_clap_command_attribute(attr)) {
         let syn::Meta::List(_) = &attr.meta else {
@@ -61,9 +61,10 @@ fn for_each_command_literal(
             if !meta.path.is_ident(key) {
                 return consume_unknown_meta(&meta);
             }
-            if let Some(value) = literal_string(clap_argument(&meta)?) {
-                visit(value);
-            }
+            let Some(syn::Expr::Lit(literal)) = clap_argument(&meta)? else {
+                return Ok(());
+            };
+            visit(&literal.lit);
             Ok(())
         })?;
     }
@@ -76,23 +77,14 @@ fn for_each_command_literal(
 /// rejecting a declaration clap may interpret differently.
 pub(crate) fn clap_rename_all(attrs: &[syn::Attribute]) -> syn::Result<ClapRenameAll> {
     let mut rename_all = ClapRenameAll::default();
-    for_each_command_literal(attrs, "rename_all", |value| {
-        if let Some(parsed) = ClapRenameAll::parse(&value.value()) {
-            rename_all = parsed;
+    for_each_command_literal(attrs, "rename_all", |literal| {
+        if let syn::Lit::Str(value) = literal {
+            if let Some(parsed) = ClapRenameAll::parse(&value.value()) {
+                rename_all = parsed;
+            }
         }
     })?;
     Ok(rename_all)
-}
-
-/// Reads one literal `trailing_var_arg` value from a command attribute.
-fn trailing_var_arg_value(meta: &syn::meta::ParseNestedMeta<'_>) -> syn::Result<Option<bool>> {
-    let Some(syn::Expr::Lit(literal)) = clap_argument(meta)? else {
-        return Ok(None);
-    };
-    let syn::Lit::Bool(value) = literal.lit else {
-        return Ok(None);
-    };
-    Ok(Some(value.value))
 }
 
 /// Reads the container's `#[command(trailing_var_arg = true)]` setting.
@@ -102,20 +94,11 @@ fn trailing_var_arg_value(meta: &syn::meta::ParseNestedMeta<'_>) -> syn::Result<
 /// expressions the derive cannot resolve statically.
 pub(crate) fn clap_trailing_var_arg(attrs: &[syn::Attribute]) -> syn::Result<bool> {
     let mut enabled = false;
-    for attr in attrs.iter().filter(|attr| is_clap_command_attribute(attr)) {
-        let syn::Meta::List(_) = &attr.meta else {
-            continue;
-        };
-        attr.parse_nested_meta(|meta| {
-            if !meta.path.is_ident("trailing_var_arg") {
-                return consume_unknown_meta(&meta);
-            }
-            if let Some(value) = trailing_var_arg_value(&meta)? {
-                enabled = value;
-            }
-            Ok(())
-        })?;
-    }
+    for_each_command_literal(attrs, "trailing_var_arg", |literal| {
+        if let syn::Lit::Bool(value) = literal {
+            enabled = value.value;
+        }
+    })?;
     Ok(enabled)
 }
 
