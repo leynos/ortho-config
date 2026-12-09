@@ -5,8 +5,9 @@ application. OrthoConfig describes settings as a Rust struct, then loads that
 struct from defaults, a configuration file, environment variables, and
 command-line arguments.
 
-This guide is for application authors using OrthoConfig v0.12.0. Start with
-[installation](#install-orthoconfig) and the
+This guide is for application authors using OrthoConfig v0.12.0 and the
+unreleased changes merged after it; sections that need a newer release say so.
+Start with [installation](#install-orthoconfig) and the
 [first layered CLI](#build-the-first-layered-cli) to see one setting travel
 from Rust to a file, an environment variable, and a flag. If the application
 already uses OrthoConfig, start with the
@@ -1244,8 +1245,10 @@ fn main() {
 
 Preserve `clap`'s display-only exits for `--help` and `--version`; use
 `is_display_request` when a wider application error layer needs to distinguish
-them. `OrthoError::try_aggregate` combines independent validation failures
-without inventing an error for an empty collection. The result extension traits
+them. **Unreleased:** help rendered because a required argument or subcommand
+is missing is also left untranslated, but keeps `clap`'s error exit status.
+`OrthoError::try_aggregate` combines independent validation failures without
+inventing an error for an empty collection. The result extension traits
 `OrthoResultExt`, `OrthoMergeExt`, and `ResultIntoFigment` keep conversions
 explicit at integration boundaries.
 
@@ -1503,6 +1506,100 @@ is `clap`'s own output, which this crate does not rewrite. When neither source
 yields a name, the placeholder is absent, the catalogue cannot format the
 message, and the original `clap` error is returned.
 
+### Resolve the user's locale
+
+**Unreleased.** `LocaleResolver` and its shipped implementations are merged
+after v0.12.0 and are not part of the published 0.12.0 crate; they will ship in
+the next release.
+
+Choosing a locale is its own problem: a `--locale` flag has to be parsed before
+its value can be used, so a parse error in that flag must already be translated.
+`LocaleResolver` names both moments. `boot_locale` answers before any flag is
+read, and `merged_locale` answers after configuration has merged, taking an
+explicit override.
+
+Environment detection is opt-in. Nothing constructs `EnvLocaleResolver`
+automatically, and it has no `Default`. It reads `LC_ALL`, then `LC_MESSAGES`,
+then `LANG`, and falls back to `en-US` when none names a locale. A value is
+read as a POSIX locale: `ja_JP.UTF-8` means `ja-JP`, a codeset or `@modifier`
+suffix is discarded, and the portable names `C` and `POSIX` mean English. An
+unusable value does not decide, so `LC_ALL=12345` still lets `LANG` choose.
+Because `LC_ALL` outranks `LANG`, a container that exports `LC_ALL=C.UTF-8`
+selects English even when the user set only `LANG`.
+
+That default suits an interactive command and not a daemon that serves several
+users, an embedded interface without a process environment, or a Windows
+service whose environment belongs to the service manager. Those applications
+implement `LocaleResolver` against their own source of truth; normally they
+override only `boot_locale`, because the provided `merged_locale` already
+honours a valid override and reports a rejected one.
+
+The merged locale is passed to `merged_locale` as the override. An override is
+trimmed and parsed as a language tag; POSIX suffixes are environment syntax,
+not override syntax. A blank override is no override. An unparsable override is
+also no override, and it emits a warning event that does not carry the text, so
+an application that promises JSON-only standard error must filter library
+events or validate the flag first. A Clap argument can use
+`value_parser!(LanguageIdentifier)` to reject a bad value with Clap's own
+diagnostic instead of falling back. That parser rejects text that is not a
+language tag, but it accepts some subtags the resolver's byte restriction
+rejects; an application that passes a typed tag into a catalogue path, log, or
+terminal should apply its own check for that.
+
+<!-- tested-example: guide-locale-resolver -->
+```rust
+use ortho_config::{
+    ConfigLocaleResolver, EnvLocaleResolver, FixedLocaleResolver, LocaleResolver, MapEnv, langid,
+};
+use std::sync::Arc;
+
+fn main() {
+    // The portable name outranks the Japanese tag, so this boots in English.
+    let env = Arc::new(
+        MapEnv::new()
+            .with_var("LC_ALL", "C.UTF-8")
+            .with_var("LANG", "ja_JP.UTF-8"),
+    );
+    let from_environment = EnvLocaleResolver::new(env);
+    assert_eq!(
+        from_environment.boot_locale().to_string(),
+        "en-US",
+        "the portable name must shadow LANG"
+    );
+
+    // Use this shape when the flag and the file value are carried separately.
+    let primary: Arc<dyn LocaleResolver> = Arc::new(FixedLocaleResolver::new(langid!("en-GB")));
+    let with_configuration = ConfigLocaleResolver::new(primary, Some(langid!("ja")));
+    assert_eq!(
+        with_configuration.boot_locale().to_string(),
+        "en-GB",
+        "configuration must not decide the boot locale"
+    );
+    assert_eq!(
+        with_configuration.merged_locale(None).to_string(),
+        "ja",
+        "the configured locale must apply after the merge"
+    );
+    assert_eq!(
+        with_configuration.merged_locale(Some("fr-CA")).to_string(),
+        "fr-CA",
+        "a valid override must win"
+    );
+}
+```
+
+A command-line application that reads one merged value and passes it to
+`merged_locale` does not need `ConfigLocaleResolver`. It exists for the cases
+where the flag and the configured value must stay apart, where the same
+precedence rule is shared by several components, and where a resolver is
+supplied after construction but a configured locale must still apply. Its
+configured locale is an already-parsed value, so the caller owns validating
+what was read from configuration.
+
+`EnvLocaleResolver` reads its source on every `boot_locale` call, so a changed
+environment is observed by the next call. Resolve the boot locale once per
+handle rather than assuming two calls agree.
+
 ### Remove Unicode isolation marks from localized output
 
 Fluent isolates substituted values with two invisible characters: U+2068 FIRST
@@ -1669,6 +1766,93 @@ directory:
 These files explain a build and never fail one, and none of them is part of the
 identifier inventory.
 
+### Translate or override clap parse errors
+
+**Unreleased.** The `CLAP_ERROR_IDS` inventory and the translated matrix in
+this section are merged after v0.12.0 and are not part of the published 0.12.0
+crate; they will ship in the next release.
+
+The crate ships en-US text for every `clap` error kind it classifies and
+publishes that classification as `CLAP_ERROR_IDS`. Each row pairs an
+`ErrorKind` with either a Fluent identifier or the `DisplayOnly` sentinel, so a
+coverage test or a translator brief can read the matrix instead of hard-coding
+identifiers:
+
+<!-- tested-example: guide-clap-error-matrix -->
+```rust
+use ortho_config::{CLAP_ERROR_IDS, ClapErrorTranslation};
+
+fn main() {
+    let translated = CLAP_ERROR_IDS
+        .iter()
+        .filter(|(_, outcome)| matches!(outcome, ClapErrorTranslation::Translated(_)))
+        .count();
+    let display_only = CLAP_ERROR_IDS.len() - translated;
+    println!("translated={translated} display_only={display_only}");
+}
+```
+
+The program prints `translated=14 display_only=3`. The table lists every row
+the next release ships.
+
+| `ErrorKind`                                | Outcome                             |
+| ------------------------------------------ | ----------------------------------- |
+| `InvalidValue`                             | `clap-error-invalid-value`          |
+| `UnknownArgument`                          | `clap-error-unknown-argument`       |
+| `InvalidSubcommand`                        | `clap-error-invalid-subcommand`     |
+| `NoEquals`                                 | `clap-error-no-equals`              |
+| `ValueValidation`                          | `clap-error-value-validation`       |
+| `TooManyValues`                            | `clap-error-too-many-values`        |
+| `TooFewValues`                             | `clap-error-too-few-values`         |
+| `WrongNumberOfValues`                      | `clap-error-wrong-number-of-values` |
+| `ArgumentConflict`                         | `clap-error-argument-conflict`      |
+| `MissingRequiredArgument`                  | `clap-error-missing-argument`       |
+| `MissingSubcommand`                        | `clap-error-missing-subcommand`     |
+| `InvalidUtf8`                              | `clap-error-invalid-utf8`           |
+| `Io`                                       | `clap-error-io`                     |
+| `Format`                                   | `clap-error-format`                 |
+| `DisplayHelp`                              | `DisplayOnly`                       |
+| `DisplayHelpOnMissingArgumentOrSubcommand` | `DisplayOnly`                       |
+| `DisplayVersion`                           | `DisplayOnly`                       |
+
+Four identifiers predate this matrix and keep their earlier spelling, so an
+override catalogue written against an older release keeps resolving:
+`clap-error-invalid-value`, `clap-error-unknown-argument`,
+`clap-error-missing-argument` (for `MissingRequiredArgument`), and
+`clap-error-missing-subcommand`.
+
+To replace any of this text, layer your own Fluent resource with
+`FluentLocalizer::with_en_us_defaults`. A consumer resource that defines the
+same identifier takes precedence over the embedded catalogue, so an override
+catalogue needs to define only the identifiers it changes.
+
+`ClapErrorTranslation::DisplayOnly` marks a kind whose text `clap` renders
+itself. The localization pipeline never substitutes a translated body for one
+of these kinds, so an override resource for it has no effect. Three kinds carry
+the sentinel: `DisplayHelp`, `DisplayVersion`, and
+`DisplayHelpOnMissingArgumentOrSubcommand`. The last is the help `clap` prints
+when a required argument or subcommand is missing; it stays untranslated and
+keeps `clap`'s error exit status. A translated identifier that neither the
+embedded catalogue nor an override defines falls back to `clap`'s own text and
+emits a warning event, so an incomplete catalogue still produces a usable error.
+
+Two rows carry detail `clap` keeps outside its context map, and an override
+resource must use the same placeholder names:
+
+- `clap-error-value-validation` receives `reason`, the text the value parser
+  returned for the rejected value, alongside `argument` and `value`.
+- `clap-error-argument-conflict` receives `argument`, `prior` (the argument it
+  collided with, as `clap` itself names it) and `conflict_kind`. The last is
+  `repeated` when a flag was supplied more than once and `conflict` when two
+  distinct arguments collide. Both are the same `ErrorKind`, so the embedded
+  message selects on it rather than blaming a second argument for a repeat.
+
+The matrix describes the `clap_builder` this release resolved. The test-only
+check that keeps it aligned with that dependency runs in this repository, not
+in consumer builds; the
+[developers' guide](developers-guide.md#the-pre-publication-clap-coverage-gate)
+records how to run it and what to do when `clap` adds a variant.
+
 ## Test discovery without changing the process environment
 
 Tests that mutate environment variables interfere with one another. Build a
@@ -1713,9 +1897,9 @@ fn main() {
 `ProcessEnv` remains the default, so production applications do not need to
 change. `EnvSource` deliberately supports lookup by name but not enumeration;
 discovery cannot accidentally scan or log unrelated environment values.
-`EnvSource` is **discovery-only**: it answers the configuration-path selector
-and the platform base-directory lookups, and does not replace the `APP_*`
-configuration-value merge layer, which is supplied separately as a
+`EnvSource` is **lookup-only**: it answers the configuration-path selector, the
+platform base-directory lookups, and the locale variables, and does not replace
+the `APP_*` configuration-value merge layer, which is supplied separately as a
 `SharedScanEnvSource`.
 
 Discovery emits decision and outcome telemetry as it runs, but the events carry
@@ -3068,12 +3252,13 @@ canonical vocabulary in `vocabulary.verbs` and `vocabulary.flags`.
 The enforcement default is `off`: a package with no policy table checks
 nothing. In `warn` mode, findings are reported without failing the command; in
 `deny` mode, deny-level findings cause a non-zero exit after the report has
-been written. Today the check validates the policy configuration itself, such
-as malformed, redundant, or duplicated exceptions, and reports the canonical
-vocabulary; linting command verbs and flags against that vocabulary is planned
-for a later release. Exception reasons appear in `policy-report.json` but not
-in agent context, which carries only the exception kind, name, and optional
-command scope.
+been written. The check itself validates the policy configuration — malformed,
+redundant, or duplicated exceptions — and reports the canonical vocabulary.
+Linting command verbs and flags against that vocabulary is a separate library
+rule group over agent context; see
+[Lint off-policy verbs and flags](#lint-off-policy-verbs-and-flags). Exception
+reasons appear in `policy-report.json` but not in agent context, which carries
+only the exception kind, name, and optional command scope.
 
 `--policy-mode <off|warn|deny>` overrides the configured mode for the report
 and requires `--check-agent-native`. It never changes the generated agent
@@ -3185,6 +3370,126 @@ Annotate incrementally, starting with destructive commands:
 3. Run the check in warning mode before enforcing it in continuous
    integration.
 
+## Lint global option names
+
+The human-facing global option glossary gives each presentation concept one
+canonical long option, so an agent that has learned `--color auto|always|never`
+in one tool can use it in another. The rule group is exported as
+`cargo_orthohelp::policy::rules::global_options::check_global_options`, which
+takes a compiled agent context and a `PolicyMode`. Like the behaviour rules it
+reads that context rather than a package manifest, so generate
+`agent-context.json` first and check it:
+
+<!-- tested-example: guide-check-global-options -->
+```rust
+use cargo_orthohelp::policy::PolicyMode;
+use cargo_orthohelp::policy::rules::global_options::check_global_options;
+use ortho_config::{AgentContext, serde_json};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let json = std::fs::read_to_string("agent-context.json")?;
+    let agent_context: AgentContext = serde_json::from_str(&json)?;
+
+    let report = check_global_options(&agent_context, PolicyMode::Warn);
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(())
+}
+```
+
+The glossary the rules hold a surface to is:
+
+| Concept           | Canonical usage                  | Near misses                                       |
+| ----------------- | -------------------------------- | ------------------------------------------------- |
+| structured output | `--json`                         | `--output-format`, `--diag-json`, `--json-output` |
+| plain output      | `--plain`                        | `--text`, `--plain-output`                        |
+| colour            | `--color auto\|always\|never`    | `--colour`, `--colour-policy`, `--color-policy`   |
+| emoji             | `--emoji auto\|always\|never`    | `--no-emoji`, `--emoji-policy`                    |
+| progress          | `--progress auto\|always\|never` | `--progress-policy`; boolean `--progress`         |
+| accessibility     | `--accessibility auto\|on\|off`  | `--accessible`, `--accessibility-mode`            |
+| pager             | `--no-pager`                     | `--no-paging`, `--disable-pager`                  |
+| width             | `--width <columns>`              | `--columns`, `--terminal-width`                   |
+| locale            | `--locale <locale>`              | `--lang`, `--language`                            |
+| quiet             | `--quiet`                        | `--silent`                                        |
+| verbose           | `--verbose`                      | none                                              |
+
+The group reports two rules:
+
+- `agent-native.global-options.near-miss` / `global_option_near_miss` — a
+  declared spelling from the near-miss column.
+- `agent-native.global-options.value` / `global_option_value` — a concept that
+  takes `auto|always|never` or `auto|on|off` declared as a plain boolean, which
+  cannot carry the policy an agent would pass.
+
+Every finding's `replacement` is the canonical usage, so a consumer can act on
+it without parsing the message:
+
+<!-- tested-example: guide-check-global-options-report -->
+```json
+{
+  "rule_id": "agent-native.global-options.near-miss",
+  "code": "global_option_near_miss",
+  "severity": "warn",
+  "message": "command `demo` declares `--no-emoji`, a near miss for the emoji option; use `--emoji auto|always|never`",
+  "location": null,
+  "replacement": "--emoji auto|always|never"
+}
+```
+
+**Omission is not a finding.** A project that offers no emoji, no pager, and no
+progress display hears nothing about those concepts, and a project with no
+presentation options at all gets an empty report. The rules never ask a tool to
+implement a flag it does not need.
+
+**Where a name is judged.** On the root command every near-miss spelling is
+reported, whatever its declared form, with one exception: a structured-output
+spelling that declares enumerated values which exclude `json` is silent,
+because the declaration rules that concept out. A boolean declaration is not
+counter-evidence, whatever values it records. On a subcommand a spelling is
+reported only when the declaration itself is evidence for the concept: it
+declares the concept's values, or it is a boolean for a concept with no
+free-value placeholder whose compound spelling (`--no-emoji`) or `--accessible`
+name design §5 calls out. So `translate --language fr`, `export --columns a,b`,
+and `paint --colour red` stay silent, while a nested boolean `--no-emoji` is
+reported. Boolean `--progress` is reported on every command, because design §5
+names it as a near miss in its own right.
+
+**Preserve a legacy spelling with an exception.** Copy the offending command's
+`path` array from `agent-context.json`, join its segments with single spaces,
+and add that as the exception's `command_path` in the policy table:
+
+<!-- tested-example: guide-check-global-options-exception -->
+```toml
+[package.metadata.ortho_config.policy]
+mode = "deny"
+
+[[package.metadata.ortho_config.policy.exceptions]]
+kind = "flag"
+name = "--no-emoji"
+reason = "kept for one release while downstream scripts migrate"
+command_path = "demo render"
+```
+
+The `mode` entry is the configured mode. The effective mode also applies any
+[`--policy-mode`](#agent-native-policy-checking) override; a standalone check
+must apply that override too and pass the resulting effective mode to
+`check_global_options`, so its severity matches the application's. The example
+above fixes `PolicyMode::Warn`, so a configured `deny` changes the
+application's severity, not that call's. Adding the exception to the manifest
+does not modify an `agent-context.json` that has already been generated:
+regenerate the context, then rerun the check, and the finding disappears. Omit
+`command_path` to cover every command.
+
+**Migrate a deprecated spelling.** Hide the old option for one release, add the
+canonical one, then remove the hidden option. Exceptions keep the policy
+enforcing in the meantime without teaching anyone the old name.
+
+The rules check names and the boolean form only. They do not compare declared
+value sets with the glossary (`--color sometimes` is the parser's business), do
+not check the shape of switches or free values, and cannot see an option that
+never reaches agent context — for example one added to clap by hand rather than
+declared as a configuration field. A clean report therefore means "no
+_declared_ near miss", not "this CLI conforms".
+
 ## Validate skill manifests against commands
 
 A skill manifest claims what a tool can do. `cargo_orthohelp::skill_validation`
@@ -3274,13 +3579,24 @@ The keys to reading the report are:
   every policy mode, and an exception can never excuse them.
 - **Policy findings** carry vocabulary or global-option advice from the
   7.1 rules. They follow `off`, `warn`, and `deny`, and configured exceptions
-  suppress them. Vocabulary advice covers a command verb as the reference
-  spells it, as well as any canonical verb the surface declares, so an alias
-  such as `info` is advised even though a bridge only classifies canonical
-  segments. A one-segment path names the executable rather than a verb, so its
-  spelling contributes no verb to advise: renaming a program called `info` is
-  not the advice this rule gives. A surface that declares a canonical verb for
-  such a command is still advised on that metadata.
+  suppress them. A free-value global option's advice now carries its
+  placeholder, so a global `--columns`, `--terminal-width`, `--lang`, or
+  `--language` is advised with `--width <columns>` or `--locale <locale>`
+  rather than a bare canonical name; no finding appears or disappears.
+  `--skip-confirmations` is advised towards `--force`, and an example that
+  invokes `--format json` — or `--format Json`, matched ignoring ASCII case —
+  is advised towards `--json`. For `--format` and `--output` the validator
+  judges the value the example is _invoked_ with: merely declaring `json` as
+  one of the option's possible values is not enough, and an example using
+  `--format text` earns no advice even when the option also accepts `json`. A
+  manifest that only declares the option, without an invocation, therefore
+  receives no value advice. Vocabulary advice covers a command verb as the
+  reference spells it, as well as any canonical verb the surface declares, so
+  an alias such as `info` is advised even though a bridge only classifies
+  canonical segments. A one-segment path names the executable rather than a
+  verb, so its spelling contributes no verb to advise: renaming a program called
+  `info` is not the advice this rule gives. A surface that declares a
+  canonical verb for such a command is still advised on that metadata.
 - **Coverage** counts what was actually checked. `examples_checked` counts the
   examples the consumer extracted; `examples_bound` counts those that then
   reached their option checks. An example the consumer could not extract is
@@ -3330,6 +3646,125 @@ library API rather than part of `--check-agent-native`; see the
 [cargo-orthohelp API guide](cargo-orthohelp-api-guide.md#structured-output-rule)
 for a runnable example that calls both checkers.
 
+## Lint off-policy verbs and flags
+
+The vocabulary rules are exported as
+`cargo_orthohelp::policy::rules::vocabulary::check_vocabulary(context, mode)`.
+They read the command surface recorded in agent context and report the spellings
+[agent-native-cli-design.md](agent-native-cli-design.md) §5 disallows, naming
+the canonical replacement in the message and in the machine-readable
+`replacement` field.
+
+- `agent-native.vocabulary.noncanonical-verb` (`noncanonical_verb`) fires for a
+  _leaf_ command with at least two path segments whose final segment is `info`
+  or `ls`, and names `get` or `list`. The first segment is the binary name, so
+  a program called `info` is not a verb; a group such as `system info status`
+  uses `info` as a noun, so only a leaf counts. Leaf status is decided from the
+  commands the context contains, so a consumer that removes a group's children
+  makes the group look like a leaf and invites a finding; keep the children in
+  the context when checking.
+- `agent-native.vocabulary.noncanonical-flag` (`noncanonical_flag`) fires once
+  per offending input. `--skip-confirmations` names `--force`. `--format` and
+  `--output` are value-sensitive and are reported only when the input declares
+  the value `json`, naming `--json`. A bare `--format` or `--output` is a
+  legitimate domain option — `--output` is conventionally a destination path —
+  so other values, including `text`, are left to the project. Nothing recommends
+  `--plain` for `--format text`.
+
+The `--format` and `--output` rules see declared values only. OrthoConfig
+records them when the field carries the value-type override, which is the only
+route by which enumerated values reach agent context:
+
+<!-- tested-example: guide-check-vocabulary-derive -->
+```rust
+use clap::Parser;
+use ortho_config::OrthoConfig;
+use serde::{Deserialize, Serialize};
+
+/// Output encoding offered by the export command.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize, clap::ValueEnum)]
+enum Format {
+    /// Machine-readable JSON.
+    Json,
+    /// YAML.
+    #[default]
+    Yaml,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Parser, Deserialize, Serialize, OrthoConfig)]
+#[ortho_config(prefix = "DEMO")]
+struct ExportArgs {
+    /// Output encoding.
+    #[arg(long)]
+    #[ortho_config(default = Format::Yaml, value(type = "enum(Json, Yaml)"))]
+    format: Format,
+}
+
+fn main() {
+    let args = ExportArgs::parse();
+    println!("{args:?}");
+}
+```
+
+A clap `ValueEnum` without that override reaches agent context as a custom type
+with no declared values, so the rule stays silent rather than guessing. The
+same limit applies to clap subcommand and flag aliases, short-only flags, and
+hidden fields: agent context does not carry them. Recording clap's own possible
+values is a follow-up roadmap item.
+
+A `command_path` scope matches exactly: it must equal the command's path, its
+segments joined by single spaces, starting with the binary name. Copy that
+`path` from `agent-context.json`:
+
+<!-- tested-example: guide-check-vocabulary-exception -->
+```toml
+[package.metadata.ortho_config.policy]
+mode = "deny"
+
+[[package.metadata.ortho_config.policy.exceptions]]
+kind = "verb"
+name = "info"
+command_path = "my-cli system info"
+reason = "`info` is this product's noun for a diagnostic report."
+```
+
+A `command_path` that merely prefixes a command does not match, and an
+exception whose `kind` is neither `verb` nor `flag` covers nothing, so a
+misspelt scope or kind suppresses no finding. The rules read
+`policy.exceptions` from the agent context itself, so what they suppress is
+exactly what the context advertises.
+
+The program below reads the generated context and reports every finding:
+
+<!-- tested-example: guide-check-vocabulary -->
+```rust
+use cargo_orthohelp::policy::PolicyMode;
+use cargo_orthohelp::policy::rules::vocabulary::check_vocabulary;
+use ortho_config::{AgentContext, serde_json};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let json = std::fs::read_to_string("agent-context.json")?;
+    let agent_context: AgentContext = serde_json::from_str(&json)?;
+
+    let report = check_vocabulary(&agent_context, PolicyMode::Warn);
+    for finding in &report.results {
+        println!(
+            "{} {:?} {}",
+            finding.code,
+            finding.replacement,
+            finding.message
+        );
+    }
+    Ok(())
+}
+```
+
+Like the behaviour and output rules, this is a library API rather than part of
+`--check-agent-native`, which evaluates configuration only and builds no
+bridge. The planned `cargo orthohelp check` command (roadmap 7.2.8, not yet
+released) will compose the three groups into one report and record which groups
+it evaluated.
+
 ## Rely on process exit status
 
 `cargo-orthohelp` reports normal completion with three process statuses. They
@@ -3375,6 +3810,10 @@ required changes from improvements that can be adopted later:
 - [v0.12.0 migration guide](v0-12-0-migration-guide.md) — from v0.11.0.
   Review nested environment keys, required-value diagnostics, metadata
   construction, and generated documentation.
+- [Unreleased migration notes](unreleased-migration-notes.md) — after
+  v0.12.0, including locale resolution. Review the forthcoming clap error
+  changes, the `PolicyResult` constructors and `replacement` field, and the
+  corrected vocabulary advice.
 - [v0.11.0 migration guide](v0-11-0-migration-guide.md) — from v0.10.0.
   Review renderer metadata, test helpers, and environment injection.
 - [v0.10.0 migration guide](v0-10-0-migration-guide.md) — from v0.9.0. Most

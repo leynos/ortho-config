@@ -1,6 +1,7 @@
 //! Binds the `ortho_config` behavioural feature files to the step registry.
 
 use super::steps::cargo_steps::{CargoContext, cargo_context};
+use super::steps::locale_resolver_steps::{LocaleResolverContext, resolver_context};
 use super::steps::missing_required_recovery_steps::{RecoveryContext, recovery_context};
 use super::steps::missing_required_steps::{MissingRequiredContext, missing_required_context};
 use crate::rstest_bdd_support::scenario_state::{
@@ -68,6 +69,10 @@ scenarios!(
 scenarios!(
     "tests/features/localizer.feature",
     fixtures = [context: LocalizerContext]
+);
+scenarios!(
+    "tests/features/locale_resolver.feature",
+    fixtures = [resolver_context: LocaleResolverContext]
 );
 scenarios!(
     "tests/features/merge_composer.feature",

@@ -147,9 +147,9 @@ The evaluator is
 `PolicyInputs` is `#[non_exhaustive]` and empty in 7.1.1. The report gains
 additive, serde-defaulted `exceptions` and `vocabulary` fields (the latter
 populated from the canonical `vocabulary` constants, D2), plus
-`PolicyReport::with_details`. Roadmap 7.1.2 passes the bridge IR through
-`PolicyInputs` and adds an additive `replacement: Option<String>` to
-`PolicyResult` without a schema bump.
+`PolicyReport::with_details`. The 2026-11-30 amendment records that rule groups
+take a compiled `AgentContext` instead, and that `PolicyResult` gained an
+additive `replacement: Option<String>` without a schema bump.
 
 ### Off-mode loudness (D13)
 
@@ -233,3 +233,93 @@ not permission to fall back silently to configuration-only checking.
 producer. 7.2.8 owns CLI integration and meets that producer at its public API
 and real-process acceptance test. This amendment neither expands 7.2.3 nor
 blocks its implementation; full 7.2.8 completion requires that integration.
+
+## Amendment (2026-11-30): one diagnostic type and one replacement definition
+
+Roadmap items 7.1.2 and 7.1.3 both emit findings from reusable rule groups over
+a compiled agent context. They share two things and nothing else, so that a
+project configuring one exception sees one behaviour and a consumer parsing one
+report reads one shape.
+
+**One diagnostic type.** `PolicyResult` is the only finding type. It gains a
+`replacement` field and becomes `#[non_exhaustive]`; construction outside the
+crate uses `PolicyResult::new` with `with_replacement` and `with_location`.
+This is a source break of a type released in v0.11.0 and is recorded in the
+v0.13.0 migration guide. `replacement` is omitted from the wire when absent, so
+the report schema stays version `1` and existing reports serialize unchanged.
+
+**One definition of `replacement`.** For every rule group it holds the
+canonical *usage*: its first whitespace-delimited token is the canonical option
+or verb, and any remainder describes the value, as in `--json` or
+`--emoji auto|always|never`. This supersedes D14's narrower reading of a
+replacement as a bare canonical spelling. A consumer may therefore read the
+first token without parsing the rest, and a listener need not consult the
+report's `vocabulary` block to learn the recommended usage; D14's vocabulary
+block remains as it was.
+
+**One exception matcher.** `ExceptionScope` is the only implementation of "does
+this exception cover this finding". Every rule group and the skill-manifest
+validator converts its exception to that type and calls `covers`; no consumer
+restates how a kind, a name, or a command-scoped exception matches. An
+unrecognized wire exception kind covers nothing.
+
+D11's no-bridge guarantee for `--check-agent-native` is unchanged: these rule
+groups are library APIs over a compiled agent context, and roadmap 7.2.8 owns
+composing them into `cargo orthohelp check`.
+
+## Amendment (2026-11-30): vocabulary rules over agent context
+
+D14 expected the rule groups to receive bridge metadata through `PolicyInputs`.
+The delivered design instead gives each group its own entry point over a
+compiled `AgentContext`:
+
+- `check_behaviour(context, mode)` (7.2.1, delivered);
+- `check_output(context, mode)` (7.2.3, delivered);
+- `check_vocabulary(context, mode)` (7.1.2, delivered); and
+- `check_global_options(context, mode)` (7.1.3, delivered).
+
+This section supersedes the forward-looking statements the record makes about
+7.1.2 above: the "clean seam" in the decision summary, the `rules`-key
+reservation, the sentence that 7.1.2 passes the bridge IR through
+`PolicyInputs`, the goal that vocabulary diagnostics are 7.1.2, the matching
+non-goal, and the consequence about `PolicyInputs`. Those statements are left
+as written because an accepted record is not rewritten in place.
+
+`PolicyInputs` stays empty and `#[non_exhaustive]`, reserved for
+configuration-scoped inputs such as per-rule levels. Two reasons decide this.
+First, the configuration-only check keeps D11's no-bridge guarantee: a rule
+that needs command metadata takes the metadata as an argument rather than
+forcing `evaluate` to acquire it. Second, the planned 7.2.8 will compose one
+report from per-group evaluators and record per-group coverage, so the composed
+report can say which rules it evaluated; a single evaluator fed through one
+input struct could not distinguish a group that ran from one that did not. No
+current CLI path calls these groups; they are library entry points awaiting
+that composition.
+
+The shared foundation is delivered with 7.1.2:
+
+- `cargo_orthohelp::policy::ExceptionScope`, in
+  `policy/config/scope/mod.rs`, is the only implementation of "does this
+  exception cover this finding". The skill validator delegates to it and no
+  rule restates it. A wire exception whose `kind` the crate does not recognize
+  covers nothing, so forward tolerance cannot widen what an exception silences.
+- `PolicyResult` is `#[non_exhaustive]` and built with `new`,
+  `with_replacement`, and `with_location`. Its additive
+  `replacement: Option<String>` is canonical *usage*: the first
+  whitespace-delimited token is the canonical spelling and any remainder
+  describes the value. The field is defaulted and skipped when absent, so
+  reports and golden snapshots written before it existed remain byte-identical
+  and both schema versions stay `"1"`.
+
+D1's reserved `rules` key is not implemented here. A per-rule severity lattice
+has no consumer yet and would change every group's signature at once, so the
+reservation now points at a roadmap stub rather than at 7.1.2.
+
+The delivered rules are `agent-native.vocabulary.noncanonical-verb` and
+`agent-native.vocabulary.noncanonical-flag`. They read only declared metadata:
+values reach agent context only through
+`#[ortho_config(value(type = "enum(…)"))]`, so an unannotated clap `ValueEnum`
+produces no finding. Two table corrections accompany them and change the skill
+validator's unreleased advice: `--skip-confirmations` now maps to `--force`,
+`json` values compare ignoring ASCII case, and there is no `--plain` advice for
+`--format text`.

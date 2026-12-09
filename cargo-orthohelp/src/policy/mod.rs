@@ -14,6 +14,7 @@ pub mod evaluate;
 pub mod rules;
 pub mod vocabulary;
 
+pub use config::scope::ExceptionScope;
 pub use config::{ExceptionKind, PolicyConfig, PolicyException, PolicyInputs};
 pub use evaluate::evaluate;
 
@@ -173,7 +174,12 @@ impl fmt::Display for PolicyMode {
 }
 
 /// One policy finding.
+///
+/// The type is `#[non_exhaustive]` so a later field is an additive change for
+/// every consumer; build one with [`PolicyResult::new`] and the `with_*`
+/// builders rather than a struct literal.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PolicyResult {
     /// Stable policy rule identifier.
     pub rule_id: String,
@@ -186,10 +192,101 @@ pub struct PolicyResult {
     /// Optional source location.
     #[serde(default)]
     pub location: Option<SourceLocation>,
+    /// Canonical usage that would satisfy the rule.
+    ///
+    /// The first whitespace-delimited token is the canonical spelling; any
+    /// remainder describes the value it should carry. That definition is the
+    /// same for every rule group, so a consumer can read the field without
+    /// knowing which group produced the finding. `None` means the rule has no
+    /// single canonical replacement to name.
+    ///
+    /// Additive schema-version-1 field: a report written before it existed
+    /// deserializes with `None`, and a `None` replacement is not serialized.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replacement: Option<String>,
+}
+
+impl PolicyResult {
+    /// Creates a finding with no source location and no replacement.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use cargo_orthohelp::policy::{PolicyResult, PolicySeverity};
+    ///
+    /// let finding = PolicyResult::new(
+    ///     "agent-native.example",
+    ///     "example_code",
+    ///     PolicySeverity::Warn,
+    ///     "an example finding",
+    /// );
+    /// assert!(finding.location.is_none());
+    /// assert!(finding.replacement.is_none());
+    /// ```
+    #[must_use]
+    pub fn new(
+        rule_id: impl Into<String>,
+        code: impl Into<String>,
+        severity: PolicySeverity,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            rule_id: rule_id.into(),
+            code: code.into(),
+            severity,
+            message: message.into(),
+            location: None,
+            replacement: None,
+        }
+    }
+
+    /// Attaches the canonical usage this finding recommends.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use cargo_orthohelp::policy::{PolicyResult, PolicySeverity};
+    ///
+    /// let finding = PolicyResult::new("rule", "code", PolicySeverity::Deny, "message")
+    ///     .with_replacement("get");
+    /// assert_eq!(finding.replacement.as_deref(), Some("get"));
+    /// ```
+    #[must_use]
+    pub fn with_replacement(self, replacement: impl Into<String>) -> Self {
+        Self {
+            replacement: Some(replacement.into()),
+            ..self
+        }
+    }
+
+    /// Attaches a source location.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use cargo_orthohelp::policy::{PolicyResult, PolicySeverity, SourceLocation};
+    ///
+    /// let finding = PolicyResult::new("rule", "code", PolicySeverity::Deny, "message")
+    ///     .with_location(SourceLocation {
+    ///         file: "Cargo.toml".to_owned(),
+    ///         range: None,
+    ///     });
+    /// assert_eq!(
+    ///     finding.location.as_ref().map(|location| location.file.as_str()),
+    ///     Some("Cargo.toml")
+    /// );
+    /// ```
+    #[must_use]
+    pub fn with_location(self, location: SourceLocation) -> Self {
+        Self {
+            location: Some(location),
+            ..self
+        }
+    }
 }
 
 /// Severity of one policy finding.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PolicySeverity {
     /// Suppressed or informational result.

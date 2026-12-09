@@ -239,14 +239,21 @@ def _run_real_merger(
     return _run_bash(script, working_directory, path)
 
 
+_CHILD_DELAY_SECONDS = 4
+
+
 @pytest.mark.skipif(
     os.name != "posix", reason="the process-group timeout check requires POSIX"
 )
 def test_timeout_kills_descendant_ignoring_sigterm(tmp_path: pathlib.Path) -> None:
     """Timeout cleanup kills a child that ignores SIGTERM and closes its pipes."""
     marker_path = tmp_path / "surviving-child.txt"
+    # The child's delay must dwarf any scheduling delay the test worker sees
+    # under xdist load: cleanup has to run well inside it, or the child writes
+    # the marker legitimately and the assertion fails spuriously.
     script = (
-        f"( trap '' TERM; sleep 1; printf alive > {shlex.quote(str(marker_path))} ) "
+        f"( trap '' TERM; sleep {_CHILD_DELAY_SECONDS}; "
+        f"printf alive > {shlex.quote(str(marker_path))} ) "
         "</dev/null >/dev/null 2>&1 &\n"
         "wait\n"
     )
@@ -259,7 +266,7 @@ def test_timeout_kills_descendant_ignoring_sigterm(tmp_path: pathlib.Path) -> No
             timeout_seconds=0.2,
         )
 
-    time.sleep(1.1)
+    time.sleep(_CHILD_DELAY_SECONDS + 0.2)
     marker_contents = (
         marker_path.read_text(encoding="utf-8") if marker_path.exists() else None
     )

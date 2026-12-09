@@ -264,6 +264,8 @@ ______________________________________________________________________
 
 - [User's guide][users-guide] — build a real CLI one practical task at a time,
   with worked examples.
+- [v0.13.0 migration guide][migration-guide-v0-13] — build policy-report
+  findings with constructors when you upgrade from v0.12.0.
 - [v0.12.0 migration guide][migration-guide-v0-12] — check compatibility and
   adopt new capabilities when you upgrade from v0.11.0.
 - [v0.11.0 migration guide][migration-guide-v0-11] — upgrade from v0.10.0,
@@ -317,6 +319,7 @@ less of a chore? Contributions are welcome. Start with the
 [licence]: https://github.com/leynos/ortho-config/blob/main/LICENSE
 [migration-guide]: https://github.com/leynos/ortho-config/blob/main/docs/v0-9-0-migration-guide.md
 [migration-guide-v0-10]: https://github.com/leynos/ortho-config/blob/main/docs/v0-10-0-migration-guide.md
+[migration-guide-v0-13]: https://github.com/leynos/ortho-config/blob/main/docs/v0-13-0-migration-guide.md
 [migration-guide-v0-12]: https://github.com/leynos/ortho-config/blob/main/docs/v0-12-0-migration-guide.md
 [migration-guide-v0-11]: https://github.com/leynos/ortho-config/blob/main/docs/v0-11-0-migration-guide.md
 [package]: https://crates.io/crates/ortho_config

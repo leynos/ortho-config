@@ -284,6 +284,41 @@ fn policy_advice_requires_an_owned_example_option() {
     assert_eq!(codes_of(&report), vec![codes::EXAMPLE_UNDECLARED_OPTION]);
 }
 
+/// A free-value concept's advice now carries the placeholder design §5 writes.
+///
+/// The four spellings below changed message text when the glossary gained
+/// placeholders. No finding appears or disappears, which is why the assertion is
+/// on the rendered usage rather than on the finding count.
+#[rstest]
+#[case("columns", "--width <columns>")]
+#[case("terminal-width", "--width <columns>")]
+#[case("lang", "--locale <locale>")]
+#[case("language", "--locale <locale>")]
+fn free_value_near_miss_advice_carries_the_placeholder(
+    #[case] option: &str,
+    #[case] expected_usage: &str,
+) {
+    let commands = surface(vec![command_with_globals(&["tool"], &[option], &[option])]);
+    let claims = input(
+        vec![manifest(
+            "operation-skill",
+            vec![reference(&["tool"], &[option])],
+        )],
+        Vec::new(),
+    );
+
+    let report = validate(&claims, &commands, &policy(PolicyMode::Deny))
+        .expect("the surface is unambiguous");
+
+    let finding = only(&report);
+    assert_eq!(finding.code, codes::POLICY_GLOBAL_OPTION_NEAR_MISS);
+    assert!(
+        finding.message.contains(expected_usage),
+        "the advice must name `{expected_usage}`: {}",
+        finding.message
+    );
+}
+
 #[test]
 fn resolved_policy_from_config_keeps_mode_and_exceptions() {
     let config = PolicyConfig {

@@ -61,9 +61,7 @@ jobs:
       # the coverage builds: cargo-llvm-cov appends `-Cinstrument-coverage` to
       # it, and coverage is measured on the LLVM backend with the platform
       # linker. The Make gates assign RUSTFLAGS themselves and restate the
-      # standard, so they ignore this value. It also shields
-      # `cargo +1.95.0 install merman-cli`, which reads this checkout's
-      # configuration and runs on a stable compiler that refuses `-Zthreads`.
+      # standard, so they ignore this value.
       # Keep RUSTFLAGS non-empty: an assigned empty value selects no flags.
       # The setup-rust rustflags input is different; empty leaves RUSTFLAGS
       # unset only when no value is already inherited.
@@ -221,16 +219,11 @@ jobs:
         if: ${{ matrix.platform == 'linux' }}
         run: make test-bump-confinement
 
-      - name: Install Nixie
-        run: uv tool install nixie-cli@1.1.0
-
-      - name: Setup Rust for Merman
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # master
+      - name: Install Nixie and Merman
+        uses: leynos/shared-actions/.github/actions/install-nixie@0eabb6bc07148981de5da395e30cd78d83f5c7c2
         with:
-          toolchain: '1.95.0'
-
-      - name: Install Merman CLI
-        run: cargo +1.95.0 install merman-cli --version '=0.7.0' --locked
+          nixie-version: '1.1.0'
+          merman-version: '0.7.0'
 
       - name: Nixie
         run: make nixie

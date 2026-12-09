@@ -231,10 +231,38 @@ also owns evidence for the existing exit statuses. Its current scope and
 completion criteria remain unchanged; it does not wait for 7.2.8.
 
 7.2.8 is the consumer. It owns `check`/`gen` routing, deprecated aliases,
-metadata acquisition orchestration, composition of the behaviour and output
-reports, execution coverage, process tests, and command migration guidance. It
-may implement routing, generator extraction, configuration-only checking, and
-tests against the established interfaces while 7.2.3 proceeds.
+metadata acquisition orchestration, composition of the behaviour, output, and
+vocabulary reports, execution coverage, process tests, and command migration
+guidance. The vocabulary group is
+`cargo_orthohelp::policy::rules::vocabulary::check_vocabulary(context, mode)`,
+separate from 7.1.3's glossary group `check_global_options`, so the composed
+report can name which rules it evaluated. It reads exceptions from the acquired
+context's `policy.exceptions`, so 7.2.8 must apply the configured policy to
+that context — `apply_policy_to_context` — before calling it; a context whose
+exceptions were never filled suppresses nothing. It may implement routing,
+generator extraction, configuration-only checking, and tests against the
+established interfaces while 7.2.3 proceeds.
+
+### 6.1 Rule groups 7.2.8 composes
+
+Four reusable groups exist for composition, each a total function over a
+compiled agent context:
+
+- `check_behaviour(context, mode)` — `agent-native.behaviour.*` (7.2.1);
+- `check_output(context, mode)` — `agent-native.output.json-missing` (7.2.3);
+- `check_vocabulary(context, mode)` — `agent-native.vocabulary.*` (7.1.2);
+- `check_global_options(context, mode)` — `agent-native.global-options.*`
+  (7.1.3).
+
+`apply_policy_to_context` must run before `check_global_options`: the rule
+group suppresses a finding from the exceptions in the context's own policy, and
+a context built without them silently loses every configured exception. The
+same holds for any future group that reads `AgentContext::policy`.
+
+The group's *applicable* count for coverage is proposed as "commands that
+declare at least one input with a long name", which is what the rules actually
+visit. 7.2.8 accepts or replaces that definition; until then the group reports
+no coverage block of its own, like its siblings.
 
 The cross-over is the real public 7.2.3 API and its agent-context metadata, not
 a copied rule or speculative alternate schema. Record the producer commit and

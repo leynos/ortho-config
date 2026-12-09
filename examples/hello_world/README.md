@@ -98,43 +98,55 @@ translations are repaired. Consumers who are not ready to ship real strings can
 explicitly choose `DemoLocalizer::noop()` for the same effect.
 
 Parsing failures are also routed through
-`ortho_config::localize_clap_error_with_command`, so missing subcommands or
-arguments reuse the same catalogue while still receiving context from the
-command tree. The demo catalogue overrides `clap-error-missing-argument` and
-`clap-error-missing-subcommand`, demonstrating how application text supersedes
-the embedded defaults while still deferring to stock `clap` messages whenever a
-translation is absent.
+`ortho_config::localize_clap_error_with_command`, so a missing required
+argument or an unknown subcommand reuses the same catalogue while still
+receiving context from the command tree. The demo catalogue overrides
+`clap-error-missing-argument` and `clap-error-invalid-subcommand`, the second
+being the one an unknown subcommand triggers, demonstrating how application
+text supersedes the embedded defaults while still deferring to stock `clap`
+messages whenever a translation is absent.
 
 ### Running with Japanese locale
 
 The example ships with both English (`en-US`) and Japanese (`ja`) catalogues.
-Locale selection inspects the `LC_ALL`, `LC_MESSAGES`, and `LANG` environment
-variables in priority order, falling back to English when no supported locale
-is detected.
+Locale selection reads the POSIX variables `LC_ALL`, `LC_MESSAGES`, and `LANG`
+through `ortho_config::EnvLocaleResolver`, falling back to English when none
+names a locale. A codeset or `@modifier` suffix is discarded, so `ja_JP.UTF-8`
+and `ja_JP@euro` both mean `ja-JP`, and the portable names `C` and `POSIX` mean
+English.
 
 To run the example with Japanese help text:
 
 ```sh
 # View top-level help in Japanese
-LANG=ja_JP.UTF-8 cargo run -p hello_world -- --help
+env -u LC_ALL -u LC_MESSAGES LANG=ja_JP.UTF-8 \
+  cargo run -p hello_world --bin hello_world -- --help
 
 # View greet subcommand help in Japanese
-LANG=ja_JP.UTF-8 cargo run -p hello_world -- greet --help
+env -u LC_ALL -u LC_MESSAGES LANG=ja_JP.UTF-8 \
+  cargo run -p hello_world --bin hello_world -- greet --help
 
 # Trigger a localised error message (missing required argument)
-LANG=ja_JP.UTF-8 cargo run -p hello_world -- greet
+env -u LC_ALL -u LC_MESSAGES LANG=ja_JP.UTF-8 \
+  cargo run -p hello_world --bin hello_world -- greet
 ```
 
-On Windows Command Prompt, set the variable before the command:
+Each command clears `LC_ALL` and `LC_MESSAGES` first, because either one
+outranks `LANG` and an inherited value would select another locale. On Windows
+Command Prompt, clear the two higher-priority variables before setting `LANG`:
 
 ```cmd
+set LC_ALL=
+set LC_MESSAGES=
 set LANG=ja_JP.UTF-8
-cargo run -p hello_world -- --help
+cargo run -p hello_world --bin hello_world -- --help
 ```
 
 The `LC_ALL` variable takes precedence over `LC_MESSAGES`, which in turn takes
-precedence over `LANG`. This allows fine-grained control when multiple locale
-variables are set.
+precedence over `LANG`. A variable whose value names no locale does not decide,
+so `LC_ALL=12345` still lets `LANG` choose. Because `LC_ALL` outranks `LANG`, a
+container that exports `LC_ALL=C.UTF-8` selects English even when the user set
+only `LANG`.
 
 ## Generating documentation IR
 
@@ -196,8 +208,11 @@ without mutating the working directory.
 
 ## Getting started
 
-- Prerequisites: Rust toolchain (via rustup), Cargo, make, and
-  markdownlint-cli2.
+Run these commands from the repository root; this example has no Makefile of
+its own.
+
+- Prerequisites: Rust toolchain (via rustup), Cargo, make, the pinned
+  `mdtablefix` release (`make install-markdown-tools`), and `markdownlint-cli2`.
 - Build: `cargo build`.
 - Run formatting and Markdown lint checks: `make fmt && make markdownlint`.
 - Validate Mermaid diagrams (if present): `make nixie`.

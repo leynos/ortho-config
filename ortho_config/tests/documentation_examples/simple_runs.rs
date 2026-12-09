@@ -75,6 +75,11 @@ const SIMPLE_RUNS: &[SimpleRun] = &[
         stdout: "format=Some(\"json\")\n",
     },
     SimpleRun {
+        id: "guide-clap-error-matrix",
+        args: &[],
+        stdout: "translated=14 display_only=3\n",
+    },
+    SimpleRun {
         id: "guide-nested-requirements",
         args: &[],
         stdout: "missing=database.host\n",
@@ -83,6 +88,11 @@ const SIMPLE_RUNS: &[SimpleRun] = &[
         id: "guide-localization",
         args: &[],
         stdout: "verbose=true\n",
+    },
+    SimpleRun {
+        id: "guide-locale-resolver",
+        args: &[],
+        stdout: "",
     },
     SimpleRun {
         id: "guide-hermetic-discovery",
@@ -161,6 +171,11 @@ const SIMPLE_RUNS: &[SimpleRun] = &[
     },
     SimpleRun {
         id: "api-guide-output-policy",
+        args: &[],
+        stdout: "",
+    },
+    SimpleRun {
+        id: "api-guide-global-options-policy",
         args: &[],
         stdout: "",
     },

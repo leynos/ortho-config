@@ -2,10 +2,117 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.12.0] - 2026-11-30
+## Unreleased
 
-_Applications upgrading from v0.11.0 can follow the
-[v0.12.0 migration guide](docs/v0-12-0-migration-guide.md)._
+### Added (clap error translations)
+
+- **Complete en-US coverage for `clap` parse errors (roadmap 11.2.1).** The
+  crate now ships en-US text for every parse-raised `clap` error kind it
+  classifies, and publishes that classification as `CLAP_ERROR_IDS`. Fourteen
+  kinds map to Fluent identifiers, and the four that predate this matrix keep
+  their historical spelling, so existing override catalogues keep resolving.
+  The three kinds whose text `clap` renders itself — `DisplayHelp`,
+  `DisplayVersion`, and `DisplayHelpOnMissingArgumentOrSubcommand` — carry the
+  `DisplayOnly` sentinel and are never substituted. A test-only pre-publication
+  gate (`cargo test -p ortho_config --test clap_error_coverage`) fails when the
+  matrix and the resolved `clap_builder` inventory diverge; it never runs in a
+  consumer build. See:
+  - [Translate or override clap parse errors](docs/users-guide.md#translate-or-override-clap-parse-errors)
+  - [Design §6.1.1](docs/cli-localization-design.md#611-pre-publication-coverage-gate)
+  - [ADR-0033](docs/adrs/adr-0033-pre-publication-clap-coverage-gate.md)
+
+### Added (locale resolution)
+
+- **Locale resolvers for the boot and merged moments (roadmap 11.3.1).** The
+  crate now ships `LocaleResolver`, with `EnvLocaleResolver`,
+  `FixedLocaleResolver`, and `ConfigLocaleResolver`, reachable at the crate
+  root and through `ortho_config::localizer`. `EnvLocaleResolver` reads
+  `LC_ALL`, then `LC_MESSAGES`, then `LANG` from an injected `EnvSource`,
+  discards a codeset or `@modifier` suffix, maps the portable names `C` and
+  `POSIX` to `en-US`, and falls back to `en-US`; a value that names no locale
+  does not decide, so the next variable is consulted. Detection is opt-in:
+  nothing in the crate constructs it on an application's behalf. An explicit
+  override that does not parse is ignored with a `locale.override_rejected`
+  warning that omits the text. The `hello_world` example now uses
+  `EnvLocaleResolver`, so `LC_ALL=C.UTF-8` selects English and a modifier no
+  longer hides the language. See:
+  - [Resolve the user's locale](docs/users-guide.md#resolve-the-users-locale)
+  - [Design §5.1](docs/cli-localization-design.md#51-localeresolver-trait)
+  - [ADR-0034](docs/adrs/adr-0034-locale-resolution-for-command-line-applications.md)
+
+### Changed (clap error behaviour)
+
+- **Translated errors keep the detail `clap` supplies.** A value parser's
+  rejection reason now reaches `clap-error-value-validation` as the `reason`
+  argument, so a translation can still say why a value was rejected.
+  `clap-error-argument-conflict` now receives `prior` and selects on
+  `conflict_kind`: a flag supplied twice reports that it cannot be used
+  multiple times, while two conflicting arguments are both named. An override
+  that uses only the older `$argument` still formats: Fluent ignores arguments
+  a pattern does not reference. A pattern that references a variable the caller
+  does not supply fails to format; the localizer then tries the embedded
+  catalogue, and only when no bundle produces a formatted message does the
+  caller fall back to `clap`'s own text. See:
+  - [Translate or override clap parse errors](docs/users-guide.md#translate-or-override-clap-parse-errors)
+- **Missing-input help is no longer translated.** The help `clap` renders when
+  a required argument or subcommand is missing
+  (`ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand`) is now classified as
+  display-only, so a consumer override of `clap-error-missing-subcommand` no
+  longer replaces it. The rendered text is `clap`'s own and the process keeps
+  `clap`'s error exit status. Unknown subcommands still use the translated
+  `clap-error-invalid-subcommand` message. See:
+  - [unreleased migration notes](docs/unreleased-migration-notes.md)
+
+### Added (agent-native policy)
+
+- **Global option glossary lint.**
+  `cargo_orthohelp::policy::rules::global_options` adds
+  `check_global_options(context, mode)`, which holds a compiled agent context
+  to the human-facing global option glossary in design §5. It reports
+  `agent-native.global-options.near-miss` / `global_option_near_miss` for a
+  declared legacy or improvised spelling such as `--no-emoji` or
+  `--colour-policy`, and `agent-native.global-options.value` /
+  `global_option_value` for a three-valued policy option declared as a plain
+  boolean. Each finding carries the canonical usage in its new `replacement`
+  field. An absent concept is never a finding, a `flag` exception suppresses
+  one by name and scope, and a compound near miss on a subcommand is reported
+  when its declaration is evidence, so a domain command's own `--color` stays
+  unjudged (roadmap 7.1.3,
+  [ADR-0035](docs/adrs/adr-0035-global-option-glossary-lint-scope.md)).
+
+### Added (agent-native vocabulary policy)
+
+- **Off-policy verbs and flags are linted over agent context.**
+  `cargo_orthohelp::policy::rules::vocabulary::check_vocabulary(context, mode)`
+  reports `agent-native.vocabulary.noncanonical-verb` for a leaf _subcommand_
+  named `info` or `ls` (the root segment is the binary name, so a program called
+  `info` is not reported), and `agent-native.vocabulary.noncanonical-flag` for
+  `--skip-confirmations`, and for `--format` or `--output` declaring the value
+  `json`. Every finding names its canonical replacement in the message and in
+  the new machine-readable `replacement` field. `off` reports nothing, `warn`
+  labels findings as warnings, and `deny` labels them as failures.
+- **One shared exception matcher.** `cargo_orthohelp::policy::ExceptionScope`
+  is now the only implementation of "does this exception cover this finding";
+  the skill-manifest validator delegates to it and the vocabulary rule group
+  calls it. The behaviour and output rule groups do not read exceptions.
+
+### Changed (agent-native policy)
+
+- **`PolicyResult` is `#[non_exhaustive]`.** Build findings with
+  `PolicyResult::new` and the `with_replacement` and `with_location` builders.
+  The additive `replacement` field is skipped when absent, so existing reports
+  and golden snapshots are byte-identical and the report schema version stays
+  `"1"`.
+- **The shared off-policy table is corrected.** `--skip-confirmations` maps to
+  `--force` instead of `--no-input`, `json` values compare ignoring ASCII case,
+  and `--format text` no longer maps to `--plain`. The skill-manifest
+  validator's advice changes accordingly.
+- **The width and locale usage text gains its placeholder.** A skill
+  validation finding for a global `--columns`, `--terminal-width`, `--lang`, or
+  `--language` now advises `--width <columns>` or `--locale <locale>`, as
+  design §5 writes it. No finding appears or disappears.
+
+## [0.12.0] - 2026-11-30
 
 ### Changed (configuration discovery)
 

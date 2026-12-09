@@ -4,7 +4,7 @@
 	test-workflow-contracts test-bump-confinement \
 	install-kani kani-check install-verus \
 	verus-toolchain kani kani-full verus \
-	install-build-tools check-build-tools FORCE
+	install-build-tools check-build-tools install-markdown-tools FORCE
 
 CRATE ?= ortho_config
 CARGO ?= cargo
@@ -110,11 +110,27 @@ MDLINT ?= markdownlint-cli2
 # `make fmt` and `make check-fmt` call mdtablefix directly. `--git` selects the
 # Markdown files Git tracks and `--include-untracked` adds the untracked files
 # Git does not ignore, so a new document is formatted before it is staged.
-# Both modes need mdtablefix 0.6.0 or later; CI pins the version at the
-# install-mdtablefix step.
+# The release is pinned exactly, because `--wrap` decides where a line breaks
+# and a different release rewrites documents this one leaves alone. `--check`
+# and `--git` arrived in 0.6.0, which is why the pin cannot fall below it.
+# `tools/mdtablefix/VERSION` holds the pin; CI's `Install mdtablefix` step
+# carries the same version, and a workflow contract holds the two together.
 MDTABLEFIX ?= mdtablefix
+MDTABLEFIX_VERSION_FILE ?= tools/mdtablefix/VERSION
+MDTABLEFIX_VERSION = $(shell cat $(MDTABLEFIX_VERSION_FILE))
 MDTABLEFIX_SELECT = --git --include-untracked
 MDTABLEFIX_RULES = --wrap --renumber --breaks --ellipsis --fences
+# Both recipes run this before mdtablefix touches a file. `--version` prints
+# the program name then the release, so the last field is the version; reading
+# that field keeps the comparison working if the prefix changes. A missing
+# executable leaves the field empty, which is reported as the mismatch it is.
+MDTABLEFIX_GUARD = installed=$$($(MDTABLEFIX) --version 2>/dev/null | awk '{print $$NF}'); \
+	if [ "$$installed" != "$(MDTABLEFIX_VERSION)" ]; then \
+		printf '%s\n' \
+			"mdtablefix: expected $(MDTABLEFIX_VERSION) from $(MDTABLEFIX_VERSION_FILE), found $${installed:-nothing}" \
+			"mdtablefix: run 'make install-markdown-tools' to install the pinned release" >&2; \
+		exit 1; \
+	fi
 NIXIE ?= nixie
 UV_ENV = UV_CACHE_DIR=.uv-cache UV_TOOL_DIR=.uv-tools
 # The CV-005 CodeScene contracts live in shared-actions and run from a full
@@ -345,9 +361,9 @@ python-test-deps: ## Ensure Python test dependencies are provisioned
 test-workflow-contracts: ## Validate the workflow caller contracts, including the shared CV-005 shape
 	$(CV005_CONTRACTS) check --repository .
 	$(UV) run --with 'pytest>=8,<10' --with 'pyyaml>=6,<7' \
-		--with 'hypothesis>=6,<7' pytest \
+		--with 'hypothesis>=6,<7' --with 'pytest-xdist==3.8.0' pytest \
 		tests/workflow_contracts \
-		--doctest-modules -q
+		--doctest-modules -q -n auto --dist loadfile
 
 # The confinement suite drives the pinned Lading revision against temporary
 # workspaces. Its rejection cases assert that a `Preflight error:` leaves every
@@ -525,13 +541,18 @@ else
 	@echo 'build-tools: BUILD_STANDARD=$(BUILD_STANDARD); the build standard is off, nothing to check'
 endif
 
+install-markdown-tools: ## Install the pinned Markdown formatter (mdtablefix)
+	$(CARGO) install mdtablefix --version $(MDTABLEFIX_VERSION) --locked
+
 fmt: ## Format Rust and Markdown sources
 	$(CARGO) fmt --all
+	@$(MDTABLEFIX_GUARD)
 	$(MDTABLEFIX) --in-place $(MDTABLEFIX_SELECT) $(MDTABLEFIX_RULES)
 	@unset FORCE_COLOR; $(MDLINT) --fix "**/*.md"
 
 check-fmt: ## Verify formatting
 	$(CARGO) fmt --all -- --check
+	@$(MDTABLEFIX_GUARD)
 	$(MDTABLEFIX) --check $(MDTABLEFIX_SELECT) $(MDTABLEFIX_RULES)
 
 markdownlint: ## Lint Markdown files and enforce en-GB-oxendict spelling

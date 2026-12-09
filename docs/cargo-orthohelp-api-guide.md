@@ -41,11 +41,24 @@ Keep `results` and `summary` synchronized. `with_results` calls
 mutate them independently. Construct a replacement report with `with_results`
 after changing results rather than editing counters by hand.
 
-Build each `PolicyResult` as a struct literal. Set `location` to `None` when no
-source is available. For a file without a precise range, use
-`Some(SourceLocation { file, range: None })`; otherwise, populate the nested
-`SourceLocation`, `SourceRange`, and `SourcePosition` literals. Both `line` and
-`column` are one-based.
+Build each `PolicyResult` with
+`PolicyResult::new(rule_id, code, severity, message)`. The struct is
+`#[non_exhaustive]`, so a struct literal does not compile outside
+`cargo_orthohelp`; the constructors are the supported surface and leave the
+type free to gain fields without a breaking release. `new` leaves `location` and
+`replacement` absent.
+
+Attach a source location with `.with_location(SourceLocation { .. })`. For a
+file without a precise range, use `SourceLocation { file, range: None }`;
+otherwise, populate the nested `SourceLocation`, `SourceRange`, and
+`SourcePosition` literals. Both `line` and `column` are one-based.
+
+Attach the canonical spelling a rule recommends with
+`.with_replacement("--json")`. The field is canonical *usage*: its first
+whitespace-delimited token is the canonical spelling and any remainder
+describes the value, so an external reader can use it without knowing which
+rule group produced the finding. An absent replacement is omitted from the
+wire, which keeps reports written before the field existed byte-identical.
 
 `PolicySummary::from_results` increments `off`, `warn`, and `deny` for the
 matching `PolicySeverity`. Its `total` is always the number of results, not the
@@ -70,12 +83,14 @@ use cargo_orthohelp::policy::{
 };
 
 fn main() -> Result<(), serde_json::Error> {
-    let results = vec![PolicyResult {
-        rule_id: "agent-context-command-summary".to_owned(),
-        code: "missing_summary".to_owned(),
-        severity: PolicySeverity::Deny,
-        message: "Declare a concise command summary.".to_owned(),
-        location: Some(SourceLocation {
+    let results = vec![
+        PolicyResult::new(
+            "agent-context-command-summary",
+            "missing_summary",
+            PolicySeverity::Deny,
+            "Declare a concise command summary.",
+        )
+        .with_location(SourceLocation {
             file: "src/cli.rs".to_owned(),
             range: Some(SourceRange {
                 start: SourcePosition {
@@ -87,8 +102,9 @@ fn main() -> Result<(), serde_json::Error> {
                     column: 18,
                 },
             }),
-        }),
-    }];
+        })
+        .with_replacement("summary"),
+    ];
     let report = PolicyReport::with_results(PolicyMode::Deny, results);
 
     println!("{}", serde_json::to_string_pretty(&report)?);
@@ -136,6 +152,57 @@ fn main() -> Result<(), serde_json::Error> {
 
     assert_eq!(behaviour.summary.deny, 0);
     assert_eq!(output.summary.deny, 1);
+    Ok(())
+}
+```
+
+### Global option glossary rule
+
+`cargo_orthohelp::policy::rules::global_options::check_global_options` holds a
+compiled agent context to the human-facing global option glossary in
+`cargo_orthohelp::policy::vocabulary::global_options`. It reports
+`global_option_near_miss` for a declared legacy or improvised spelling, and
+`global_option_value` for a concept with a closed value set declared as a plain
+boolean. Each finding's `replacement` is the canonical usage, whose first token
+is the canonical spelling.
+
+The rule group reads only what the context declares. On the root command it
+reports every near-miss spelling, except that a structured-output spelling
+declared with enumerated values that exclude `json` is silent because the
+declaration rules the concept out; a boolean declaration is not
+counter-evidence, whatever values it records. On a nested command it reports
+one only when the declaration itself is evidence for the concept, so a domain
+command's own `--color` is not judged. A concept the context does not declare
+is never a finding, and a `flag` exception in the context's policy suppresses
+one.
+
+<!-- tested-example: api-guide-global-options-policy -->
+```rust
+use cargo_orthohelp::policy::PolicyMode;
+use cargo_orthohelp::policy::rules::global_options::check_global_options;
+use ortho_config::AgentContext;
+
+fn main() -> Result<(), serde_json::Error> {
+    let context: AgentContext = serde_json::from_value(serde_json::json!({
+        "schema_version": "1",
+        "kind": "demo.agent_context",
+        "package": "demo",
+        "commands": [{
+            "path": ["demo"],
+            "inputs": [{
+                "name": "no_emoji",
+                "long": "no-emoji",
+                "value_type": "bool"
+            }]
+        }]
+    }))?;
+
+    let report = check_global_options(&context, PolicyMode::Deny);
+    assert_eq!(report.summary.deny, 1);
+    assert_eq!(
+        report.results.first().and_then(|finding| finding.replacement.as_deref()),
+        Some("--emoji auto|always|never")
+    );
     Ok(())
 }
 ```

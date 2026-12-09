@@ -138,9 +138,20 @@
 - [ADR-0032: Phase 11 localization reference model](adrs/adr-0032-phase-11-localization-reference-model.md):
   review the proposed use of Netsuke's feature set and consumer evidence within
   the existing runtime, configuration, tooling, and application boundaries.
-- [ADR-0033: Tie nested build lifetimes to the supervising helper](adrs/adr-0033-tie-nested-build-lifetimes-to-the-supervising-helper.md):
-  review the confirmed supervisor-tree teardown, its Unix and Windows
-  mechanisms, and the rejected alternatives for parent-death signalling.
+- [ADR-0033: Pre-publication clap coverage gate](adrs/adr-0033-pre-publication-clap-coverage-gate.md):
+  review the test-only workspace gate for `ErrorKind` growth, the build-time
+  identity mechanism it supersedes, and the limits of the guarantee.
+- [ADR-0034: Locale resolution for command-line applications](adrs/adr-0034-locale-resolution-for-command-line-applications.md):
+  review the boot and merged moments, the POSIX interpretation, the override
+  warning, the tag byte check, and why the trait stays open and opt-in.
+- [ADR-0035: Global option glossary lint scope](adrs/adr-0035-global-option-glossary-lint-scope.md):
+  review the placement-and-evidence scoping rule, the boolean policy rule, the
+  shared exception matcher and diagnostic type, and the limits of what the lint
+  can see.
+- [ADR-0036: Tie nested build lifetimes to the supervising helper](adrs/adr-0036-tie-nested-build-lifetimes-to-the-supervising-helper.md):
+  review the confirmed supervisor-tree teardown, its session and Job Object
+  mechanisms, the parent-held lease, and the rejected alternatives for
+  parent-death signalling.
 - [Archived v0.8.0 roadmap](archive/v0-8-0-roadmap.md): review completed
   phases, steps, and tasks from the roadmap that preceded the active
   agent-native plan.
@@ -201,6 +212,12 @@
 - [v0.12.0 migration guide](v0-12-0-migration-guide.md): review nested
   environment keys, missing-value errors, subcommand bounds, and generated
   documentation when upgrading from v0.11.0.
+- [Unreleased migration notes](unreleased-migration-notes.md): review the
+  forthcoming clap missing-input, translated-inventory, and locale-resolution
+  changes, the `PolicyResult` constructors and `replacement` field, and the
+  corrected vocabulary advice.
+- [v0.13.0 migration guide](v0-13-0-migration-guide.md): build
+  `cargo_orthohelp::policy::PolicyResult` findings with constructors.
 
 ## Testing and documentation references
 
@@ -249,7 +266,12 @@
 - [Phase 11 Netsuke reference model](execplans/phase-11-netsuke-reference-model.md):
   review the evidence, scope, and validation plan for the localization RFC,
   design, and roadmap documentation change.
-
+- [Ship the en-US clap error matrix](execplans/11-2-1-ship-en-us-translations-for-clap-stable-error-matrix.md):
+  approval-gated plan for roadmap task 11.2.1, exhaustive translation coverage,
+  and the mechanical clap variant-count gate.
+- [Add the locale resolver trait](execplans/11-3-1-locale-resolver-trait-and-shipped-implementations.md):
+  plan for roadmap task 11.3.1, the boot and merged locale moments, the POSIX
+  interpreter, the injected-environment coverage, and the example's adoption.
 - [Import Kani and Verus tooling](execplans/import-prover-tools.md): review
   the proposed pinned prover integration and its feature-adoption boundary.
 

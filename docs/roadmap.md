@@ -210,25 +210,46 @@ unsafe mutation surfaces before release.
     `--deliver`.
   - [x] Allow explicit project exceptions that are visible in policy output.
 
-- [ ] 7.1.2. Lint off-policy verbs and flags.
+- [x] 7.1.2. Lint off-policy verbs and flags.
   - Requires 7.1.1.
   - See agent-native-cli-design.md §5; ddlint-gap-analysis.md §Next steps.
-  - [ ] Flag `info`, `ls`, `--format=json`, `--output json`, and
+  - [x] Flag `info`, `ls`, `--format=json`, `--output json`, and
     `--skip-confirmations` under strict policy.
-  - [ ] Report the canonical replacement in every diagnostic.
-  - [ ] Add tests for warning mode, deny mode, and configured exceptions.
+  - [x] Report the canonical replacement in every diagnostic.
+  - [x] Add tests for warning mode, deny mode, and configured exceptions.
 
-- [ ] 7.1.3. Add the canonical human-facing global option glossary.
+- [x] 7.1.3. Add the canonical human-facing global option glossary.
   - Requires 7.1.1.
   - See agent-native-cli-design.md §5 and §6.2.1.
-  - [ ] Standardize names for colour, emoji, progress, accessibility, plain
+  - [x] Standardize names for colour, emoji, progress, accessibility, plain
     output, pager control, width, locale, quiet, and verbose options when those
     concepts are present.
-  - [ ] Lint near-miss names such as `--output-format`, `--colour-policy`,
+  - [x] Lint near-miss names such as `--output-format`, `--colour-policy`,
     `--diag-json`, boolean `--progress`, `--no-emoji`, and boolean
     `--accessible`.
-  - [ ] Permit projects to omit unsupported concepts without forcing every CLI
+  - [x] Permit projects to omit unsupported concepts without forcing every CLI
     to implement every global flag.
+
+- [ ] 7.1.4. Record clap's possible values in the documentation IR.
+  - Requires 7.1.2.
+  - See agent-native-cli-design.md §5 and §8.1; execplan 7-1-2 Decision D11.
+  - [ ] Represent `ValueEnum` variants and `possible_values` in the
+    documentation IR and agent context, so the `--format`/`--output` rules can
+    read a value the derive was not told about. The rules currently see only
+    `#[ortho_config(value(type = "enum(...)"))]`, so an unannotated clap enum is
+    silent.
+  - [ ] Keep the no-inference boundary: a value is reported only when the
+    metadata declares it.
+
+- [ ] 7.1.5. Add per-rule severity levels to the policy configuration.
+  - Requires 7.1.2.
+  - See ADR-0008 D1 and its 2026-11-30 amendment.
+  - [ ] Implement the reserved `rules` key inside
+    `[package.metadata.ortho_config.policy]`, which the strict parser still
+    rejects.
+  - [ ] Carry the levels through `PolicyInputs`, the `#[non_exhaustive]` seam
+    reserved for configuration-scoped inputs, and apply them in every rule
+    group at once.
 
 ### 7.2. Model behavioural semantics
 
@@ -729,29 +750,48 @@ This step tests whether localization can retain the diagnostics and control
 flow of the supported Clap release. The result determines which Netsuke error
 workarounds consumers can remove. See RFC 0005 C1 and its acceptance matrix.
 
-- [ ] 11.2.1. Ship en-US translations for the complete clap stable error
+- [x] 11.2.1. Ship en-US translations for the complete clap stable error
   matrix.
   - Requires 11.1.1.
   - See cli-localization-design.md §6.1 and §6.2.
-  - [ ] Add Fluent strings for `NoEquals`, `ValueValidation`, `TooManyValues`,
+  - Completed on head `97a1a513c` with the full sequential local certificate:
+    `make check-fmt`, `make typecheck`, `make lint`, `make test` (4188 tests
+    passed, 0 failed, including `make boundary` at 72 passed, 0 failed and 11
+    ignored, plus 115 Python tests), `make markdownlint`, `make nixie`,
+    `make test-workflow-contracts` (785 passed, 2 skipped) and the focused
+    `clap_error_coverage` target (169 passed). Hosted pull-request run
+    `47041579223` and dispatch run `47041606700` are green on every job; the
+    dispatch run's `Publish dry run` passes on both legs now that v0.12.0 is
+    published for both `ortho_config` and `ortho_config_macros`. Issue #761
+    remains the structural follow-up for the next release window and does not
+    describe this tree.
+  - [x] Add Fluent strings for `NoEquals`, `ValueValidation`, `TooManyValues`,
     `TooFewValues`, `WrongNumberOfValues`, `ArgumentConflict`,
     `InvalidUtf8`, `Io`, and `Format` (alongside the four existing
     identifiers).
-  - [ ] Define `pub enum ClapErrorTranslation { Translated(&'static str),
+  - [x] Define `pub enum ClapErrorTranslation { Translated(&'static str),
     DisplayOnly }` and expose `pub const CLAP_ERROR_IDS:
     &[(clap::error::ErrorKind, ClapErrorTranslation)]`. The matrix is
     **exhaustive** over `ErrorKind`: display-only variants
     (`DisplayHelp`, `DisplayHelpOnMissingArgumentOrSubcommand`,
-    `DisplayVersion`) appear with the `DisplayOnly` sentinel, so the gate
-    reduces to a simple length comparison.
-  - [ ] Implement the mechanical coverage gate (build script plus
-    `const_assert_eq!`) as specified in
-    [cli-localization-design.md §6.1.1](cli-localization-design.md). The
-    design document owns the mechanism; this task implements it. The
-    build script emits the **total** `ErrorKind` variant count without
-    classifying display-only variants, because the exhaustive matrix
-    pairs each variant with either a translated identifier or the
-    sentinel.
+    `DisplayVersion`) appear with the `DisplayOnly` sentinel. The compile-time
+    `const_assert_eq!` checks only length agreement; the pre-publication gate
+    separately verifies the resolved dependency identity and audits its
+    source.
+  - [x] Implement the mechanical coverage gate (a test-only pre-publication
+    check plus `const_assert_eq!`) as specified in
+    [cli-localization-design.md §6.1.1](cli-localization-design.md#611-pre-publication-coverage-gate).
+    The design document owns the mechanism; this task implements it. No build
+    script, `rustc-env` value, or generated build output is introduced, and no
+    consumer build is required to run the check. The gate counts the **total**
+    `ErrorKind` variants of this workspace's resolved `clap_builder` without
+    classifying display-only variants, because the exhaustive matrix pairs each
+    variant with either a translated identifier or the sentinel.
+  - Finding: the gate lives in `ortho_config/tests/clap_error_coverage.rs`; the
+    developers' guide owns its operating procedure, and the users' guide lists
+    the shipped identifiers.
+  - Validation: `make check-fmt`, `make typecheck`, `make lint`, `make test`,
+    `make markdownlint`, and `make nixie` passed on 2026-11-15.
 
 - [ ] 11.2.2. Preserve Clap diagnostics through supported localization APIs.
   - Requires 11.2.1.
@@ -823,15 +863,15 @@ without duplicating lifecycle plumbing or surrendering policy ownership. The
 result supplies the native adoption path and an independent composition seam
 for other loaders. See RFC 0004 R1-R4.
 
-- [ ] 11.3.1. Add the `LocaleResolver` trait and shipped implementations.
+- [x] 11.3.1. Add the `LocaleResolver` trait and shipped implementations.
   - Requires 11.1.1.
   - See cli-localization-design.md §5.1.
-  - [ ] Define `LocaleResolver` with `boot_locale()` and
+  - [x] Define `LocaleResolver` with `boot_locale()` and
     `merged_locale(explicit)`.
-  - [ ] Ship `EnvLocaleResolver` (LC_ALL → LC_MESSAGES → LANG, with POSIX
+  - [x] Ship `EnvLocaleResolver` (LC_ALL → LC_MESSAGES → LANG, with POSIX
     normalization and `C`/`POSIX` special-cases), `FixedLocaleResolver`,
     and `ConfigLocaleResolver`.
-  - [ ] Document `EnvLocaleResolver` as opt-in: daemons and embedded
+  - [x] Document `EnvLocaleResolver` as opt-in: daemons and embedded
     interfaces are entitled to write their own resolver.
 
 - [ ] 11.3.2. Add the `BootLocalizer` factory and the `BootHandle`

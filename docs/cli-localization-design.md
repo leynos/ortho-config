@@ -329,6 +329,14 @@ script/region/alias rules are test policies, not universal defaults. Resolve
 preferences before selecting registered catalogues; build each bundle under its
 own catalogue locale.
 
+The rules shipped in 11.3.1 are recorded in
+[ADR-0034](adrs/adr-0034-locale-resolution-for-command-line-applications.md):
+the interpretation, the rejected-override warning, the tag byte check, and the
+decision to keep detection opt-in. That resolver discards a modifier and does
+not preserve Weaver's full locale; keeping an unsupported but meaningful
+modifier observable is future lifecycle work under RFC 0004, not a property of
+the shipped `EnvLocaleResolver`.
+
 ### 5.2 `BootLocalizer` factory and `BootHandle` typestate
 
 The factory accepts a resolver and an application-supplied construction seam
@@ -419,13 +427,16 @@ entry for every declared variant. Preserve the original exit and display
 semantics, including help-on-missing-input; classification must not turn an
 error into a successful help request.
 
-#### 6.1.1 Proposed coverage gate
+#### 6.1.1 Pre-publication coverage gate
 
-Verify the supported dependency identity and exact variant set in workspace and
-release checks. Bind the evidence to version, source/checksum where applicable,
-and the resolved `clap` to `clap_builder` edge. Reject unsupported identities,
-missing or duplicate entries, and incorrect classifications. A length
-comparison alone cannot detect a duplicate replacing a missing variant.
+`clap::error::ErrorKind` is `#[non_exhaustive]`, so a clap release can add a
+variant the matrix does not cover. The gate that detects this is a test-only
+pre-publication check in this repository. It is not a build script, and it
+makes no claim about consumer builds. A dependency's build script cannot
+observe its dependent's dependency resolution, so the build-time variant
+originally proposed here cannot be implemented; see
+[ADR-0033](adrs/adr-0033-pre-publication-clap-coverage-gate.md) for the
+evidence and the rejected alternatives.
 
 The workspace lockfile does not prove a downstream workspace's resolution. A
 package build script cannot simply assume that identity from a checked-in
@@ -433,11 +444,176 @@ manifest. The gate must state its measured boundary; a stronger consumer-build
 guarantee requires a separately demonstrated mechanism. Unknown runtime kinds
 retain their original error and produce a bounded report.
 
-RFC 0005 C1 defines the acceptance controls. Coordinate this contract with the
-11.2.1 implementation in
-[PR #588](https://github.com/leynos/ortho-config/pull/588), and track the
-expanded dependency-identity and coverage gate under 11.2.5, rather than
-treating a proposed build-script/count sketch as a proven gate.
+For the supported registry identity the check locates the source defining
+`ErrorKind` through metadata: the crate root is the `src_path` reported for the
+package's unique library target — never a path inferred from registry directory
+names, and never the `src/lib.rs` default — and the walk starts there, follows
+unconditional `mod` declarations, parses every file it reaches with `syn`, and
+counts every top-level variant without assigning meaning to any of them.
+Attributes and `cfg` conditions are audited for the supported source, and a
+declaration shape whose compiled inventory cannot be established exhaustively
+fails closed. The declaration must also be the crate's only one and must sit at
+file level: an `ErrorKind` declared inside an inline module is refused, because
+the file-level scan cannot bind it to the inventory the crate exports, and a
+compiled file-level decoy beside it would otherwise let the count describe the
+wrong enum. A condition on the module does not exempt it. The compiler decides
+whether a conditional module is present, and a condition can hold, so refusing
+only the unconditional shape would let a decoy pass behind a condition that is
+true.
+
+Two further shapes hide the same way and are refused rather than followed. Rust
+substitutes the items a macro produces after parsing, so an item-level macro
+invocation can declare the exported inventory while a decoy beside it is the
+only declaration the parse shows; `include!` is the plausible form, because its
+payload is a file the source walk does not read. The gate establishes an
+expansion only for a macro the declaring file defines with `macro_rules!`,
+whose transcription and call arguments it scans for the inventory's name, and
+it refuses every other invocation, including imported macros and `include!`. A
+definition counts only where it is in scope at the call: Rust resolves an
+unqualified `macro_rules!` invocation against the definitions textually
+preceding it, so an item list is read in source order and a later redefinition
+does not describe an earlier call. The arguments are a second route into the
+expansion, because an item-position parameter pastes them into the item list,
+so the macro names the arguments invoke are resolved exactly as those in a
+transcription are. That refusal applies to a macro a transcription invokes as
+well as to one at item level: a locally defined wrapper can call `include!`
+while its own transcription spells no `ErrorKind`, so trusting an unresolved
+nested name would hide the same splice one level down. A nested name must
+resolve to a transcription in the file or be a standard macro that expands only
+to an expression, statement, or literal. A rendered name can carry `r#`,
+because a raw identifier keeps its prefix, and Rust resolves `r#include` to
+`include`; the prefix is therefore removed before the name is resolved, rather
+than the invocation left unrecognized. Those standard names are consulted only
+where nothing else in the module claims them: Rust lets a `macro_rules!`
+definition shadow a prelude or `std` macro, so a local `assert_eq!` or
+`compile_error!` is a splice of its own rather than the macro its name
+suggests, and a `use` item binds the same way.
+`use crate::error_inject as compile_error;` gives an imported body the name of
+the diagnostic-only macro, so an inert name is trusted only where nothing that
+reaches the call could have bound it. An explicit import is matched exactly,
+including an `as` rename. A glob needs the crate's help: `use crate::…::*`,
+`self` and `super` forms are judged against the macro and import names
+collected from every file, with one exception — a segment that names a
+crate-root `extern crate` alias reaches another crate, so its glob refuses
+every unresolved name in the module, as does any other glob that may name an
+external crate. A `#[macro_use]` module is a third route that needs no `use`
+item at the call at all: the attribute imports every `macro_rules!` name its
+target declares into the enclosing scope and the modules below it, so a crate
+carrying one is trusted only for names it declares no macro of. A `cfg_attr`
+can apply the attribute as well, directly or through a further `cfg_attr`, and
+the compiler applies it before the import happens, so the attribute is resolved
+recursively rather than by its immediate spelling. `#[macro_use] extern crate`
+imports names from another crate entirely, so it refuses every unresolved name.
+`compile_error!` is allowed where those conditions hold, because it produces no
+item. Separately, a `mod` declaration whose file the walk cannot read is
+refused: the walk reads regular `.rs` files only, so that a symlink alias is
+not counted as a second declaration, which also means a declared module file
+that is a symlink leaves the compiler loading source the walk never parses.
+Each symlink control stages its link with a target relative to the link's own
+directory and reads the link back before the walk runs, so the inventory it
+hides is one the compiler would really load rather than a dangling name. A
+condition does not exempt that check either, for the same reason it does not
+exempt the declaration itself: the gate resolves the file before it sets a
+conditional module aside. A conditional module is inspected rather than skipped
+for the same reason. It cannot supply the count, but its body and its file are
+still walked, because a condition that holds would compile them, and a
+declaration inside it could name a module file the walk never reads. So neither
+a conditional `mod error;` whose file is a symlink, nor a `mod` declaration
+nested inside a conditional inline module, can hide an inventory behind a
+condition that is true.
+
+A third shape is not recoverable from the parse at all. An attribute path is
+either one of the compiler's annotations or an invocation of a procedural
+macro, and a macro receives the annotated item and returns the items that
+replace it: `#[inject] mod error {}` parses as an empty module while the build
+contains whatever the macro returned, and a derive macro appends its output to
+the item's scope. A gate that must decide before publishing cannot expand one,
+so it bounds every path it cannot bind to the compiler's own names. A
+multi-segment path names a procedural macro or a tool attribute, and is
+refused. A single identifier is trusted only when the compiler owns that name:
+a macro of the same spelling makes the attribute ambiguous (`E0659`), so a
+crate that compiles has already resolved every one-segment attribute path to
+the compiler's meaning. `derive` is the compiler attribute whose arguments
+reach a procedural macro, so its list is read and only the nine built-in
+derives are trusted. `cfg_attr` applies its attributes when its condition
+holds, so the audit recurses into it and judges the attributes it would apply.
+The lists are closed: refusing a compiler attribute they omit costs one review,
+while trusting a name the compiler does not own is the failure this bounds.
+
+A derive name needs one resolution step more than an attribute path, because
+the name alone does not decide what the compiler invokes. An explicit `use`
+binding shadows the prelude's built-in derive, so
+`use inventory_macros::Inject as Debug;` makes `#[derive(Debug)]` run the
+imported procedural macro and append its output to the annotated item's scope.
+A binding rooted at `std`, `core` or `alloc` cannot name a procedural derive,
+because the standard library exports none, so the reviewed
+`use std::fmt::Debug;` stays trusted; a module that rebinds the root itself,
+through `mod std` or `extern crate … as std`, voids that exemption.
+
+Every binding of the name decides the outcome, not only the last one written. A
+type and a derive macro occupy different namespaces, so
+`use inventory_macros::Inject as Debug;` and `use std::fmt::Debug as Debug;`
+compile together in one module; the `std` root says nothing about the macro
+namespace, which the procedural derive still owns. The audit therefore keeps
+every root bound to a name and trusts it only when all of them are compiler
+roots, in either source order.
+
+The count is bound to a declaration rather than to the path a consumer
+resolves, so every other way of giving the name `ErrorKind` to something the
+walk does not count is refused: a renamed re-export such as
+`pub use crate::real::ActualErrorKind as ErrorKind;`, a type alias such as
+`pub type ErrorKind = crate::real::ActualErrorKind;`, and a struct, union,
+trait or module declared under the name. A path is accepted only when its root
+is one of this crate's modules, so an external
+`pub use inventory_provider::ErrorKind;`, the same import renamed to itself,
+and an external glob such as `pub use inventory_provider::*;` are refused as
+well. The plain `pub use kind::ErrorKind;` names the declaration itself and
+stays accepted.
+
+One exception is reviewed rather than refused: the resolved source's own
+`pub use anstyle::*;`. Its crate is a reviewed identity — name, version, source
+and checksum, checked against `Cargo.lock` — and the gate refuses it if any
+name it declares is `ErrorKind`, so the exception is bounded by the artefact a
+reviewer accepted rather than by its spelling. A different or changed glob root
+fails the gate until it is reviewed.
+
+The count is the total declared variant count for that builder package, not
+only the raisable variants; classification as translated or `DisplayOnly`
+remains in `CLAP_ERROR_IDS`. The reviewed identity and its total are explicit
+test data beside the matrix test, in
+`ortho_config/tests/support/clap_reviewed.rs` and
+`ortho_config/tests/support/clap_publication/identity.rs`; the
+[developers' guide](developers-guide.md#the-pre-publication-clap-coverage-gate)
+owns the operating procedure. As reviewed on 2026-11-09 the workspace resolves
+`clap_builder` `4.6.7` from
+`registry+https://github.com/rust-lang/crates.io-index` with checksum
+`ec0797fb7aeb1406c84efac526901f7ec3ead2124f946b494e72879d4b54704d`, and that
+`ErrorKind` declares seventeen variants; the test data, not this paragraph,
+remains authoritative.
+
+The publication test compares the parsed source count with the reviewed total,
+and the matrix test compares the matrix length with it at compile time:
+
+```rust
+// In ortho_config's test suite.
+const CLAP_ERROR_KIND_COUNT: usize = 17;
+const_assert_eq!(CLAP_ERROR_IDS.len(), CLAP_ERROR_KIND_COUNT);
+```
+
+The two comparisons answer different questions. A new upstream variant changes
+the parsed count, so the publication test fails until the total is reviewed and
+updated. Once the total is updated, a matrix that omits the new variant, or
+duplicates another to preserve its length, fails the const assertion or the
+semantic inventory test. Neither comparison parses source on its own. A new
+matrix entry points at a Fluent identifier for a raisable variant or marks the
+variant `DisplayOnly` for a new display shape. Roadmap §11.2.1 references this
+section rather than restating the mechanism.
+
+**Limit of the guarantee.** The gate validates this repository's configured
+publication graph only. A consumer that resolves a different `clap_builder`
+receives no identity assurance from it, keeps the shipped matrix, and relies on
+the §6.3 fallback for an unmapped kind. Consumers are not required to run the
+gate, and no consumer build fails because of it.
 
 ### 6.2 Canonical mapping constant
 
@@ -480,6 +656,30 @@ A proposed `ClapErrorCoverage` builder consumes the matrix and inspects direct
 catalogue coverage for translated entries. Report fallback-served messages and
 unavailable inspection separately. A successful fallback-enabled `lookup` is
 not evidence that the requested catalogue contains a valid translation.
+
+#### 6.2.1 Contextual arguments
+
+Each translated message is rendered with the context `clap` supplies for its
+kind, plus two details `clap` keeps outside the context map. A value parser's
+rejection reason is carried on the error's `std::error::Error::source`, so
+`clap-error-value-validation` receives it as `reason`; without it the
+translation would drop the reason the user needs and say only that a parser
+declined the value. An `ArgumentConflict` distinguishes a repeated flag from a
+collision between distinct arguments only by whether the offending argument is
+also the prior one, so the extractor adds `prior` and sets `conflict_kind` to
+`repeated` or `conflict`. The embedded messages select on that value, because a
+single message blaming "another argument" would misdescribe a flag supplied
+twice.
+
+A Fluent pattern that references a variable the caller does not supply does not
+format, so the consumer catalogue yields no message. The lookup then tries the
+embedded catalogue, and only when no bundle produces a formatted message does
+the caller take the §6.3 fallback to `clap`'s own text. Supplying arguments a
+pattern does not reference is harmless, so an override written against the
+earlier argument list, which uses only `$argument`, keeps formatting. The stock
+fallback exists for the case where no bundle returns a formatted message: a
+catalogue that needs a variable this runtime does not provide degrades to a
+usable stock diagnostic rather than printing a half-formed sentence.
 
 ### 6.3 Observable fallback
 

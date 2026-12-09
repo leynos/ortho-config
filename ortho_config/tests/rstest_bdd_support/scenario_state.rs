@@ -16,6 +16,9 @@ pub use super::nested_docs_fixture::*;
 #[path = "scenario_state_cli_default.rs"]
 mod scenario_state_cli_default;
 
+#[path = "scenario_state_clap.rs"]
+mod scenario_state_clap;
+
 #[cfg(test)]
 #[path = "scenario_state_tests.rs"]
 mod scenario_state_tests;
@@ -23,6 +26,7 @@ mod scenario_state_tests;
 /// Re-exported so BDD merge-error steps can reference the sample config
 /// struct without reaching into the shared fixtures module directly.
 pub use crate::fixtures::merge_fixtures::MergeErrorSample;
+pub use scenario_state_clap::ClapOutcome;
 pub use scenario_state_cli_default::{
     CliDefaultArgs, CliDefaultContext, CliDefaultSources, cli_default_context,
 };
@@ -105,6 +109,11 @@ pub struct LocalizerContext {
     pub clap_error: Slot<clap::Error>,
     pub baseline_error: Slot<String>,
     pub argument_label: Slot<String>,
+    pub command: Slot<clap::Command>,
+    pub error_kind: Slot<String>,
+    pub lookup_count: Slot<Arc<std::sync::atomic::AtomicUsize>>,
+    pub stock_outcome: Slot<ClapOutcome>,
+    pub localized_outcome: Slot<ClapOutcome>,
 }
 
 /// Scenario state for documentation IR scenarios.
