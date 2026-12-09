@@ -229,7 +229,9 @@ additive.
   field is documented without CLI metadata rather than with a synthesized flag
   that clap would reject. For `long` and `short`, an unreadable expression also
   suppresses later implicit indices: only a `Some(...)` wrapper proves the
-  argument is named, and a bare path may be the `None` reset.
+  argument is named, and a bare path may be the `None` reset. An `index`
+  expression that may be an index or a reset likewise suppresses later implicit
+  indices.
 - The `about_id` uses the declared base only when no parent path is supplied.
   A caller that mounts the struct somewhere else receives the mounted path,
   matching `LocalizeCmd` rather than the standalone constant.

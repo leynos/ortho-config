@@ -76,66 +76,35 @@ fn unreadable_declarations_do_not_shift_clap_indices() -> Result<()> {
     Ok(())
 }
 
-/// One fixture whose unreadable declaration must leave clap's numbering alone.
-#[derive(Clone, Copy)]
-struct UnreadableIndexCase<'a> {
-    /// Fixture type name, used to identify a failing case.
-    fixture: &'a str,
-    /// Field whose declaration the derive cannot read.
-    unreadable: &'a str,
-    /// Later operand that still receives clap's implicit index.
-    operand: &'a str,
-    /// Index clap assigns the operand.
-    index: u16,
-    /// Why clap assigns that index.
-    clap_reason: &'a str,
-}
-
-/// Asserts an unreadable declaration publishes no CLI metadata and leaves a
-/// later operand at clap's implicit index.
-fn ensure_unreadable_declaration_keeps_clap_index<C: OrthoConfigDocs + clap::CommandFactory>(
-    case: UnreadableIndexCase<'_>,
-) -> Result<()> {
-    let metadata = C::get_doc_metadata();
-    ensure!(
-        field(&metadata, case.unreadable)?.cli.is_none(),
-        "{}: an unreadable declaration must not publish CLI metadata",
-        case.fixture
-    );
-    ensure_positional(
-        field(&metadata, case.operand)?,
-        case.index,
-        &case.operand.to_uppercase(),
-    )?;
-    ensure!(
-        clap_positional_index::<C>(case.operand) == Some(case.index),
-        "{}: {}",
-        case.fixture,
-        case.clap_reason
-    );
-    Ok(())
-}
-
 #[test]
-fn unreadable_index_and_spelling_shapes_keep_claps_indices_truthful() -> Result<()> {
-    ensure_unreadable_declaration_keeps_clap_index::<RawIndexArgs>(UnreadableIndexCase {
-        fixture: "RawIndexArgs",
-        unreadable: "first",
-        operand: "second",
-        index: 1,
-        clap_reason: "clap does not advance its counter for an indexed operand",
-    })?;
+fn unreadable_index_and_spelling_shapes_suppress_later_indices() -> Result<()> {
+    // An index expression may name an index or reset the counter, so the
+    // derive publishes no metadata for it and suppresses the later implicit
+    // index rather than guessing it. clap still numbers the later operand.
+    let index_metadata = RawIndexArgs::get_doc_metadata();
+    ensure!(
+        field(&index_metadata, "first")?.cli.is_none(),
+        "an unreadable index publishes no CLI metadata"
+    );
+    ensure!(
+        field(&index_metadata, "second")?.cli.is_none(),
+        "an implicit index after a possibly resettable index is a guess"
+    );
+    ensure!(
+        clap_positional_index::<RawIndexArgs>("second") == Some(1),
+        "clap does not advance its counter for an indexed operand"
+    );
 
     // A path spelling may be `Some(value)` or a `None` reset, so the derive
     // cannot know whether the field occupies a positional index. It publishes
     // no metadata for either operand rather than guessing the later index.
-    let metadata = RawSpellingArgs::get_doc_metadata();
+    let spelling_metadata = RawSpellingArgs::get_doc_metadata();
     ensure!(
-        field(&metadata, "check")?.cli.is_none(),
+        field(&spelling_metadata, "check")?.cli.is_none(),
         "an unreadable spelling publishes no CLI metadata"
     );
     ensure!(
-        field(&metadata, "input")?.cli.is_none(),
+        field(&spelling_metadata, "input")?.cli.is_none(),
         "an implicit index after a possibly resettable spelling is a guess"
     );
     ensure!(

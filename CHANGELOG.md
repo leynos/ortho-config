@@ -207,8 +207,9 @@ All notable changes to this project will be documented in this file.
   before operands that consume the rest of the command line, with a `--`
   delimiter before a `last` operand. `value_names` lists and `raw` declarations
   are honoured, and `long = None`/`short = None` resets restore an operand when
-  no other spelling remains. An unreadable spelling suppresses later implicit
-  indices rather than guessing them. The documentation IR gains optional
+  no other spelling remains. `index(None)` resets restore the implicit counter.
+  An unreadable spelling, or an index expression that may be a reset, suppresses
+  later implicit indices rather than guessing them. The documentation IR gains optional
   positional metadata and reports version `2.1`. Agent context additionally
   carries `positional`, `value_name`, `short`, and `last` so a consumer can
   invoke operands and short-only options without reading the IR. `CliMetadata`
