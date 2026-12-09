@@ -78,6 +78,17 @@ pub(super) fn parse_usize(meta: &ParseNestedMeta) -> syn::Result<Option<usize>> 
     })
 }
 
+/// Reads a literal integer expression as a `usize`, ignoring other shapes.
+pub(super) fn literal_usize(expression: &Expr) -> syn::Result<Option<usize>> {
+    let Expr::Lit(literal) = expression else {
+        return Ok(None);
+    };
+    let Some(value) = literal_int(&literal.lit) else {
+        return Ok(None);
+    };
+    Ok(Some(value.base10_parse()?))
+}
+
 /// Applies `convert` to a literal argument, ignoring non-literal arguments.
 fn literal_argument<T>(
     meta: &ParseNestedMeta,

@@ -34,6 +34,8 @@ pub(crate) struct FieldDocArgs<'a> {
     pub serde_deserialize_rename_all: Option<SerdeRenameAll>,
     /// Whether the struct itself carries a clap container helper.
     pub has_clap_container: bool,
+    /// Whether the container applies `trailing_var_arg` to its last operand.
+    pub container_trailing_var_arg: bool,
     /// CLI metadata already collected for this struct's fields.
     pub cli_fields: &'a [CliFieldMetadata],
     /// Catalogue identifiers generated for this struct.

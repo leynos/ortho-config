@@ -1239,10 +1239,9 @@ cargo-orthohelp-design.md §2.2.
     from `Arg::last` for `last`.
   - [x] Bump the IR minor version and record the additive change in the design
     document's versioning section.
-  - [x] Skip-serialize `CliMetadata.positional` when absent, using
-    `#[serde(skip_serializing_if = "Option::is_none")]` in both
-    hand-maintained copies of the type, `ortho_config/src/docs/ir/field.rs` and
-    `cargo-orthohelp/src/schema/field.rs`, so flags-only IR omits the
+  - [x] Skip-serialize `CliMetadata.positional` when absent with
+    `#[serde(skip_serializing_if = "Option::is_none")]` on the shared type in
+    `ortho_config/src/docs/ir/field.rs`, so flags-only IR omits the
     `positional` key rather than emitting `null`.
   - [x] Success: `git clone <url>` and `cp <src> <dst>` shapes round-trip
     through `--format ir` with correct indices. A flags-only surface with no
@@ -1253,8 +1252,11 @@ cargo-orthohelp-design.md §2.2.
 - [x] 12.2.2. Render positionals in man and PowerShell output.
   - Requires 12.2.1.
   - See cargo-orthohelp-design.md §7.1 and §7.2.
-  - [x] Order positionals by index in SYNOPSIS ahead of the options summary and
-    render `value_name` rather than a flag spelling.
+  - [x] Order ordinary positionals by index in SYNOPSIS ahead of the options
+    summary and render `value_name` rather than a flag spelling. A `var_arg`
+    operand follows the options summary, and a `last` operand follows the `--`
+    delimiter, because a flag printed after either would be parsed as operand
+    data.
   - [x] Emit MAML `position` attributes and map `variadic` to the MAML
     variable-length marker.
   - [ ] Map `var_arg` and `last` into MAML syntax. The renderer does not read

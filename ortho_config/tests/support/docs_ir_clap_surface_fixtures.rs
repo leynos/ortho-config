@@ -294,3 +294,27 @@ pub(super) struct PlainConfig {
     /// Configuration value documented with the generated flag.
     host: String,
 }
+
+/// Arguments whose explicit index is reset to the implicit counter.
+#[derive(Debug, Clone, Default, Parser, Serialize, Deserialize, OrthoConfig)]
+#[ortho_config(prefix = "SPLITTERS")]
+pub(super) struct IndexResetArgs {
+    /// Operand restored by the literal index reset.
+    #[arg(index(None))]
+    first: String,
+    /// Operand that follows it.
+    #[arg(value_name = "SECOND")]
+    second: String,
+}
+
+/// Arguments whose container makes its last operand consume trailing input.
+#[derive(Debug, Clone, Default, Parser, Serialize, Deserialize, OrthoConfig)]
+#[command(trailing_var_arg = true)]
+#[ortho_config(prefix = "SPLITTERS")]
+pub(super) struct TrailingVarArgArgs {
+    /// Named flag that must precede the greedy operand.
+    #[arg(long)]
+    verbose: bool,
+    /// Greedy operand filled by the container setting.
+    args: Vec<String>,
+}

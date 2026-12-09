@@ -84,6 +84,7 @@ pub(super) fn resolve_clap_args(
     fields: &[syn::Field],
     attrs: &[FieldAttrs],
     has_clap_container: bool,
+    container_trailing_var_arg: bool,
 ) -> syn::Result<HashMap<String, ResolvedClapArg>> {
     let mut next_index: u16 = 1;
     let mut resolved = HashMap::new();

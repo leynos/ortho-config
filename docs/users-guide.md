@@ -2751,6 +2751,12 @@ directory and the file extension. The PowerShell generator writes its module
 under `powershell/<ModuleName>/`, with a culture subdirectory per resolved
 locale holding `<ModuleName>-help.xml` and `about_<ModuleName>.help.txt`.
 
+PowerShell help does not yet represent every positional setting. The MAML
+renderer maps the one-based position and variable-length operands, but it does
+not read `trailing_var_arg` or `last`; generated help for a `last` operand
+therefore omits the required `--` delimiter and cannot on its own reconstruct
+the invocation. Use the man page or agent context for those operands.
+
 `ModuleName` is resolved from these sources in order:
 
 1. `--ps-module-name`;

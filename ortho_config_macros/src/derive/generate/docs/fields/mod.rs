@@ -72,7 +72,12 @@ pub(super) fn build_fields_metadata(args: &FieldDocArgs<'_>) -> syn::Result<Fiel
         .iter()
         .map(|meta| (meta.field_name.as_str(), meta))
         .collect::<HashMap<_, _>>();
-    let clap_lookup = resolve_clap_args(args.fields, args.field_attrs, args.has_clap_container)?;
+    let clap_lookup = resolve_clap_args(
+        args.fields,
+        args.field_attrs,
+        args.has_clap_container,
+        args.container_trailing_var_arg,
+    )?;
     let documented = args
         .fields
         .iter()

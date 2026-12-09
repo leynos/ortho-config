@@ -98,3 +98,55 @@ fn an_unknown_spelling_suppresses_later_indices() {
         "a later implicit index cannot be assigned safely"
     );
 }
+
+/// A literal `index(None)` restores the implicit counter.
+#[test]
+fn a_literal_index_reset_advances_the_counter() {
+    let (fields, attrs) = declarations(&quote::quote! {
+        #[arg(index(None))]
+        first: String,
+        #[arg()]
+        second: String
+    });
+    let resolved =
+        resolve_clap_args(&fields, &attrs, false, false).expect("declarations should resolve");
+    assert_eq!(
+        resolved
+            .get("first")
+            .and_then(|value| value.positional.as_ref())
+            .map(|value| value.index),
+        Some(1),
+        "a reset index restores the first operand"
+    );
+    assert_eq!(
+        resolved
+            .get("second")
+            .and_then(|value| value.positional.as_ref())
+            .map(|value| value.index),
+        Some(2),
+        "the next operand advances the counter"
+    );
+}
+
+/// An index expression that may be a reset suppresses later indices.
+#[test]
+fn an_unreadable_index_suppresses_later_indices() {
+    let (fields, attrs) = declarations(&quote::quote! {
+        #[arg(index = INDEX_CONST)]
+        first: String,
+        #[arg(value_name = "SECOND")]
+        second: String
+    });
+    let resolved =
+        resolve_clap_args(&fields, &attrs, false, false).expect("declarations should resolve");
+    assert!(
+        !resolved.contains_key("first"),
+        "an unreadable index publishes no CLI metadata"
+    );
+    assert!(
+        resolved
+            .get("second")
+            .is_some_and(|value| value.is_unpublished),
+        "an index that may reset makes later implicit indices a guess"
+    );
+}

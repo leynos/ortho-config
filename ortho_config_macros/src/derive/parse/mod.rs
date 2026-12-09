@@ -44,7 +44,7 @@ pub(crate) use clap_attrs::{
     clap_field_is_subcommand, clap_member_name, is_clap_attribute, is_clap_command_attribute,
     reject_subcommand_ortho_config_attrs,
 };
-pub(crate) use clap_command::{clap_rename_all, clap_variant_name};
+pub(crate) use clap_command::{clap_rename_all, clap_trailing_var_arg, clap_variant_name};
 pub(crate) use clap_defaults::{ClapDefaultValue, ClapInferredDefault, clap_default_value};
 pub(crate) use clap_rename::ClapRenameAll;
 pub(crate) use discovery_attrs::{DiscoveryAttrs, MergeStrategy, parse_prefix};

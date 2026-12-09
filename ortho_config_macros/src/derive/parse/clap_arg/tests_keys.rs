@@ -89,6 +89,38 @@ fn an_unknown_spelling_suppresses_later_indices(#[case] field: proc_macro2::Toke
 }
 
 #[test]
+fn a_literal_index_reset_is_not_an_explicit_index() {
+    let decl = declaration(&quote::quote! {
+        #[arg(index(None))]
+        first: String
+    });
+    assert!(
+        !decl.has_explicit_index,
+        "a reset index restores the implicit counter"
+    );
+    assert!(
+        decl.positional.is_some(),
+        "the reset field is an ordinary operand"
+    );
+    assert!(
+        !decl.suppresses_indices,
+        "a literal reset leaves later indices readable"
+    );
+}
+
+#[test]
+fn an_unreadable_index_suppresses_later_indices() {
+    let decl = declaration(&quote::quote! {
+        #[arg(index = SOME_INDEX)]
+        first: String
+    });
+    assert!(
+        decl.suppresses_indices,
+        "an index expression that may reset makes later indices a guess"
+    );
+}
+
+#[test]
 fn a_custom_value_parser_is_recorded() {
     let decl = declaration(&quote::quote! {
         #[arg(long, value_parser = parse_toggle)]

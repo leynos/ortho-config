@@ -38,8 +38,8 @@ use derive::generate::localization::{
 use derive::generate::ortho_impl::generate_trait_implementation;
 use derive::generate::required_schema::RequiredSchemaSource;
 use derive::parse::{
-    is_clap_command_attribute, parse_input, parse_schema_input, reject_incompatible_flatten,
-    reject_spellingless_config_path, serde_rename_rules,
+    clap_trailing_var_arg, is_clap_command_attribute, parse_input, parse_schema_input,
+    reject_incompatible_flatten, reject_spellingless_config_path, serde_rename_rules,
 };
 
 /// Derive macro for the
@@ -74,6 +74,7 @@ fn expand_ortho_config(derive_input: &DeriveInput) -> syn::Result<proc_macro2::T
     reject_incompatible_flatten(&fields, &field_attrs)?;
     let serde_rename_rules = serde_rename_rules(&derive_input.attrs)?;
     let has_clap_container = derive_input.attrs.iter().any(is_clap_command_attribute);
+    let clap_trailing_var_arg = clap_trailing_var_arg(&derive_input.attrs)?;
     let krate = derive::crate_path::resolve(struct_attrs.crate_path.as_ref());
     let component_args = MacroComponentArgs {
         ident: &ident,
@@ -114,6 +115,7 @@ fn expand_ortho_config(derive_input: &DeriveInput) -> syn::Result<proc_macro2::T
         struct_attrs: &struct_attrs,
         serde_deserialize_rename_all: serde_rename_rules.deserialize,
         has_clap_container,
+        clap_trailing_var_arg,
         cli_fields: &components.cli_field_metadata,
         localization_ids: &localization_ids,
         krate: &krate,

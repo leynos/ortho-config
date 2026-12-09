@@ -19,8 +19,8 @@ mod finish;
 #[path = "builder_keys.rs"]
 mod keys;
 use super::value_syntax::{
-    ValueRange, action_name, argument, is_default_value_key, parse_bool, parse_lit_str,
-    parse_usize, parse_value_range,
+    ValueRange, action_name, argument, is_default_value_key, literal_usize, parse_bool,
+    parse_lit_str, parse_value_range,
 };
 use super::{ClapArgDecl, ClapPositionalDecl};
 
@@ -43,6 +43,8 @@ pub(super) struct ClapArgBuilder {
     index: Option<u16>,
     /// Whether an `index` key was declared, readable or not.
     index_declared: bool,
+    /// Whether an `index` expression may name an index or reset it.
+    index_shape_unknown: bool,
     /// Explicit value-count range.
     num_args: Option<ValueRange>,
     /// Whether a clap default value was declared.
@@ -293,18 +295,37 @@ impl ClapArgBuilder {
 
     /// Records an explicit positional index.
     fn set_index(&mut self, meta: &ParseNestedMeta) -> syn::Result<()> {
-        self.index_declared = true;
-        match parse_usize(meta)? {
-            Some(index) => {
-                self.index = Some(u16::try_from(index).map_err(|_| {
-                    syn::Error::new(
-                        meta.path.span(),
-                        "clap positional index exceeds the documentation IR's u16 range",
-                    )
-                })?);
-            }
-            None => self.unparsed = true,
+        let Some(expr) = argument(meta)? else {
+            self.index_declared = true;
+            self.index_shape_unknown = true;
+            self.unparsed = true;
+            return Ok(());
+        };
+        // clap's `index` setter accepts `IntoResettable<usize>`, so a literal
+        // `None` restores the implicit counter for this field.
+        if is_none_reset(&expr) {
+            self.index = None;
+            self.index_declared = false;
+            self.index_shape_unknown = false;
+            return Ok(());
         }
+        if let Some(index) = literal_usize(&expr)? {
+            self.index = Some(u16::try_from(index).map_err(|_| {
+                syn::Error::new(
+                    meta.path.span(),
+                    "clap positional index exceeds the documentation IR's u16 range",
+                )
+            })?);
+            self.index_declared = true;
+            self.index_shape_unknown = false;
+            return Ok(());
+        }
+        // A path or other expression may be an index or a reset, so later
+        // implicit indices cannot be assigned safely.
+        self.index = None;
+        self.index_declared = true;
+        self.index_shape_unknown = true;
+        self.unparsed = true;
         Ok(())
     }
 

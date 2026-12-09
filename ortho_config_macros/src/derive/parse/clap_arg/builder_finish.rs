@@ -79,7 +79,8 @@ impl ClapArgBuilder {
             is_unreadable: self.unparsed || id_unreadable,
             has_explicit_index: self.index.is_some() || self.index_declared,
             suppresses_indices: matches!(self.long, Spelling::Unknown)
-                || matches!(self.short, Spelling::Unknown),
+                || matches!(self.short, Spelling::Unknown)
+                || self.index_shape_unknown,
             has_custom_value_parser: self.value_parser_declared,
         })
     }

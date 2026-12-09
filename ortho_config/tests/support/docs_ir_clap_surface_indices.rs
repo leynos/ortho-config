@@ -4,9 +4,10 @@ use anyhow::{Result, anyhow, ensure};
 use ortho_config::docs::OrthoConfigDocs;
 
 use super::fixtures::{
-    ContainerDeclaredArgs, FlattenedOperandArgs, GlobalArgs, PartlyDeclaredArgs, PlainConfig,
-    RawIndexArgs, RawSpellingArgs, ResetLongArgs, ResetShortArgs, ResettablePathArgs,
-    SelectorOnlyArgs, UnreadableArgs, UnreadableOperandArgs, UnreadableOptionArgs,
+    ContainerDeclaredArgs, FlattenedOperandArgs, GlobalArgs, IndexResetArgs, PartlyDeclaredArgs,
+    PlainConfig, RawIndexArgs, RawSpellingArgs, ResetLongArgs, ResetShortArgs, ResettablePathArgs,
+    SelectorOnlyArgs, TrailingVarArgArgs, UnreadableArgs, UnreadableOperandArgs,
+    UnreadableOptionArgs,
 };
 use super::helpers::{clap_positional_index, ensure_positional, field};
 
@@ -237,6 +238,42 @@ fn a_configuration_only_struct_keeps_the_generated_flag() -> Result<()> {
     ensure!(
         cli.long.as_deref() == Some("host") && cli.positional.is_none(),
         "a struct with no clap helper keeps the generated flag, got {cli:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_literal_index_reset_keeps_claps_counter() -> Result<()> {
+    let metadata = IndexResetArgs::get_doc_metadata();
+    ensure_positional(field(&metadata, "first")?, 1, "FIRST")?;
+    ensure_positional(field(&metadata, "second")?, 2, "SECOND")?;
+    ensure!(
+        clap_positional_index::<IndexResetArgs>("first") == Some(1)
+            && clap_positional_index::<IndexResetArgs>("second") == Some(2),
+        "clap should number the reset operand at 1 and its sibling at 2"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_container_trailing_var_arg_marks_the_highest_operand() -> Result<()> {
+    let metadata = TrailingVarArgArgs::get_doc_metadata();
+    let args = field(&metadata, "args")?;
+    let cli = args
+        .cli
+        .as_ref()
+        .ok_or_else(|| anyhow!("args should have CLI metadata"))?;
+    let positional = cli
+        .positional
+        .as_ref()
+        .ok_or_else(|| anyhow!("args should be a positional operand"))?;
+    ensure!(
+        positional.var_arg,
+        "the container's trailing_var_arg makes the last operand greedy"
+    );
+    ensure!(
+        clap_positional_index::<TrailingVarArgArgs>("args") == Some(1),
+        "clap should keep the greedy operand at index 1"
     );
     Ok(())
 }

@@ -84,6 +84,32 @@ pub(crate) fn clap_rename_all(attrs: &[syn::Attribute]) -> syn::Result<ClapRenam
     Ok(rename_all)
 }
 
+/// Reads the container's `#[command(trailing_var_arg = true)]` setting.
+///
+/// clap applies the setting to the highest positional argument. A non-literal
+/// value is ignored, like the other container helpers, because clap accepts
+/// expressions the derive cannot resolve statically.
+pub(crate) fn clap_trailing_var_arg(attrs: &[syn::Attribute]) -> syn::Result<bool> {
+    let mut enabled = false;
+    for attr in attrs.iter().filter(|attr| is_clap_command_attribute(attr)) {
+        let syn::Meta::List(_) = &attr.meta else {
+            continue;
+        };
+        attr.parse_nested_meta(|meta| {
+            if !meta.path.is_ident("trailing_var_arg") {
+                return consume_unknown_meta(&meta);
+            }
+            if let Some(syn::Expr::Lit(literal)) = clap_argument(&meta)? {
+                if let syn::Lit::Bool(value) = literal.lit {
+                    enabled = value.value;
+                }
+            }
+            Ok(())
+        })?;
+    }
+    Ok(enabled)
+}
+
 /// Parse a clap command `name = "..."` override from an enum variant.
 ///
 /// Both `name = "..."` and `name("...")` are accepted. Unlike the struct-level
