@@ -148,18 +148,19 @@ def _runs(
     -------
     bool
         Whether the step runs on that leg.
+
+    Examples
+    --------
+    >>> _runs({"run": "make lint"}, {"platform": "linux"})
+    True
+    >>> _runs({"run": "make lint", "if": False}, {"platform": "linux"})
+    False
+    >>> _runs({"run": "make lint", "if": "${{ matrix.platform == 'windows' }}"}, {"platform": "linux"})
+    False
+    >>> _runs({"run": "make lint", "if": "${{ matrix.platform == 'windows' }}"}, {"platform": "windows"})
+    True
     """
     return not is_disabled(step) and step_runs_on(step, cell)
-
-
-#: A ``matrix.<key>`` reference inside a ``runs-on`` expression.
-MATRIX_REFERENCE: typ.Final[re.Pattern[str]] = re.compile(r"matrix\.([A-Za-z_][\w-]*)")
-
-#: A quoted string a comparison introduces, which names no runner.
-COMPARISON_OPERAND: typ.Final[re.Pattern[str]] = re.compile(r"(?:==|!=)\s*'([^']+)'")
-
-#: A quoted string anywhere in a ``runs-on`` expression.
-QUOTED_LITERAL: typ.Final[re.Pattern[str]] = re.compile(r"'([^']+)'")
 
 
 def _runner_alternatives(label: str) -> list[str]:
@@ -213,6 +214,18 @@ def _leg_is_linux(leg: object) -> bool:
     -------
     bool
         Whether the leg can only land on Linux.
+
+    Examples
+    --------
+    >>> from workflow_legs import Leg
+    >>> single = {"runs-on": "${{ matrix.runner }}"}
+    >>> _leg_is_linux(Leg("ci.yml", "gate", {"runner": "ubuntu-latest"}, single))
+    True
+    >>> _leg_is_linux(Leg("ci.yml", "gate", {"runner": "windows-latest"}, single))
+    False
+    >>> fallback = {"runs-on": "${{ matrix.runner || 'windows-latest' }}"}
+    >>> _leg_is_linux(Leg("ci.yml", "gate", {"runner": "ubuntu-latest"}, fallback))
+    False
     """
     runs_on = str(leg.job.get("runs-on", ""))
     keys = MATRIX_REFERENCE.findall(runs_on)
@@ -242,12 +255,22 @@ def _first_running(
     -------
     int or None
         The step's index, or ``None`` when no step runs that target there.
+
+    Examples
+    --------
+    >>> steps = [{"run": "make check"}, {"run": "make lint"}]
+    >>> _first_running(steps, "lint", {})
+    1
+    >>> _first_running(steps, "install-whitaker-windows-target", {}) is None
+    True
+    >>> guarded = [{"run": "make lint", "if": "${{ matrix.platform == 'windows' }}"}]
+    >>> _first_running(guarded, "lint", {"platform": "linux"}) is None
+    True
     """
     for index, step in enumerate(steps):
         if f"make {target}" in str(step.get("run", "")) and _runs(step, cell):
             return index
     return None
-
 
 
 def _is_failure_tolerant(entry: dict[str, object]) -> bool:

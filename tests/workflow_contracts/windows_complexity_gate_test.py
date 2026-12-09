@@ -29,14 +29,17 @@ import typing as typ
 import pytest
 from makefile_support import recipe_lines
 from windows_complexity_gate import (
-    DISABLED_CONDITIONS,
-    _first_running,
-    _is_failure_tolerant,
     _leg_is_linux,
-    _run_steps,
     _runs,
     _step_dicts,
     is_disabled,
+)
+from windows_complexity_gate_rules import (
+    INSTALL_TARGET,
+    LINT_TARGET,
+    PREREQUISITE_TARGET,
+    SELF_TEST_TARGET,
+    gate_violations,
 )
 from workflow_legs import legs
 from workflow_reading import read_workflows, workflow_jobs
@@ -55,10 +58,6 @@ PROBE_DIRECTORY: typ.Final[pathlib.Path] = (
 
 #: The Make targets that make up the gate: the pass itself, the prerequisite
 #: that provisions it, and the self-test that proves it can still fail.
-LINT_TARGET: typ.Final[str] = "lint-whitaker-windows"
-PREREQUISITE_TARGET: typ.Final[str] = "check-whitaker-windows-target"
-INSTALL_TARGET: typ.Final[str] = "install-whitaker-windows-target"
-SELF_TEST_TARGET: typ.Final[str] = "check-windows-complexity-gate"
 
 #: The target triple the pass names, which is the one the Windows leg builds
 #: natively. The Makefile's default and the self-test's default are held equal
@@ -283,50 +282,30 @@ def test_the_self_test_target_runs_the_verifier(makefile: str) -> None:
     assert "--whitaker" in command and "$(WHITAKER)" in command, command
 
 
-def test_continuous_integration_runs_the_gate_and_its_self_test(
+def test_continuous_integration_enforces_the_gate(
     jobs: dict[str, dict[str, object]],
 ) -> None:
-    """Every leg that runs the pass also provisions, and runs the self-test.
+    """Every job that runs the pass satisfies every rule, on every leg.
 
-    Linux is the point: the suite is installed there, and the pass is what
-    makes Windows-only code visible to it. A job on a Windows runner would be
-    the Windows Whitaker lane the issue records as not required.
-
-    The check walks the legs rather than the job's joined text, because a step
-    guarded to one leg is invisible in that text: a job could lint on a leg
-    where it never provisions the target's ``rust-std`` and never runs the
-    self-test, and still satisfy a body-level assertion.
+    The rules live in `windows_complexity_gate.gate_violations`, so this test
+    and the synthetic violations in
+    `windows_complexity_gate_rules_test.py` judge a job identically. Walking
+    the legs, rather than a job's joined text, is what stops a step guarded
+    to another leg from counting.
     """
-    liable = False
-    for job_name, job in jobs.items():
-        steps = _step_dicts(job)
-        for leg in legs(WORKFLOW_LABEL, job_name, job):
-            gate = _first_running(steps, LINT_TARGET, leg.cell)
-            if gate is None:
-                continue
-            liable = True
-            where = leg.cell or "its only leg"
-            assert not _is_failure_tolerant(job), (
-                f"{job_name} marks the whole job continue-on-error, so its "
-                f"`make {LINT_TARGET}` on {where} cannot block a merge"
-            )
-            for target in (INSTALL_TARGET, SELF_TEST_TARGET):
-                index = _first_running(steps, target, leg.cell)
-                assert index is not None, (
-                    f"{job_name} runs the pass on {where} without `make {target}`"
-                )
-                assert not _is_failure_tolerant(steps[index]), (
-                    f"`make {target}` in {job_name} is continue-on-error"
-                )
-            install = _first_running(steps, INSTALL_TARGET, leg.cell)
-            assert install < gate, (
-                f"{job_name} installs the target's rust-std after the pass on "
-                f"{where}; a later step cannot provision an earlier one"
-            )
-            assert _leg_is_linux(leg), (
-                f"{job_name} runs the Windows-target pass on {leg.cell or leg.job.get('runs-on')!r}, not Linux"
-            )
-    assert liable, f"no job runs `make {LINT_TARGET}`"
+    linting = [
+        (job_name, job)
+        for job_name, job in jobs.items()
+        if any(
+            f"make {LINT_TARGET}" in str(step.get("run", ""))
+            for step in _step_dicts(job)
+        )
+    ]
+    assert linting, f"no job runs `make {LINT_TARGET}`"
+    for job_name, job in linting:
+        assert gate_violations(job_name, job) == [], (
+            f"{job_name} does not enforce the gate: {gate_violations(job_name, job)}"
+        )
 
 
 def test_the_host_pass_is_still_the_one_lint_runs(jobs: dict[str, dict[str, object]]) -> None:
@@ -359,42 +338,3 @@ def test_the_host_pass_is_still_the_one_lint_runs(jobs: dict[str, dict[str, obje
     assert "--target" not in host_recipe, (
         "the host pass grew a target argument; it must score the host surface"
     )
-
-
-def test_the_gate_job_installs_whitaker_itself(
-    jobs: dict[str, dict[str, object]],
-) -> None:
-    """The job that runs the pass also installs the suite, on the same leg.
-
-    `whitaker_install_test.py` holds every install step to the pinned action
-    on a Linux runner, and `sccache_wiring_test.py` holds the caching wiring.
-    What neither can see is *which* job, and which leg of it, owns the
-    install: a job that runs the pass without installing the suite borrows
-    another job's, and one whose install is guarded to a leg the pass never
-    reaches has no suite at all. Both would fail only when that job stopped
-    running.
-    """
-    liable = False
-    for job_name, job in jobs.items():
-        steps = _step_dicts(job)
-        for leg in legs(WORKFLOW_LABEL, job_name, job):
-            lints = [
-                step
-                for step in steps
-                if f"make {LINT_TARGET}" in str(step.get("run", ""))
-                and _runs(step, leg.cell)
-            ]
-            if not lints:
-                continue
-            liable = True
-            installs = [
-                step
-                for step in steps
-                if step.get("name") == "Install Whitaker"
-                and _runs(step, leg.cell)
-            ]
-            assert installs, (
-                f"{job_name} runs `make {LINT_TARGET}` on {leg.cell or 'its only leg'} "
-                "without installing Whitaker on that leg"
-            )
-    assert liable, f"no job runs `make {LINT_TARGET}`"
