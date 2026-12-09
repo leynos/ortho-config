@@ -84,6 +84,17 @@ pub(crate) fn clap_rename_all(attrs: &[syn::Attribute]) -> syn::Result<ClapRenam
     Ok(rename_all)
 }
 
+/// Reads one literal `trailing_var_arg` value from a command attribute.
+fn trailing_var_arg_value(meta: &syn::meta::ParseNestedMeta<'_>) -> syn::Result<Option<bool>> {
+    let Some(syn::Expr::Lit(literal)) = clap_argument(meta)? else {
+        return Ok(None);
+    };
+    let syn::Lit::Bool(value) = literal.lit else {
+        return Ok(None);
+    };
+    Ok(Some(value.value))
+}
+
 /// Reads the container's `#[command(trailing_var_arg = true)]` setting.
 ///
 /// clap applies the setting to the highest positional argument. A non-literal
@@ -99,10 +110,8 @@ pub(crate) fn clap_trailing_var_arg(attrs: &[syn::Attribute]) -> syn::Result<boo
             if !meta.path.is_ident("trailing_var_arg") {
                 return consume_unknown_meta(&meta);
             }
-            if let Some(syn::Expr::Lit(literal)) = clap_argument(&meta)? {
-                if let syn::Lit::Bool(value) = literal.lit {
-                    enabled = value.value;
-                }
+            if let Some(value) = trailing_var_arg_value(&meta)? {
+                enabled = value;
             }
             Ok(())
         })?;
