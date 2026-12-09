@@ -47,6 +47,10 @@ pub(super) fn root_context(
         required: false,
         default: None,
         enum_values: Vec::new(),
+        positional: None,
+        value_name: None,
+        short: None,
+        last: false,
     });
     context.commands.push(command);
     context

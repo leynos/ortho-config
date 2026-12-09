@@ -75,6 +75,10 @@ fn build_input(input: &GeneratedInput) -> AgentInput {
         required: false,
         default: None,
         enum_values: input.values.clone(),
+        positional: None,
+        value_name: None,
+        short: None,
+        last: false,
     }
 }
 

@@ -151,6 +151,10 @@ pub fn check_a_context_without_glossary_names_is_silent(
                 required: false,
                 default: None,
                 enum_values: Vec::new(),
+                positional: None,
+                value_name: None,
+                short: None,
+                last: false,
             });
         }
         context.commands.push(command);
@@ -335,6 +339,10 @@ pub fn check_foreign_declared_values_do_not_matter(
             required: false,
             default: None,
             enum_values: declared_values(value),
+            positional: None,
+            value_name: None,
+            short: None,
+            last: false,
         });
         context.commands.push(command);
         context

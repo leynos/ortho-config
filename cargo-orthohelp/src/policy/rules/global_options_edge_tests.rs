@@ -121,6 +121,10 @@ fn projection_edges(#[case] row: ProjectionCase) {
         required: false,
         default: None,
         enum_values: row.values.iter().map(|value| (*value).to_owned()).collect(),
+        positional: None,
+        value_name: None,
+        short: None,
+        last: false,
     });
     let report = check_global_options(&context_with(cmd), PolicyMode::Deny);
 
