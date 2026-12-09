@@ -148,10 +148,14 @@ def unquote(word: str) -> str:
     >>> unquote("whitaker")
     'whitaker'
     """
-    for quote in ('"', "'"):
-        if len(word) >= 2 and word.startswith(quote) and word.endswith(quote):
-            return word[1:-1]
-    return word
+    if len(word) < 2:
+        return word
+    opening, closing = word[0], word[-1]
+    if opening != closing:
+        return word
+    if opening not in ('"', "'"):
+        return word
+    return word[1:-1]
 
 
 def split_launcher(launcher: str) -> list[str]:
@@ -438,23 +442,116 @@ def verify(*, whitaker: str, target: str) -> list[str]:
         If either direction does not behave as specified.
     """
     limit = configured_limit(DYLINT_CONFIGURATION.read_text(encoding="utf-8"))
+    accept_in_limit(whitaker=whitaker, target=target)
+    scored = reject_over_limit(whitaker=whitaker, target=target, limit=limit)
+    return [
+        f"in-limit example accepted at limit {limit}",
+        f"over-limit example reported at {scored} (limit {limit})",
+    ]
+
+
+def accept_in_limit(*, whitaker: str, target: str) -> None:
+    """Require the in-limit build to pass.
+
+    Parameters
+    ----------
+    whitaker : str
+        The Whitaker launcher to run.
+    target : str
+        The target triple to check at.
+
+    Raises
+    ------
+    GateVerificationError
+        If the in-limit example is not accepted.
+    """
     accepted = run_gate(whitaker=whitaker, target=target, over_limit=False)
     if accepted.returncode != 0:
         raise GateVerificationError(
             "the in-limit example did not pass:\n" + accepted.stdout + accepted.stderr
         )
+
+
+def reject_over_limit(*, whitaker: str, target: str, limit: int) -> int:
+    """Require the over-limit build to be reported, and return its score.
+
+    Parameters
+    ----------
+    whitaker : str
+        The Whitaker launcher to run.
+    target : str
+        The target triple to check at.
+    limit : int
+        The threshold the workspace configuration sets.
+
+    Returns
+    -------
+    int
+        The score the gate reported for the over-limit example.
+
+    Raises
+    ------
+    GateVerificationError
+        If the over-limit example passes, is reported without a usable
+        diagnostic, or the diagnostic disagrees with the configuration.
+    """
     reported = run_gate(whitaker=whitaker, target=target, over_limit=True)
     output = reported.stdout + reported.stderr
     if reported.returncode == 0:
         raise GateVerificationError(
             f"the over-limit example passed at a limit of {limit}:\n{output}"
         )
+    scored, stated_limit = read_diagnostic(output)
+    check_diagnostic(output, scored, stated_limit, limit)
+    return scored
+
+
+def read_diagnostic(output: str) -> tuple[int, int]:
+    """Return the score and stated limit from the first complexity diagnostic.
+
+    Parameters
+    ----------
+    output : str
+        Everything the over-limit build wrote.
+
+    Returns
+    -------
+    tuple of int
+        The reported score and the limit the gate stated.
+
+    Raises
+    ------
+    GateVerificationError
+        If the build failed without a complexity diagnostic.
+    """
     diagnostics = COMPLEXITY_DIAGNOSTIC.findall(output)
     if not diagnostics:
         raise GateVerificationError(
             "the over-limit build failed without a complexity diagnostic:\n" + output
         )
-    scored, stated_limit = (int(value) for value in diagnostics[0])
+    return (int(value) for value in diagnostics[0])
+
+
+def check_diagnostic(output: str, scored: int, stated_limit: int, limit: int) -> None:
+    """Require the diagnostic to describe a real, correctly configured failure.
+
+    Parameters
+    ----------
+    output : str
+        Everything the over-limit build wrote.
+    scored : int
+        The score the diagnostic reported.
+    stated_limit : int
+        The limit the diagnostic stated.
+    limit : int
+        The threshold the workspace configuration sets.
+
+    Raises
+    ------
+    GateVerificationError
+        If the score is within its stated limit, the stated limit is not the
+        configured one, or the diagnostic names the wrong example.
+    """
     if scored <= stated_limit:
         raise GateVerificationError(
             f"the reported score {scored} is within the stated limit {stated_limit}"
@@ -463,6 +560,22 @@ def verify(*, whitaker: str, target: str) -> list[str]:
         raise GateVerificationError(
             f"the gate stated a limit of {stated_limit}, but dylint.toml sets {limit}"
         )
+    check_named(output)
+
+
+def check_named(output: str) -> None:
+    """Require the diagnostic to name the over-limit example and nothing else.
+
+    Parameters
+    ----------
+    output : str
+        Everything the over-limit build wrote.
+
+    Raises
+    ------
+    GateVerificationError
+        If the over-limit example is absent or the in-limit one is named.
+    """
     if OVER_LIMIT_FUNCTION not in output:
         raise GateVerificationError(
             f"the diagnostic names no {OVER_LIMIT_FUNCTION!r}:\n" + output
@@ -472,10 +585,6 @@ def verify(*, whitaker: str, target: str) -> list[str]:
             f"the diagnostic names the in-limit example {IN_LIMIT_FUNCTION!r}:\n"
             + output
         )
-    return [
-        f"in-limit example accepted at limit {limit}",
-        f"over-limit example reported at {scored} (limit {stated_limit})",
-    ]
 
 
 app = cyclopts.App(

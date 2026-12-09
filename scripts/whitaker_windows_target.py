@@ -103,10 +103,14 @@ def unquote(word: str) -> str:
     >>> unquote("whitaker")
     'whitaker'
     """
-    for quote in ('"', "'"):
-        if len(word) >= 2 and word.startswith(quote) and word.endswith(quote):
-            return word[1:-1]
-    return word
+    if len(word) < 2:
+        return word
+    opening, closing = word[0], word[-1]
+    if opening != closing:
+        return word
+    if opening not in ('"', "'"):
+        return word
+    return word[1:-1]
 
 
 def split_launcher(launcher: str) -> list[str]:
@@ -529,6 +533,58 @@ def install_target(toolchain: str, target: str) -> None:
     )
 
 
+class ToolchainReport:
+    """What one survey found, gathered without deciding anything.
+
+    The accumulators live together because they are always read together, and
+    separating them from the loop that fills them keeps `survey` to one
+    question per line.
+    """
+
+    def __init__(self) -> None:
+        """Start an empty report."""
+        self.satisfied: list[str] = []
+        self.missing: list[str] = []
+        self.absent: list[str] = []
+
+    def add_channel(
+        self, channel: str, toolchains: typ.Iterable[str], target: str
+    ) -> None:
+        """Record one candidate channel's outcome.
+
+        Parameters
+        ----------
+        channel : str
+            The channel to place.
+        toolchains : iterable of str
+            Every toolchain ``rustup`` reported, so the channel can be
+            resolved to the identities it names.
+        target : str
+            The target triple the gate needs.
+        """
+        identities = resolve_toolchains(channel, toolchains)
+        if not identities:
+            self.absent.append(channel)
+            return
+        for identity in identities:
+            self._add_identity(identity, target)
+
+    def _add_identity(self, identity: str, target: str) -> None:
+        """Record whether one installed identity has the target.
+
+        Parameters
+        ----------
+        identity : str
+            The toolchain identity ``rustup`` reported.
+        target : str
+            The target triple the gate needs.
+        """
+        if target in installed_targets(identity):
+            self.satisfied.append(identity)
+        else:
+            self.missing.append(identity)
+
+
 def survey(
     installer: str, target: str
 ) -> tuple[list[str], list[str], list[str]]:
@@ -559,25 +615,15 @@ def survey(
         configured_channel(installer), staged_channels(installer)
     )
     toolchains = installed_toolchains()
-    satisfied: list[str] = []
-    missing: list[str] = []
-    absent: list[str] = []
+    report = ToolchainReport()
     for channel in channels:
-        identities = resolve_toolchains(channel, toolchains)
-        if not identities:
-            absent.append(channel)
-            continue
-        for identity in identities:
-            if target in installed_targets(identity):
-                satisfied.append(identity)
-            else:
-                missing.append(identity)
-    if not satisfied and not missing:
+        report.add_channel(channel, toolchains, target)
+    if not report.satisfied and not report.missing:
         raise ToolchainLookupError(
             "no candidate Whitaker toolchain is installed: "
-            + ", ".join(absent or ["none reported"])
+            + ", ".join(report.absent or ["none reported"])
         )
-    return satisfied, missing, absent
+    return report.satisfied, report.missing, report.absent
 
 
 def _survey_or_report(
