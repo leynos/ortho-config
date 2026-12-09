@@ -4844,11 +4844,11 @@ references (the one-SHA contract in `sccache_wiring_test.py`, which exempts
 `.github/actions/rust-build-release` and
 `.github/workflows/mutation-cargo.yml`; those two may sit at their own full
 commit hashes, and the Whitaker pin follows the rule for every non-exempt
-reference). The workflow contract `whitaker_install_test.py` asserts exactly one
-`Install Whitaker` step, using the action at a full commit hash, with no
-script of its own, on the Linux leg only. A second Linux job installs it the
-same way for the Windows-target complexity pass described below; both steps are
-Linux, because the Windows leg runs Clippy alone.
+reference). The workflow contract `whitaker_install_test.py` asserts that every
+`Install Whitaker` step uses the action at a full commit hash, carries no
+script of its own, and can only land on a Linux runner. One such step runs on
+the `build-test` Linux leg, and a second runs in the Windows-target complexity
+job described below; both are Linux, because the Windows leg runs Clippy alone.
 
 Whitaker takes none of the
 [development build standard](#development-build-standard). `make lint-whitaker`
