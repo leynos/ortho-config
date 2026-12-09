@@ -309,32 +309,45 @@ Two tests cover the current boundary:
 ### Scoped use of `googletest` and `pretty_assertions`
 
 The `googletest` and `pretty_assertions` dev dependencies (decision D9 of
-[execplan 9-1-1](execplans/9-1-1-profile-metadata.md)) are scoped to the
-profile test modules and the profile-layer tests only. New tests elsewhere
-should keep using the existing `assert_eq!`/`ensure!` conventions; do not
-migrate existing tests to these crates. When a new assertion needs richer
-matcher output, prefer `googletest::assert_that!` with matchers for shape
-inspection and `pretty_assertions::assert_eq!` for scalar equality, and keep
-the use local to the module that needs it.
+[execplan 9-1-1](execplans/9-1-1-profile-metadata.md) and D16 of
+[execplan 7-1-2](execplans/7-1-2-lint-off-policy-verbs-and-flags.md)) are used
+by the profile test modules, the profile-layer tests, the vocabulary rule
+tests, and the global-option rule tests (`global_options_tests`,
+`global_options_edge_tests`) added by roadmap 7.1.3. New tests elsewhere should
+keep using the existing `assert_eq!`/`ensure!` conventions; do not migrate
+existing tests to these crates. When a new assertion needs richer matcher
+output, prefer `googletest::assert_that!` with matchers for shape inspection and
+`pretty_assertions::assert_eq!` for scalar equality, and keep the use local to
+the module that needs it. A finding *list* is the case `googletest` earns: one
+`elements_are!`-style expectation states the whole order, where a chain of
+`assert_eq!` calls would hide a missing or reordered row.
 
 ### Nextest test-group serialization
 
-`.config/nextest.toml` places twelve documentation and cache users in the
+`.config/nextest.toml` places thirteen documentation and cache users in the
 single-threaded `orthohelp_cache` group: `rstest_bdd`, `powershell_windows`,
 `nested_subcommand_end_to_end`, `documented_command`,
 `documentation_examples_rust_tests`, `agent_context_contract`,
 `policy_report_contract`, `golden_tests`, `identifier_artefact_e2e`,
-`cli_dispatch`, `agent_context_renderer_end_to_end` and
-`agent_context_output_end_to_end`. These binaries can clear the shared BDD
-cache or build documented examples against Cargo's shared target. A named
-process-local `Mutex` serializes scenarios within one test process, including
-direct `cargo test`. It cannot coordinate independent test processes, so
-filesystem leases also protect cache ownership across them.
+`cli_dispatch`, `agent_context_renderer_end_to_end`,
+`agent_context_output_end_to_end`, `global_option_policy_e2e` and
+`vocabulary_policy_e2e`. These binaries can clear the shared BDD cache or build
+documented examples against Cargo's shared target. A named process-local
+`Mutex` serializes scenarios within one test process, including direct
+`cargo test`. It cannot coordinate independent test processes, so filesystem
+leases also protect cache ownership across them.
 
-`agent_context_output_end_to_end` runs the shipped `cargo-orthohelp` binary
-through `cargo_orthohelp_exe`, the same loader the renderer end-to-end target
-uses, so its nested build writes into the shared Cargo target and sits on the
-raised allowance as well as in this group.
+`agent_context_output_end_to_end` and `global_option_policy_e2e` run the shipped
+`cargo-orthohelp` binary through `cargo_orthohelp_exe`, the same loader the
+renderer end-to-end target uses, so their nested builds write into the shared
+Cargo target and sit on the raised allowance as well as in this group.
+`global_option_policy_e2e` is the only member that is not warmed by its own
+Makefile entry: it builds the `GlobalOptionsFixtureConfig` bridge inside the
+binary's 960 s allowance, and the warm-up's `golden_tests` run fills the shared
+dependency compile in `target/orthohelp` first. It is named in both the
+`orthohelp_cache` override and the `nested-cargo-builds` script filter, as a
+new bridge binary must be. `global_option_policy_bdd` is deliberately absent
+from both lists: it builds its context in process and never spawns Cargo.
 
 The membership is not a hand-maintained list, and
 `tests/workflow_contracts/child_cargo_tier_test.py` is what keeps it from
@@ -356,8 +369,12 @@ it audits to be a class member, because the raised allowance is written for the
 class and a serialized non-member would fall through to the base tier, while
 the class itself may be raised without being serialized. A binary can drive a
 child `cargo` without touching the shared caches the group protects, so the
-class can be the wider of the two. It is not wider today: the two sets
-coincide, and the contract does not require that they keep doing so.
+class can be the wider of the two. It is wider by two today: `clap_error_cli`
+builds its fixture into the shared target directory and `clap_error_coverage`
+runs `cargo metadata`, and neither clears `target/orthohelp` nor builds against
+`target/documentation-examples/v2`, so both take the class's raised allowance
+without joining the group. The contract does not require the two sets to keep
+coinciding.
 
 `cli_dispatch` is a member of both. Its `.config/nextest.toml` entry places it
 in `orthohelp_cache` and gives it the class's raised allowance, so neither
@@ -1018,7 +1035,7 @@ identifiers itself; it calls
 `OrthoConfigDocs::get_doc_metadata_for_subcommand`, which owns the
 declaration-specific identifier path and the `<PREFIX>_CMDS_<NAME>_` /
 `cmds.<name>` projection. See
-[ADR-0033](adrs/adr-0033-clap-declarations-drive-documented-cli-surface.md).
+[ADR-0036](adrs/adr-0036-clap-declarations-drive-documented-cli-surface.md).
 
 Add compact agent invocation fields to `ortho_config::agent_context` when
 downstream applications need a reusable machine-readable command contract. Use
@@ -1714,6 +1731,19 @@ formatting setting; it does not sanitize catalogue text. See
 [the design document](design.md#412-localization-architecture) for the contract
 and why a locale-script default was rejected.
 
+Locale resolution is implemented rather than proposed. `LocaleResolver` names
+the boot moment before parsing and the merged moment after configuration merges.
+`EnvLocaleResolver` reads `LC_ALL`, `LC_MESSAGES`, and `LANG` through
+`EnvSource`, `FixedLocaleResolver` fixes the boot locale, and
+`ConfigLocaleResolver` composes a primary resolver with a locale parsed from
+merged configuration. Detection is opt-in, and
+`EnvLocaleResolver::from_process_env` is its only process-backed constructor.
+See
+[ADR-0034](adrs/adr-0034-locale-resolution-for-command-line-applications.md)
+for the interpretation and override rules, and the
+[users' guide](users-guide.md#resolve-the-users-locale) for the adoption
+pattern.
+
 The remaining proposals belong at clear ownership boundaries: locale lifecycle,
 Clap coverage, and translation interfaces in the core localizer; identifier
 generation in `ortho_config_macros`; and aggregate translation reports in
@@ -1725,15 +1755,16 @@ generation in `ortho_config_macros`; and aggregate translation reports in
   optional feature for this adapter and dependency. `cargo-orthohelp`
   translation tooling is an integration point: the bridge adapts an
   application-owned loader and neither creates nor owns it.
-- `ClapErrorCoverage` and the exhaustive error-kind count gate remain proposed.
-  The proposed `ortho_config/build.rs` emits
-  `ORTHO_CONFIG_CLAP_ERROR_KIND_COUNT` for the total variant count of the
-  supported resolved `clap_builder` identity and verifies the compiled `clap`
-  facade re-export. Only then is `const_assert_eq!` against the matrix length a
-  mechanical gate. `ClapErrorCoverage` reports translated identifiers the
-  supplied localizer cannot resolve. See
-  [design §6.1.1](cli-localization-design.md#611-proposed-coverage-gate) and
-  §6.2 for the contract.
+- `ClapErrorCoverage` remains proposed. The error-kind coverage gate is a
+  test-only pre-publication check, not a build script: it verifies this
+  workspace's resolved `clap` → `clap_builder` identity against the root
+  `Cargo.lock` and `cargo metadata --locked --offline`, counts the `ErrorKind`
+  variants with `syn`, and compares that count with a reviewed test constant
+  that `const_assert_eq!` also checks against the matrix length. It makes no
+  claim about consumer resolutions. `ClapErrorCoverage` reports translated
+  identifiers the supplied localizer cannot resolve. See
+  [design §6.1.1](cli-localization-design.md#611-pre-publication-coverage-gate)
+  and §6.2 for the contract.
 - `MissingTranslationReporter` / `MissingTranslationEvent` and
   `cargo-orthohelp` JSON translation coverage reports remain roadmap work; the
   proposed reporter aggregates events under
@@ -1992,6 +2023,244 @@ Run `coderabbit review --agent` after major milestones that change schemas,
 documentation contracts, or externally visible behaviour. Clear its concerns
 before moving to the next milestone.
 
+## The pre-publication clap coverage gate
+
+`clap::error::ErrorKind` is `#[non_exhaustive]`, so a `clap_builder` release
+can add a variant the shipped matrix does not classify. The workspace detects
+that before publication with a test-only gate, specified in
+[design §6.1.1](cli-localization-design.md#611-pre-publication-coverage-gate)
+and [ADR-0033](adrs/adr-0033-pre-publication-clap-coverage-gate.md). It adds no
+build script, writes no `rustc-env` value, and runs in no consumer build.
+
+### Ownership and pieces
+
+- `ortho_config/tests/clap_error_coverage.rs` is the gate. It wires the checks
+  in publication order: metadata, lock, identity, edge, count.
+- `ortho_config/tests/support/clap_publication/` holds the decisions as pure
+  functions, one module per subject:
+  - `mod` re-exports the gate's helpers and owns the workspace layout.
+  - `lock` parses `Cargo.lock` and selects entries.
+  - `identity` holds the reviewed identities and the metadata cross-checks.
+  - `library` selects the crate root Cargo reports.
+  - `source` locates and counts `ErrorKind`.
+  - `reachability` proves the compiler compiles a module file whenever it
+    compiles the root.
+  - `audit` holds the attribute, declaration-shape, and item-macro refusals.
+  - `macros` and `macro_transcriptions` read item macros and the local
+    transcriptions in scope.
+  - `tokens` renders token text for those readers.
+  - `transcription_attrs` audits the attributes and bindings a transcription
+    emits.
+  - `expansion` and `expansion_shadow_tests` audit attribute paths and derive
+    names, including prelude shadowing.
+  - `imports`, `imports_tests`, and `use_tree` record and pin `use` bindings.
+  - `inert` lists the compiler-provided names the gate trusts.
+  - `glob_classification` and `glob_exports` classify and audit reviewed
+    globs.
+  - `bindings` refuses exports the walk cannot trace.
+  - `symlinks` stages the trees that prove which symlinks the walk may ignore
+    and which it must refuse.
+  - `files` confines reads to capability handles.
+  - `controls`, `properties`, `classes`, `module_tree`, and
+    `module_tree_macros` are the durable negative controls and the unit,
+    property, class-classification, and module-tree tests.
+  `source` walks `mod` declarations from that reported crate root and certifies
+  the declaring file only when every hop is unconditional: a `cfg`-gated
+  module, an equivalent condition reached through a nested `cfg_attr`, or a
+  module file that gates its own contents, makes the count describe a build the
+  gate cannot see, so it refuses instead. A `#[path]` declaration is refused
+  for the same reason: the walk resolves default file names, and the compiler
+  may load a different file. The root is the file metadata reports for the
+  unique library target, not `src/lib.rs`: a package may set `[lib] path` and
+  keep an unused `src/lib.rs` beside the file it really compiles. A package
+  with no library target, or with more than one, is refused rather than guessed
+  at. A declaration nested inside an inline module is refused too: the count is
+  a file-level scan, so it cannot bind a nested declaration to the inventory
+  the crate exports, and a compiled file-level decoy would otherwise let the
+  count describe the wrong enum. A condition on the module does not exempt it —
+  the compiler decides whether the module is present, and a condition can hold.
+  Two further shapes are refused rather than counted around. An item-level
+  macro invocation is refused unless the gate can read its transcription: Rust
+  substitutes the items a macro produces after parsing, so `include!` could
+  splice the exported inventory from a file the walk never reads while a decoy
+  beside it is counted. Only a macro this file defines with `macro_rules!` has
+  tokens the gate can scan, and it accepts one when neither the transcription
+  nor the call's arguments can spell `ErrorKind`; `compile_error!` is allowed
+  because it produces no item. A name a transcription invokes is resolved the
+  same way, and an inert name is trusted only where no import could have
+  rebound it: an exact `use` binding, an internal glob bounded by the crate's
+  own names, or a `#[macro_use]` module — including one applied through
+  `cfg_attr` — makes it ambiguous. A raw identifier such as `r#include`
+  resolves as its plain spelling. A `mod` declaration whose file the walk
+  cannot read is refused as well: the walk skips symlinks so an alias is not
+  counted twice, which means a module file that is a symlink leaves the
+  compiler loading source the walk never parses.
+- `ortho_config/tests/support/clap_reviewed.rs` holds
+  `CLAP_ERROR_KIND_COUNT`, the reviewed total. The gate and
+  `tests/clap_error_matrix.rs` both read it, so the two cannot drift: the
+  matrix test's `const_assert_eq!` fails the build when the matrix length and
+  the reviewed total disagree.
+- `ortho_config/tests/fixtures/clap_publication/` holds the lock, target, and
+  source fixtures the controls consume. They are data, not compiled targets. Its
+  `module_tree/` trees each drive one refusal of the module walk,
+  `module_tree/custom_library_root/` pairs a moved crate root with an unused
+  default-root decoy, and `module_tree/nested_definition/` pairs a compiled
+  seventeen-variant decoy with an eighteen-variant inventory declared in an
+  inline module. Two more pair the same decoy with the inventory behind a
+  condition: `module_tree/conditional_nested_definition/` uses `#[cfg(all())]`,
+  which always holds, and `module_tree/cfg_attr_nested_definition/` applies it
+  through `#[cfg_attr(all(), cfg(all()))]`. Its `targets/` files are
+  `cargo metadata` target lists, so crate-root selection and both of its
+  refusals are proved against the shape metadata actually emits.
+  `module_tree/macro_generated_definition/` pairs a decoy with an inventory that
+  `include!` splices from a contained `inventory.inc`, which the Rust source
+  walk does not read. `module_tree/cfg_attr_macro_use/` and
+  `module_tree/raw_identifier_include/` stage the two further spellings of that
+  splice: a `#[macro_use]` applied through `cfg_attr(all(), …)`, and a
+  transcription that spells `include!` as `r#include!`. The symlink trees
+  cannot be committed — a symlink materializes as a text file on a Windows
+  checkout — so `symlinks` stages them in a temporary directory: one aliases
+  the declaring module and must stay uncounted, the other makes a declared
+  module file a symlink and must be refused.
+- `ortho_config/tests/fixtures/clap_matrix/drifted_rows.rs` holds the matrix
+  drift fixtures. It is a committed module rather than loose data because the
+  checks it exercises are typed over `ErrorKind` and `ClapErrorTranslation`;
+  `tests/clap_error_matrix.rs` includes it and runs the real invariants over
+  both tables.
+- `ortho_config/tests/ui/` pins the compile-time contracts of the public API.
+  `clap_error_translation_non_exhaustive.rs` relies on `ClapErrorTranslation`
+  being `#[non_exhaustive]`, so a downstream match without a wildcard must not
+  compile. `clap_error_matrix_length.rs` asserts `CLAP_ERROR_IDS` against a
+  drifted total, so the constant comparison the matrix suite depends on is
+  observed failing as `E0080` rather than assumed. `tests/compile_fail.rs`
+  builds both and compares the diagnostics.
+
+### Prerequisites
+
+- The root `Cargo.lock` must describe the resolution under review and be
+  committed. The gate runs `cargo metadata --locked --offline`, so a stale
+  lock, an unlocked change, or a missing registry source fails the gate rather
+  than silently checking a different identity. It also passes
+  `--filter-platform host-tuple`, so an offline resolve covers only the
+  platform under test and dependencies of other platforms are neither required
+  nor fetched. The facade declares `clap` without a target predicate, so the
+  filter cannot hide the edge the gate follows.
+- The test-only dev-dependencies `cargo_metadata`, `syn` (with `full`),
+  `toml`, and `static_assertions` must be available.
+- The gate reads `ortho_config`'s configured target and feature selection.
+  Keep the `clap` dependency unconditional: a target- or feature-conditional
+  edge makes the resolution ambiguous, and the gate refuses it.
+
+### Run the gate
+
+```bash
+cargo test -p ortho_config --test clap_error_coverage --locked --offline
+cargo test -p ortho_config --test clap_error_matrix --locked --offline
+cargo test -p ortho_config --test clap_error_translations --locked --offline
+```
+
+`make test` runs all three as part of the suite. Run them directly when
+changing the matrix, the reviewed identity, or the resolved `clap` version.
+`clap_error_matrix` proves which identifiers exist and which kinds are
+display-only; `clap_error_translations` proves the other half of the contract,
+that every `Translated` identifier has an embedded en-US message, that the
+message renders without Fluent errors for the arguments `clap` supplies, that a
+consumer catalogue takes precedence, and that the stock diagnostic survives
+when no translation is available. Run the translations suite when changing a
+catalogue entry or the fallback path.
+
+The gate's `cargo metadata` call and the CLI suite's one-time fixture build are
+nested Cargo invocations, so both run through
+`test_helpers::process::run_with_deadline` with an explicit deadline. A wedged
+Cargo call then fails the suite within a known budget instead of hanging it.
+The shared runner owns process-tree cleanup and stream draining, and it retains
+the complete output of each stream; the deadline bounds time, not bytes, so the
+captured memory grows with whatever the child writes.
+
+### The CLI suite's fixture build
+
+`ortho_config/tests/clap_error_cli.rs` (target `clap_error_cli`) drives the
+error paths through a built fixture binary rather than `clap`'s in-process API,
+so its assertions cover the process-visible contract: stdout, stderr, and exit
+status. Two details keep that build honest inside nextest:
+
+- nextest runs every case in its own process, so a process-local `OnceLock`
+  serializes nothing. Builds instead take an exclusive advisory `fs4` lock on
+  an empty file beside the test binary — the one path every process of a run
+  already shares — through
+  `ortho_config/tests/support/clap_error_fixture_lock.rs`. A second process
+  waits for the first build to finish instead of nesting Cargo beside it.
+- One 600-second budget covers both the wait for that lock and the build, and
+  the pair fits inside nextest's 960-second allowance for the binary. A lock
+  held by a stuck process therefore fails with a message naming the lock file,
+  rather than consuming the allowance the fixture runs still need.
+
+`fs4` locks a `std::fs::File` and `cap-std` exposes no locking API, so that one
+module steps outside the capability policy. The root `dylint.toml` records the
+exemption under `no_std_fs_operations` as a narrow path, with its rationale;
+the rest of the suite keeps capability-scoped file handling.
+
+### Troubleshooting a refusal
+
+Every refusal names the check that failed. The repair is always a review
+decision, never widening the gate.
+
+| Refusal                                                                  | Meaning                                                                                                               | Repair                                                                                                                            |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `clap_builder declares N ErrorKind variants but the reviewed total is M` | Upstream added, removed, or merged a variant                                                                          | Review the release, then follow "When clap adds a variant"                                                                        |
+| `... but the reviewed version is ...`                                    | The lock moved to a new release                                                                                       | Review that release, then update `ReviewedPackage`                                                                                |
+| `... but the reviewed checksum is ...`                                   | A different artefact for the same version                                                                             | Treat it as a new identity: review it, or restore the intended version                                                            |
+| `... but the reviewed source is ...`                                     | A `[patch]`, path, or git override                                                                                    | Remove the override, or review it deliberately and record why                                                                     |
+| `Cargo.lock has no package named ...`                                    | The lock lost an expected entry                                                                                       | Rebuild the lock; confirm the facade edge still resolves                                                                          |
+| `Cargo.lock lists more than one package named ...`                       | Two versions are locked                                                                                               | Make one version apply, or the review must cover both                                                                             |
+| `records no clap_builder dependency for clap`                            | The facade edge changed                                                                                               | Check the resolved `clap` features and the lock's dependency entries                                                              |
+| `conditionally compiles ...`                                             | A `cfg`-gated enum or variant                                                                                         | The gate fails closed; redesign it for that shape, do not drop the audit                                                          |
+| `does not unconditionally compile it from lib.rs ...`                    | The declaring file sits behind a conditional `mod` (directly, or through a nested `cfg_attr`), or no `mod` reaches it | Fail closed: a conditional chain proves nothing about the resolved build                                                          |
+| `... carries a #[path] attribute`                                        | A `mod` declaration names the file it loads instead of the default name                                               | Fail closed, or extend the walk to resolve `#[path]` under review                                                                 |
+| `expected a crate root lib.rs ...`                                       | The resolved package reports no library crate root to walk from                                                       | Check the resolved package's library target; the gate reads the root Cargo reports, so a moved entry point needs no extra locator |
+| `... should be valid Rust`                                               | `syn` could not parse the resolved source                                                                             | Inspect the file: a vendor patch or an unexpected `src/` file explains it                                                         |
+| `declares more than one top-level ErrorKind enum`                        | The definition moved or split                                                                                         | Update the locator in `source` with a covered change                                                                              |
+| `declares ErrorKind inside mod ...`                                      | The inventory sits in an inline module rather than at file level                                                      | Fail closed, or bind a nested declaration under a reviewed change                                                                 |
+| `declares no top-level ErrorKind enum to inventory`                      | The definition left the files the gate scans                                                                          | Update the locator in `source` with a covered change                                                                              |
+
+The `conditionally compiles` refusal is deliberate. Counting a conditional
+variant would report an inventory that may not be compiled, so the gate stops
+instead.
+
+### When clap adds a variant
+
+1. Confirm the change upstream: read the release notes and the added source.
+   Do not update the total from the gate's failure message alone.
+2. Classify the variant as translated or display-only. A kind that produces
+   text `clap` renders itself is display-only.
+3. For a translated kind, add the row to `CLAP_ERROR_IDS` in
+   `ortho_config/src/localizer/clap_error_ids.rs`, add an en-US message to
+   `ortho_l10n/locales/en-US/messages.ftl`, add the matrix case in
+   `tests/clap_error_matrix.rs`, and add a rendering case in
+   `tests/clap_error_translations.rs`. Choose an identifier in the
+   `clap-error-` namespace that no row already uses; the four historical
+   spellings must not change.
+4. For a display-only kind, add the sentinel row and extend the expected
+   display-only set in `tests/clap_error_matrix.rs`.
+5. Update `CLAP_ERROR_KIND_COUNT` in `tests/support/clap_reviewed.rs` and the
+   matching fixture at
+   `tests/fixtures/clap_publication/sources/error_kind_reviewed.rs`. If the
+   resolved version, source, or checksum moved, update `REVIEWED_CLAP` and
+   `REVIEWED_CLAP_BUILDER` in `tests/support/clap_publication/identity.rs`.
+6. Update the reviewed date, identity, and total in
+   [design §6.1.1](cli-localization-design.md#611-pre-publication-coverage-gate)
+   and the table in the
+   [users' guide](users-guide.md#translate-or-override-clap-parse-errors).
+7. Run both targets, then the full gates.
+
+### Boundary
+
+The gate validates this workspace's publication graph only. A consumer that
+resolves a different `clap_builder` keeps the shipped matrix and relies on the
+runtime fallback for an unmapped kind; no consumer build runs or fails this
+check. The gate does not classify variants, does not verify the Fluent
+messages' wording, and does not replace the matrix or translation suites.
+
 ## Agent-native architecture boundary
 
 Agent-native CLI assistance is contract modelling work inside OrthoConfig, not
@@ -2028,7 +2297,9 @@ modules divide by one job each:
   call;
 - `validate` orchestrates the reference checks, and `validate::examples` the
   example checks;
-- `policy_check` turns the 7.1 policy and the §5 glossary into advice;
+- `policy_check` turns the 7.1 policy and the §5 glossary into advice, matching
+  exceptions through the shared `policy::ExceptionScope` rather than a private
+  predicate;
 - `surface` adapts an `AgentContext` plus an explicit `GlobalOption` list into
   an effective surface, inventing no inheritance; and
 - `report` holds the finding, coverage, and status types plus the stable
@@ -2048,7 +2319,12 @@ Four conventions are easy to break and expensive to debug:
 3. **Global-option classification is supplied, never inferred.** Only
    `EffectiveOption::is_global` opens the glossary rules; a matching name on a
    domain command must stay silent in value advice. `from_agent_context` marks
-   an option global only because the caller listed it in `GlobalOption`.
+   an option global only because the caller listed it in `GlobalOption`. The
+   agent-context lint in `policy::rules::global_options` differs on purpose: it
+   has no supplied classification, so it judges a spelling by the command's
+   placement and by the declared form, and it never calls an option global. The
+   two consumers share the glossary and `ExceptionScope`, not their scoping
+   rule.
 4. **One finding per offending claim.** A reference's flag and an example's
    option each produce at most one finding. The option checks chain —
    ownership, then reality — so an undeclared option is reported once and not
@@ -2359,19 +2635,75 @@ existing fixture families rather than duplicate them.
 Agent-native policy configuration (roadmap 7.1.1) follows the same layout. The
 canonical vocabulary is a single source of truth in
 `cargo-orthohelp/src/policy/vocabulary/mod.rs` (Decision D2); the agent-context
-verb mapper currently imports its constants, so that consumer cannot drift. The
-unimplemented 7.1.2 lint rules do not import them yet. Assertions in new policy
-tests split by crate: `assert!`-style boolean checks in `cargo-orthohelp`, and
-matcher- or collection-shaped checks in `ortho_config` agent-context tests
-(Decision D8).
+verb mapper, the skill validator, and the vocabulary rule group all import its
+constants, so no consumer can drift. Assertions in new policy tests split by
+crate: `assert!`-style boolean checks in `cargo-orthohelp` configuration tests,
+`googletest` matchers for finding lists with `pretty_assertions` for scalar
+equality in the rule groups added by roadmap 7.1.3, and matcher- or
+collection-shaped checks in `ortho_config` agent-context tests (Decision D8).
+The rule-group assertion choice supersedes the original D8 sentence for new
+modules; existing modules are not migrated.
+
+The exception matcher has one owner too:
+`cargo_orthohelp::policy::ExceptionScope`, in `policy/config/scope/mod.rs`. It
+is the only implementation of "does this exception cover this finding". The
+vocabulary and global-option rule groups and the skill validator convert to it —
+`From<&PolicyException>` for a configured exception,
+`ExceptionScope::from_wire` for the string-typed form published in agent
+context — and call `covers`; nothing restates the scope or dash-normalization
+rules. `check_behaviour` and `check_output` do not read exceptions at all, so
+an exception suppresses only vocabulary, global-option, and skill-validation
+findings. A wire kind the crate does not recognize yields `None` and covers
+nothing, so forward tolerance never widens what an exception silences.
+`scope/mod.rs` joins the path itself rather than importing `skill_validation`,
+which keeps the dependency pointing one way.
+
+The vocabulary rule group lives in `policy/rules/vocabulary.rs`, with its test
+modules registered beside it in `policy/rules/mod.rs`: `vocabulary_cases` holds
+the named situations and their expected rows, `vocabulary_tests` the assertions,
+`vocabulary_models` the generated command surfaces and the independent oracle,
+`vocabulary_proptests` the properties, and `vocabulary_controls` the
+fixed-input mutation controls and the witnesses per finding, exception, and
+silent class. The skill validator's own property test in
+`skill_validation/scope_proptests.rs` compares `ExceptionScope::covers` with a
+restatement of the predicate it replaced, so moving the matcher cannot change a
+verdict.
 
 The human-facing global-option glossary is a second table with one owner,
 `cargo-orthohelp/src/policy/vocabulary/global_options.rs`. Each entry pairs a
-concept with its canonical long name, the values it accepts, and the legacy
-spellings that should be reported. `skill_validation::policy_check` is its
-current consumer: it turns a resolved flag or option use into advice naming the
-canonical spelling. Add a new canonical option, accepted value, or near miss in
-that table only; consumers look concepts up rather than restating them.
+concept with its canonical long name, the values it accepts or the placeholder
+a free value takes, and the legacy spellings that should be reported. It has
+two consumers: `skill_validation::policy_check`, which turns a resolved flag or
+option use into advice naming the canonical usage, and
+`policy::rules::global_options::check_global_options`, which lints a compiled
+agent context. Add a new canonical option, accepted value, placeholder, or near
+miss in that table only; consumers look concepts up rather than restating them.
+Lint *scoping* — where a spelling is judged, and what declared evidence a
+nested command owes — stays in the rule module, so the skill validator's
+behaviour cannot change by editing shared data. The table's own
+well-formedness, usage text, and spellings are pinned by
+`global_options_table_tests`; `global_options_doc_tests` fails when the users'
+guide's glossary table drifts.
+
+`cargo-orthohelp/src/policy/config/scope/mod.rs` owns `ExceptionScope`, the
+only implementation of "does this exception cover this finding". The vocabulary
+and global-option rule groups and the skill validator convert their exceptions
+to that type and call `covers`; `check_behaviour` and `check_output` do not
+read exceptions. Do not restate a kind, name, or command-scope comparison, and
+do not add a second matcher. `PolicyResult` is likewise the only finding type
+for the policy rule groups, and its `replacement` field always holds canonical
+usage; the skill validator keeps its `ValidationFinding` report.
+
+The real-pipeline evidence for the vocabulary rules is
+`cargo-orthohelp/tests/vocabulary_policy_e2e.rs`, which spawns the shipped
+binary once and runs every mode over the parsed `agent-context.json`. The
+fixture root type is `orthohelp_fixture::vocabulary::VocabularyFixtureConfig`,
+in `tests/fixtures/orthohelp_fixture/src/vocabulary.rs`; it declares the
+off-policy spellings deliberately, including the capitalized `enum(Json, Yaml)`
+override, so the case-insensitive comparison is proved through the derive. The
+behavioural scenarios are
+`cargo-orthohelp/tests/features/vocabulary_policy.feature` with steps in
+`cargo-orthohelp/tests/vocabulary_policy_bdd/steps.rs`.
 
 Fixtures: `tests/fixtures/orthohelp_policy_warn_fixture/` (mode `warn`, one
 redundant exception, one scoped exception) and
@@ -2411,8 +2743,8 @@ retained and emitted, before any generator artefacts are created.
 
 ### Policy rule API testing
 
-The behaviour and structured-output rules are library APIs over a compiled
-agent context, so they are tested at three levels rather than through
+The behaviour, structured-output, and global-option rules are library APIs over
+a compiled agent context, so they are tested at three levels rather than through
 `--check-agent-native`.
 
 - Finite tables. `cargo-orthohelp/src/policy/rules/output_tests.rs` enumerates
@@ -2421,6 +2753,16 @@ agent context, so they are tested at three levels rather than through
   production predicate. Additional cases vary `stderr_diagnostics` and
   `exit_classes` to show unrelated declarations cannot change the verdict. Keep
   that expected column independent when adding cases.
+- The global-option group splits the same layers across
+  `global_options_tests.rs` (the classifier: a 35-name by two-place by 129-form
+  enumeration compared with a literal oracle, plus the named roadmap and domain
+  tables), `global_options_edge_tests.rs` (projection edges, ordering,
+  exceptions, and the serialized report), `global_options_oracle.rs` (the
+  independent model the properties compare with), `global_options_proptests.rs`
+  (omission, mode, locality, order, no-echo, and non-mutation), and
+  `global_options_controls.rs` (one committed mutant per property, each shown
+  to agree on a neighbour before it is rejected). The exhaustive totals are
+  pinned; a table change must re-derive them rather than re-baseline the number.
 - Sampled properties. `output_proptests.rs` generates command vectors of length
   0–64 and checks additivity, permutation invariance for distinct paths, stable
   ties for equal paths, and an unchanged input context.
@@ -4051,9 +4393,10 @@ variables for tests.
 - `ScanEnvSource` is owned by the merge boundary. `CsvEnv` accepts one through
   `with_source`, and the derived loader receives it through
   `OrthoConfig::load_from_iter_with_sources`.
-- The discovery candidate reader and subcommand file discovery are the only
-  production readers of `EnvSource`, and neither calls `std::env::var_os`
-  directly: both go through the `EnvSource` implementation they are handed.
+- The discovery candidate reader, subcommand file discovery, and
+  `EnvLocaleResolver` are the production readers of `EnvSource`, and none calls
+  `std::env::var_os` directly: each goes through the `EnvSource` implementation
+  it is handed.
 - The process-backed loaders are the legacy/default wrappers. They route their
   lookups through `ProcessEnv`, whose `get` is the crate's only
   `std::env::var_os` call.
@@ -4099,6 +4442,12 @@ variables for tests.
   fixture composes the existing lookup and merge boundaries rather than
   expanding the environment API. Cycle and missing-file cases inject a valid
   merge value to isolate the file error.
+- `EnvLocaleResolver` is a permitted third reader. It looks up the exact names
+  `LC_ALL`, `LC_MESSAGES`, and `LANG`, in that order, and stops at the first
+  usable value, so it never enumerates and never requests a name outside that
+  fixed list. An injected source is the norm;
+  `EnvLocaleResolver::from_process_env` is the only process-backed constructor,
+  and nothing in the crate calls it.
 - It is **not** a general environment service. Adding readers elsewhere in the
   crate requires a decision about scope, not a call site.
 - Subcommand file loading may use `SubcommandFileContext` for named lookup of
@@ -4127,6 +4476,12 @@ variables for tests.
   them enumerated, copied, or logged. An enumeration method here would void
   that guarantee for every holder of an `EnvSource`, however careful individual
   callers were.
+- **New locale sources implement `LocaleResolver`.** The POSIX interpreter and
+  the tag parser are private to the locale-resolution module, so a new source
+  supplies a boot locale and reuses the provided override rules rather than
+  growing `EnvSource` or duplicating the rules. Mapping a new
+  environment-shaped input into `EnvSource` is the wrong tool unless it is also
+  a legitimate discovery input.
 - **The merge layer uses a different abstraction.** `CsvEnv` legitimately scans
   a prefix because `figment::providers::Env` does, so its injectable path takes
   `ScanEnvSource`, a separate explicitly named type. The scanning capability is
@@ -4135,10 +4490,11 @@ variables for tests.
   `SharedEnvSource` and `SharedScanEnvSource`;
   [#412](https://github.com/leynos/ortho-config/issues/412) completed this path.
 - **`EnvSource` injection into `CsvEnv` remains out of scope.** The merge
-  layer accepts only the scanning capability; `EnvSource` is discovery-only.
-  Adding an `EnvSource`-shaped constructor to `CsvEnv` would either require
-  enumeration on that trait — voiding the guarantee above — or silently read
-  the process environment behind an injected-looking API.
+  layer accepts only the scanning capability; `EnvSource` is a lookup-only
+  capability shared by discovery and locale resolution. Adding an
+  `EnvSource`-shaped constructor to `CsvEnv` would either require enumeration
+  on that trait — voiding the guarantee above — or silently read the process
+  environment behind an injected-looking API.
 - **Injected merge providers are declarative.** Injected `CsvEnv` loading
   replays only the declarative prefix, case, split, and CSV options. Calling
   `CsvEnv::with_source` after `map()` or `filter_map()` is rejected because
@@ -4455,18 +4811,21 @@ Python test requirements. The second stage is this command:
 
 ```bash
 uv run --with 'pytest>=8,<10' --with 'pyyaml>=6,<7' \
-    --with 'hypothesis>=6,<7' pytest \
-    tests/workflow_contracts --doctest-modules -q
+    --with 'hypothesis>=6,<7' --with 'pytest-xdist==3.8.0' pytest \
+    tests/workflow_contracts --doctest-modules -q -n auto --dist loadfile
 ```
 
-Three things about that command are deliberate. The requirements are named
+Four things about that command are deliberate. The requirements are named
 inline rather than taken from `scripts/requirements-test.txt`, so the gate
-stays runnable on a checkout with no virtual environment. Each carries an upper
-bound, because the target has no lockfile and a future major release of any of
-them could change collection or doctest behaviour with no edit to this
-repository. And `--doctest-modules` collects the examples in the support
-modules, so an example that stops matching the helper it documents fails the
-gate rather than ageing quietly.
+stays runnable on a checkout with no virtual environment. Each is bounded, and
+`pytest-xdist` is pinned exactly, because the target has no lockfile and a
+future major release of any of them could change collection or doctest
+behaviour with no edit to this repository. `-n auto --dist loadfile` spreads
+the contract files across the available cores while keeping each file's tests
+on one worker, so a file's module-level state is never shared between workers.
+And `--doctest-modules` collects the examples in the support modules, so an
+example that stops matching the helper it documents fails the gate rather than
+ageing quietly.
 
 `tests/workflow_contracts/makefile_support.py` holds the helpers the contracts
 share for reading a Makefile: recognizing a recipe line, and extracting the
@@ -4716,7 +5075,6 @@ they take.
 | `clippy-beta` lane                                   | `-D warnings` alone, with `BUILD_STANDARD=0` on `cargo +beta`                | Advisory beta        |
 | Coverage in CI                                       | `-D warnings` from the job; `cargo llvm-cov` appends `-Cinstrument-coverage` | Coverage             |
 | Release builds and packaging in CI                   | `-D warnings` from an explicit job-level `RUSTFLAGS`                         | Production           |
-| `cargo +1.95.0 install merman-cli` in CI             | `-D warnings` from the job-level `RUSTFLAGS`                                 | Shielded             |
 | Mutation testing                                     | `-D warnings` from the shared action's default                               | Shared workflow      |
 
 *Table: How each invocation obtains its Cargo flags, and whether it takes the
@@ -4751,9 +5109,6 @@ Notes on individual rows:
 - Release builds (`release.yml`, job `build-assets`) and packaging (`ci.yml`,
   job `binstall-packaging`) set the same explicit job-level value and take the
   production route.
-- `cargo +1.95.0 install merman-cli` reads this checkout's configuration on a
-  stable compiler that refuses `-Zthreads`. The job-level `RUSTFLAGS` shields
-  it.
 - Mutation testing is a shared reusable workflow whose `setup-rust` default
   exports `RUSTFLAGS=-D warnings`, so the configuration is displaced. This
   repository does not set that value and no repository contract covers it; the

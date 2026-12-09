@@ -6,13 +6,14 @@
 //! used by consumer binaries. Should localisation setup fail, the localiser
 //! falls back to [`NoOpLocalizer`] and retains the stock `clap` strings.
 //!
-//! Locale selection is performed by inspecting environment variables (`LANG`,
-//! `LC_ALL`, `LC_MESSAGES`) in priority order, falling back to `en-US` when no
-//! supported locale is detected.
+//! Locale selection reads the POSIX environment variables (`LC_ALL`, then
+//! `LC_MESSAGES`, then `LANG`) through [`EnvLocaleResolver`], falling back to
+//! `en-US` when none names a locale.
 
 use ortho_config::{
-    FluentLocalizer, FluentLocalizerBuilder, FluentLocalizerError, LanguageIdentifier,
-    LocalizationArgs, Localizer, NoOpLocalizer, OrthoConfigLocalization, langid,
+    EnvLocaleResolver, FluentLocalizer, FluentLocalizerBuilder, FluentLocalizerError,
+    LanguageIdentifier, LocaleResolver, LocalizationArgs, Localizer, NoOpLocalizer,
+    OrthoConfigLocalization, langid,
 };
 use tracing::warn;
 
@@ -31,9 +32,6 @@ pub const CLI_USAGE_MESSAGE_ID: &str = CommandLine::USAGE_ID;
 const HELLO_WORLD_EN_US: &str = include_str!("../locales/en-US/messages.ftl");
 /// Embedded Japanese catalogue selected for Japanese language identifiers.
 const HELLO_WORLD_JA: &str = include_str!("../locales/ja/messages.ftl");
-
-/// Environment variable names checked for locale preference, in priority order.
-const LOCALE_ENV_VARS: [&str; 3] = ["LC_ALL", "LC_MESSAGES", "LANG"];
 
 /// Localiser that layers the example's Fluent catalogue over the embedded defaults.
 pub struct DemoLocalizer {
@@ -168,50 +166,14 @@ fn is_japanese(locale: &LanguageIdentifier) -> bool {
     locale.language.as_str() == "ja"
 }
 
-/// Detects the preferred locale from environment variables.
+/// Detects the preferred boot locale from the process environment.
 ///
-/// Inspects `LC_ALL`, `LC_MESSAGES`, and `LANG` in priority order, parsing
-/// POSIX-style locale strings (e.g., `ja_JP.UTF-8`) into language identifiers.
-/// Falls back to `en-US` when no supported locale is detected.
+/// Delegates to [`EnvLocaleResolver`], so the example and an application use
+/// one POSIX interpreter: `LC_ALL`, then `LC_MESSAGES`, then `LANG`, with
+/// codesets and modifiers discarded and `C` and `POSIX` meaning English.
 #[must_use]
 pub fn detect_locale() -> LanguageIdentifier {
-    for var_name in LOCALE_ENV_VARS {
-        if let Some(locale) = parse_locale_from_env(var_name) {
-            return locale;
-        }
-    }
-    langid!("en-US")
-}
-
-/// Parses a locale from the named environment variable.
-fn parse_locale_from_env(var_name: &str) -> Option<LanguageIdentifier> {
-    let value = std::env::var(var_name).ok()?;
-    parse_posix_locale(&value)
-}
-
-/// Parses a POSIX locale string into a `LanguageIdentifier`.
-///
-/// Handles formats like `ja_JP.UTF-8` by stripping the encoding suffix and
-/// converting underscores to hyphens for BCP 47 compatibility. Special values
-/// `C` and `POSIX` are treated as English.
-fn parse_posix_locale(value: &str) -> Option<LanguageIdentifier> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-
-    // Handle "C" and "POSIX" special cases
-    if trimmed == "C" || trimmed == "POSIX" {
-        return Some(langid!("en-US"));
-    }
-
-    // Strip encoding suffix (e.g., ".UTF-8")
-    let without_encoding = trimmed.split('.').next()?;
-
-    // Replace underscore with hyphen for BCP 47 compatibility
-    let normalized = without_encoding.replace('_', "-");
-
-    normalized.parse().ok()
+    EnvLocaleResolver::from_process_env().boot_locale()
 }
 
 #[cfg(test)]
@@ -275,9 +237,9 @@ mod tests {
         };
 
         let mut args: LocalizationArgs<'_> = HashMap::new();
-        args.insert("valid_subcommands", "greet, take-leave".into());
+        args.insert("subcommand", "unknown-workflow".into());
 
-        let Some(message) = localiser.lookup("clap-error-missing-subcommand", Some(&args)) else {
+        let Some(message) = localiser.lookup("clap-error-invalid-subcommand", Some(&args)) else {
             panic!("catalogue for {locale_str} should include clap error copy");
         };
 
@@ -289,8 +251,8 @@ mod tests {
 
     /// Confirms each bundled catalogue translates the clap error copy.
     #[rstest]
-    #[case::english(langid!("en-US"), "Pick a workflow")]
-    #[case::japanese(langid!("ja"), "ワークフロー")]
+    #[case::english(langid!("en-US"), "Pick one of the available workflows")]
+    #[case::japanese(langid!("ja"), "利用可能なワークフロー")]
     fn localiser_translates_clap_errors(
         #[case] locale: LanguageIdentifier,
         #[case] expected_substring: &str,
@@ -306,20 +268,5 @@ mod tests {
             .lookup(CLI_ABOUT_MESSAGE_ID, None)
             .expect("Japanese demo copy should exist");
         assert!(about.contains("挨拶"));
-    }
-
-    /// Checks POSIX locale parsing across encodings, special values, and blanks.
-    #[rstest]
-    #[case::utf8_suffix("ja_JP.UTF-8", Some(langid!("ja-JP")))]
-    #[case::bare_language("en", Some(langid!("en")))]
-    #[case::c_locale("C", Some(langid!("en-US")))]
-    #[case::posix_locale("POSIX", Some(langid!("en-US")))]
-    #[case::empty_string("", None)]
-    #[case::whitespace_only("   ", None)]
-    fn parse_posix_locale_maps_input_to_locale(
-        #[case] input: &str,
-        #[case] expected: Option<LanguageIdentifier>,
-    ) {
-        assert_eq!(parse_posix_locale(input), expected);
     }
 }

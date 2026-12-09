@@ -1,8 +1,8 @@
-# Architectural decision record (ADR) 0033: Clap declarations drive the documented CLI surface
+# Architectural decision record (ADR) 0036: Clap declarations drive the documented CLI surface
 
-Renumbered from 0027 on 2026-11-27, from 0028 on 2026-11-30, from 0029 on
-2026-12-01, from 0030 on 2026-12-01, and from 0032 on 2026-12-02, after later
-changes claimed each number first.
+Renumbered from 0027 on 2026-11-27, from 0028 on 2026-11-30, from 0029
+on 2026-12-01, from 0030 on 2026-12-01, from 0032 on 2026-12-02, and from
+0033 on 2026-12-09, after later changes claimed each number first.
 
 Status: Accepted.
 

@@ -212,8 +212,26 @@ slow-timeout = { period = "120s", terminate-after = 8 }
 # 600s base allowance with a child cargo on its clock until the same contract
 # reported it on run 43655987369, where `build-test (linux)` failed the workflow
 # contract step and no other step failed.
-filter = 'binary(powershell_windows) | binary(nested_subcommand_end_to_end) | binary(documented_command) | binary(documentation_examples_rust_tests) | binary(agent_context_contract) | binary(policy_report_contract) | binary(golden_tests) | binary(identifier_artefact_e2e) | binary(cli_dispatch) | binary(agent_context_renderer_end_to_end) | binary(agent_context_output_end_to_end)'
+filter = 'binary(powershell_windows) | binary(nested_subcommand_end_to_end) | binary(documented_command) | binary(documentation_examples_rust_tests) | binary(agent_context_contract) | binary(policy_report_contract) | binary(golden_tests) | binary(identifier_artefact_e2e) | binary(cli_dispatch) | binary(agent_context_renderer_end_to_end) | binary(agent_context_output_end_to_end) | binary(global_option_policy_e2e) | binary(vocabulary_policy_e2e)'
 test-group = 'orthohelp_cache'
+slow-timeout = { period = "120s", terminate-after = 8 }
+
+# The two clap error binaries drive a child `cargo` without touching either
+# cache the group above protects: `clap_error_cli` builds the workspace fixture
+# binary into the shared target directory before running it, and
+# `clap_error_coverage` runs `cargo metadata` to locate the resolved
+# `clap_builder` source. They are therefore in the class but not in the
+# `orthohelp_cache` group, which is the wider-class case the contract in
+# `tests/workflow_contracts/child_cargo_tier_test.py` allows for.
+#
+# The branch that added them did not name them here, and `build-test (linux)`
+# run 43668509266 failed its workflow contract step with both reported on the
+# 600 s base allowance -- the same omission that had earlier caught
+# `cli_dispatch`. The allowance is the class's 960 s, sized for the nested
+# build these binaries can reach rather than for the warm `cargo metadata`
+# path `clap_error_coverage` usually takes.
+[[profile.default.overrides]]
+filter = 'binary(clap_error_cli) | binary(clap_error_coverage)'
 slow-timeout = { period = "120s", terminate-after = 8 }
 
 # The timed boundary contracts no longer run `cargo package`: `make
@@ -307,5 +325,5 @@ filter = 'binary(boundary)'
 setup = "boundary-prepare"
 
 [[profile.default.scripts]]
-filter = 'binary(boolean_cli_trybuild) | binary(compile_fail) | binary(crate_path_trybuild) | binary(declarative_merge_trybuild) | binary(documentation_examples_rust_tests) | binary(env_source_trybuild) | binary(generated_lint_trybuild) | binary(identifier_artefact_e2e) | binary(localization_trybuild) | binary(localized_parse_trybuild) | binary(subcommand_trybuild) | binary(evidence_trybuild) | binary(compile_time) | binary(rstest_bdd) | binary(documentation_examples_tests) | binary(documentation_examples_loader_tests) | binary(documentation_installation_tests) | binary(nested_docs_ir) | binary(documented_command) | binary(agent_context_renderer_end_to_end) | binary(agent_context_output_end_to_end) | binary(golden_tests) | binary(cli_dispatch) | binary(agent_context_contract) | binary(policy_report_contract) | binary(powershell_windows) | binary(nested_subcommand_end_to_end)'
+filter = 'binary(boolean_cli_trybuild) | binary(compile_fail) | binary(crate_path_trybuild) | binary(declarative_merge_trybuild) | binary(documentation_examples_rust_tests) | binary(env_source_trybuild) | binary(generated_lint_trybuild) | binary(identifier_artefact_e2e) | binary(localization_trybuild) | binary(localized_parse_trybuild) | binary(subcommand_trybuild) | binary(evidence_trybuild) | binary(compile_time) | binary(rstest_bdd) | binary(documentation_examples_tests) | binary(documentation_examples_loader_tests) | binary(documentation_installation_tests) | binary(nested_docs_ir) | binary(documented_command) | binary(agent_context_renderer_end_to_end) | binary(agent_context_output_end_to_end) | binary(global_option_policy_e2e) | binary(vocabulary_policy_e2e) | binary(golden_tests) | binary(cli_dispatch) | binary(agent_context_contract) | binary(policy_report_contract) | binary(powershell_windows) | binary(nested_subcommand_end_to_end)'
 setup = "nested-cargo-builds"
