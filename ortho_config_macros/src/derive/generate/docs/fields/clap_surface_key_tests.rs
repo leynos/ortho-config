@@ -7,8 +7,8 @@ use super::*;
 
 /// Resolves a declaration fragment with no container helpers.
 fn resolve(fields: &proc_macro2::TokenStream) -> HashMap<String, ResolvedClapArg> {
-    let (fields, attrs) = declarations(fields);
-    resolve_clap_args(&fields, &attrs, false, false).expect("declarations should resolve")
+    let (parsed_fields, attrs) = declarations(fields);
+    resolve_clap_args(&parsed_fields, &attrs, false, false).expect("declarations should resolve")
 }
 
 /// Returns one argument's positional index.
