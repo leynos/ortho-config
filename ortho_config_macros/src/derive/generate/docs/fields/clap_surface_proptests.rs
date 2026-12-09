@@ -112,7 +112,7 @@ proptest! {
     #[test]
     fn resolver_matches_the_implicit_index_model(kinds in prop::collection::vec(kind(), 0..8)) {
         let (fields, attrs) = super::tests::declarations(&tokens(&kinds));
-        let resolved = resolve_clap_args(&fields, &attrs, false)
+        let resolved = resolve_clap_args(&fields, &attrs, false, false)
             .expect("generated declarations should resolve");
 
         let declares = kinds.iter().any(Kind::is_clap_marker);

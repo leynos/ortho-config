@@ -86,49 +86,88 @@ pub(super) fn resolve_clap_args(
     has_clap_container: bool,
     container_trailing_var_arg: bool,
 ) -> syn::Result<HashMap<String, ResolvedClapArg>> {
-    let mut next_index: u16 = 1;
-    let mut resolved = HashMap::new();
-    let declares_arguments = has_clap_container || declares_clap_arguments(fields)?;
-    // A flattened container contributes operands the derive cannot count, and
-    // an unreadable spelling can leave an earlier argument's shape unknown, so
-    // an implicit index assigned after either would be a guess.
-    let mut indices_unknown = false;
-
+    let mut resolution = Resolution {
+        next_index: 1,
+        indices_unknown: false,
+        declares_arguments: has_clap_container || declares_clap_arguments(fields)?,
+        resolved: HashMap::new(),
+    };
     for (field, field_attrs) in fields.iter().zip(attrs) {
+        resolution.field(field, field_attrs)?;
+    }
+    if container_trailing_var_arg && !resolution.indices_unknown {
+        apply_container_trailing_var_arg(&mut resolution.resolved);
+    }
+    Ok(resolution.resolved)
+}
+
+/// Accumulates resolved arguments while clap's implicit counter advances.
+///
+/// A flattened container contributes operands the derive cannot count, and an
+/// unreadable spelling can leave an earlier argument's shape unknown, so an
+/// implicit index assigned after either would be a guess; `indices_unknown`
+/// records that state.
+struct Resolution {
+    /// The next implicit positional index clap assigns.
+    next_index: u16,
+    /// Whether a later implicit index cannot be assigned safely.
+    indices_unknown: bool,
+    /// Whether the struct declares any clap command surface.
+    declares_arguments: bool,
+    /// Arguments resolved so far, keyed by field name.
+    resolved: HashMap<String, ResolvedClapArg>,
+}
+
+impl Resolution {
+    /// Resolves one field and updates the shared counter state.
+    fn field(&mut self, field: &syn::Field, attrs: &FieldAttrs) -> syn::Result<()> {
         let Some(name) = field.ident.as_ref() else {
-            continue;
+            return Ok(());
         };
         if clap_field_is_flattened(field)? {
-            indices_unknown = true;
-            continue;
+            self.indices_unknown = true;
+            return Ok(());
         }
-        if let Some(decl) = &field_attrs.clap_arg {
-            if decl.is_unreadable {
-                indices_unknown |= decl.suppresses_indices;
-                advance_unreadable_operand(field, decl, &mut next_index)?;
-                continue;
-            }
-            let argument = resolve_declared_argument(field, decl, &mut next_index)?;
-            resolved.insert(
-                name.to_string(),
-                suppress_if_index_unknown(argument, indices_unknown),
-            );
-            continue;
+        if let Some(decl) = &attrs.clap_arg {
+            return self.declared(field, name, decl);
         }
-        if let Some(argument) =
-            infer_if_declared_argument(field, name, declares_arguments, &mut next_index)?
-        {
-            resolved.insert(
-                name.to_string(),
-                suppress_if_index_unknown(argument, indices_unknown),
-            );
-        }
+        self.inferred(field, name)
     }
 
-    if container_trailing_var_arg && !indices_unknown {
-        apply_container_trailing_var_arg(&mut resolved);
+    /// Resolves a field that carries a clap declaration.
+    fn declared(
+        &mut self,
+        field: &syn::Field,
+        name: &syn::Ident,
+        decl: &ClapArgDecl,
+    ) -> syn::Result<()> {
+        if decl.is_unreadable {
+            self.indices_unknown |= decl.suppresses_indices;
+            advance_unreadable_operand(field, decl, &mut self.next_index)?;
+            return Ok(());
+        }
+        let argument = resolve_declared_argument(field, decl, &mut self.next_index)?;
+        self.insert(name, argument);
+        Ok(())
     }
-    Ok(resolved)
+
+    /// Resolves a field that relies on the struct's clap command surface.
+    fn inferred(&mut self, field: &syn::Field, name: &syn::Ident) -> syn::Result<()> {
+        if let Some(argument) =
+            infer_if_declared_argument(field, name, self.declares_arguments, &mut self.next_index)?
+        {
+            self.insert(name, argument);
+        }
+        Ok(())
+    }
+
+    /// Records one argument with index suppression applied.
+    fn insert(&mut self, name: &syn::Ident, argument: ResolvedClapArg) {
+        self.resolved.insert(
+            name.to_string(),
+            suppress_if_index_unknown(argument, self.indices_unknown),
+        );
+    }
 }
 
 /// Marks the highest-index published operand as consuming trailing values.
@@ -137,7 +176,26 @@ pub(super) fn resolve_clap_args(
 /// argument. An operand whose absolute index is unknown has no trustworthy
 /// position, so the resolution is left unchanged when any index is unknown.
 fn apply_container_trailing_var_arg(resolved: &mut HashMap<String, ResolvedClapArg>) {
-    let highest = resolved
+    let Some(highest) = highest_published_index(resolved) else {
+        return;
+    };
+    let Some(argument) = resolved.values_mut().find(|argument| {
+        !argument.is_unpublished
+            && argument
+                .positional
+                .as_ref()
+                .is_some_and(|positional| positional.index == highest)
+    }) else {
+        return;
+    };
+    if let Some(positional) = argument.positional.as_mut() {
+        positional.var_arg = true;
+    }
+}
+
+/// Returns the highest index among the published operands.
+fn highest_published_index(resolved: &HashMap<String, ResolvedClapArg>) -> Option<u16> {
+    resolved
         .values()
         .filter(|argument| !argument.is_unpublished)
         .filter_map(|argument| {
@@ -146,20 +204,7 @@ fn apply_container_trailing_var_arg(resolved: &mut HashMap<String, ResolvedClapA
                 .as_ref()
                 .map(|positional| positional.index)
         })
-        .max();
-    let Some(highest) = highest else {
-        return;
-    };
-    for argument in resolved.values_mut() {
-        if argument.is_unpublished {
-            continue;
-        }
-        if let Some(positional) = argument.positional.as_mut() {
-            if positional.index == highest {
-                positional.var_arg = true;
-            }
-        }
-    }
+        .max()
 }
 
 /// Marks an argument unpublished when its absolute index is unknown.
