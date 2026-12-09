@@ -22,9 +22,7 @@ use crate::policy::{PolicyMode, PolicySeverity};
 
 /// One row of [`undeclared_shapes_are_silent`].
 ///
-/// Grouped because six columns is one more than the repository allows a
-/// function, and the row reads better as a named record than as positional
-/// arguments.
+/// Grouped to stay within the repository's function-argument limit.
 struct ShapeCase {
     /// Spelling the input declares.
     spelling: &'static str,
