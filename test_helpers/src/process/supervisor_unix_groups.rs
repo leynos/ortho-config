@@ -240,9 +240,16 @@ pub(super) fn confirm_supervisor_group(
 
 /// Poll the recorded groups until none has a live member or the budget ends.
 pub(super) fn wait_for_groups(groups: &[u32], deadline: Instant) -> io::Result<Vec<u32>> {
-    wait_for_members(deadline, |limit| {
+    match wait_for_members(deadline, |limit| {
         scan::groups_with_live_members(groups, limit)
-    })
+    }) {
+        Ok(survivors) => Ok(survivors),
+        // If the budget expires before a final scan can run, the recorded
+        // groups are the conservative survivor set: none of them may be
+        // treated as confirmed empty without an observation.
+        Err(error) if error.kind() == io::ErrorKind::TimedOut => Ok(groups.to_vec()),
+        Err(error) => Err(error),
+    }
 }
 
 /// Poll an injected survivor query until it reports none or the budget ends.

@@ -11,7 +11,7 @@ use super::control::ProcessId;
 use super::{as_handle, windows_api_error};
 use std::io;
 use std::mem::{offset_of, size_of};
-use std::os::windows::io::OwnedHandle;
+use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0};
 use windows::Win32::System::JobObjects::{
     IsProcessInJob, JOBOBJECT_BASIC_PROCESS_ID_LIST, JobObjectBasicProcessIdList,

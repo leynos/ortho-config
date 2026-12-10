@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 /// A group first seen on a later pass is frozen and included.
 #[test]
 fn a_newly_observed_group_is_frozen_on_the_next_pass() {
-    let scans = RefCell::new(vec![vec![10], vec![10, 20]]);
+    let scans = RefCell::new(vec![vec![10], vec![10, 20], vec![10, 20]]);
     let stable = RefCell::new(vec![false, false, true]);
     let frozen = RefCell::new(Vec::new());
     let result = freeze_groups_until_stable(
