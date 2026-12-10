@@ -948,10 +948,10 @@ The configuration-only evaluator keeps `PolicyInputs` empty and never inspects
 bridge metadata, so it reports no `warn` or `deny` findings about a command
 surface. The bridge-metadata rule groups are separate library entry points over
 a compiled `AgentContext`: `check_behaviour` (7.2.1), `check_output` (7.2.3),
-`check_vocabulary` (7.1.2), and `check_global_options` (7.1.3), with 7.2.8
+`check_vocabulary` (7.1.2), and `check_global_options` (7.1.3), with 7.2.9
 composing them. Each group follows the selected mode in the report it returns:
 `off` reports nothing, `warn` labels findings as warnings, and `deny` labels
-them as failures. A library group does not itself fail a process; 7.2.8, the
+them as failures. A library group does not itself fail a process; 7.2.9, the
 planned composition point, turns deny-severity findings into a failing exit
 status.
 

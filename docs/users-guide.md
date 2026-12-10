@@ -3761,7 +3761,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Like the behaviour and output rules, this is a library API rather than part of
 `--check-agent-native`, which evaluates configuration only and builds no
-bridge. The planned `cargo orthohelp check` command (roadmap 7.2.8, not yet
+bridge. The planned `cargo orthohelp check` command (roadmap 7.2.9, not yet
 released) will compose the three groups into one report and record which groups
 it evaluated.
 

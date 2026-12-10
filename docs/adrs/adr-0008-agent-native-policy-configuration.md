@@ -210,7 +210,7 @@ documents a CI recipe asserting the mode
 
 The requested command-surface direction is `cargo orthohelp check` for policy
 checking and `cargo orthohelp gen` for documentation and agent-context
-generation. [Roadmap item 7.2.8](../roadmap.md) owns implementation; the
+generation. [Roadmap item 7.2.9](../roadmap.md) owns implementation; the
 [design amendment](../cargo-orthohelp-check-gen-design.md) specifies the
 contract for review. This record does not claim that those commands already
 exist.
@@ -230,9 +230,9 @@ clean evaluation. Missing metadata during an enabled full check is a failure,
 not permission to fall back silently to configuration-only checking.
 
 7.2.3 continues independently as the metadata and reusable-output-checker
-producer. 7.2.8 owns CLI integration and meets that producer at its public API
+producer. 7.2.9 owns CLI integration and meets that producer at its public API
 and real-process acceptance test. This amendment neither expands 7.2.3 nor
-blocks its implementation; full 7.2.8 completion requires that integration.
+blocks its implementation; full 7.2.9 completion requires that integration.
 
 ## Amendment (2026-11-30): one diagnostic type and one replacement definition
 
@@ -264,7 +264,7 @@ restates how a kind, a name, or a command-scoped exception matches. An
 unrecognized wire exception kind covers nothing.
 
 D11's no-bridge guarantee for `--check-agent-native` is unchanged: these rule
-groups are library APIs over a compiled agent context, and roadmap 7.2.8 owns
+groups are library APIs over a compiled agent context, and roadmap 7.2.9 owns
 composing them into `cargo orthohelp check`.
 
 ## Amendment (2026-11-30): vocabulary rules over agent context
@@ -289,7 +289,7 @@ as written because an accepted record is not rewritten in place.
 configuration-scoped inputs such as per-rule levels. Two reasons decide this.
 First, the configuration-only check keeps D11's no-bridge guarantee: a rule
 that needs command metadata takes the metadata as an argument rather than
-forcing `evaluate` to acquire it. Second, the planned 7.2.8 will compose one
+forcing `evaluate` to acquire it. Second, the planned 7.2.9 will compose one
 report from per-group evaluators and record per-group coverage, so the composed
 report can say which rules it evaluated; a single evaluator fed through one
 input struct could not distinguish a group that ran from one that did not. No
