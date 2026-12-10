@@ -288,7 +288,7 @@ fn remove_heartbeat_directory(path: &Path) {
 /// jobs.
 #[test]
 fn closing_the_last_job_handle_terminates_the_tree() {
-    let mut probe = spawn_heartbeat_probe();
+    let probe = spawn_heartbeat_probe();
     assert_probes_active(probe.root, probe.nested, "before the handles close");
     // Both probes beat independently, so a longer file after each drop proves
     // the process was still running then, not merely listed by the job.

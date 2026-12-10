@@ -7,7 +7,7 @@
 
 use super::{BOUND, ROOT_PROBE, process_is_active, read_nested_pid, wait_until_inactive};
 use crate::process::tree::configure;
-use std::io;
+use std::io::{self, BufReader};
 use std::mem::size_of;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::process::{Command, Stdio};
