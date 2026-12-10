@@ -221,7 +221,7 @@ struct HeartbeatProbe {
 fn spawn_heartbeat_probe() -> HeartbeatProbe {
     let executable = std::env::current_exe().expect("the test binary should have a path");
     let heartbeat_directory =
-        std::env::temp_dir().join(format!("ortho-config-job-heartbeat-{}", std::process::id(),));
+        std::env::temp_dir().join(format!("ortho-config-job-heartbeat-{}", std::process::id()));
     Dir::create_ambient_dir_all(&heartbeat_directory, ambient_authority())
         .expect("the heartbeat directory should exist");
     let root_heartbeat = heartbeat_directory.join("root");
