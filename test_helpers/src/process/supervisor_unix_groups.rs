@@ -14,8 +14,8 @@ use std::collections::BTreeSet;
 use std::io;
 use std::time::{Duration, Instant};
 
+use super::exit::sleep_until;
 use super::scan::{self, GroupId, ProcessId};
-use super::sleep_until;
 
 /// Send `SIGSTOP` to the supervisor's group.
 pub(super) fn freeze(group: Pid) -> io::Result<()> {
@@ -84,12 +84,32 @@ impl TreeScan {
 /// Returns an error when a scan cannot be read, a group cannot be stopped, or
 /// the set has not stabilised within `deadline`.
 pub(super) fn freeze_descendant_groups(tree: &TreeScan, deadline: Instant) -> io::Result<Vec<u32>> {
+    let frozen = freeze_groups_until_stable(
+        deadline,
+        |limit| tree.descendant_groups(limit),
+        freeze_group_number,
+        |frozen, limit| is_frozen_stable(tree, frozen, limit),
+    )?;
+    Ok(frozen.into_iter().collect())
+}
+
+/// Repeat a scan until the observed groups add nothing and the set is stable.
+///
+/// The scan, freeze, and stability steps are injected so the fixed-point
+/// behaviour can be tested without signalling real process groups.
+fn freeze_groups_until_stable(
+    deadline: Instant,
+    mut scan: impl FnMut(Instant) -> io::Result<Vec<u32>>,
+    mut freeze: impl FnMut(u32) -> io::Result<()>,
+    mut stable: impl FnMut(&BTreeSet<u32>, Instant) -> io::Result<bool>,
+) -> io::Result<BTreeSet<u32>> {
     let mut frozen = BTreeSet::new();
     loop {
-        let observed = tree.descendant_groups(deadline)?;
-        freeze_new_groups(&mut frozen, observed)?;
-        if is_frozen_stable(tree, &frozen, deadline)? {
-            return Ok(frozen.into_iter().collect());
+        scan::ensure_time_remaining(deadline, "freezing the supervised tree")?;
+        let observed = scan(deadline)?;
+        freeze_new_groups(&mut frozen, observed, &mut freeze)?;
+        if stable(&frozen, deadline)? {
+            return Ok(frozen);
         }
         if Instant::now() >= deadline {
             return Err(freeze_timeout());
@@ -99,13 +119,17 @@ pub(super) fn freeze_descendant_groups(tree: &TreeScan, deadline: Instant) -> io
 }
 
 /// Freeze and record every observed group not already in `frozen`.
-fn freeze_new_groups(frozen: &mut BTreeSet<u32>, observed: Vec<u32>) -> io::Result<()> {
+fn freeze_new_groups(
+    frozen: &mut BTreeSet<u32>,
+    observed: Vec<u32>,
+    freeze: &mut impl FnMut(u32) -> io::Result<()>,
+) -> io::Result<()> {
     let new_groups: Vec<u32> = observed
         .into_iter()
         .filter(|group| !frozen.contains(group))
         .collect();
     for group in new_groups {
-        freeze_group_number(group)?;
+        freeze(group)?;
         frozen.insert(group);
     }
     Ok(())
@@ -118,14 +142,24 @@ fn is_frozen_stable(
     deadline: Instant,
 ) -> io::Result<bool> {
     let recorded: Vec<u32> = frozen.iter().copied().collect();
-    if !scan::groups_with_running_members(&recorded, deadline)?.is_empty() {
-        return Ok(false);
-    }
+    let running = scan::groups_with_running_members(&recorded, deadline)?;
     // Every recorded member is stopped or dead, so it cannot create a child
     // while this final scan runs. A group it created before it stopped is
     // still visible here and is frozen by the next pass.
-    let stable = tree.descendant_groups(deadline)?;
-    Ok(stable.iter().all(|group| frozen.contains(group)))
+    let observed = if running.is_empty() {
+        tree.descendant_groups(deadline)?
+    } else {
+        Vec::new()
+    };
+    Ok(stable_after(frozen, &running, &observed))
+}
+
+/// Whether a scan taken from the recorded state proves the freeze is stable.
+///
+/// Stable means no recorded member can still run and the final scan reported
+/// no group outside the frozen set.
+fn stable_after(frozen: &BTreeSet<u32>, running: &[u32], observed: &[u32]) -> bool {
+    running.is_empty() && observed.iter().all(|group| frozen.contains(group))
 }
 
 /// The timeout diagnostic for a descendant set that did not stabilise.
@@ -159,9 +193,16 @@ pub(super) fn signal_group(group: Pid) {
     let _ignored = signal_group_with(group, Signal::SIGKILL);
 }
 
-/// Send `SIGKILL` to every recorded nested group.
-pub(super) fn signal_groups(groups: &[u32]) {
+/// Send `SIGKILL` to every recorded nested group while the budget remains.
+///
+/// A group that is not reached before the deadline is left stopped and is
+/// reported by the survivor check instead. That keeps every phase of the
+/// teardown inside the caller's budget.
+pub(super) fn signal_groups(groups: &[u32], deadline: Instant) {
     for group in groups {
+        if Instant::now() >= deadline {
+            return;
+        }
         if let Ok(raw) = i32::try_from(*group) {
             signal_group(Pid::from_raw(raw));
         }
@@ -199,10 +240,20 @@ pub(super) fn confirm_supervisor_group(
 
 /// Poll the recorded groups until none has a live member or the budget ends.
 pub(super) fn wait_for_groups(groups: &[u32], deadline: Instant) -> io::Result<Vec<u32>> {
+    wait_for_members(deadline, |limit| {
+        scan::groups_with_live_members(groups, limit)
+    })
+}
+
+/// Poll an injected survivor query until it reports none or the budget ends.
+fn wait_for_members(
+    deadline: Instant,
+    mut survivors: impl FnMut(Instant) -> io::Result<Vec<u32>>,
+) -> io::Result<Vec<u32>> {
     loop {
-        let survivors = scan::groups_with_live_members(groups, deadline)?;
-        if survivors.is_empty() || Instant::now() >= deadline {
-            return Ok(survivors);
+        let remaining = survivors(deadline)?;
+        if remaining.is_empty() || Instant::now() >= deadline {
+            return Ok(remaining);
         }
         sleep_until(deadline);
     }
@@ -212,3 +263,7 @@ pub(super) fn wait_for_groups(groups: &[u32], deadline: Instant) -> io::Result<V
 pub(super) fn group_number(group: Pid) -> u32 {
     u32::try_from(group.as_raw()).unwrap_or(0)
 }
+
+#[cfg(test)]
+#[path = "supervisor_unix_groups_tests.rs"]
+mod tests;

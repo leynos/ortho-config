@@ -101,10 +101,12 @@ supposed to contain it.
   count reaches zero. Each enumerated thread is opened once with query and
   suspension rights, its owner is verified with `GetProcessIdOfThread`, and the
   same retained handle supplies its creation time and the suspension, so a
-  reused thread ID cannot reach another process. A pass that skipped an entry
-  always takes another snapshot before suspension is considered complete.
-  Completion ports are deliberately unused because their notifications are not
-  guaranteed.
+  reused thread ID cannot reach another process. A suspension request is
+  confirmed through the kernel's suspend count before that identity is treated
+  as stopped; a thread already at the maximum count is reported rather than
+  assumed suspended. A pass that skipped an entry always takes another snapshot
+  before suspension is considered complete. Completion ports are deliberately
+  unused because their notifications are not guaranteed.
 - Neither the outer job nor any nested job sets `JOB_OBJECT_LIMIT_BREAKAWAY_OK`
   or `JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK`, and spawning passes no
   `CREATE_BREAKAWAY_FROM_JOB` flag.
@@ -293,6 +295,28 @@ tree; it does not replace the deadline path.
   closed rather than running an unowned tree.
 - The bridge-build cleanup marker remains fail-closed because a production
   supervisor's death still does not terminate the tree it started.
+
+## Verification
+
+The pure parts of the scan carry property tests in `test_helpers`:
+
+- The freeze step (`freeze_new_groups`) is a set difference over observed
+  groups. A property asserts that repeated freezing only grows the set, reaches
+  a fixed point, and never freezes a group twice.
+- The `ps` row parser is property-tested over generated valid rows and rows
+  with missing fields: valid rows round-trip each field, and incomplete rows
+  are ignored.
+- The parent-link walk is property-tested against an independent
+  ancestor-chain model over generated forests: the walked set is exactly the
+  nodes whose parent chain reaches the root, and it never contains the root or
+  one of its ancestors.
+
+The remaining invariants are covered only by real-process probes because they
+depend on kernel state or Windows handles: Linux thread-group aggregation for a
+zombie leader, freeze convergence against running descendants, survivor
+confirmation after `SIGKILL`, and Windows suspension confirmation and job
+drain. No bounded-model or deductive proof is claimed; the properties above are
+samples over their stated generators, not a proof for all inputs.
 
 ## Architectural rationale
 

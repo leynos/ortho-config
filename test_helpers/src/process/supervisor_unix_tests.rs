@@ -15,7 +15,8 @@ use nix::unistd::{Pid, getpgid};
 use process_wrap::std::{ChildWrapper, CommandWrap};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 #[path = "supervisor_unix_liveness.rs"]
@@ -127,13 +128,36 @@ fn read_orphan_pid(child: &mut dyn ChildWrapper) -> std::io::Result<u32> {
 /// Read a PID after `marker` from the probe's output.
 ///
 /// The test harness writes its own header lines, so the reader skips until the
-/// marker rather than assuming the first line carries the PID.
+/// marker rather than assuming the first line carries the PID. A reader thread
+/// keeps the blocking pipe read off the caller, and the caller's bound still
+/// applies: `supervised_probe` tears the tree down before unwinding when this
+/// wait expires.
 fn read_marked_pid(child: &mut dyn ChildWrapper, marker: &str) -> std::io::Result<u32> {
     let stdout = child
         .stdout()
         .take()
         .ok_or_else(|| std::io::Error::other("the supervised probe has no captured stdout"))?;
-    let mut reader = BufReader::new(stdout);
+    let timeout_message = format!("the supervised probe did not report {marker} within {BUDGET:?}");
+    let marker_owned = marker.to_owned();
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(stdout);
+        let _send_result = sender.send(read_pid_line(&mut reader, &marker_owned));
+    });
+    match receiver.recv_timeout(BUDGET) {
+        Ok(result) => result,
+        Err(RecvTimeoutError::Timeout) => Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            timeout_message,
+        )),
+        Err(RecvTimeoutError::Disconnected) => Err(std::io::Error::other(
+            "the probe output reader stopped before reporting its PID",
+        )),
+    }
+}
+
+/// Read one marked PID line from `reader`.
+fn read_pid_line(reader: &mut impl BufRead, marker: &str) -> std::io::Result<u32> {
     loop {
         let mut line = String::new();
         let read = reader.read_line(&mut line)?;
@@ -167,78 +191,10 @@ fn process_group_of(process_id: u32) -> std::io::Result<u32> {
         .map_err(|_| std::io::Error::other("process group exceeds the reported range"))
 }
 
-/// Kill a recorded nested group even when an assertion fails first.
-struct WriterGuard {
-    /// The nested group leader's PID.
-    process_id: u32,
-    /// Whether the guard still owns the lifetime of the group.
-    armed: bool,
-}
+#[path = "supervisor_unix_probe.rs"]
+mod probe;
 
-impl WriterGuard {
-    /// Guard the nested writer reported by the probe.
-    const fn new(process_id: u32) -> Self {
-        Self {
-            process_id,
-            armed: true,
-        }
-    }
-
-    /// Stop guarding after teardown has already removed the group.
-    const fn disarm(&mut self) {
-        self.armed = false;
-    }
-}
-
-impl Drop for WriterGuard {
-    fn drop(&mut self) {
-        if !self.armed {
-            return;
-        }
-        if let Ok(raw) = i32::try_from(self.process_id) {
-            let _kill_result = killpg(Pid::from_raw(raw), Signal::SIGKILL);
-        }
-    }
-}
-
-/// Kill and reap a process used as an unrelated sentinel.
-struct Sentinel(Child);
-
-impl Drop for Sentinel {
-    fn drop(&mut self) {
-        let _kill_result = self.0.kill();
-        let _wait_result = self.0.wait();
-    }
-}
-
-/// The supervised probe and its armed writer guard.
-struct SupervisedProbe {
-    /// The probe root and its tree wrapper.
-    child: Box<dyn ChildWrapper>,
-    /// The handle that terminates the probe's whole tree.
-    supervisor: Supervisor,
-    /// The probe root's PID.
-    root: u32,
-    /// The nested writer's PID.
-    writer: u32,
-    /// Kills the nested writer's group if a test fails.
-    guard: WriterGuard,
-}
-
-/// Spawn the probe and take its writer under an armed guard.
-fn supervised_probe() -> SupervisedProbe {
-    let (mut child, supervisor) = spawn_supervised().expect("the supervised probe should start");
-    let root = child.id();
-    let writer = read_writer_pid(child.as_mut()).expect("the probe should report its writer");
-    let guard = WriterGuard::new(writer);
-    SupervisedProbe {
-        child,
-        supervisor,
-        root,
-        writer,
-        guard,
-    }
-}
+use probe::{Sentinel, WriterGuard, supervised_probe};
 
 #[test]
 fn teardown_kills_a_nested_process_group() {
@@ -397,3 +353,6 @@ fn a_per_tree_kill_does_not_reach_a_nested_group() {
         .expect("the nested writer should be gone");
     probe.guard.disarm();
 }
+
+#[path = "supervisor_unix_failure_tests.rs"]
+mod failure_tests;

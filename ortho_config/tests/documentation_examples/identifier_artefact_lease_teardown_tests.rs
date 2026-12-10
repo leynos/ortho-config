@@ -9,7 +9,7 @@
 //! teardown closes that window on both entry points:
 //!
 //! - [`tearing_down_a_wedged_helper_stops_the_writer_before_the_lease_is_reacquired`]
-//!   forces a parent's `await_exit` bound to expire while a contender is
+//!   forces a parent's `expire_and_teardown` bound to expire while a contender is
 //!   blocked on the lease, then proves the contender acquires a quiet target.
 //! - [`the_runner_deadline_kill_stops_the_writer_before_the_helper_reports`]
 //!   proves the runner's own deadline kill still removes the whole build tree
@@ -18,12 +18,10 @@
 //! Each case is gated to platforms with confirmed tree ownership: Windows and
 //! Unix targets that provide non-reaping root observation.
 
-use super::identifier_artefact_e2e_support::{FixtureCargo, locate_fixture};
 use super::identifier_artefact_lease_support::{
-    ConfirmedTeardown, HELPER_DEADLINE, HELPER_STARTUP, Helper, announced_target, heartbeat_after,
-    heartbeat_length, report_field, wait_for_heartbeat, wait_for_marker,
+    ConfirmedTeardown, HELPER_DEADLINE, Helper, heartbeat_after, heartbeat_length, report_field,
+    wait_for_marker,
 };
-use super::scenario;
 use crate::process_liveness::process_is_active;
 use anyhow::{Context, Result, ensure};
 use cap_std::{ambient_authority, fs::Dir};
@@ -62,87 +60,10 @@ const REPORT_FILE: &str = "report.txt";
 /// The temporary name a report is written under before it is published.
 const REPORT_PARTIAL: &str = "report.partial";
 
-/// The probe and the handles its parent observes it through.
-struct ProbeFixture {
-    /// The probe process and its supervised tree.
-    probe: Helper,
-    /// The scratch directory shared with the probe.
-    scratch: Dir,
-    /// A capability handle on the leased target, opened during startup.
-    target_directory: Option<Dir>,
-    /// The lease the parent holds until teardown is confirmed.
-    ///
-    /// Declared after `probe` so the probe's drop-time teardown runs before
-    /// the lease is released.
-    held_lease: Option<FixtureCargo>,
-}
+#[path = "identifier_artefact_lease_teardown_fixture.rs"]
+mod fixture;
 
-impl ProbeFixture {
-    /// Release the parent's lease after a confirmed teardown.
-    fn release_lease(&mut self) {
-        drop(self.held_lease.take());
-    }
-
-    /// The opened target directory, once startup has reached it.
-    fn target(&self) -> Result<&Dir> {
-        self.target_directory
-            .as_ref()
-            .context("the probe target was not opened during startup")
-    }
-}
-
-impl Drop for ProbeFixture {
-    fn drop(&mut self) {
-        // Run the probe's teardown before deciding whether the independent
-        // parent lease may be released. An unconfirmed teardown keeps the
-        // lease held until the process exits.
-        self.probe.ensure_teardown();
-        if self.probe.teardown_failed()
-            && let Some(lease) = self.held_lease.take()
-        {
-            std::mem::forget(lease);
-        }
-    }
-}
-
-/// Start the probe and wait until its nested writer is producing heartbeats.
-fn start_probe(scratch: &TempDir) -> Result<ProbeFixture> {
-    let scratch_directory = Dir::open_ambient_dir(scratch.path(), ambient_authority())
-        .context("open the teardown scratch directory")?;
-    let deadline = scenario::deadline();
-    let held_lease = locate_fixture(deadline)?
-        .lease(deadline, None)
-        .context("lease the target for the probe")?;
-    let probe = Helper::spawn_adopting(NESTED_CARGO_HELPER, scratch.path(), &held_lease)?;
-    // Construct the guard before any startup step that can fail, so a failed
-    // wait still runs teardown and retains the parent lease if it is
-    // unconfirmed.
-    let mut fixture = ProbeFixture {
-        probe,
-        scratch: scratch_directory,
-        target_directory: None,
-        held_lease: Some(held_lease),
-    };
-    wait_for_marker(
-        &mut fixture.probe,
-        &fixture.scratch,
-        "lease_held",
-        HELPER_STARTUP,
-    )?;
-    let target = announced_target(&fixture.scratch)?;
-    let target_directory =
-        Dir::open_ambient_dir(&target, ambient_authority()).context("open the leased target")?;
-    wait_for_heartbeat(&mut fixture.probe, &target_directory, 2, HELPER_STARTUP)?;
-    fixture.target_directory = Some(target_directory);
-    Ok(fixture)
-}
-
-/// Start the contender and wait until it reports that it is contending.
-fn start_contender(scratch: &TempDir, fixture: &ProbeFixture) -> Result<Helper> {
-    let mut contender = Helper::spawn_for(LEASE_CONTENDER, scratch.path())?;
-    wait_for_marker(&mut contender, &fixture.scratch, "waiting", HELPER_STARTUP)?;
-    Ok(contender)
-}
+use fixture::{ProbeFixture, start_contender, start_probe};
 
 /// Assert the probe holds the lease and its writer is still writing.
 fn assert_contention(fixture: &ProbeFixture) -> Result<()> {
@@ -270,11 +191,15 @@ fn tearing_down_a_wedged_helper_stops_the_writer_before_the_lease_is_reacquired(
     // A zero bound forces the timeout path, which runs the supervisor-tree
     // teardown before returning.
     let error = fixture
-        .probe
-        .await_exit(Duration::ZERO)
+        .probe_mut()?
+        .expire_and_teardown(Duration::ZERO)
         .err()
         .context("a zero-limit wait should report a timeout")?;
     assert_teardown_confirmed(&error)?;
+    ensure!(
+        fixture.probe_mut()?.is_confirmed(),
+        "a successful teardown is visible through is_confirmed",
+    );
     // The writer must already be gone before the parent gives up its own
     // handle; this ordering is independent of the contender's sampling.
     let writer_pid = helpers::read_writer_pid(&fixture.scratch)?;
@@ -304,7 +229,7 @@ fn tearing_down_a_wedged_helper_stops_the_writer_before_the_lease_is_reacquired(
         .write("ack", b"ack")
         .context("acknowledge the contender's report")?;
     let status = contender
-        .await_exit(HELPER_DEADLINE)
+        .expire_and_teardown(HELPER_DEADLINE)
         .context("the contender did not exit after its report was acknowledged")?;
     ensure!(
         status.success(),
@@ -327,7 +252,7 @@ fn the_runner_deadline_kill_stops_the_writer_before_the_helper_reports() -> Resu
     // the marker also proves the helper was still running when it appeared.
     wait_for_marker(&mut helper, &scratch_directory, REPORT_FILE, REPORT_WINDOW)?;
     ensure!(
-        helper.try_status()?.is_none(),
+        helper.reap_status()?.is_none(),
         "the helper should still be running when its report appears",
     );
     let report = scratch_directory
@@ -357,7 +282,7 @@ fn the_runner_deadline_kill_stops_the_writer_before_the_helper_reports() -> Resu
         .write("ack", b"ack")
         .context("acknowledge the deadline helper's report")?;
     let status = helper
-        .await_exit(HELPER_DEADLINE)
+        .expire_and_teardown(HELPER_DEADLINE)
         .context("the deadline helper did not exit after its report was acknowledged")?;
     ensure!(
         status.success(),

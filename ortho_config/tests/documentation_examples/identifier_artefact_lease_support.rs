@@ -21,19 +21,22 @@
 use crate::identifier_artefact_e2e_support::FixtureCargo;
 use anyhow::{Context, Result, anyhow, ensure};
 use cap_std::{ambient_authority, fs::Dir};
-use process_wrap::std::{ChildWrapper, CommandWrap};
+use process_wrap::std::ChildWrapper;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::ExitStatus;
 use std::time::{Duration, Instant};
-use test_helpers::process::spawn_guard::SpawnGuard;
-use test_helpers::process::tree;
 use test_helpers::process::{Supervisor, TreeTermination};
 
 use super::process_runner;
 
 #[path = "identifier_artefact_lease_helper_state.rs"]
 mod helper_state;
+
+pub(crate) use helper_state::RetainedTree;
+#[path = "identifier_artefact_lease_spawn.rs"]
+mod spawn;
+
 #[path = "identifier_artefact_lease_paths.rs"]
 mod paths;
 #[path = "identifier_artefact_lease_waits.rs"]
@@ -119,20 +122,28 @@ pub(super) const HEARTBEAT_INTERVAL: Duration = Duration::from_millis(50);
 /// a holder, and the supervisor-tree teardown covers every path this harness
 /// initiates.
 pub(super) struct Helper {
-    /// The helper and the platform tree wrapper that owns its group or job.
+    /// The helper's kernel handles, taken when a failed finish retains them.
     ///
-    /// A failed teardown takes and leaks this handle so the wrapper's drop
-    /// cannot signal the root after the failure has been reported.
-    child: Option<Box<dyn ChildWrapper>>,
-    /// The handle that terminates the helper's whole supervised tree.
-    tree: Supervisor,
+    /// A `None` value means the handles were released or deliberately kept by
+    /// a caller that received them through [`Helper::finish`](Self::finish).
+    handles: Option<HelperHandles>,
     /// Set once the child has been reaped, so teardown does not signal a
     /// process group whose leader's identifier the kernel may have reused.
     status: Option<ExitStatus>,
     /// How far supervisor-tree teardown has progressed.
     teardown: TeardownState,
+    /// How many teardown attempts have run, for retry regressions.
+    teardown_attempts: usize,
     /// The scratch directory the helper was given, for failure reports.
     scratch: PathBuf,
+}
+
+/// The handles that own the helper and its supervised tree.
+pub(super) struct HelperHandles {
+    /// The helper and the platform tree wrapper that owns its group or job.
+    pub(super) child: Box<dyn ChildWrapper>,
+    /// The handle that terminates the helper's whole supervised tree.
+    pub(super) tree: Supervisor,
 }
 
 /// How far the helper's supervisor-tree teardown has progressed.
@@ -147,76 +158,22 @@ enum TeardownState {
 }
 
 impl Helper {
-    /// Start `test_name` from this binary as the root of a tree this test can
-    /// kill.
-    ///
-    /// `test_name` is the child test's name, qualified by its module path, as
-    /// `--exact` requires.
-    pub(super) fn spawn_for(test_name: &str, scratch: &Path) -> Result<Self> {
-        Self::spawn_for_with_stdin(test_name, scratch, None)
-    }
-
-    /// Start `test_name`, optionally handing it an inherited handle on stdin.
-    ///
-    /// The lease-inheritance regression passes a duplicate of the target lease
-    /// this way: the child keeps the lease held after this process drops its own
-    /// handle, which is exactly the ordering an interrupted nested build needs.
-    pub(super) fn spawn_for_with_stdin(
-        test_name: &str,
-        scratch: &Path,
-        stdin: Option<Stdio>,
-    ) -> Result<Self> {
-        let mut command = child_test_command(test_name, scratch)?;
-        if let Some(handle) = stdin {
-            command.stdin(handle);
-        }
-        Self::spawn_command(command, scratch)
-    }
-
-    /// Start a helper that adopts a lease the parent already holds.
-    ///
-    /// The helper receives a duplicate of the parent's lease handle on stdin
-    /// and passes the same handle to its nested Cargo. The parent keeps its
-    /// own handle until teardown is confirmed.
-    pub(super) fn spawn_adopting(
-        test_name: &str,
-        scratch: &Path,
-        cargo: &FixtureCargo,
-    ) -> Result<Self> {
-        let mut command = child_test_command(test_name, scratch)?;
-        command.env(INHERITED_LEASE_VARIABLE, "1");
-        command.stdin(cargo.inherited_lease()?);
-        Self::spawn_command(command, scratch)
-    }
-
-    /// Wrap and spawn one prepared helper command.
-    fn spawn_command(command: Command, scratch: &Path) -> Result<Self> {
-        let mut wrapped = CommandWrap::from(command);
-        // Install the guard and the tree owner in the runner's order, so a
-        // wrapper failure cannot leave a spawned root unsupervised.
-        let guard = SpawnGuard::new();
-        guard.install(&mut wrapped);
-        let tree = tree::configure_session(&mut wrapped);
-        let child = process_runner::finish_wrapped_spawn(&mut wrapped, &guard)
-            .context("start the second test process")?;
-        Ok(Self {
-            child: Some(child),
-            tree,
-            status: None,
-            teardown: TeardownState::NotAttempted,
-            scratch: scratch.to_path_buf(),
-        })
-    }
-
     /// The second process's identifier, while it is alive.
     ///
     /// Only Unix teardown needs it: Windows relies on the helper's Job Object
     /// and never records descendants.
     #[cfg(unix)]
     pub(super) fn pid(&self) -> Result<u32> {
-        self.child
+        self.handles
             .as_ref()
-            .map(|child| child.id())
+            .map(|handles| handles.child.id())
+            .ok_or_else(|| anyhow!("the second test process was already released"))
+    }
+
+    /// The mutable handles, or an error when they were already retained.
+    pub(super) fn handles_mut(&mut self) -> Result<&mut HelperHandles> {
+        self.handles
+            .as_mut()
             .ok_or_else(|| anyhow!("the second test process was already released"))
     }
 
@@ -225,35 +182,54 @@ impl Helper {
     /// Once supervisor-tree teardown has run there is no status left to
     /// cache, so this reports the cached value rather than asking the wrapper
     /// to reap an identifier that is no longer its child.
-    pub(super) fn try_status(&mut self) -> Result<Option<ExitStatus>> {
+    pub(super) fn reap_status(&mut self) -> Result<Option<ExitStatus>> {
         if self.teardown != TeardownState::NotAttempted {
             return Ok(self.status);
         }
         if self.status.is_none() {
-            let child = self
-                .child
-                .as_mut()
-                .ok_or_else(|| anyhow!("the second test process was already released"))?;
-            self.status = child.try_wait()?;
+            let status = self.handles_mut()?.child.try_wait()?;
+            self.status = status;
         }
         Ok(self.status)
     }
 
     /// Wait for the child, refusing to wait unboundedly for a wedged one.
     ///
-    /// An expired wait tears the whole supervised tree down before it returns.
-    /// The caller's next leaseholder must not find a build still writing to
-    /// the target while the helper's own handle has already closed.
-    pub(super) fn await_exit(&mut self, limit: Duration) -> Result<ExitStatus> {
+    /// This only observes: an expired wait returns a [`WaitTimeout`] error and
+    /// sends no signal. Use [`expire_and_teardown`](Self::expire_and_teardown)
+    /// when the caller must tear the tree down after the bound.
+    pub(super) fn wait_for_exit(&mut self, limit: Duration) -> Result<ExitStatus> {
         let deadline = Instant::now() + limit;
         loop {
-            if let Some(status) = self.try_status()? {
+            if let Some(status) = self.reap_status()? {
                 return Ok(status);
             }
             if Instant::now() >= deadline {
-                return Err(self.missed_exit(limit));
+                return Err(anyhow::Error::new(WaitTimeout { limit }));
             }
             std::thread::sleep(POLL_INTERVAL);
+        }
+    }
+
+    /// Wait for the child, tearing the whole tree down on expiry.
+    ///
+    /// A confirmed teardown is carried as [`ConfirmedTeardown`], so a caller
+    /// can assert that the target was released only after the tree stopped. A
+    /// teardown that could not confirm completion keeps its evidence and is
+    /// marked through the runner's cleanup-incomplete convention.
+    pub(super) fn expire_and_teardown(&mut self, limit: Duration) -> Result<ExitStatus> {
+        match self.wait_for_exit(limit) {
+            Ok(status) => Ok(status),
+            Err(error) if is_wait_timeout(&error) => {
+                let timeout = anyhow!("the second test process did not exit within {limit:?}");
+                match self.terminate_tree() {
+                    Ok(report) => Err(timeout.context(ConfirmedTeardown(report))),
+                    Err(teardown) => Err(process_runner::incomplete_cleanup(timeout.context(
+                        format!("supervisor-tree teardown was not confirmed: {teardown:#}"),
+                    ))),
+                }
+            }
+            Err(error) => Err(error),
         }
     }
 
@@ -262,21 +238,20 @@ impl Helper {
     /// A confirmed teardown is not repeated. A failed one stays retryable so
     /// [`Drop`] can make one recovery attempt while the platform still holds
     /// the lease. The root must still be unreaped, which is the state
-    /// [`await_exit`](Self::await_exit) is in when its bound expires.
+    /// [`expire_and_teardown`](Self::expire_and_teardown) is in when its bound
+    /// expires.
     pub(super) fn terminate_tree(&mut self) -> Result<TreeTermination> {
         ensure!(
             self.teardown != TeardownState::Confirmed,
             "supervisor-tree teardown was already confirmed for the second test process",
         );
-        let child = self
-            .child
-            .as_mut()
-            .ok_or_else(|| anyhow!("the second test process was already released"))?;
-        match self
+        self.teardown_attempts = self.teardown_attempts.saturating_add(1);
+        let handles = self.handles_mut()?;
+        let outcome = handles
             .tree
-            .terminate(child.as_mut(), TEARDOWN)
-            .context("terminate the second test process tree")
-        {
+            .terminate(handles.child.as_mut(), TEARDOWN)
+            .context("terminate the second test process tree");
+        match outcome {
             Ok(report) => {
                 self.teardown = TeardownState::Confirmed;
                 Ok(report)
@@ -285,22 +260,6 @@ impl Helper {
                 self.teardown = TeardownState::Failed;
                 Err(error)
             }
-        }
-    }
-
-    /// Build the timeout error, attaching the teardown outcome.
-    ///
-    /// A confirmed teardown is carried as [`ConfirmedTeardown`], so a caller
-    /// can assert that the target was released only after the tree stopped. A
-    /// teardown that could not confirm completion keeps its evidence and is
-    /// marked through the runner's cleanup-incomplete convention.
-    fn missed_exit(&mut self, limit: Duration) -> anyhow::Error {
-        let timeout = anyhow!("the second test process did not exit within {limit:?}");
-        match self.terminate_tree() {
-            Ok(report) => timeout.context(ConfirmedTeardown(report)),
-            Err(error) => process_runner::incomplete_cleanup(timeout.context(format!(
-                "supervisor-tree teardown was not confirmed: {error:#}"
-            ))),
         }
     }
 
@@ -315,12 +274,11 @@ impl Helper {
             self.status.is_none(),
             "the second test process had already exited before it was killed",
         );
-        self.child
-            .as_mut()
-            .ok_or_else(|| anyhow!("the second test process was already released"))?
+        self.handles_mut()?
+            .child
             .start_kill()
             .context("kill the second test process")?;
-        let _status = self.await_exit(TEARDOWN)?;
+        let _status = self.wait_for_exit(TEARDOWN)?;
         Ok(())
     }
 }
@@ -331,24 +289,19 @@ impl Drop for Helper {
         // unsuccessful one may have exited while its nested tree was still
         // unconfirmed, so it still needs the backstop teardown (which reports
         // that the reaped root cannot be confirmed).
-        if self.teardown == TeardownState::Confirmed
-            || self.status.is_some_and(|status| status.success())
-        {
+        if self.handles.is_none() {
             return;
         }
+        if self.is_confirmed() || self.status.is_some_and(|status| status.success()) {
+            return;
+        }
+        let root = self.handles.as_ref().map(|handles| handles.child.id());
         if let Err(error) = self.terminate_tree() {
-            // A failed teardown leaves the root stopped or suspended while it
-            // still owns the lease. Leak the child wrapper so its drop cannot
-            // signal the root group, and keep one supervisor handle alive so
-            // the Windows job cannot close underneath the suspended root.
-            // Process exit releases the Windows job handle; a stopped Unix
-            // root keeps its inherited lease until it is terminated.
-            let root = self.child.as_ref().map(|child| child.id());
-            if let Some(child) = self.child.take() {
-                std::mem::forget(child);
-            }
-            std::mem::forget(self.tree.clone());
             report_teardown_failure(root, &self.scratch, &error);
+            // Drop has no caller to receive an explicit retained value, so the
+            // handles are leaked deliberately: dropping them would close the
+            // inherited lease while an unconfirmed descendant may still write.
+            self.leak_handles();
         }
     }
 }
@@ -364,6 +317,32 @@ impl fmt::Display for ConfirmedTeardown {
 }
 
 impl std::error::Error for ConfirmedTeardown {}
+
+/// The second process did not exit within its wait bound.
+#[derive(Debug)]
+pub(super) struct WaitTimeout {
+    /// The bound that expired.
+    limit: Duration,
+}
+
+impl fmt::Display for WaitTimeout {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "the second test process did not exit within {:?}",
+            self.limit,
+        )
+    }
+}
+
+impl std::error::Error for WaitTimeout {}
+
+/// Whether `error` is an expired wait rather than another failure.
+pub(super) fn is_wait_timeout(error: &anyhow::Error) -> bool {
+    error
+        .chain()
+        .any(|cause| cause.downcast_ref::<WaitTimeout>().is_some())
+}
 
 /// Say on standard error why a drop-time teardown could not be confirmed.
 ///

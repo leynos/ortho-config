@@ -11,17 +11,27 @@ use cap_std::fs_utf8::Dir;
 #[cfg(not(target_os = "linux"))]
 use nix::errno::Errno;
 use nix::unistd::Pid;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::time::Instant;
 
+#[path = "supervisor_unix_forest.rs"]
+mod forest;
 #[path = "supervisor_unix_members.rs"]
 mod members;
+#[cfg(any(not(target_os = "linux"), test))]
+#[path = "supervisor_unix_parse.rs"]
+mod parse;
 #[cfg(not(target_os = "linux"))]
 #[path = "supervisor_unix_ps.rs"]
 mod ps;
+#[cfg(target_os = "linux")]
+#[path = "supervisor_unix_threads.rs"]
+mod threads;
 
-use super::sleep_until;
+use forest::{ProcessEntry, descendants};
+
+use super::exit::sleep_until;
 
 /// A process identifier used by the scans.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -71,6 +81,12 @@ impl ProcessState {
     }
 
     /// Whether the process can still run and write.
+    ///
+    /// On Linux a thread-group leader can be a zombie while other threads in
+    /// its group still run. Every row read from `/proc` is therefore folded
+    /// with its thread group by [`linux_process_fields`] before this predicate
+    /// sees it, so a zombie leader is reported as live whenever any thread in
+    /// the group remains live.
     pub(super) const fn is_live(self) -> bool {
         !matches!(self.0, 'Z' | 'X')
     }
@@ -128,17 +144,24 @@ pub(super) fn await_stopped(root: ProcessId, deadline: Instant) -> io::Result<Ro
 #[cfg(target_os = "linux")]
 pub(super) fn process_state(
     process_id: ProcessId,
-    _deadline: Instant,
+    deadline: Instant,
 ) -> io::Result<Option<ProcessState>> {
     let proc_directory = Dir::open_ambient_dir("/proc", ambient_authority())?;
-    let relative_stat = format!("{}/stat", process_id.raw());
-    let Some(stat) =
-        super::super::read_proc_stat(|| proc_directory.read_to_string(relative_stat.as_str()))?
-    else {
-        return Ok(None);
-    };
-    let (state, _, _, _) = super::super::proc_stat_fields(&stat)?;
-    Ok(Some(ProcessState::new(state)))
+    Ok(
+        threads::linux_process_fields(&proc_directory, process_id.raw(), deadline)?
+            .map(|fields| fields.0),
+    )
+}
+
+/// Refuse to start another read once the teardown budget has expired.
+pub(super) fn ensure_time_remaining(deadline: Instant, operation: &str) -> io::Result<()> {
+    if Instant::now() >= deadline {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            format!("{operation} exceeded the teardown budget"),
+        ));
+    }
+    Ok(())
 }
 
 /// The process state for `root`, or `None` once it has vanished.
@@ -173,6 +196,7 @@ pub(super) fn descendant_groups(
     caller_group: GroupId,
     deadline: Instant,
 ) -> io::Result<Vec<u32>> {
+    ensure_time_remaining(deadline, "scanning the supervised tree")?;
     let entries = process_snapshot(deadline)?;
     let groups_by_pid: HashMap<u32, i32> = entries
         .iter()
@@ -204,13 +228,15 @@ pub(super) fn session_groups(
     session: i32,
     supervisor_group: Pid,
     caller_group: GroupId,
-    _deadline: Instant,
+    deadline: Instant,
 ) -> io::Result<Vec<u32>> {
     ensure_scannable_session(session)?;
+    ensure_time_remaining(deadline, "scanning the supervised session")?;
     let proc_directory = Dir::open_ambient_dir("/proc", ambient_authority())?;
     let supervisor_number = GroupId::new(supervisor_group.as_raw());
     let mut groups = BTreeSet::new();
     for entry_result in proc_directory.read_dir(".")? {
+        ensure_time_remaining(deadline, "scanning the supervised session")?;
         let entry = entry_result?;
         let Ok(process_id) = entry.file_name()?.parse::<u32>() else {
             continue;
@@ -247,11 +273,13 @@ pub(super) fn session_groups(
     deadline: Instant,
 ) -> io::Result<Vec<u32>> {
     ensure_scannable_session(session)?;
+    ensure_time_remaining(deadline, "scanning the supervised session")?;
     let output = ps::run_ps(&["-A", "-o", "pid=,pgid="], deadline)?;
     let table = ps::ps_table(&output)?;
     let supervisor_number = GroupId::new(supervisor_group.as_raw());
     let mut groups = BTreeSet::new();
     for line in table.lines() {
+        ensure_time_remaining(deadline, "scanning the supervised session")?;
         let mut fields = line.split_whitespace();
         let Some(process_id) = fields.next().and_then(|value| value.parse::<i32>().ok()) else {
             continue;
@@ -311,64 +339,27 @@ fn nested_group_number(
     group.number()
 }
 
-/// Every process identifier reachable from `root` through parent links.
-fn descendants(entries: &[ProcessEntry], root: ProcessId) -> Vec<u32> {
-    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
-    for entry in entries {
-        children
-            .entry(entry.parent)
-            .or_default()
-            .push(entry.process_id);
-    }
-    let mut seen = HashSet::new();
-    let mut frontier = vec![root.raw()];
-    let mut found = Vec::new();
-    while let Some(parent) = frontier.pop() {
-        for child in children.get(&parent).into_iter().flatten().copied() {
-            if seen.insert(child) {
-                found.push(child);
-                frontier.push(child);
-            }
-        }
-    }
-    found
-}
-
-/// One process-table row.
-#[derive(Debug, Clone, Copy)]
-struct ProcessEntry {
-    /// The process identifier.
-    process_id: u32,
-    /// The parent process identifier.
-    parent: u32,
-    /// The process-group identifier; kernel threads report zero.
-    group: i32,
-    /// The process state.
-    state: ProcessState,
-}
-
 /// Read the process table while the supervisor is frozen.
 #[cfg(target_os = "linux")]
-fn process_snapshot(_deadline: Instant) -> io::Result<Vec<ProcessEntry>> {
+fn process_snapshot(deadline: Instant) -> io::Result<Vec<ProcessEntry>> {
     let proc_directory = Dir::open_ambient_dir("/proc", ambient_authority())?;
     let mut entries = Vec::new();
     for entry_result in proc_directory.read_dir(".")? {
+        ensure_time_remaining(deadline, "reading the process table")?;
         let entry = entry_result?;
         let Ok(process_id) = entry.file_name()?.parse::<u32>() else {
             continue;
         };
-        let relative_stat = format!("{process_id}/stat");
-        let Some(stat) =
-            super::super::read_proc_stat(|| proc_directory.read_to_string(relative_stat.as_str()))?
+        let Some((state, parent, group, _session)) =
+            threads::linux_process_fields(&proc_directory, process_id, deadline)?
         else {
             continue;
         };
-        let (state, parent, group, _session) = super::super::proc_stat_fields(&stat)?;
         entries.push(ProcessEntry {
             process_id,
             parent,
             group,
-            state: ProcessState::new(state),
+            state,
         });
     }
     Ok(entries)

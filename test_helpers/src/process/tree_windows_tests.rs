@@ -7,8 +7,11 @@
 //! a process in a nested job rather than only a plain descendant.
 
 use super::super::configure;
+use cap_std::{ambient_authority, fs::Dir};
+use process_wrap::std::ChildWrapper;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -19,6 +22,9 @@ use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
 };
 use windows::core::HRESULT;
+
+#[path = "tree_windows_heartbeat.rs"]
+mod heartbeat;
 
 /// The bound every wait in this module allows.
 const BOUND: Duration = Duration::from_secs(20);
@@ -34,6 +40,12 @@ const NESTED_PID_MARKER: &str = "LEASE_NESTED_JOB_PID=";
 
 /// The marker the sleeper prints once it has joined a nested job.
 const NESTED_JOB_READY: &str = "LEASE_NESTED_JOB_READY";
+
+/// The environment variable naming the root probe's heartbeat file.
+const ROOT_HEARTBEAT_VARIABLE: &str = "LEASE_JOB_ROOT_HEARTBEAT";
+
+/// The environment variable naming the nested probe's heartbeat file.
+const NESTED_HEARTBEAT_VARIABLE: &str = "LEASE_JOB_NESTED_HEARTBEAT";
 
 /// Whether `process_id` still names a running process.
 fn process_is_active(process_id: u32) -> io::Result<bool> {
@@ -122,7 +134,7 @@ fn job_root_probe() {
         .flush()
         .expect("the nested PID should reach the parent");
     drop(nested);
-    std::thread::sleep(Duration::from_secs(60));
+    heartbeat::heartbeats(ROOT_HEARTBEAT_VARIABLE);
 }
 
 /// A nested process that assigns itself to a private child Job Object.
@@ -141,7 +153,7 @@ fn job_sleeper_probe() {
         .flush()
         .expect("the nested job readiness should reach the root");
     drop(output);
-    std::thread::sleep(Duration::from_secs(60));
+    heartbeat::heartbeats(NESTED_HEARTBEAT_VARIABLE);
 }
 
 /// Read lines until one starts with `marker`, returning the remainder.
@@ -187,14 +199,38 @@ fn create_nested_job() -> io::Result<OwnedHandle> {
     Ok(job)
 }
 
-/// Closing the last job handle terminates the whole tree, including nested
-/// jobs.
-#[test]
-fn closing_the_last_job_handle_terminates_the_tree() {
+/// The running probes and job owners the closing regression drops in order.
+struct HeartbeatProbe {
+    /// The child wrapper that owns one share of the job handle.
+    child: Box<dyn ChildWrapper>,
+    /// The supervisor that owns another share of the job handle.
+    supervisor: super::Supervisor,
+    /// The command wrapper that owns the final share.
+    wrapped: process_wrap::std::CommandWrap,
+    /// The root probe's process identifier.
+    root: u32,
+    /// The nested job member's process identifier.
+    nested: u32,
+    /// The root probe's heartbeat file.
+    root_heartbeat: PathBuf,
+    /// The nested probe's heartbeat file.
+    nested_heartbeat: PathBuf,
+}
+
+/// Spawn the root probe and read its nested member's PID.
+fn spawn_heartbeat_probe() -> HeartbeatProbe {
     let executable = std::env::current_exe().expect("the test binary should have a path");
+    let heartbeat_directory =
+        std::env::temp_dir().join(format!("ortho-config-job-heartbeat-{}", std::process::id(),));
+    Dir::create_ambient_dir_all(&heartbeat_directory, ambient_authority())
+        .expect("the heartbeat directory should exist");
+    let root_heartbeat = heartbeat_directory.join("root");
+    let nested_heartbeat = heartbeat_directory.join("nested");
     let mut command = Command::new(executable);
     command
         .args(["--ignored", "--exact", "--quiet", "--nocapture", ROOT_PROBE])
+        .env(ROOT_HEARTBEAT_VARIABLE, &root_heartbeat)
+        .env(NESTED_HEARTBEAT_VARIABLE, &nested_heartbeat)
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     let mut wrapped = process_wrap::std::CommandWrap::from(command);
@@ -215,25 +251,93 @@ fn closing_the_last_job_handle_terminates_the_tree() {
         .recv_timeout(BOUND)
         .expect("the probe should report its nested PID before the bound")
         .expect("the probe should report a numeric nested PID");
+    HeartbeatProbe {
+        child,
+        supervisor,
+        wrapped,
+        root,
+        nested,
+        root_heartbeat,
+        nested_heartbeat,
+    }
+}
+
+/// Assert both probes are still running.
+fn assert_probes_active(root: u32, nested: u32, when: &str) {
     assert!(
         process_is_active(root).expect("the root should be observable"),
-        "the supervised root should be running before the handles close",
+        "the root must be running {when}",
     );
     assert!(
         process_is_active(nested).expect("the nested member should be observable"),
-        "the nested job member should be running before the handles close",
+        "the nested member must be running {when}",
     );
+}
+
+/// Remove the heartbeat directory holding both probe files.
+fn remove_heartbeat_directory(path: &Path) {
+    let Some(directory_path) = path.parent() else {
+        return;
+    };
+    if let Ok(directory) = Dir::open_ambient_dir(directory_path, ambient_authority()) {
+        let _cleanup = directory.remove_open_dir_all();
+    }
+}
+
+/// Closing the last job handle terminates the whole tree, including nested
+/// jobs.
+#[test]
+fn closing_the_last_job_handle_terminates_the_tree() {
+    let mut probe = spawn_heartbeat_probe();
+    assert_probes_active(probe.root, probe.nested, "before the handles close");
+    // Both probes beat independently, so a longer file after each drop proves
+    // the process was still running then, not merely listed by the job.
+    let root_before =
+        heartbeat::length(&probe.root_heartbeat).expect("the root heartbeat should be readable");
+    let nested_before = heartbeat::length(&probe.nested_heartbeat)
+        .expect("the nested heartbeat should be readable");
 
     // The command wrapper, the child wrapper, and the supervisor all share one
     // kernel job handle through an `Arc`. Closing any one of them leaves the
     // job alive; the last owner to drop closes the handle, and that is what
     // triggers `KILL_ON_JOB_CLOSE` for the whole hierarchy.
-    drop(child);
-    drop(supervisor);
-    drop(wrapped);
+    drop(probe.child);
+    let root_after_child = heartbeat::wait_for_growth(&probe.root_heartbeat, root_before, BOUND)
+        .expect("the root should acknowledge the child-wrapper drop");
+    let nested_after_child =
+        heartbeat::wait_for_growth(&probe.nested_heartbeat, nested_before, BOUND)
+            .expect("the nested member should acknowledge the child-wrapper drop");
+    drop(probe.supervisor);
+    let root_after_supervisor =
+        heartbeat::wait_for_growth(&probe.root_heartbeat, root_after_child, BOUND)
+            .expect("the root should acknowledge the supervisor drop");
+    let nested_after_supervisor =
+        heartbeat::wait_for_growth(&probe.nested_heartbeat, nested_after_child, BOUND)
+            .expect("the nested member should acknowledge the supervisor drop");
+    assert_probes_active(
+        probe.root,
+        probe.nested,
+        "while the command wrapper owns the job",
+    );
 
-    wait_until_inactive(root, BOUND).expect("the root should be terminated by the last close");
-    wait_until_inactive(nested, BOUND).expect("the nested member should be terminated too");
+    drop(probe.wrapped);
+
+    wait_until_inactive(probe.root, BOUND)
+        .expect("the root should be terminated by the last close");
+    wait_until_inactive(probe.nested, BOUND).expect("the nested member should be terminated too");
+    std::thread::sleep(heartbeat::INTERVAL * 4);
+    assert_eq!(
+        heartbeat::length(&probe.root_heartbeat).expect("the root heartbeat should be readable"),
+        root_after_supervisor,
+        "the terminated root must stop beating",
+    );
+    assert_eq!(
+        heartbeat::length(&probe.nested_heartbeat)
+            .expect("the nested heartbeat should be readable"),
+        nested_after_supervisor,
+        "the terminated nested member must stop beating",
+    );
+    remove_heartbeat_directory(&probe.root_heartbeat);
 }
 
 /// A supervisor with no recorded job cannot terminate anything.
@@ -259,3 +363,6 @@ fn an_unrecorded_job_is_an_error() {
     let _kill = child.start_kill();
     let _status = child.try_wait();
 }
+
+#[path = "tree_windows_suspension_tests.rs"]
+mod suspension_tests;

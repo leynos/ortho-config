@@ -21,7 +21,9 @@
 //! unconfirmed teardown; dropping the last handle would trigger
 //! `KILL_ON_JOB_CLOSE` and release the lease.
 
-use super::control::{ProcessId, job_process_ids, suspend_root_threads, terminate_process};
+use super::control::ProcessId;
+use super::job::{job_process_ids, terminate_process};
+use super::threads::suspend_root_threads;
 use super::{active_processes, as_handle, windows_api_error};
 use process_wrap::std::ChildWrapper;
 use std::fmt;

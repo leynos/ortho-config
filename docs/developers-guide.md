@@ -3043,22 +3043,34 @@ recorded in
 freezes the helper's group and scans the helper's dedicated session on Unix,
 so a writer re-parented after Cargo exits is still reached; every distinct
 nested process group is killed and confirmed empty. On Windows it suspends the
-root until no new thread appears, terminates the job's descendants, then
-terminates the job and polls its aggregated active-process count. The runner's
-own deadline kill is unchanged, so a nested build that outlives its bound still
-takes its tree with it without waiting for the helper to die. A regression
-kills a helper mid-build and proves a second process acquires the lease only
-after the writer has stopped.
+root until no new thread appears and each suspension is confirmed through the
+thread's suspend count, terminates the job's descendants, then terminates the
+job and polls its aggregated active-process count. The runner's own deadline
+kill is unchanged, so a nested build that outlives its bound still takes its
+tree with it without waiting for the helper to die. A regression kills a helper
+mid-build and proves a second process acquires the lease only after the writer
+has stopped.
 
 If a teardown cannot confirm the tree, the Unix helper is left stopped and
 still holds the lease. The failure report names the stopped root's process
-identifier and the leased target. Before terminating that root, confirm that no
-writer of the target is still running: re-read the target's heartbeat, confirm
-it is unchanged, and confirm the reported root and its recorded descendants are
-stopped. Then send `SIGKILL` to the stopped root's process group and re-check
-that the target can be leased. Do not signal a process the report does not
-identify as part of this tree; if the report does not identify the root and
-target, stop and ask the test owner rather than guessing.
+identifier, the leased target, and every nested process group that still had a
+live member. Before terminating that root, re-read the target's heartbeat and
+confirm it is unchanged, then identify every nested process group the report
+names and confirm each is stopped. Send `SIGKILL` to each of those groups and
+confirm each is empty. Only then send `SIGKILL` to the stopped root's process
+group, confirm that group is empty, and re-check that the target can be leased.
+Do not signal a process the report does not identify as part of this tree; if
+the report does not identify the root and target, stop and ask the test owner
+rather than guessing.
+
+The property tests for this infrastructure live in `test_helpers`. They cover
+the freeze set difference (monotonic growth, a fixed point, and no duplicate
+freeze), the `ps` row parser, and the parent-link walk against an independent
+ancestor-chain model. The Linux zombie-leader thread-group aggregation, freeze
+convergence against live descendants, survivor confirmation, and the Windows
+suspension and job-drain paths remain covered only by real-process probes
+because they observe kernel or handle state. See
+[ADR-0036](adrs/adr-0036-tie-nested-build-lifetimes-to-the-supervising-helper.md).
 
 `ORTHO_CONFIG_FIXTURE_TELEMETRY` names a file to which each fixture build phase
 appends one record. The sink is inert unless the variable is set, so an

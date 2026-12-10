@@ -35,6 +35,16 @@ struct ProcessGroupOwner {
 
 impl CommandWrapper for ProcessGroupOwner {
     fn pre_spawn(&mut self, command: &mut Command, _core: &CommandWrap) -> io::Result<()> {
+        // A second spawn would overwrite the first child's recorded root and
+        // let teardown act on the wrong process group. A configured command
+        // owns one tree; callers that need another tree create another
+        // `CommandWrap`.
+        if self.supervisor.has_root() {
+            return Err(io::Error::other(concat!(
+                "a configured command already owns a process tree; ",
+                "create a new CommandWrap for each spawn",
+            )));
+        }
         if self.new_session {
             // SAFETY: `setsid` is async-signal-safe, and the closure captures
             // nothing. It must run in the child before `exec`; the child is

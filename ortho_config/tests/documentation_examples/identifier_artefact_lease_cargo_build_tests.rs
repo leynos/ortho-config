@@ -152,12 +152,22 @@ fn nested_cargo_helper() -> Result<()> {
     command.env(PROBE_PHASE_VARIABLE, PROBE_RUN_PHASE);
     // The runner terminates Cargo at this bound. Nothing is asserted here: the
     // parent kills this process first, which is the interruption under test.
-    let _run = process_runner::run_with_policy_with_stdin(
+    let run = process_runner::run_with_policy_with_stdin(
         &mut command,
         process_runner::Operation("run a real Cargo build beneath the helper"),
         process_runner::Policy::build().bounded_by(HELPER_WORK_BOUND),
         cargo.inherited_lease()?,
     );
+    // A parent that tore this tree down reports its own confirmed teardown.
+    // Any other runner outcome stays non-fatal here, as before: the parent
+    // observes the build through its markers, not this exit status. An
+    // incomplete cleanup is different: the helper must exit unsuccessfully so
+    // the failure is not mistaken for a clean nested run.
+    if let Err(error) = run
+        && process_runner::cleanup_incomplete(&error)
+    {
+        return Err(error);
+    }
     Ok(())
 }
 

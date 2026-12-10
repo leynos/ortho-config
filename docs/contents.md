@@ -148,7 +148,7 @@
   review the placement-and-evidence scoping rule, the boolean policy rule, the
   shared exception matcher and diagnostic type, and the limits of what the lint
   can see.
-- [ADR-0036: Tie nested build lifetimes to the supervising helper](adrs/adr-0036-tie-nested-build-lifetimes-to-the-supervising-helper.md):
+- [ADR-0036: Tie nested build lifetimes to the supervising helper][adr-0036]:
   review the confirmed supervisor-tree teardown, its session and Job Object
   mechanisms, the parent-held lease, and the rejected alternatives for
   parent-death signalling.
@@ -348,6 +348,7 @@
 
 [adr-0008]: adrs/adr-0008-agent-native-policy-configuration.md
 [adr-0009]: adrs/adr-0009-linux-build-test-runner-placement.md
+[adr-0036]: adrs/adr-0036-tie-nested-build-lifetimes-to-the-supervising-helper.md
 
 [l10n-runtime-plan]:
   execplans/issue-566-extract-reusable-localisation-runtime-into-ortho-l10n.md

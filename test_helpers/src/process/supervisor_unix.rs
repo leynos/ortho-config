@@ -33,18 +33,18 @@ use std::io;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+#[path = "supervisor_unix_exit.rs"]
+mod exit;
 #[path = "supervisor_unix_groups.rs"]
 mod groups;
 #[path = "supervisor_unix_scan.rs"]
 mod scan;
 
+use exit::{confirm_stopped, exited_before_enumeration, reap_root, terminate_exited_root};
 use groups::{
     TreeScan, TreeScope, confirm_supervisor_group, freeze, freeze_descendant_groups, group_number,
     signal_group, signal_groups, survivor_error, wait_for_groups,
 };
-
-/// How often a teardown re-checks a recorded group.
-const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
 /// The groups signalled by one supervisor-tree teardown.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -90,6 +90,9 @@ pub struct Supervisor {
     root: Arc<Mutex<Option<u32>>>,
     /// Whether the root leads a dedicated session that bounds its tree.
     isolated_session: bool,
+    /// Suppresses the nested kill so a regression can observe a survivor.
+    #[cfg(test)]
+    suppress_nested_kill: bool,
 }
 
 impl Supervisor {
@@ -101,14 +104,26 @@ impl Supervisor {
     /// Create a supervisor for a root that leads its own session.
     pub(super) fn new_session() -> Self {
         Self {
-            root: Arc::default(),
             isolated_session: true,
+            ..Self::new()
         }
+    }
+
+    /// Leave the nested groups unsignalled so a regression can observe one
+    /// surviving the confirmation step.
+    #[cfg(test)]
+    pub(super) const fn suppress_nested_kill(&mut self) {
+        self.suppress_nested_kill = true;
     }
 
     /// Record the spawned group leader.
     pub(super) fn record_root(&self, root: u32) {
         *lock(&self.root) = Some(root);
+    }
+
+    /// Whether a spawn has already recorded this supervisor's root.
+    pub(super) fn has_root(&self) -> bool {
+        lock(&self.root).is_some()
     }
 
     /// Freeze the supervisor and its nested groups, kill every recorded
@@ -143,6 +158,23 @@ impl Supervisor {
         budget: Duration,
     ) -> io::Result<TreeTermination> {
         let root = self.root()?;
+        // A reused configured command would have recorded a different root, and
+        // every group lookup below would then act on the wrong tree. Refuse the
+        // mismatch before any lookup or signal.
+        let child_root = child.id();
+        if child_root != root {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    concat!(
+                        "the child process {child_root} does not match the ",
+                        "supervised root {root}; create a new CommandWrap for each spawn",
+                    ),
+                    child_root = child_root,
+                    root = root,
+                ),
+            ));
+        }
         let deadline = Instant::now().checked_add(budget).ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -174,7 +206,11 @@ impl Supervisor {
             self.scan_scope(root, supervisor_group, caller_group)?,
         );
         let nested_groups = freeze_descendant_groups(&tree, deadline)?;
-        signal_groups(&nested_groups);
+        #[cfg(test)]
+        let suppress = self.suppress_nested_kill;
+        #[cfg(not(test))]
+        let suppress = false;
+        Self::kill_nested_groups(suppress, &nested_groups, deadline);
         // Confirm the nested groups are empty while the supervisor still
         // holds its own lease handle. Killing the supervisor group first
         // would release that handle while a signalled writer could still be
@@ -234,6 +270,17 @@ impl Supervisor {
             supervisor_group,
             caller_group,
         })
+    }
+
+    /// Signal every frozen nested group unless `suppress` is set.
+    ///
+    /// A regression suppresses this call to prove the survivor confirmation
+    /// rejects an unsignalled group without killing the supervisor.
+    fn kill_nested_groups(suppress: bool, nested_groups: &[u32], deadline: Instant) {
+        if suppress {
+            return;
+        }
+        signal_groups(nested_groups, deadline);
     }
 
     /// The recorded root, or an error when no spawn was observed.
@@ -301,55 +348,6 @@ fn root_exited(root: u32) -> io::Result<bool> {
         )),
         Err(error) => Err(error),
     }
-}
-
-/// Best-effort termination when the supervisor exited before enumeration.
-fn terminate_exited_root(
-    child: &mut dyn process_wrap::std::ChildWrapper,
-    supervisor_group: Pid,
-    deadline: Instant,
-) -> io::Result<()> {
-    signal_group(supervisor_group);
-    reap_root(child, deadline)
-}
-
-/// The diagnostic for a root that exited before enumeration.
-const EXITED_BEFORE_ENUMERATION: &str =
-    "the supervised process exited before its descendant groups could be enumerated";
-
-/// An error recording that a root exited before enumeration.
-fn exited_before_enumeration() -> io::Error {
-    io::Error::other(EXITED_BEFORE_ENUMERATION)
-}
-
-/// Confirm the freeze took effect on the root before enumeration.
-fn confirm_stopped(root: u32, deadline: Instant) -> io::Result<()> {
-    match scan::await_stopped(scan::ProcessId::new(root), deadline)? {
-        scan::RootState::Stopped => Ok(()),
-        scan::RootState::Exited => Err(exited_before_enumeration()),
-    }
-}
-
-/// Reap the root, giving up at `deadline`.
-fn reap_root(child: &mut dyn process_wrap::std::ChildWrapper, deadline: Instant) -> io::Result<()> {
-    loop {
-        if child.try_wait()?.is_some() {
-            return Ok(());
-        }
-        if Instant::now() >= deadline {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "the supervised root did not exit before the teardown budget expired",
-            ));
-        }
-        sleep_until(deadline);
-    }
-}
-
-/// Sleep for one poll interval without overrunning `deadline`.
-fn sleep_until(deadline: Instant) {
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    std::thread::sleep(POLL_INTERVAL.min(remaining));
 }
 
 #[cfg(test)]

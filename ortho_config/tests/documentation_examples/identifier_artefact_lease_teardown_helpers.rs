@@ -182,8 +182,8 @@ fn lease_contender() -> Result<()> {
         // samples therefore show whether the writer was already gone when the
         // lease first became acquirable, narrowing the post-acquisition gap
         // to one acquisition call.
-        heartbeat_before_acquire = heartbeat_length(&target_directory)?;
         writer_alive_before_acquire = read_writer_liveness(&scratch)?;
+        heartbeat_before_acquire = heartbeat_length(&target_directory)?;
         match location
             .clone()
             .lease_within(deadline, Duration::ZERO, None)
@@ -195,8 +195,8 @@ fn lease_contender() -> Result<()> {
                     "the contender's lease attempt failed before contention: {error:#}",
                 );
                 if first_attempt {
-                    heartbeat_before_wait = heartbeat_length(&target_directory)?;
                     writer_alive_before_wait = read_writer_liveness(&scratch)?;
+                    heartbeat_before_wait = heartbeat_length(&target_directory)?;
                     started = Instant::now();
                     scratch
                         .write("waiting", b"waiting")
@@ -305,4 +305,11 @@ fn deadline_probe_helper() -> Result<()> {
     )?;
     wait_for_acknowledgement(&scratch)?;
     Ok(())
+}
+
+/// Wait to be killed so a fixture can force an unconfirmed teardown.
+#[test]
+#[ignore = "executed as a passive helper by the failed-teardown regression"]
+pub(super) fn passive_helper() {
+    std::thread::sleep(std::time::Duration::from_secs(60));
 }

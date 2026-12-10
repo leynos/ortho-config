@@ -35,7 +35,7 @@ where
 {
     let deadline = Instant::now() + limit;
     loop {
-        ensure!(helper.try_status()?.is_none(), "{}", diagnostics.exited);
+        ensure!(helper.reap_status()?.is_none(), "{}", diagnostics.exited);
         if is_ready()? {
             return Ok(());
         }

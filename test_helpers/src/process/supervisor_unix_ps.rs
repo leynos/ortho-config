@@ -4,7 +4,8 @@
 //! remaining teardown budget. The caller decides whether a non-zero status is
 //! the established no-match result or a query error.
 
-use super::{ProcessEntry, ProcessState};
+use super::ProcessEntry;
+use super::parse::parse_process_entry;
 use std::io;
 use std::process::{Command, Output};
 use std::time::Instant;
@@ -55,53 +56,4 @@ pub(super) fn snapshot(deadline: Instant) -> io::Result<Vec<ProcessEntry>> {
     let output = run_ps(&["-A", "-o", "pid=,ppid=,pgid=,stat="], deadline)?;
     let table = ps_table(&output)?;
     Ok(table.lines().filter_map(parse_process_entry).collect())
-}
-
-/// Parse one `pid ppid pgid stat` row.
-fn parse_process_entry(line: &str) -> Option<ProcessEntry> {
-    let mut fields = line.split_whitespace();
-    let process_id = fields.next()?.parse().ok()?;
-    let parent = fields.next()?.parse().ok()?;
-    let group = fields.next()?.parse().ok()?;
-    let state = ProcessState::new(fields.next()?.chars().next()?);
-    Some(ProcessEntry {
-        process_id,
-        parent,
-        group,
-        state,
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    //! The `ps` row parser.
-
-    use super::parse_process_entry;
-
-    /// A four-field row yields one process entry.
-    #[test]
-    fn a_process_row_yields_its_parent_group_and_state() {
-        let entry = parse_process_entry("  123  45  45  S").expect("the row should parse");
-        assert_eq!(entry.process_id, 123, "the row keeps its process ID");
-        assert_eq!(entry.parent, 45, "the row keeps its parent ID");
-        assert_eq!(entry.group, 45, "the row keeps its group ID");
-        assert!(entry.state.is_live(), "the row keeps its live state");
-    }
-
-    /// A row without all four fields is ignored.
-    #[test]
-    fn an_incomplete_row_is_ignored() {
-        assert!(
-            parse_process_entry("123 45").is_none(),
-            "a row without a group or state should be ignored",
-        );
-        assert!(
-            parse_process_entry("123 45 45").is_none(),
-            "a row without a state should be ignored",
-        );
-        assert!(
-            parse_process_entry("garbage").is_none(),
-            "a row without numeric fields should be ignored",
-        );
-    }
 }

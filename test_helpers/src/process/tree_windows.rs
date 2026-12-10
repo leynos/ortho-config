@@ -19,10 +19,15 @@ use windows::core::PCWSTR;
 
 #[path = "tree_windows_control.rs"]
 mod control;
+#[path = "tree_windows_job.rs"]
+mod job;
 #[path = "supervisor_windows.rs"]
 mod supervisor;
+#[path = "tree_windows_threads.rs"]
+mod threads;
 
-use control::{ProcessId, resume_root_threads};
+use control::ProcessId;
+use threads::resume_root_threads;
 
 pub use supervisor::{Supervisor, TreeTermination};
 
@@ -57,10 +62,10 @@ impl CommandWrapper for JobObjectOwner {
             // A second spawn would replace the first child's job identity and
             // close its job. A configured command owns one tree; callers that
             // need another tree create another `CommandWrap`.
-            return Err(io::Error::other(
-                "a configured command already owns a Job Object; create a new \
-                 CommandWrap for each spawn",
-            ));
+            return Err(io::Error::other(concat!(
+                "a configured command already owns a Job Object; ",
+                "create a new CommandWrap for each spawn",
+            )));
         }
         *slot = Some(create_kill_on_close_job()?);
         drop(slot);

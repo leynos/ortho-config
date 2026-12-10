@@ -1,0 +1,283 @@
+//! The shared probe fixture for the lease-teardown regressions.
+//!
+//! The fixture owns the probe, the parent's own lease, and the scratch
+//! capability. Its explicit finish releases the parent lease only after a
+//! confirmed teardown; a failed finish returns the error while keeping the
+//! probe handles and the parent lease alive for the rest of the process.
+
+use super::{LEASE_CONTENDER, NESTED_CARGO_HELPER};
+use crate::identifier_artefact_e2e_support::{FixtureCargo, locate_fixture};
+use crate::identifier_artefact_lease_support::RetainedTree;
+use crate::identifier_artefact_lease_support::{
+    HELPER_STARTUP, Helper, announced_target, wait_for_heartbeat, wait_for_marker,
+};
+use crate::scenario;
+use anyhow::{Context, Result};
+use cap_std::{ambient_authority, fs::Dir};
+use tempfile::TempDir;
+
+/// The probe and the parent handles its regression observes it through.
+pub(super) struct ProbeFixture {
+    /// The probe process and its supervised tree, until finish takes it.
+    probe: Option<Helper>,
+    /// The scratch directory shared with the probe.
+    pub(super) scratch: Dir,
+    /// A capability handle on the leased target, opened during startup.
+    target_directory: Option<Dir>,
+    /// The parent's own lease, held until a confirmed teardown or returned
+    /// with the retained handles when teardown is unconfirmed.
+    held_lease: Option<FixtureCargo>,
+}
+
+impl ProbeFixture {
+    /// The probe, while the fixture still owns it.
+    pub(super) fn probe_mut(&mut self) -> Result<&mut Helper> {
+        self.probe
+            .as_mut()
+            .context("the probe fixture was already finished")
+    }
+
+    /// Release the parent's lease after a confirmed teardown.
+    pub(super) fn release_lease(&mut self) {
+        drop(self.held_lease.take());
+    }
+
+    /// The opened target directory, once startup has reached it.
+    pub(super) fn target(&self) -> Result<&Dir> {
+        self.target_directory
+            .as_ref()
+            .context("the probe target was not opened during startup")
+    }
+
+    /// Finish the probe, returning any handles a failed teardown retains.
+    ///
+    /// A confirmed teardown releases the parent lease. An unconfirmed one
+    /// returns both the probe's handles and the parent's lease to the caller,
+    /// so the caller decides how long the target stays held. Dropping the
+    /// returned values closes those handles and releases the lease.
+    pub(super) fn finish_retaining(&mut self) -> FixtureFinish {
+        let Some(probe) = self.probe.take() else {
+            return FixtureFinish::Confirmed;
+        };
+        match probe.finish() {
+            Ok(()) => {
+                self.release_lease();
+                FixtureFinish::Confirmed
+            }
+            Err(failure) => FixtureFinish::Retained {
+                error: failure.error,
+                retained: RetainedFixture {
+                    probe: failure.retained,
+                    lease: self.held_lease.take(),
+                },
+                attempts: failure.attempts,
+            },
+        }
+    }
+}
+
+/// The result of finishing a probe fixture.
+pub(super) enum FixtureFinish {
+    /// Teardown was confirmed and the parent lease was released.
+    Confirmed,
+    /// Teardown was not confirmed; these values keep the target held.
+    Retained {
+        /// The teardown error.
+        error: anyhow::Error,
+        /// The probe and parent-lease handles the caller now owns.
+        retained: RetainedFixture,
+        /// How many teardown attempts had run when the failure was returned.
+        attempts: usize,
+    },
+}
+
+/// The handles a failed fixture finish retains.
+pub(super) struct RetainedFixture {
+    /// The probe's retained tree handles.
+    probe: RetainedTree,
+    /// The parent's lease, when it had not been released already.
+    lease: Option<FixtureCargo>,
+}
+
+impl Drop for ProbeFixture {
+    fn drop(&mut self) {
+        match self.finish_retaining() {
+            FixtureFinish::Confirmed => {}
+            FixtureFinish::Retained {
+                error, retained, ..
+            } => {
+                // Drop has no caller to hand the retained values to, so leak
+                // them deliberately: dropping them would release the lease
+                // while an unconfirmed descendant may still write.
+                keep_alive(retained);
+                report_fixture_failure(&error);
+            }
+        }
+    }
+}
+
+/// Keep a value alive for the rest of the process rather than dropping it.
+fn keep_alive<T: 'static>(value: T) {
+    let _retained: &'static mut T = Box::leak(Box::new(value));
+}
+
+/// Report a drop-time fixture failure on standard error.
+#[expect(
+    clippy::print_stderr,
+    reason = "a failure during drop has no caller left to report it to"
+)]
+fn report_fixture_failure(error: &anyhow::Error) {
+    eprintln!("failed to finish the probe fixture: {error:#}");
+}
+
+/// Start the probe and wait until its nested writer is producing heartbeats.
+pub(super) fn start_probe(scratch: &TempDir) -> Result<ProbeFixture> {
+    let scratch_directory = Dir::open_ambient_dir(scratch.path(), ambient_authority())
+        .context("open the teardown scratch directory")?;
+    let deadline = scenario::deadline();
+    let held_lease = locate_fixture(deadline)?
+        .lease(deadline, None)
+        .context("lease the target for the probe")?;
+    let helper = Helper::spawn_adopting(NESTED_CARGO_HELPER, scratch.path(), &held_lease)?;
+    // Construct the guard before any startup step that can fail, so a failed
+    // wait still runs teardown and retains the parent lease if it is
+    // unconfirmed.
+    let mut fixture = ProbeFixture {
+        probe: Some(helper),
+        scratch: scratch_directory,
+        target_directory: None,
+        held_lease: Some(held_lease),
+    };
+    let probe_handle = fixture
+        .probe
+        .as_mut()
+        .context("the probe fixture was already finished")?;
+    wait_for_marker(probe_handle, &fixture.scratch, "lease_held", HELPER_STARTUP)?;
+    let target = announced_target(&fixture.scratch)?;
+    let target_directory =
+        Dir::open_ambient_dir(&target, ambient_authority()).context("open the leased target")?;
+    let heartbeat_probe = fixture
+        .probe
+        .as_mut()
+        .context("the probe fixture was already finished")?;
+    wait_for_heartbeat(heartbeat_probe, &target_directory, 2, HELPER_STARTUP)?;
+    fixture.target_directory = Some(target_directory);
+    Ok(fixture)
+}
+
+/// Start the contender and wait until it reports that it is contending.
+pub(super) fn start_contender(scratch: &TempDir, fixture: &ProbeFixture) -> Result<Helper> {
+    let mut contender = Helper::spawn_for(LEASE_CONTENDER, scratch.path())?;
+    wait_for_marker(&mut contender, &fixture.scratch, "waiting", HELPER_STARTUP)?;
+    Ok(contender)
+}
+
+#[cfg(test)]
+mod tests {
+    //! The failed-teardown retention path.
+
+    use super::{FixtureFinish, ProbeFixture, RetainedFixture};
+    use crate::identifier_artefact_e2e_support::{is_lease_busy, locate_fixture};
+    use crate::identifier_artefact_lease_support::Helper;
+    use crate::scenario;
+    use anyhow::{Context, Result, bail, ensure};
+    use cap_std::{ambient_authority, fs::Dir};
+    use serial_test::serial;
+    use std::time::Duration;
+    use tempfile::TempDir;
+
+    /// The qualified name of the passive helper.
+    const PASSIVE_HELPER: &str =
+        "identifier_artefact_lease_teardown_tests::helpers::passive_helper";
+
+    #[test]
+    #[serial]
+    fn a_failed_teardown_retains_the_parent_lease() -> Result<()> {
+        let scratch = TempDir::new().context("create the failure scratch directory")?;
+        let scratch_directory = Dir::open_ambient_dir(scratch.path(), ambient_authority())
+            .context("open the failure scratch directory")?;
+        let deadline = scenario::deadline();
+        let held_lease = locate_fixture(deadline)?
+            .lease(deadline, None)
+            .context("lease the target for the failure regression")?;
+        let helper = Helper::spawn_for(PASSIVE_HELPER, scratch.path())?;
+        let mut fixture = ProbeFixture {
+            probe: Some(helper),
+            scratch: scratch_directory,
+            target_directory: None,
+            held_lease: Some(held_lease),
+        };
+        // Killing the helper alone reaps its root, so the fixture's teardown
+        // can no longer confirm the tree.
+        fixture.probe_mut()?.kill_alone()?;
+        let probe = fixture.probe_mut()?;
+        let ensure_error = probe
+            .ensure_teardown()
+            .expect_err("a reaped root cannot confirm the tree");
+        ensure!(
+            !ensure_error.to_string().is_empty(),
+            "ensure_teardown should return the teardown diagnostic",
+        );
+        ensure!(
+            probe.teardown_failed(),
+            "a failed teardown is visible through teardown_failed",
+        );
+        ensure!(
+            probe.teardown_attempts() == 1,
+            "ensure_teardown should make the first teardown attempt",
+        );
+        // The explicit finish retries the unconfirmed teardown and returns
+        // the retained handles; it does not turn the failure into success.
+        let outcome = fixture.finish_retaining();
+        let FixtureFinish::Retained {
+            error,
+            retained,
+            attempts,
+        } = outcome
+        else {
+            bail!("a reaped root cannot confirm the tree");
+        };
+        ensure!(
+            !error.to_string().is_empty(),
+            "the failed finish should carry its teardown diagnostic",
+        );
+        ensure!(
+            attempts == 2,
+            "the explicit finish should retry the failed teardown",
+        );
+        ensure!(
+            fixture.probe.is_none(),
+            "the failed finish must take the retained probe handles",
+        );
+
+        // The caller owns the retained values from here on.
+        let RetainedFixture {
+            probe: retained_probe,
+            lease: retained_lease,
+        } = retained;
+        ensure!(
+            retained_lease.is_some(),
+            "the failed finish should return the parent lease it retained",
+        );
+        // The retained parent lease still refuses a replacement; a zero-wait
+        // acquisition observes the refusal immediately.
+        let lease_error = locate_fixture(deadline)?
+            .lease_within(deadline, Duration::ZERO, None)
+            .err()
+            .context("the retained parent lease must keep the target held")?;
+        ensure!(
+            is_lease_busy(&lease_error),
+            "the retained lease refuses a replacement: {lease_error:#}",
+        );
+        // Dropping the retained values releases both handles, so this test
+        // does not poison the shared fixture for the rest of the binary.
+        let handles = retained_probe.into_inner();
+        drop(handles);
+        drop(retained_lease);
+        let reopened = locate_fixture(deadline)?
+            .lease_within(deadline, Duration::ZERO, None)
+            .context("dropping the retained handles should release the target")?;
+        drop(reopened);
+        Ok(())
+    }
+}

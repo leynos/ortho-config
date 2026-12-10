@@ -211,7 +211,10 @@ mod linux {
         let error = proc_stat_has_writer("123 (probe) R 1 4242", 4242)
             .expect_err("the session field is missing");
 
-        assert!(error.to_string().contains("missing proc session ID"));
+        assert!(
+            error.to_string().contains("missing proc session ID"),
+            "the test expected a missing session ID, got: {error}",
+        );
     }
 
     #[test]
