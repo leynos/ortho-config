@@ -9,7 +9,7 @@
 use proptest::prelude::*;
 use quote::quote;
 
-use super::{advance_index, resolve_clap_args};
+use super::{ClapTrailingVarArg, VarArg, advance_index, resolve_clap_args};
 
 /// One generated field kind.
 #[derive(Debug, Clone)]
@@ -110,9 +110,13 @@ fn tokens(kinds: &[Kind]) -> proc_macro2::TokenStream {
 
 proptest! {
     #[test]
-    fn resolver_matches_the_implicit_index_model(kinds in prop::collection::vec(kind(), 0..8)) {
-        let (fields, attrs) = super::tests::declarations(&tokens(&kinds));
-        let resolved = resolve_clap_args(&fields, &attrs, false, false)
+    fn resolver_matches_the_implicit_index_model(
+        kinds in prop::collection::vec(kind(), 0..8),
+        container_trailing_var_arg in any::<bool>(),
+    ) {
+        let (fields, attrs) = super::test_support::declarations(&tokens(&kinds));
+        let setting = ClapTrailingVarArg::from(container_trailing_var_arg);
+        let resolved = resolve_clap_args(&fields, &attrs, false, &setting)
             .expect("generated declarations should resolve");
 
         let declares = kinds.iter().any(Kind::is_clap_marker);
@@ -126,6 +130,8 @@ proptest! {
 
         let mut counter = 1u16;
         let mut indices_unknown = false;
+        let mut published = Vec::new();
+        let mut hidden: Option<u16> = None;
         for (position, kind) in kinds.iter().enumerate() {
             let name = format!("field_{position}");
             match kind {
@@ -140,6 +146,7 @@ proptest! {
                     prop_assert!(!argument.is_unpublished);
                     prop_assert!(!positional.implicit);
                     prop_assert_eq!(positional.index, *index);
+                    published.push(*index);
                 }
                 Kind::Positional { index: None } | Kind::Undeclared => {
                     if indices_unknown {
@@ -161,6 +168,7 @@ proptest! {
                         prop_assert!(!argument.is_unpublished);
                         prop_assert!(positional.implicit);
                         prop_assert_eq!(positional.index, counter);
+                        published.push(counter);
                         counter += 1;
                     }
                 }
@@ -170,6 +178,7 @@ proptest! {
                         "an unreadable declaration publishes no CLI metadata"
                     );
                     if !indices_unknown {
+                        hidden = Some(hidden.map_or(counter, |known| known.max(counter)));
                         counter += 1;
                     }
                 }
@@ -187,6 +196,48 @@ proptest! {
                     prop_assert!(argument.positional.is_none());
                 }
             }
+        }
+
+        // clap gives the container setting to the positional with the highest
+        // index, which must be a published operand the resolver can name.
+        let highest = published.iter().copied().max();
+        let expects_greedy = container_trailing_var_arg
+            && !indices_unknown
+            && highest.is_some_and(|top| hidden.is_none_or(|index| index <= top));
+        let marked: Vec<_> = resolved
+            .iter()
+            .filter(|(_, argument)| {
+                matches!(
+                    argument.positional.as_ref().map(|positional| &positional.var_arg),
+                    Some(VarArg::Literal(true))
+                )
+            })
+            .collect();
+        if expects_greedy {
+            prop_assert_eq!(
+                marked.len(),
+                1,
+                "exactly the last published operand should be greedy"
+            );
+            let (_, argument) = marked
+                .first()
+                .copied()
+                .expect("exactly one operand is greedy");
+            let index = argument
+                .positional
+                .as_ref()
+                .expect("a greedy operand is positional")
+                .index;
+            prop_assert_eq!(
+                Some(index),
+                highest,
+                "the greedy operand should carry clap's highest index"
+            );
+        } else {
+            prop_assert!(
+                marked.is_empty(),
+                "no operand should be marked greedy when the last is unknown"
+            );
         }
     }
 

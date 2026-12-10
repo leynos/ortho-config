@@ -1,31 +1,7 @@
 //! Unit tests for positional index resolution.
 
+use super::test_support::{declarations, resolve, resolve_with};
 use super::*;
-
-/// Parses clap declarations for a field list.
-pub(super) fn declarations(
-    fields: &proc_macro2::TokenStream,
-) -> (Vec<syn::Field>, Vec<FieldAttrs>) {
-    let input: syn::DeriveInput = syn::parse2(quote::quote! {
-        struct Fixture { #fields }
-    })
-    .expect("test fixture should parse");
-    let syn::Data::Struct(data) = input.data else {
-        panic!("test input must be a struct: {}", input.ident);
-    };
-    let parsed_fields: Vec<_> = data.fields.into_iter().collect();
-    let attrs = parsed_fields
-        .iter()
-        .map(|field| {
-            crate::derive::parse::parse_field_attrs(
-                field,
-                crate::derive::parse::ClapRenameAll::default(),
-            )
-        })
-        .collect::<syn::Result<Vec<_>>>()
-        .expect("test field attributes should parse");
-    (parsed_fields, attrs)
-}
 
 #[test]
 fn implicit_indices_follow_declaration_order() {
@@ -37,8 +13,7 @@ fn implicit_indices_follow_declaration_order() {
         #[arg(value_name = "DESTINATION")]
         destination: String
     });
-    let resolved =
-        resolve_clap_args(&fields, &attrs, false, false).expect("declarations should resolve");
+    let resolved = resolve(&fields, &attrs);
     let source = resolved.get("source").expect("source resolves");
     let destination = resolved.get("destination").expect("destination resolves");
     assert_eq!(
@@ -69,8 +44,7 @@ fn explicit_indices_do_not_advance_the_implicit_counter() {
         #[arg(value_name = "SECOND")]
         second: String
     });
-    let resolved =
-        resolve_clap_args(&fields, &attrs, false, false).expect("declarations should resolve");
+    let resolved = resolve(&fields, &attrs);
     assert_eq!(
         resolved
             .get("first")
@@ -104,8 +78,7 @@ fn undeclared_fields_become_operands_in_a_declared_struct() {
         #[arg(value_name = "SECOND")]
         second: String
     });
-    let resolved =
-        resolve_clap_args(&fields, &attrs, false, false).expect("declarations should resolve");
+    let resolved = resolve(&fields, &attrs);
     let first = resolved.get("first").expect("first resolves");
     assert_eq!(first.long, None, "clap derives no long flag");
     assert_eq!(first.value_name, "FIRST", "clap shouts the field name");
@@ -129,7 +102,7 @@ fn a_container_clap_helper_makes_sibling_fields_arguments() {
     let (fields, attrs) = declarations(&quote::quote! {
         proposal: String
     });
-    let resolved = resolve_clap_args(&fields, &attrs, true, false).expect("fields should resolve");
+    let resolved = resolve_with(&fields, &attrs, true, &ClapTrailingVarArg::Absent);
     assert_eq!(
         resolved
             .get("proposal")
@@ -146,7 +119,7 @@ fn a_struct_without_declarations_resolves_no_arguments() {
         host: String,
         port: u16
     });
-    let resolved = resolve_clap_args(&fields, &attrs, false, false).expect("fields should resolve");
+    let resolved = resolve(&fields, &attrs);
     assert!(
         resolved.is_empty(),
         "a configuration-only struct keeps the generated surface"
@@ -162,8 +135,7 @@ fn inferred_operands_follow_claps_type_rules() {
         files: Vec<String>,
         flag: bool
     });
-    let resolved =
-        resolve_clap_args(&fields, &attrs, false, false).expect("declarations should resolve");
+    let resolved = resolve(&fields, &attrs);
     let target = resolved.get("target").expect("target resolves");
     assert_eq!(
         target.positional.as_ref().map(|value| value.index),
@@ -200,8 +172,7 @@ fn assert_unreadable_keeps_index(
     index: u16,
 ) {
     let (fields, attrs) = declarations(tokens);
-    let resolved =
-        resolve_clap_args(&fields, &attrs, false, false).expect("declarations should resolve");
+    let resolved = resolve(&fields, &attrs);
     assert!(
         !resolved.contains_key(unreadable),
         "an unreadable declaration publishes no CLI metadata"
@@ -258,8 +229,7 @@ fn a_flatten_marker_makes_sibling_fields_clap_arguments() {
         #[command(flatten)]
         shared: Shared
     });
-    let resolved =
-        resolve_clap_args(&fields, &attrs, false, false).expect("declarations should resolve");
+    let resolved = resolve(&fields, &attrs);
     assert_eq!(
         resolved
             .get("input")
@@ -283,8 +253,7 @@ fn operands_after_a_flattened_container_have_no_index() {
         shared: Shared,
         input: String
     });
-    let resolved =
-        resolve_clap_args(&fields, &attrs, false, false).expect("declarations should resolve");
+    let resolved = resolve(&fields, &attrs);
     assert!(
         resolved.contains_key("verbose"),
         "a named option is unaffected by the flattened child"
@@ -307,8 +276,7 @@ fn operands_before_a_flattened_container_keep_their_index() {
         #[command(flatten)]
         shared: Shared
     });
-    let resolved =
-        resolve_clap_args(&fields, &attrs, false, false).expect("declarations should resolve");
+    let resolved = resolve(&fields, &attrs);
     assert_eq!(
         resolved
             .get("input")
@@ -330,8 +298,7 @@ fn subcommand_and_flatten_markers_are_not_arguments() {
         #[command(flatten)]
         shared: Shared
     });
-    let resolved =
-        resolve_clap_args(&fields, &attrs, false, false).expect("declarations should resolve");
+    let resolved = resolve(&fields, &attrs);
     assert!(
         !resolved.contains_key("command") && !resolved.contains_key("shared"),
         "markers own no argument of their own"
@@ -354,8 +321,7 @@ fn skipped_fields_receive_no_positional_index() {
         #[arg(value_name = "INPUT")]
         input: String
     });
-    let resolved =
-        resolve_clap_args(&fields, &attrs, false, false).expect("declarations should resolve");
+    let resolved = resolve(&fields, &attrs);
     assert!(
         resolved.get("hidden").is_some_and(|value| value.is_skipped),
         "an arg(skip) field should be marked skipped"
@@ -367,30 +333,5 @@ fn skipped_fields_receive_no_positional_index() {
             .map(|value| value.index),
         Some(1),
         "a skipped field must not consume the first positional index"
-    );
-}
-
-/// A container-level `trailing_var_arg` makes the last operand greedy.
-#[test]
-fn container_trailing_var_arg_marks_the_highest_operand() {
-    let (fields, attrs) = declarations(&quote::quote! {
-        #[arg(long)]
-        verbose: bool,
-        args: Vec<String>,
-    });
-    let resolved = resolve_clap_args(&fields, &attrs, true, true).expect("fields should resolve");
-    let args = resolved.get("args").expect("the operand should resolve");
-    let positional = args
-        .positional
-        .as_ref()
-        .expect("args should be a positional operand");
-    assert!(
-        positional.var_arg,
-        "the container setting makes the last operand consume trailing values"
-    );
-    let verbose = resolved.get("verbose").expect("the flag should resolve");
-    assert!(
-        verbose.positional.is_none(),
-        "a named flag is not an operand"
     );
 }

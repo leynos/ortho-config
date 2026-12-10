@@ -135,7 +135,7 @@ impl DocTokens {
             field_attrs: args.field_attrs,
             serde_deserialize_rename_all: args.serde_deserialize_rename_all,
             has_clap_container: args.has_clap_container,
-            container_trailing_var_arg: args.clap_trailing_var_arg,
+            container_trailing_var_arg: &args.clap_trailing_var_arg,
             cli_fields: args.cli_fields,
             localization_ids: args.localization_ids,
             krate,

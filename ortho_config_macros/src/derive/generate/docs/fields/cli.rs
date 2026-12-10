@@ -86,7 +86,7 @@ fn clap_tokens(
         |positional| {
             let index = positional.index;
             let variadic = positional.variadic;
-            let var_arg = positional.var_arg;
+            let var_arg = positional.var_arg.tokens();
             let last = positional.last;
             quote! {
                 Some(

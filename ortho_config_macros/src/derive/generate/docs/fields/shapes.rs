@@ -10,7 +10,7 @@ use syn::Ident;
 
 use crate::derive::build::CliFieldMetadata;
 use crate::derive::generate::localization::LocalizationIds;
-use crate::derive::parse::{FieldAttrs, SerdeRenameAll};
+use crate::derive::parse::{ClapTrailingVarArg, FieldAttrs, SerdeRenameAll};
 
 use super::super::AppName;
 use super::value_types::ValueTypeModel;
@@ -34,8 +34,9 @@ pub(crate) struct FieldDocArgs<'a> {
     pub serde_deserialize_rename_all: Option<SerdeRenameAll>,
     /// Whether the struct itself carries a clap container helper.
     pub has_clap_container: bool,
-    /// Whether the container applies `trailing_var_arg` to its last operand.
-    pub container_trailing_var_arg: bool,
+    /// The container's `trailing_var_arg` setting, applied to the highest
+    /// published operand.
+    pub container_trailing_var_arg: &'a ClapTrailingVarArg,
     /// CLI metadata already collected for this struct's fields.
     pub cli_fields: &'a [CliFieldMetadata],
     /// Catalogue identifiers generated for this struct.

@@ -30,7 +30,8 @@ use syn::Ident;
 use crate::derive::build::{CliFieldMetadata, compute_profile_env_var};
 use crate::derive::generate::localization::LocalizationIds;
 use crate::derive::parse::{
-    DocExampleAttr, DocLinkAttr, DocNoteAttr, FieldAttrs, SerdeRenameAll, StructAttrs,
+    ClapTrailingVarArg, DocExampleAttr, DocLinkAttr, DocNoteAttr, FieldAttrs, SerdeRenameAll,
+    StructAttrs,
 };
 
 /// Borrowed derive inputs needed to emit the downstream documentation trait.
@@ -47,8 +48,9 @@ pub(crate) struct DocsArgs<'a> {
     pub serde_deserialize_rename_all: Option<SerdeRenameAll>,
     /// Whether the struct itself carries a clap container helper.
     pub has_clap_container: bool,
-    /// Whether the container applies `trailing_var_arg` to its last operand.
-    pub clap_trailing_var_arg: bool,
+    /// The container's `trailing_var_arg` setting, including an expression the
+    /// generated metadata evaluates.
+    pub clap_trailing_var_arg: ClapTrailingVarArg,
     /// CLI details used to keep generated help metadata in sync with parsing.
     pub cli_fields: &'a [CliFieldMetadata],
     /// Localisation identifiers determine which field defaults follow the

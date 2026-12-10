@@ -55,3 +55,13 @@ pub(super) fn clap_positional_index<T: clap::CommandFactory>(id: &str) -> Option
         .and_then(clap::Arg::get_index)
         .and_then(|index| u16::try_from(index).ok())
 }
+
+/// Reports whether clap marks an argument as consuming trailing input.
+pub(super) fn clap_is_trailing_var_arg<T: clap::CommandFactory>(id: &str) -> bool {
+    let mut command = T::command();
+    command.build();
+    command
+        .get_arguments()
+        .find(|argument| argument.get_id() == id)
+        .is_some_and(clap::Arg::is_trailing_var_arg_set)
+}

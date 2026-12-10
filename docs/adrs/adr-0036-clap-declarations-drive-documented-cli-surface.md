@@ -78,8 +78,10 @@ mixed structs without requiring a new trait bound. A bare `bool` without a
 declaration is excluded because clap derives a value-less switch for it and
 then rejects a positional switch; such a struct cannot be a valid clap command,
 so the generated surface remains. A declaration whose value cannot be read
-statically — a non-literal `value_name`, `id`, or `num_args` expression — is
+statically — a non-literal `value_name` or `num_args` expression — is
 documented without CLI metadata rather than falling back to a synthesized flag.
+A non-literal `id` is instead rejected at compile time, because the generated
+loader looks the argument up by the id clap recorded.
 
 ### Option C: Keep the generated surface and add an opt-out
 
@@ -110,18 +112,21 @@ The documentation IR distinguishes two surfaces per field:
   `num_args`, `trailing_var_arg`, `last`, value consumption, visibility, and
   requiredness. A declaration the derive cannot read statically is documented
   without CLI metadata: clap owns that argument, so advertising the generated
-  parser's flag in its place would describe an invocation the parser rejects.
-  The field keeps its environment and file metadata until a readable
-  declaration or the standalone derive in roadmap 12.3.1 supplies the surface.
-  Bare `long` and `short` spellings follow the container's
-  `#[command(rename_all = "...")]` casing; literal spellings and an assigned
-  `id` stay verbatim. Requiredness follows clap's inference: a declared default
-  or a value-less switch makes the argument non-required, and clap treats
-  `Option<T>` and `Vec<T>` as non-required. A value-taking scalar argument with
-  no optional wrapper and no clap default is required by default, even when
-  Serde supplies a `#[serde(default)]` for configuration loading; an explicit
-  `required` setting overrides that inference either way. `CliMetadata.long` and
-  `CliMetadata.short` are absent for a positional operand, and
+  parser's flag in its place would describe an invocation the parser rejects. A
+  non-literal `id` is the exception: it is rejected at compile time with
+  ``clap argument `id` must be a string literal``, because the generated loader
+  must look the argument up by the same id. The field keeps its environment and
+  file metadata until a readable declaration or the standalone derive in
+  roadmap 12.3.1 supplies the surface. Bare `long` and `short` spellings follow
+  the container's `#[command(rename_all = "...")]` casing; literal spellings
+  and a literal assigned `id` stay verbatim. Requiredness follows clap's
+  inference: a declared default or a value-less switch makes the argument
+  non-required, and clap treats `Option<T>` and `Vec<T>` as non-required. A
+  value-taking scalar argument with no optional wrapper and no clap default is
+  required by default, even when Serde supplies a `#[serde(default)]` for
+  configuration loading; an explicit `required` setting overrides that
+  inference either way. `CliMetadata.long` and `CliMetadata.short` are absent
+  for a positional operand, and
   `CliMetadata.positional: Option<PositionalMetadata>` carries the one-based
   index and the variadic, trailing-var-arg, and `--`-only flags.
 - In a struct with no clap helper attribute at all — no struct-level
@@ -134,6 +139,17 @@ The documentation IR distinguishes two surfaces per field:
   documentation describes the clap command line, and
   `OrthoConfig::load_from_iter` continues to accept the hidden parser's
   generated flag form.
+
+A container-level `#[command(trailing_var_arg = ...)]` applies to the
+positional operand with the highest index, matching `clap_builder`'s build
+step. A literal `true` or a bare key records the greedy flag, and a literal
+`false` leaves it unset. An expression is re-emitted into the generated
+metadata, so the documentation evaluates the same value the command build does
+instead of recording a default `false`. The flag is recorded only when the
+highest positional operand is published: an unreadable operand above that
+index, or a flattened container that made indices unknown, leaves every
+published operand without the greedy claim, because attributing the setting to
+a lower operand would name the wrong argument.
 
 `ORTHO_DOCS_IR_VERSION` becomes "2.1". Omitting `positional` preserves the
 existing object shape, because it is
@@ -231,7 +247,16 @@ additive.
   suppresses later implicit indices: only a `Some(...)` wrapper proves the
   argument is named, and a bare path may be the `None` reset. An `index`
   expression that may be an index or a reset likewise suppresses later implicit
-  indices.
+  indices. A non-literal `id` is a compile error instead
+  (``clap argument `id` must be a string literal``), because the generated
+  loader must find the argument under the id clap recorded. A container-level
+  `trailing_var_arg` expression is the one exception: the generated metadata
+  evaluates the same expression, so the documented ordering follows whatever
+  clap evaluates. The setting is applied only when the highest positional
+  operand is published. An unreadable operand above the highest published one,
+  or an unreadable expression that made every index uncertain, leaves no
+  operand marked greedy rather than attributing clap's setting to the wrong
+  operand.
 - The `about_id` uses the declared base only when no parent path is supplied.
   A caller that mounts the struct somewhere else receives the mounted path,
   matching `LocalizeCmd` rather than the standalone constant.

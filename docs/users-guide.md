@@ -2614,7 +2614,12 @@ explicit `required` setting overrides that inference. A `value_name` or
 CLI metadata rather than with a synthesized flag that clap would reject. A
 non-literal `id` is rejected at compile time with
 ``clap argument `id` must be a string literal``, because the generated loader
-must look the argument up by the same id.
+must look the argument up by the same id. A container
+`#[command(trailing_var_arg = ...)]` setting is applied to the operand with the
+highest index. A literal setting or a bare key records the greedy operand; an
+expression is carried into the generated metadata, so the documented ordering
+follows the value clap evaluates. When an operand the derive cannot read sits
+above the published operands, no published operand is marked greedy.
 
 A clap helper attribute only compiles when a clap derive registered it, so a
 struct that carries any clap helper attribute — a struct-level
@@ -2755,7 +2760,9 @@ PowerShell help does not yet represent every positional setting. The MAML
 renderer maps the one-based position and variable-length operands, but it does
 not read `trailing_var_arg` or `last`; generated help for a `last` operand
 therefore omits the required `--` delimiter and cannot on its own reconstruct
-the invocation. Use the man page or agent context for those operands.
+the invocation. Agent context records `last` but not `trailing_var_arg`, so use
+the man page for a greedy operand, where the ordering is rendered, and the man
+page or agent context for a `last` operand.
 
 `ModuleName` is resolved from these sources in order:
 

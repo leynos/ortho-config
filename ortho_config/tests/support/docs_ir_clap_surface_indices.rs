@@ -4,12 +4,12 @@ use anyhow::{Result, anyhow, ensure};
 use ortho_config::docs::OrthoConfigDocs;
 
 use super::fixtures::{
-    ContainerDeclaredArgs, FlattenedOperandArgs, GlobalArgs, IndexResetArgs, PartlyDeclaredArgs,
-    PlainConfig, RawIndexArgs, RawSpellingArgs, ResetLongArgs, ResetShortArgs, ResettablePathArgs,
-    SelectorOnlyArgs, TrailingVarArgArgs, UnreadableArgs, UnreadableOperandArgs,
-    UnreadableOptionArgs,
+    ContainerDeclaredArgs, ExpressionTrailingVarArgArgs, FlattenedOperandArgs, GlobalArgs,
+    HiddenTrailingVarArgArgs, IndexResetArgs, PartlyDeclaredArgs, PlainConfig, RawIndexArgs,
+    RawSpellingArgs, ResetLongArgs, ResetShortArgs, ResettablePathArgs, SelectorOnlyArgs,
+    TrailingVarArgArgs, UnreadableArgs, UnreadableOperandArgs, UnreadableOptionArgs,
 };
-use super::helpers::{clap_positional_index, ensure_positional, field};
+use super::helpers::{clap_is_trailing_var_arg, clap_positional_index, ensure_positional, field};
 
 #[test]
 fn an_inherited_global_field_has_no_cli_metadata() -> Result<()> {
@@ -243,6 +243,54 @@ fn a_container_trailing_var_arg_marks_the_highest_operand() -> Result<()> {
     ensure!(
         clap_positional_index::<TrailingVarArgArgs>("args") == Some(1),
         "clap should keep the greedy operand at index 1"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_expression_trailing_var_arg_marks_the_highest_operand() -> Result<()> {
+    let metadata = ExpressionTrailingVarArgArgs::get_doc_metadata();
+    let args = field(&metadata, "args")?;
+    let positional = args
+        .cli
+        .as_ref()
+        .and_then(|cli| cli.positional.as_ref())
+        .ok_or_else(|| anyhow!("args should be a positional operand"))?;
+    ensure!(
+        positional.var_arg,
+        "the generated metadata should evaluate the container expression"
+    );
+    ensure!(
+        clap_is_trailing_var_arg::<ExpressionTrailingVarArgArgs>("args"),
+        "clap should mark the last operand greedy"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_unreadable_greedy_operand_is_not_attributed_to_a_published_one() -> Result<()> {
+    let metadata = HiddenTrailingVarArgArgs::get_doc_metadata();
+    ensure!(
+        field(&metadata, "other")?.cli.is_none(),
+        "the unreadable operand publishes no CLI metadata"
+    );
+    let args = field(&metadata, "args")?;
+    let positional = args
+        .cli
+        .as_ref()
+        .and_then(|cli| cli.positional.as_ref())
+        .ok_or_else(|| anyhow!("args should be a positional operand"))?;
+    ensure!(
+        !positional.var_arg,
+        "clap gives the setting to the unreadable operand, not to args"
+    );
+    ensure!(
+        clap_is_trailing_var_arg::<HiddenTrailingVarArgArgs>("other"),
+        "clap should mark the unreadable operand greedy"
+    );
+    ensure!(
+        !clap_is_trailing_var_arg::<HiddenTrailingVarArgArgs>("args"),
+        "clap should not mark the published operand greedy"
     );
     Ok(())
 }

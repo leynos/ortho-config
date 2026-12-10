@@ -2,13 +2,21 @@
 
 use std::collections::HashMap;
 
-use super::tests::declarations;
+use super::test_support::declarations;
 use super::*;
 
 /// Resolves a declaration fragment with no container helpers.
 fn resolve(fields: &proc_macro2::TokenStream) -> HashMap<String, ResolvedClapArg> {
+    resolve_with(fields, &ClapTrailingVarArg::Absent)
+}
+
+/// Resolves a declaration fragment with a container trailing setting.
+fn resolve_with(
+    fields: &proc_macro2::TokenStream,
+    setting: &ClapTrailingVarArg,
+) -> HashMap<String, ResolvedClapArg> {
     let (parsed_fields, attrs) = declarations(fields);
-    resolve_clap_args(&parsed_fields, &attrs, false, false).expect("declarations should resolve")
+    resolve_clap_args(&parsed_fields, &attrs, false, setting).expect("declarations should resolve")
 }
 
 /// Returns one argument's positional index.
@@ -133,5 +141,109 @@ fn unreadable_shapes_suppress_later_indices() {
     assert!(
         is_unpublished(&index_expr, "second"),
         "an index that may reset makes later implicit indices a guess"
+    );
+}
+
+/// A container-level `trailing_var_arg` makes the last operand greedy.
+#[test]
+fn container_trailing_var_arg_marks_the_highest_operand() {
+    let resolved = resolve_with(
+        &quote::quote! {
+            #[arg(long)]
+            verbose: bool,
+            args: Vec<String>,
+        },
+        &ClapTrailingVarArg::Literal(true),
+    );
+    let args = resolved.get("args").expect("the operand should resolve");
+    let positional = args
+        .positional
+        .as_ref()
+        .expect("args should be a positional operand");
+    assert!(
+        matches!(positional.var_arg, VarArg::Literal(true)),
+        "the container setting makes the last operand consume trailing values"
+    );
+    let verbose = resolved.get("verbose").expect("the flag should resolve");
+    assert!(
+        verbose.positional.is_none(),
+        "a named flag is not an operand"
+    );
+}
+
+/// An unreadable operand above the published ones owns the container setting.
+#[test]
+fn container_trailing_var_arg_skips_an_unreadable_greedy_operand() {
+    let resolved = resolve_with(
+        &quote::quote! {
+            #[arg(value_name = "ARGS")]
+            args: Vec<String>,
+            #[arg(value_name = CONST_NAME)]
+            other: String,
+        },
+        &ClapTrailingVarArg::Literal(true),
+    );
+    let args = resolved
+        .get("args")
+        .expect("the readable operand should resolve");
+    let positional = args
+        .positional
+        .as_ref()
+        .expect("args should be a positional operand");
+    assert!(
+        matches!(positional.var_arg, VarArg::Literal(false)),
+        "an unreadable operand after args receives clap's trailing setting"
+    );
+    assert!(
+        !resolved.contains_key("other"),
+        "the unreadable operand publishes no CLI metadata"
+    );
+}
+
+/// A published operand above a hidden one is clap's greedy operand.
+#[test]
+fn container_trailing_var_arg_reaches_a_later_published_operand() {
+    let resolved = resolve_with(
+        &quote::quote! {
+            #[arg(value_name = CONST_NAME)]
+            other: String,
+            #[arg(value_name = "ARGS")]
+            args: Vec<String>,
+        },
+        &ClapTrailingVarArg::Literal(true),
+    );
+    let args = resolved
+        .get("args")
+        .expect("the readable operand should resolve");
+    let positional = args
+        .positional
+        .as_ref()
+        .expect("args should be a positional operand");
+    assert!(
+        matches!(positional.var_arg, VarArg::Literal(true)),
+        "the published operand is clap's last positional"
+    );
+}
+
+/// An expression setting is carried into the generated metadata.
+#[test]
+fn container_trailing_var_arg_keeps_an_expression() {
+    let resolved = resolve_with(
+        &quote::quote! {
+            #[arg(long)]
+            verbose: bool,
+            args: Vec<String>,
+        },
+        &ClapTrailingVarArg::Expression(Box::new(syn::parse_quote!(TRAILING))),
+    );
+    let args = resolved.get("args").expect("the operand should resolve");
+    let positional = args
+        .positional
+        .as_ref()
+        .expect("args should be a positional operand");
+    assert_eq!(
+        positional.var_arg.tokens().to_string(),
+        "TRAILING",
+        "the generated metadata should evaluate the container expression"
     );
 }

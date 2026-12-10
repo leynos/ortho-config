@@ -318,3 +318,34 @@ pub(super) struct TrailingVarArgArgs {
     /// Greedy operand filled by the container setting.
     args: Vec<String>,
 }
+
+/// Whether the container's trailing setting is enabled.
+pub(super) const TRAILING_ENABLED: bool = true;
+
+/// Arguments whose container trailing setting is an expression.
+#[derive(Debug, Clone, Default, Parser, Serialize, Deserialize, OrthoConfig)]
+#[command(trailing_var_arg = TRAILING_ENABLED)]
+#[ortho_config(prefix = "SPLITTERS")]
+pub(super) struct ExpressionTrailingVarArgArgs {
+    /// Named flag that must precede the greedy operand.
+    #[arg(long)]
+    verbose: bool,
+    /// Greedy operand selected by the expression.
+    args: Vec<String>,
+}
+
+/// Arguments whose unreadable operand receives the container setting.
+#[derive(Debug, Clone, Default, Parser, Serialize, Deserialize, OrthoConfig)]
+#[command(trailing_var_arg = true)]
+#[ortho_config(prefix = "SPLITTERS")]
+pub(super) struct HiddenTrailingVarArgArgs {
+    /// Published operand below the greedy one.
+    #[arg(value_name = "ARGS")]
+    args: String,
+    /// Operand whose placeholder is a constant.
+    ///
+    /// A container `trailing_var_arg` operand must accept multiple values, so
+    /// clap's debug assertions accept the setup.
+    #[arg(value_name = PROPOSAL_VALUE_NAME)]
+    other: Vec<String>,
+}

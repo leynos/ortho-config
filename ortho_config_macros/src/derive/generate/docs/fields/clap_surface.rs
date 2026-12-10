@@ -1,18 +1,17 @@
 //! Resolution of clap-declared CLI surface for documentation metadata.
 //!
-//! The parser records each field's declaration independently; positional
-//! indices are a property of the declaration order of the whole struct, so
-//! they are assigned here once every field is known. Explicit indices are
-//! preserved, and clap's implicit counter advances only for operands that did
-//! not name an index, matching `clap_builder`'s build step.
+//! Declarations are recorded per field; positional indices depend on the whole
+//! struct, so they are assigned here once every field is known. Explicit
+//! indices are preserved, and the implicit counter matches `clap_builder`.
 
 use std::collections::HashMap;
 
 use syn::ext::IdentExt;
 
+use self::trailing::{VarArg, apply_container_trailing_var_arg};
 use crate::derive::parse::{
-    ClapArgDecl, ClapPositionalDecl, FieldAttrs, clap_field_is_flattened, clap_field_is_subcommand,
-    inferred_argument_shape, is_clap_attribute, value_name,
+    ClapArgDecl, ClapPositionalDecl, ClapTrailingVarArg, FieldAttrs, clap_field_is_flattened,
+    clap_field_is_subcommand, inferred_argument_shape, is_clap_attribute, value_name,
 };
 
 /// One field's resolved clap CLI surface.
@@ -50,10 +49,6 @@ pub(super) struct ResolvedClapArg {
 }
 
 /// Positional settings with the field's index resolved.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "Each flag records an independent clap positional property."
-)]
 #[derive(Debug, Clone)]
 pub(super) struct ResolvedPositional {
     /// One-based positional index.
@@ -63,8 +58,8 @@ pub(super) struct ResolvedPositional {
     pub(super) implicit: bool,
     /// Whether the operand accepts more than one value.
     pub(super) variadic: bool,
-    /// Whether the operand consumes trailing arguments without requiring `--`.
-    pub(super) var_arg: bool,
+    /// How the operand's trailing-value setting is recorded.
+    pub(super) var_arg: VarArg,
     /// Whether the operand is reachable only through `--`.
     pub(super) last: bool,
 }
@@ -84,19 +79,20 @@ pub(super) fn resolve_clap_args(
     fields: &[syn::Field],
     attrs: &[FieldAttrs],
     has_clap_container: bool,
-    container_trailing_var_arg: bool,
+    container_trailing_var_arg: &ClapTrailingVarArg,
 ) -> syn::Result<HashMap<String, ResolvedClapArg>> {
     let mut resolution = Resolution {
         next_index: 1,
         indices_unknown: false,
+        hidden_operand_index: None,
         declares_arguments: has_clap_container || declares_clap_arguments(fields)?,
         resolved: HashMap::new(),
     };
     for (field, field_attrs) in fields.iter().zip(attrs) {
         resolution.field(field, field_attrs)?;
     }
-    if container_trailing_var_arg && !resolution.indices_unknown {
-        apply_container_trailing_var_arg(&mut resolution.resolved);
+    if !resolution.indices_unknown {
+        apply_container_trailing_var_arg(&mut resolution, container_trailing_var_arg);
     }
     Ok(resolution.resolved)
 }
@@ -112,6 +108,11 @@ struct Resolution {
     next_index: u16,
     /// Whether a later implicit index cannot be assigned safely.
     indices_unknown: bool,
+    /// Highest index of an unreadable operand omitted from `resolved`.
+    ///
+    /// clap still places it, so the container's `trailing_var_arg` may belong
+    /// to that operand rather than to the highest published one.
+    hidden_operand_index: Option<u16>,
     /// Whether the struct declares any clap command surface.
     declares_arguments: bool,
     /// Arguments resolved so far, keyed by field name.
@@ -143,12 +144,37 @@ impl Resolution {
     ) -> syn::Result<()> {
         if decl.is_unreadable {
             self.indices_unknown |= decl.suppresses_indices;
+            self.record_hidden_operand(decl);
             advance_unreadable_operand(field, decl, &mut self.next_index)?;
             return Ok(());
         }
         let argument = resolve_declared_argument(field, decl, &mut self.next_index)?;
         self.insert(name, argument);
         Ok(())
+    }
+
+    /// Records the positional index of an operand left out of `resolved`.
+    /// clap still places the operand, so a container-level `trailing_var_arg`
+    /// may belong to it rather than to a lower published operand. Only a
+    /// readable index is recorded; an unreadable one suppresses the setting.
+    fn record_hidden_operand(&mut self, decl: &ClapArgDecl) {
+        if decl.is_skipped {
+            return;
+        }
+        let Some(positional) = decl.positional.as_ref() else {
+            return;
+        };
+        let index = if decl.has_explicit_index {
+            positional.index
+        } else {
+            Some(self.next_index)
+        };
+        if let Some(known) = index {
+            let hidden = self
+                .hidden_operand_index
+                .map_or(known, |current| current.max(known));
+            self.hidden_operand_index = Some(hidden);
+        }
     }
 
     /// Resolves a field that relies on the struct's clap command surface.
@@ -168,43 +194,6 @@ impl Resolution {
             suppress_if_index_unknown(argument, self.indices_unknown),
         );
     }
-}
-
-/// Marks the highest-index published operand as consuming trailing values.
-///
-/// clap applies the container's `trailing_var_arg` to its last positional
-/// argument. An operand whose absolute index is unknown has no trustworthy
-/// position, so the resolution is left unchanged when any index is unknown.
-fn apply_container_trailing_var_arg(resolved: &mut HashMap<String, ResolvedClapArg>) {
-    let Some(highest) = highest_published_index(resolved) else {
-        return;
-    };
-    let Some(argument) = resolved.values_mut().find(|argument| {
-        !argument.is_unpublished
-            && argument
-                .positional
-                .as_ref()
-                .is_some_and(|positional| positional.index == highest)
-    }) else {
-        return;
-    };
-    if let Some(positional) = argument.positional.as_mut() {
-        positional.var_arg = true;
-    }
-}
-
-/// Returns the highest index among the published operands.
-fn highest_published_index(resolved: &HashMap<String, ResolvedClapArg>) -> Option<u16> {
-    resolved
-        .values()
-        .filter(|argument| !argument.is_unpublished)
-        .filter_map(|argument| {
-            argument
-                .positional
-                .as_ref()
-                .map(|positional| positional.index)
-        })
-        .max()
 }
 
 /// Marks an argument unpublished when its absolute index is unknown.
@@ -369,7 +358,7 @@ fn resolve_positional(
         index,
         implicit: positional.index.is_none(),
         variadic: positional.variadic,
-        var_arg: positional.var_arg,
+        var_arg: VarArg::literal(positional.var_arg),
         last: positional.last,
     })
 }
@@ -385,6 +374,13 @@ fn advance_index(field: &syn::Field, next_index: &mut u16) -> syn::Result<u16> {
     })?;
     Ok(index)
 }
+
+#[path = "clap_surface_trailing.rs"]
+mod trailing;
+
+#[cfg(test)]
+#[path = "clap_surface_test_support.rs"]
+mod test_support;
 
 #[cfg(test)]
 #[path = "clap_surface_key_tests.rs"]

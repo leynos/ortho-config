@@ -1,8 +1,10 @@
 //! Parsing for container-level clap command attributes.
 //!
 //! These helpers read the `#[command(...)]`/`#[clap(...)]` attributes on a
-//! struct or enum variant. Unreadable expressions are ignored rather than
-//! rejected, because clap accepts values the derive cannot resolve statically.
+//! struct or enum variant. An expression the derive cannot resolve statically
+//! is ignored, or carried into the generated metadata so the documentation
+//! evaluates the same value clap does, rather than rejected: clap accepts
+//! values only the expanded program can evaluate.
 
 use super::ClapRenameAll;
 use super::clap_attrs::{consume_unknown_meta, is_clap_command_attribute};
@@ -43,15 +45,16 @@ pub(super) fn literal_string(expression: Option<syn::Expr>) -> Option<syn::LitSt
     }
 }
 
-/// Visits every literal argument of `key` in the container's command attrs.
+/// Visits the argument of every `key` in the container's command attrs.
 ///
-/// Unrelated keys are consumed without interpretation, and a key whose value is
-/// not a literal is ignored: clap accepts expressions, so the derive must not
-/// reject an attribute it cannot resolve statically.
-fn for_each_command_literal(
+/// Unrelated keys are consumed without interpretation. A key written without a
+/// value is reported as `None`; a key whose value is an expression is reported
+/// as written so the caller can decide whether to interpret or ignore it, since
+/// clap accepts expressions the derive cannot resolve statically.
+fn for_each_command_argument(
     attrs: &[syn::Attribute],
     key: &str,
-    mut visit: impl FnMut(&syn::Lit),
+    mut visit: impl FnMut(Option<syn::Expr>),
 ) -> syn::Result<()> {
     for attr in attrs.iter().filter(|attr| is_clap_command_attribute(attr)) {
         let syn::Meta::List(_) = &attr.meta else {
@@ -61,10 +64,7 @@ fn for_each_command_literal(
             if !meta.path.is_ident(key) {
                 return consume_unknown_meta(&meta);
             }
-            let Some(syn::Expr::Lit(literal)) = clap_argument(&meta)? else {
-                return Ok(());
-            };
-            visit(&literal.lit);
+            visit(clap_argument(&meta)?);
             Ok(())
         })?;
     }
@@ -77,8 +77,11 @@ fn for_each_command_literal(
 /// rejecting a declaration clap may interpret differently.
 pub(crate) fn clap_rename_all(attrs: &[syn::Attribute]) -> syn::Result<ClapRenameAll> {
     let mut rename_all = ClapRenameAll::default();
-    for_each_command_literal(attrs, "rename_all", |literal| {
-        let syn::Lit::Str(value) = literal else {
+    for_each_command_argument(attrs, "rename_all", |argument| {
+        let Some(syn::Expr::Lit(literal)) = argument else {
+            return;
+        };
+        let syn::Lit::Str(value) = literal.lit else {
             return;
         };
         if let Some(parsed) = ClapRenameAll::parse(&value.value()) {
@@ -88,20 +91,48 @@ pub(crate) fn clap_rename_all(attrs: &[syn::Attribute]) -> syn::Result<ClapRenam
     Ok(rename_all)
 }
 
-/// Reads the container's `#[command(trailing_var_arg = true)]` setting.
+/// The container's `#[command(trailing_var_arg = ...)]` setting.
+#[derive(Clone, Default)]
+pub(crate) enum ClapTrailingVarArg {
+    /// No key was declared, so clap leaves the setting disabled.
+    #[default]
+    Absent,
+    /// A literal boolean, or a bare key clap reads as `true`.
+    Literal(bool),
+    /// An expression clap evaluates when it builds the command.
+    ///
+    /// The generated documentation evaluates the same expression, so it
+    /// describes the operand clap actually treats as greedy.
+    Expression(Box<syn::Expr>),
+}
+
+impl From<bool> for ClapTrailingVarArg {
+    fn from(enabled: bool) -> Self {
+        Self::Literal(enabled)
+    }
+}
+
+/// Reads the container's `#[command(trailing_var_arg = ...)]` setting.
 ///
-/// clap applies the setting to the highest positional argument. A non-literal
-/// value is ignored, like the other container helpers, because clap accepts
-/// expressions the derive cannot resolve statically.
-pub(crate) fn clap_trailing_var_arg(attrs: &[syn::Attribute]) -> syn::Result<bool> {
-    let mut enabled = false;
-    for_each_command_literal(attrs, "trailing_var_arg", |literal| {
-        let syn::Lit::Bool(value) = literal else {
-            return;
+/// clap applies the setting to the positional argument with the highest index.
+/// An expression is preserved for the generated metadata because the derive
+/// cannot evaluate it; recording a default `false` would publish the wrong
+/// operand ordering whenever the expression is `true`.
+pub(crate) fn clap_trailing_var_arg(attrs: &[syn::Attribute]) -> syn::Result<ClapTrailingVarArg> {
+    let mut setting = ClapTrailingVarArg::Absent;
+    for_each_command_argument(attrs, "trailing_var_arg", |argument| {
+        setting = match argument {
+            None => ClapTrailingVarArg::Literal(true),
+            Some(syn::Expr::Lit(literal)) => match literal.lit {
+                syn::Lit::Bool(value) => ClapTrailingVarArg::Literal(value.value),
+                // A non-boolean literal is clap's own type error, not a
+                // documentation decision.
+                _ => return,
+            },
+            Some(expression) => ClapTrailingVarArg::Expression(Box::new(expression)),
         };
-        enabled = value.value;
     })?;
-    Ok(enabled)
+    Ok(setting)
 }
 
 /// Parse a clap command `name = "..."` override from an enum variant.

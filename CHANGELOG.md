@@ -209,7 +209,10 @@ All notable changes to this project will be documented in this file.
   are honoured, and `long = None`/`short = None` resets restore an operand when
   no other spelling remains. `index(None)` resets restore the implicit counter.
   An unreadable spelling, or an index expression that may be a reset,
-  suppresses later implicit indices rather than guessing them. The
+  suppresses later implicit indices rather than guessing them. A container
+  `trailing_var_arg` applies to the highest-index operand; an expression
+  setting is carried into the generated metadata, and an unreadable operand
+  above the published ones leaves no published operand marked greedy. The
   documentation IR gains optional positional metadata and reports version
   `2.1`. Agent context additionally carries `positional`, `value_name`,
   `short`, and `last` so a consumer can invoke operands and short-only options
