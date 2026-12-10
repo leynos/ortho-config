@@ -66,10 +66,10 @@ impl ProbeFixture {
             }
             Err(failure) => FixtureFinish::Retained {
                 error: failure.error,
-                retained: RetainedFixture {
+                retained: Box::new(RetainedFixture {
                     probe: failure.retained,
                     lease: self.held_lease.take(),
-                },
+                }),
                 attempts: failure.attempts,
             },
         }
@@ -85,7 +85,7 @@ pub(super) enum FixtureFinish {
         /// The teardown error.
         error: anyhow::Error,
         /// The probe and parent-lease handles the caller now owns.
-        retained: RetainedFixture,
+        retained: Box<RetainedFixture>,
         /// How many teardown attempts had run when the failure was returned.
         attempts: usize,
     },
@@ -254,7 +254,7 @@ mod tests {
         let RetainedFixture {
             probe: retained_probe,
             lease: retained_lease,
-        } = retained;
+        } = *retained;
         ensure!(
             retained_lease.is_some(),
             "the failed finish should return the parent lease it retained",
