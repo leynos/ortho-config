@@ -131,6 +131,10 @@ enum Declared {
 ///     required: false,
 ///     default: None,
 ///     enum_values: Vec::new(),
+///     positional: None,
+///     value_name: None,
+///     short: None,
+///     last: false,
 /// }];
 /// assert!(check_global_options(&context, PolicyMode::Deny).results.is_empty());
 /// ```

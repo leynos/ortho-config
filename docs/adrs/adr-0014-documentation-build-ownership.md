@@ -4,7 +4,7 @@ Status: Accepted.
 
 Date: 2026-10-19.
 
-Amended by ADR-0036 (2026-12-01).
+Amended by ADR-0037 (2026-12-01).
 
 ## Context and problem statement
 
@@ -591,7 +591,7 @@ application subprocess API.
 
 ### 2026-12-01 — Supervisor-tree teardown
 
-[ADR-0036](adr-0036-tie-nested-build-lifetimes-to-the-supervising-helper.md)
+[ADR-0037](adr-0037-tie-nested-build-lifetimes-to-the-supervising-helper.md)
 replaces the descendant-snapshot-only teardown in
 [Descendants of an interrupted helper](#descendants-of-an-interrupted-helper)
 with a confirmed supervisor-tree teardown in the shared process runner. The

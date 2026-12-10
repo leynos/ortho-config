@@ -222,7 +222,7 @@ pub(super) fn descendant_groups(
 /// A process re-parented after its own parent exits remains in the session,
 /// so this scan still reaches a build script that Cargo orphaned before
 /// teardown began. A process that calls `setsid` leaves the session and is
-/// outside this boundary, as ADR-0036 records.
+/// outside this boundary, as ADR-0037 records.
 #[cfg(target_os = "linux")]
 pub(super) fn session_groups(
     session: i32,

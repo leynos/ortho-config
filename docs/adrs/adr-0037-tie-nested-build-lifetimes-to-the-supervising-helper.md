@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0036: Tie nested build lifetimes to the supervising helper
+# Architectural decision record (ADR) 0037: Tie nested build lifetimes to the supervising helper
 
 ## Status
 

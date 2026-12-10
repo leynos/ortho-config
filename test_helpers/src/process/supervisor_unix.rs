@@ -145,7 +145,7 @@ impl Supervisor {
     /// re-parented after its own parent exits remains reachable. Without that
     /// isolation the scan follows parent links, and such an orphan is outside
     /// the boundary. A descendant that calls `setsid` leaves either boundary;
-    /// ADR-0036 records that limit.
+    /// ADR-0037 records that limit.
     ///
     /// # Errors
     ///

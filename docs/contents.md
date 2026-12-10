@@ -29,7 +29,7 @@
   pipeline, localized reference generation, PowerShell help, and future
   agent-context output.
 - [Check and gen command amendment](cargo-orthohelp-check-gen-design.md):
-  review roadmap 7.2.8's explicit operations, deprecated aliases, policy
+  review roadmap 7.2.9's explicit operations, deprecated aliases, policy
   coverage, and parallel-delivery cross-over with 7.2.3.
 - [Roadmap](roadmap.md): track active future work, numbered after the archived
   v0.8.0 roadmap.
@@ -148,7 +148,10 @@
   review the placement-and-evidence scoping rule, the boolean policy rule, the
   shared exception matcher and diagnostic type, and the limits of what the lint
   can see.
-- [ADR-0036: Tie nested build lifetimes to the supervising helper][adr-0036]:
+- [ADR-0036: Clap declarations drive the documented CLI surface](adrs/adr-0036-clap-declarations-drive-documented-cli-surface.md):
+  review the per-field source rule, positional IR metadata, the subcommand
+  environment and file namespaces, and the localization-path choice.
+- [ADR-0037: Tie nested build lifetimes to the supervising helper][adr-0037]:
   review the confirmed supervisor-tree teardown, its session and Job Object
   mechanisms, the parent-held lease, and the rejected alternatives for
   parent-death signalling.
@@ -348,7 +351,7 @@
 
 [adr-0008]: adrs/adr-0008-agent-native-policy-configuration.md
 [adr-0009]: adrs/adr-0009-linux-build-test-runner-placement.md
-[adr-0036]: adrs/adr-0036-tie-nested-build-lifetimes-to-the-supervising-helper.md
+[adr-0037]: adrs/adr-0037-tie-nested-build-lifetimes-to-the-supervising-helper.md
 
 [l10n-runtime-plan]:
   execplans/issue-566-extract-reusable-localisation-runtime-into-ortho-l10n.md

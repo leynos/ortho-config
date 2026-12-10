@@ -191,6 +191,37 @@ All notable changes to this project will be documented in this file.
   and the
   [v0.12.0 migration guide](docs/v0-12-0-migration-guide.md#4-review-windows-path-shapes-on-an-injected-working-directory).
 
+### Fixed (documentation metadata)
+
+- **Subcommand documentation metadata now describes the command line that
+  executes.** A field with an explicit clap `#[arg(...)]` declaration is
+  documented from that declaration, so positional operands are no longer
+  rendered as invented long flags and clap value names are preserved. Bare
+  `long` and `short` spellings follow the container's
+  `#[command(rename_all = "...")]` casing, and requiredness follows clap rather
+  than a Serde default. `OrthoConfigSubcommandDocs` now scopes environment
+  variables to `<PREFIX>_CMDS_<NAME>_` and file keys to `cmds.<name>`, and its
+  `about_id` follows the struct's declared `localization_base` (or the mounted
+  command path); it agrees with `ABOUT_ID` and `ARG_IDS` for the standalone
+  base, and follows the mounted path otherwise. Roff synopses place named flags
+  before operands that consume the rest of the command line, with a `--`
+  delimiter before a `last` operand. `value_names` lists and `raw` declarations
+  are honoured, and `long = None`/`short = None` resets restore an operand when
+  no other spelling remains. `index(None)` resets restore the implicit counter.
+  An unreadable spelling, or an index expression that may be a reset,
+  suppresses later implicit indices rather than guessing them. A container
+  `trailing_var_arg` applies to the highest-index operand; an expression
+  setting is carried into the generated metadata, and an unreadable operand
+  above the published ones leaves no published operand marked greedy. The
+  documentation IR gains optional positional metadata and reports version
+  `2.1`. Agent context additionally carries `positional`, `value_name`,
+  `short`, and `last` so a consumer can invoke operands and short-only options
+  without reading the IR. `CliMetadata` and `AgentInput` gained public fields,
+  so an existing struct literal must set them; the optional wire encoding does
+  not relax the Rust literals. See the
+  [migration guide](docs/v0-12-0-migration-guide.md#6-set-the-new-documentation-metadata-fields)
+  ([#717](https://github.com/leynos/ortho-config/issues/717)).
+
 ### Added (bounded `extends` resolution)
 
 - **`extends` chains are bounded and resolved iteratively.**

@@ -1,0 +1,5 @@
+error: clap positional index exceeds the documentation IR's u16 range
+  --> tests/ui/positional_index_overflow.rs:10:11
+   |
+10 |     #[arg(index = 65536)]
+   |           ^^^^^

@@ -30,32 +30,40 @@ use serde::{Deserialize, Serialize};
 )]
 pub struct GlobalOptionsFixtureConfig {
     /// Colour policy under its legacy spelling.
+    #[arg(long, value_enum)]
     #[ortho_config(default = ColourChoice::Auto, value(type = "enum(Auto, Always, Never)"))]
     pub colour_policy: ColourChoice,
 
     /// Report progress as a bare switch.
+    #[arg(long)]
     #[ortho_config(default = false)]
     pub progress: bool,
 
     /// Emit accessible output as a bare switch.
+    #[arg(long)]
     #[ortho_config(default = false)]
     pub accessible: bool,
 
     /// Suppress emoji, optionally.
+    #[arg(long)]
     pub no_emoji: Option<bool>,
 
     /// Emit diagnostics as JSON, optionally.
+    #[arg(long)]
     pub diag_json: Option<bool>,
 
     /// Structured-output format selected by a domain enum.
+    #[arg(long, value_enum)]
     #[ortho_config(default = ReportFormat::Yaml)]
     pub output_format: ReportFormat,
 
     /// Localized human output locale.
+    #[arg(long)]
     #[ortho_config(default = String::from("en-US"))]
     pub locale: String,
 
     /// Suppress diagnostic output.
+    #[arg(long)]
     #[ortho_config(default = false)]
     pub quiet: bool,
 

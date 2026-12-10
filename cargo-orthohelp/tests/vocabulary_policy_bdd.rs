@@ -68,6 +68,10 @@ pub(crate) fn option(long: &str, values: &[&str]) -> AgentInput {
         required: false,
         default: None,
         enum_values: values.iter().map(|value| (*value).to_owned()).collect(),
+        positional: None,
+        value_name: None,
+        short: None,
+        last: false,
     }
 }
 

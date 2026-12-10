@@ -102,6 +102,10 @@ pub(super) fn any_input() -> impl Strategy<Value = AgentInput> {
         required: false,
         default: None,
         enum_values,
+        positional: None,
+        value_name: None,
+        short: None,
+        last: false,
     })
 }
 

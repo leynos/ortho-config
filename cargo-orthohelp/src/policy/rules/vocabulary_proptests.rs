@@ -14,7 +14,7 @@
 //!   freedom (C5).
 //! - [`exceptions_are_monotonic`] pins C9: adding an exception never adds a
 //!   finding.
-//! - [`disjoint_contexts_compose`] pins C10, the locality 7.2.8's composition
+//! - [`disjoint_contexts_compose`] pins C10, the locality 7.2.9's composition
 //!   relies on.
 //!
 //! Non-vacuity is carried by [`super::vocabulary_controls`], which holds fixed

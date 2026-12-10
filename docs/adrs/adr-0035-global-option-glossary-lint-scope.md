@@ -60,7 +60,7 @@ are exactly the spellings §5 names.
 ### Option C: Ask the caller for a global-option list
 
 Rejected for this rule group. The rule reads a compiled agent context, which
-carries no such list, and roadmap 7.2.8's composition point has no such input.
+carries no such list, and roadmap 7.2.9's composition point has no such input.
 Adding one would make the rule's verdict depend on data no producer supplies
 today.
 
@@ -178,7 +178,7 @@ being equality, or if the verdict acquires numeric or ordering logic.
   policy configuration grammar, the glossary's spellings, and every golden
   snapshot are unchanged. `replacement` is omitted from the wire when absent,
   so existing reports serialize identically.
-- Roadmap 7.2.8 owns composing rule groups into `cargo orthohelp check` and any
+- Roadmap 7.2.9 owns composing rule groups into `cargo orthohelp check` and any
   per-group coverage counts. A clean report from this group means no _declared_
   near miss; it is not proof of conformance.
 

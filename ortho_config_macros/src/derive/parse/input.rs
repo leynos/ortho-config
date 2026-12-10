@@ -6,8 +6,8 @@
 use syn::{Data, DeriveInput, Fields};
 
 use super::{
-    FieldAttrs, StructAttrs, option_inner, parse_field_attrs, parse_struct_attrs,
-    serde_field_is_flattened, vec_inner,
+    ClapRenameAll, FieldAttrs, StructAttrs, clap_rename_all, option_inner, parse_field_attrs,
+    parse_schema_field_attrs, parse_struct_attrs, serde_field_is_flattened, vec_inner,
 };
 
 /// Gathers information from the user-provided struct.
@@ -25,12 +25,31 @@ use super::{
 pub(crate) fn parse_input(
     input: &DeriveInput,
 ) -> Result<(syn::Ident, Vec<syn::Field>, StructAttrs, Vec<FieldAttrs>), syn::Error> {
+    gather_input(input, parse_field_attrs)
+}
+
+/// Gathers the inputs of a schema-only derive.
+///
+/// The schema-only expansion emits no CLI metadata, so its field attributes
+/// skip the clap declaration parser. Everything else matches [`parse_input`].
+pub(crate) fn parse_schema_input(
+    input: &DeriveInput,
+) -> Result<(syn::Ident, Vec<syn::Field>, StructAttrs, Vec<FieldAttrs>), syn::Error> {
+    gather_input(input, parse_schema_field_attrs)
+}
+
+/// Gathers the struct inputs, delegating each field to `parse_field`.
+fn gather_input(
+    input: &DeriveInput,
+    parse_field: impl Fn(&syn::Field, ClapRenameAll) -> Result<FieldAttrs, syn::Error>,
+) -> Result<(syn::Ident, Vec<syn::Field>, StructAttrs, Vec<FieldAttrs>), syn::Error> {
     let ident = input.ident.clone();
-    let struct_attrs = parse_struct_attrs(&input.attrs)?;
+    let mut struct_attrs = parse_struct_attrs(&input.attrs)?;
+    struct_attrs.clap_rename_all = clap_rename_all(&input.attrs)?;
     let fields = named_fields(input)?;
     let field_attrs = fields
         .iter()
-        .map(parse_field_attrs)
+        .map(|field| parse_field(field, struct_attrs.clap_rename_all))
         .collect::<Result<Vec<_>, _>>()?;
     validate_project_root_field(&fields, &field_attrs, &struct_attrs)?;
     Ok((ident, fields, struct_attrs, field_attrs))
@@ -238,6 +257,7 @@ mod tests {
     //! Unit coverage for the flatten classifier branches.
 
     use super::{flatten_conflict, parse_field_attrs};
+    use crate::derive::parse::ClapRenameAll;
 
     /// A flattened map with an explicit strategy names a workable remedy.
     #[test]
@@ -247,7 +267,8 @@ mod tests {
             #[ortho_config(skip_cli, merge_strategy = "replace")]
             rules: std::collections::BTreeMap<String, u32>
         };
-        let attrs = parse_field_attrs(&field).expect("the field attributes should parse");
+        let attrs = parse_field_attrs(&field, ClapRenameAll::default())
+            .expect("the field attributes should parse");
         let (reason, remedy) = flatten_conflict(&field, &attrs).expect("the field is rejected");
         assert!(
             reason.contains("collection merge strategy"),
@@ -267,7 +288,8 @@ mod tests {
             #[ortho_config(skip_cli)]
             values: Vec<String>
         };
-        let attrs = parse_field_attrs(&field).expect("the field attributes should parse");
+        let attrs = parse_field_attrs(&field, ClapRenameAll::default())
+            .expect("the field attributes should parse");
         let (reason, remedy) = flatten_conflict(&field, &attrs).expect("the field is rejected");
         assert!(
             reason.contains("Vec field"),
@@ -288,7 +310,8 @@ mod tests {
             #[arg(default_value_t = 3)]
             extra: Extra
         };
-        let attrs = parse_field_attrs(&field).expect("the field attributes should parse");
+        let attrs = parse_field_attrs(&field, ClapRenameAll::default())
+            .expect("the field attributes should parse");
         assert!(
             attrs.inferred_clap_default.is_some(),
             "the parsed clap attribute should infer a default"

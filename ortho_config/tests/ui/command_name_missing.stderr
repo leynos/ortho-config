@@ -1,0 +1,11 @@
+error: attribute `name` requires a value
+ --> tests/ui/command_name_missing.rs:7:15
+  |
+7 |     #[command(name)]
+  |               ^^^^
+
+error: clap command `name` requires a value
+ --> tests/ui/command_name_missing.rs:7:15
+  |
+7 |     #[command(name)]
+  |               ^^^^
