@@ -29,6 +29,7 @@
 mod encoder;
 mod flags;
 
+pub(crate) use encoder::has_kept_text;
 use encoder::{Encoder, is_dropped_control};
 
 pub use flags::{

@@ -19,7 +19,8 @@ expression: snapshot
           "value_type": "string",
           "required": false,
           "default": "String::from(\"localhost\")",
-          "enum_values": []
+          "enum_values": [],
+          "short": "H"
         },
         {
           "name": "profile",
@@ -35,7 +36,8 @@ expression: snapshot
           "value_type": "integer",
           "required": false,
           "default": "3",
-          "enum_values": []
+          "enum_values": [],
+          "short": "r"
         }
       ],
       "output_modes": [],

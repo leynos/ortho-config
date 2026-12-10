@@ -133,6 +133,10 @@ pub(crate) fn input_for(declaration: Declaration<'_>) -> AgentInput {
         required: false,
         default: None,
         enum_values: declaration.values.to_vec(),
+        positional: None,
+        value_name: None,
+        short: None,
+        last: false,
     }
 }
 

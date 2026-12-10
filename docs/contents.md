@@ -148,6 +148,9 @@
   review the placement-and-evidence scoping rule, the boolean policy rule, the
   shared exception matcher and diagnostic type, and the limits of what the lint
   can see.
+- [ADR-0036: Clap declarations drive the documented CLI surface](adrs/adr-0036-clap-declarations-drive-documented-cli-surface.md):
+  review the per-field source rule, positional IR metadata, the subcommand
+  environment and file namespaces, and the localization-path choice.
 - [Archived v0.8.0 roadmap](archive/v0-8-0-roadmap.md): review completed
   phases, steps, and tasks from the roadmap that preceded the active
   agent-native plan.

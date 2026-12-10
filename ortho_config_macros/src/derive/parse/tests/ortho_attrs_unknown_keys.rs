@@ -4,7 +4,7 @@ use super::super::*;
 use super::ortho_attrs::{assert_crate_path, assert_post_merge_hook, assert_profiles};
 use anyhow::{Result, anyhow, ensure};
 use rstest::rstest;
-use syn::{DeriveInput, parse_quote};
+use syn::{Attribute, DeriveInput, parse_quote};
 
 #[rstest]
 #[case::unknown_key(

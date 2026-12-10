@@ -108,6 +108,10 @@ fn conditional_near_miss_is_rejected_by_omission() {
         required: false,
         default: None,
         enum_values: Vec::new(),
+        positional: None,
+        value_name: None,
+        short: None,
+        last: false,
     });
 
     // Retaining only the `--no-emoji` input (index 1, so no command is
@@ -312,6 +316,10 @@ fn comparator_controls_are_rejected() {
         required: false,
         default: None,
         enum_values: Vec::new(),
+        positional: None,
+        value_name: None,
+        short: None,
+        last: false,
     });
     let report = check_global_options(&context, PolicyMode::Deny);
     let expected = comparable(&report);

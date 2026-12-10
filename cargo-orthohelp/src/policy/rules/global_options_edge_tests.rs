@@ -22,9 +22,7 @@ use crate::policy::{PolicyMode, PolicySeverity};
 
 /// One row of [`undeclared_shapes_are_silent`].
 ///
-/// Grouped because six columns is one more than the repository allows a
-/// function, and the row reads better as a named record than as positional
-/// arguments.
+/// Grouped to stay within the repository's function-argument limit.
 struct ShapeCase {
     /// Spelling the input declares.
     spelling: &'static str,
@@ -121,6 +119,10 @@ fn projection_edges(#[case] row: ProjectionCase) {
         required: false,
         default: None,
         enum_values: row.values.iter().map(|value| (*value).to_owned()).collect(),
+        positional: None,
+        value_name: None,
+        short: None,
+        last: false,
     });
     let report = check_global_options(&context_with(cmd), PolicyMode::Deny);
 

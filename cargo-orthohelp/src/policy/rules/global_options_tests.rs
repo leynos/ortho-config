@@ -191,6 +191,10 @@ pub(super) fn input_with(name: &str, value_type: Option<&str>, values: &[String]
         required: false,
         default: None,
         enum_values: values.to_vec(),
+        positional: None,
+        value_name: None,
+        short: None,
+        last: false,
     }
 }
 
