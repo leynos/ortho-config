@@ -7,7 +7,6 @@
 //! a process in a nested job rather than only a plain descendant.
 
 use super::super::configure;
-use cap_std::{ambient_authority, fs::Dir};
 use process_wrap::std::ChildWrapper;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -222,8 +221,7 @@ fn spawn_heartbeat_probe() -> HeartbeatProbe {
     let executable = std::env::current_exe().expect("the test binary should have a path");
     let heartbeat_directory =
         std::env::temp_dir().join(format!("ortho-config-job-heartbeat-{}", std::process::id()));
-    Dir::create_ambient_dir_all(&heartbeat_directory, ambient_authority())
-        .expect("the heartbeat directory should exist");
+    std::fs::create_dir_all(&heartbeat_directory).expect("the heartbeat directory should exist");
     let root_heartbeat = heartbeat_directory.join("root");
     let nested_heartbeat = heartbeat_directory.join("nested");
     let mut command = Command::new(executable);
@@ -279,9 +277,7 @@ fn remove_heartbeat_directory(path: &Path) {
     let Some(directory_path) = path.parent() else {
         return;
     };
-    if let Ok(directory) = Dir::open_ambient_dir(directory_path, ambient_authority()) {
-        let _cleanup = directory.remove_open_dir_all();
-    }
+    let _cleanup = std::fs::remove_dir_all(directory_path);
 }
 
 /// Closing the last job handle terminates the whole tree, including nested
