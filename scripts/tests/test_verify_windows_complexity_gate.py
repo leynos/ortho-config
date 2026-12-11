@@ -194,32 +194,32 @@ def test_a_stated_limit_that_differs_from_the_configuration_is_rejected(
         reject_over_limit(whitaker="w", target="t", limit=LIMIT)
 
 
-def test_a_diagnostic_that_names_no_over_limit_example_is_rejected(
-    gate: typ.Callable[..., list[bool]],
-) -> None:
-    """The reported function must be the one the probe made over-limit."""
-    gate(
-        finished(
-            1,
+@pytest.mark.parametrize(
+    ("output", "expected"),
+    [
+        (
             "error: `other` has a cognitive complexity of 11 (limit 9).\n",
-        )
-    )
-    with pytest.raises(GateVerificationError, match="names no 'over_limit'"):
-        reject_over_limit(whitaker="w", target="t", limit=LIMIT)
-
-
-def test_a_diagnostic_that_names_the_in_limit_example_is_rejected(
-    gate: typ.Callable[..., list[bool]],
-) -> None:
-    """If the in-limit example is reported too, the probe is not isolating anything."""
-    gate(
-        finished(
-            1,
+            "names no 'over_limit'",
+        ),
+        (
             OVER_LIMIT_DIAGNOSTIC
             + "error: `in_limit` has a cognitive complexity of 10 (limit 9).\n",
-        )
-    )
-    with pytest.raises(GateVerificationError, match="names the in-limit example"):
+            "names the in-limit example",
+        ),
+    ],
+    ids=["wrong-function", "in-limit-also-named"],
+)
+def test_a_diagnostic_that_names_the_wrong_example_is_rejected(
+    gate: typ.Callable[..., list[bool]], output: str, expected: str
+) -> None:
+    """The reported function must be the over-limit example and nothing else.
+
+    Naming another function means the probe is not isolating what it claims;
+    naming the in-limit example too means the gate rejects the case it is
+    supposed to accept.
+    """
+    gate(finished(1, output))
+    with pytest.raises(GateVerificationError, match=expected):
         reject_over_limit(whitaker="w", target="t", limit=LIMIT)
 
 
