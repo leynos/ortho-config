@@ -5,11 +5,16 @@
 //! each module keeps one concern.
 
 use super::{
-    BUDGET, Command, CommandWrap, Duration, Instant, Pid, ProcessId, Signal, ZOMBIE_LEADER_MARKER,
-    ZOMBIE_LEADER_PROBE, killpg, process_is_active, read_marked_pid, spawn_probe, spawn_supervised,
-    supervised_probe, wait_until_inactive, wait_until_stopped,
+    BUDGET, Command, CommandWrap, Instant, Pid, ProcessId, Signal, killpg, process_is_active,
+    spawn_supervised, supervised_probe, wait_until_inactive, wait_until_stopped,
 };
+#[cfg(target_os = "linux")]
+use super::{Duration, ZOMBIE_LEADER_MARKER, ZOMBIE_LEADER_PROBE, read_marked_pid, spawn_probe};
 use crate::process::tree::configure;
+
+/// How long the zombie-leader probe may take to reach its folded state.
+#[cfg(target_os = "linux")]
+const ZOMBIE_STARTUP: Duration = Duration::from_secs(30);
 
 #[test]
 fn an_expired_budget_reports_the_nested_group_and_leaves_the_root_stopped() {
@@ -134,7 +139,7 @@ fn wait_for_zombie_leader(process_id: u32, limit: Duration) -> std::io::Result<(
         if Instant::now() >= deadline {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
-                format!("process {process_id} did not become a zombie leader with a live thread",),
+                format!("process {process_id} did not become a zombie leader with a live thread"),
             ));
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -149,7 +154,8 @@ fn teardown_reaches_a_zombie_leader_with_a_live_thread() {
         spawn_probe(ZOMBIE_LEADER_PROBE, configure).expect("the zombie-leader probe should start");
     let worker = read_marked_pid(child.as_mut(), ZOMBIE_LEADER_MARKER)
         .expect("the probe should report its python worker");
-    wait_for_zombie_leader(worker, BUDGET).expect("the worker should become a zombie leader");
+    wait_for_zombie_leader(worker, ZOMBIE_STARTUP)
+        .expect("the worker should become a zombie leader");
 
     let state = super::super::scan::process_state(ProcessId::new(worker), Instant::now() + BUDGET)
         .expect("the folded process state should be readable")
