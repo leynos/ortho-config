@@ -39,6 +39,7 @@ from windows_complexity_gate_rules import (
     LINT_TARGET,
     PREREQUISITE_TARGET,
     SELF_TEST_TARGET,
+    enforces_the_gate,
     gate_violations,
 )
 from workflow_legs import legs
@@ -296,12 +297,9 @@ def test_continuous_integration_enforces_the_gate(
     linting = [
         (job_name, job)
         for job_name, job in jobs.items()
-        if any(
-            f"make {LINT_TARGET}" in str(step.get("run", ""))
-            for step in _step_dicts(job)
-        )
+        if enforces_the_gate(job_name, job)
     ]
-    assert linting, f"no job runs `make {LINT_TARGET}`"
+    assert linting, f"no job runs `make {LINT_TARGET}` on a leg where it can run"
     for job_name, job in linting:
         assert gate_violations(job_name, job) == [], (
             f"{job_name} does not enforce the gate: {gate_violations(job_name, job)}"
