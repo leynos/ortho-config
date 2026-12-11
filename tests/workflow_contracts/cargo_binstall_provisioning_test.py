@@ -9,11 +9,12 @@ repository code ran, while every job that does not install the tool was
 unaffected.
 
 A job that never invokes the tool must not be able to fail for want of it,
-so this contract reads each workflow's own ``run`` scripts. A job that
-invokes ``cargo binstall`` keeps the action's default; every other job that
-calls the action must pass ``install-binstall: 'false'``. Both directions
-are checked, so the rule cannot be satisfied by disabling the install for
-the one job that needs it.
+so this contract reads each workflow's own ``run`` scripts and counts only
+the text a shell would execute. A comment, or an ``echo`` of the command, is
+not a consumer. A job that does invoke ``cargo binstall`` keeps the action's
+default; every other job that calls the action must pass
+``install-binstall: 'false'``. Both directions are checked, so the rule
+cannot be satisfied by disabling the install for the one job that needs it.
 
 Run via ``make test-workflow-contracts``.
 """
@@ -31,8 +32,15 @@ REPOSITORY_ROOT: typ.Final[pathlib.Path] = pathlib.Path(__file__).resolve().pare
 WORKFLOWS: typ.Final[pathlib.Path] = REPOSITORY_ROOT / ".github" / "workflows"
 
 #: An invocation of the tool the install exists for. Matched in a step's
-#: ``run`` text only: prose that mentions the tool is not a consumer.
+#: executable text only: prose, comments and printed text are not consumers.
 BINSTALL_INVOCATION: typ.Final[re.Pattern[str]] = re.compile(r"\bcargo\s+binstall\b")
+
+#: A shell-quoted span. Data, not command: an `echo` prints it and `bash -c`
+#: would run it only through another process, which this reader does not
+#: follow. The pattern does not model escapes, so a span containing one is
+#: left in place, which can only suppress a match — the safe direction, since
+#: an unrecognised consumer fails the contract rather than the job.
+QUOTED_TEXT: typ.Final[re.Pattern[str]] = re.compile(r"'[^']*'|\"[^\"]*\"")
 
 #: The input that decides whether the action installs the tool.
 BINSTALL_INPUT: typ.Final[str] = "install-binstall"
@@ -85,8 +93,48 @@ def setup_steps(job: typ.Mapping[str, object]) -> list[dict[str, object]]:
     return [step for step in steps(job) if str(step.get("uses", "")).startswith(SETUP_RUST)]
 
 
+def executable_text(script: str) -> str:
+    """Return the parts of a shell script a shell would execute.
+
+    Quoted spans are data — printed, or handed to another program — and a
+    comment runs nothing. Both are removed before the invocation is looked
+    for, so neither an `echo` of the command nor a commented-out one counts
+    as a consumer. The removal is deliberately crude: a quoted span survives
+    when it contains an escape, which can only hide a consumer and so fail
+    the contract rather than pass an unused install.
+
+    Parameters
+    ----------
+    script : str
+        One step's ``run`` text.
+
+    Returns
+    -------
+    str
+        The text with quoted spans and comments removed, one line per input
+        line.
+
+    Examples
+    --------
+    >>> executable_text("cargo binstall -y cargo-x")
+    'cargo binstall -y cargo-x'
+    >>> executable_text("# cargo binstall -y cargo-x")
+    ''
+    >>> executable_text("echo 'cargo binstall -y cargo-x'")
+    'echo '
+    >>> executable_text("cargo test  # cargo binstall -y cargo-x")
+    'cargo test  '
+    """
+    lines = []
+    for line in script.splitlines():
+        unquoted = QUOTED_TEXT.sub("", line)
+        code, _, _ = unquoted.partition("#")
+        lines.append(code)
+    return "\n".join(lines)
+
+
 def runs_binstall(job: typ.Mapping[str, object]) -> bool:
-    """Report whether any step runs ``cargo binstall``.
+    """Report whether any step executes ``cargo binstall``.
 
     Parameters
     ----------
@@ -104,9 +152,11 @@ def runs_binstall(job: typ.Mapping[str, object]) -> bool:
     True
     >>> runs_binstall({"steps": [{"run": "cargo test"}]})
     False
+    >>> runs_binstall({"steps": [{"run": "echo 'cargo binstall -y cargo-x'"}]})
+    False
     """
     return any(
-        BINSTALL_INVOCATION.search(script) is not None
+        BINSTALL_INVOCATION.search(executable_text(script)) is not None
         for step in steps(job)
         if isinstance(script := step.get("run"), str)
     )
@@ -230,6 +280,26 @@ def test_a_job_that_runs_the_tool_may_install_it() -> None:
         "verify",
         {"steps": [{"uses": SETUP_RUST + "abc"}, {"run": "cargo binstall -y x"}]},
     ) == [], "the action's default is enabled, so omitting the input is compliant"
+
+
+def test_a_comment_or_printed_text_is_not_a_consumer() -> None:
+    """Only executable text counts as running the tool.
+
+    A workflow that removed its last invocation but kept a comment or an
+    ``echo`` of the command still installs nothing it uses. Counting either
+    would let the install pass the contract unexercised.
+    """
+    for script in (
+        "# cargo binstall -y cargo-x",
+        "echo 'cargo binstall -y cargo-x'",
+        'echo "cargo binstall -y cargo-x"',
+        "cargo test  # cargo binstall -y cargo-x",
+    ):
+        job = {"steps": [{"uses": SETUP_RUST + "abc"}, {"run": script}]}
+        assert not runs_binstall(job), f"{script!r} must not count as a consumer"
+        assert violations("ci.yml", "lint", job), (
+            f"the unused install must still be reported when {script!r} is present"
+        )
 
 
 def test_a_job_without_the_action_is_silent() -> None:

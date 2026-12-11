@@ -4932,9 +4932,11 @@ dependency travel with the file; the Makefile invokes them through
 `uv run --script` so that block is honoured. Beyond `uv`, they need only what
 the gate itself needs: `rustup`, and the `whitaker-installer` staged beside the
 selected `WHITAKER` launcher or on `PATH`. The provisioning script writes only
-into the toolchains it extends. The verifier additionally leaves the probe's
-Cargo build artefacts in that crate's own `target/` directory, which Git
-ignores and CI discards with the other build trees.
+into the toolchains it extends. The verifier builds the probe in place, so
+Cargo's artefacts land in the crate's own `target/` directory unless the caller
+has set `CARGO_TARGET_DIR`, which the verifier inherits and Cargo honours. Git
+ignores the default directory, and CI discards it with the other build trees; a
+caller who redirects the output owns the directory it names.
 
 Both scripts call `subprocess` directly rather than `cuprum`. The scripting
 standards require `cuprum`, but the probe needs a wall-clock deadline and a
