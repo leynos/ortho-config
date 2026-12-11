@@ -14,6 +14,22 @@ use std::time::Instant;
 use super::super::super::{proc_stat_fields, process_entry_disappeared, read_proc_stat};
 use super::{ProcessState, ensure_time_remaining};
 
+/// The state reported when a zombie leader's task directory vanished.
+///
+/// A leader that also vanished is absent; a leader that still exists while its
+/// thread group cannot be read is an error, because teardown must not treat an
+/// uninspectable group as empty.
+fn vanished_group_state(proc_directory: &Dir, process_id: u32) -> io::Result<Option<ProcessState>> {
+    let relative_stat = format!("{process_id}/stat");
+    match proc_directory.read_to_string(relative_stat.as_str()) {
+        Ok(_) => Err(io::Error::other(
+            "the thread group disappeared while its leader was a zombie",
+        )),
+        Err(stat_error) if process_entry_disappeared(&stat_error) => Ok(None),
+        Err(stat_error) => Err(stat_error),
+    }
+}
+
 /// One Linux process row with its thread group folded in.
 ///
 /// The returned state is running if any thread is running, stopped if the only
@@ -59,14 +75,7 @@ fn live_thread_state(
     let tasks = match proc_directory.read_dir(relative_tasks.as_str()) {
         Ok(tasks) => tasks,
         Err(error) if process_entry_disappeared(&error) => {
-            let relative_stat = format!("{process_id}/stat");
-            return match proc_directory.read_to_string(relative_stat.as_str()) {
-                Ok(_) => Err(io::Error::other(
-                    "the thread group disappeared while its leader was a zombie",
-                )),
-                Err(stat_error) if process_entry_disappeared(&stat_error) => Ok(None),
-                Err(stat_error) => Err(stat_error),
-            };
+            return vanished_group_state(proc_directory, process_id);
         }
         Err(error) => return Err(error),
     };
