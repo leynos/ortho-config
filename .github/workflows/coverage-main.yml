@@ -96,10 +96,14 @@ jobs:
         # on Linux, and the nested trybuild builds the coverage suite runs link
         # with it. `mold-version` is held equal to tools/mold/VERSION by
         # tests/workflow_contracts/build_tools_provisioning_test.py.
+        #
+        # No step in this job runs `cargo binstall`; see ci.yml's build-test
+        # for why that turns the install off.
         uses: leynos/shared-actions/.github/actions/setup-rust@0eabb6bc07148981de5da395e30cd78d83f5c7c2
         with:
           install-mold: 'true'
           mold-version: '2.41.0'
+          install-binstall: 'false'
 
       - name: Install bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6  # v2

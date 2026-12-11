@@ -40,6 +40,16 @@
           "weight": 0.0
         }
       ]
+    },
+    {
+      "matching_content_path": "tests/fixtures/windows_complexity_probe/src/over_limit.rs",
+      "matching_content_path_doc": "Deliberately over-limit probe: this crate is the evidence that the Windows cognitive-complexity gate still fails when it should, so its one function must exceed the complexity the gate allows. Refactoring it below the threshold would delete the evidence.",
+      "rules": [
+        {
+          "name": "Complex Method",
+          "weight": 0.0
+        }
+      ]
     }
   ]
 }

@@ -3827,12 +3827,14 @@ Two rules keep this structure from decaying:
   into a branch ladder. Clippy's `cognitive_complexity` would count those
   branches, so it is not enabled: Whitaker's experimental
   `macro_aware_cognitive_complexity` gates complexity at 9 (`dylint.toml`),
-  skipping branching a macro generated. In this workspace the enabling crate is
-  `rstest-bdd`, a dev-dependency, so the ladder appears in every test build
-  even though the shipped libraries never enable it. A function that reports
-  two facts still delegates each to a small `fn log_<fact>` helper, as
-  `bridge/telemetry.rs` and the atomic-write helpers in `output/mod.rs` do;
-  their module docs record the reason.
+  skipping branching a macro generated. `make lint-whitaker-windows` applies
+  the same lint and limit to Windows-only code (see
+  [Windows-only code and the complexity gate](#windows-only-code-and-the-complexity-gate)).
+  In this workspace the enabling crate is `rstest-bdd`, a dev-dependency, so
+  the ladder appears in every test build even though the shipped libraries
+  never enable it. A function that reports two facts still delegates each to a
+  small `fn log_<fact>` helper, as `bridge/telemetry.rs` and the atomic-write
+  helpers in `output/mod.rs` do; their module docs record the reason.
 - **Split by size, not by taste.** The vocabulary, the entrypoints and their
   documentation together reach the 400-line module cap, which is why the
   emitters and the counters live in sibling modules. Moving code back would
@@ -4859,9 +4861,11 @@ references (the one-SHA contract in `sccache_wiring_test.py`, which exempts
 `.github/actions/rust-build-release` and
 `.github/workflows/mutation-cargo.yml`; those two may sit at their own full
 commit hashes, and the Whitaker pin follows the rule for every non-exempt
-reference). The workflow contract `whitaker_install_test.py` asserts exactly one
-`Install Whitaker` step, using the action at a full commit hash, with no
-script of its own, on the Linux leg only.
+reference). The workflow contract `whitaker_install_test.py` asserts that every
+`Install Whitaker` step uses the action at a full commit hash, carries no
+script of its own, and can only land on a Linux runner. One such step runs on
+the `build-test` Linux leg, and a second runs in the Windows-target complexity
+job described below; both are Linux, because the Windows leg runs Clippy alone.
 
 Whitaker takes none of the
 [development build standard](#development-build-standard). `make lint-whitaker`
@@ -4870,6 +4874,93 @@ because Whitaker runs on the toolchain its installer manages rather than on
 this repository's pinned nightly, and `mold` is not a prerequisite it can rely
 on. `build_standard_routing_test.py` holds the assignment to exactly
 `-D warnings`.
+
+### Windows-only code and the complexity gate
+
+A Dylint lint runs inside a compiler driver, so the suite scores only the `cfg`
+surface that driver was asked to build. On the host, every `#[cfg(windows)]`
+item is removed before any lint sees it, and the Windows continuous-integration
+(CI) leg runs `make lint-clippy` alone. After PR #737 replaced Clippy's
+`cognitive_complexity` with Whitaker's macro-aware lint, Windows-only code such
+as `windows_normalized_key` therefore had no complexity gate at all
+([#738](https://github.com/leynos/ortho-config/issues/738)).
+
+`make lint-whitaker-windows` restores that coverage without a Windows Whitaker
+lane, which the issue records as not required. It runs the same suite at the
+same target Clippy's Windows leg builds, from a Linux runner. Its recipe is:
+
+```make
+RUSTFLAGS="$(STRICT_RUSTFLAGS)" $(WHITAKER) --all -- \
+	--all-targets --all-features --target $(WINDOWS_TARGET)
+```
+
+Three properties are deliberate:
+
+- **One threshold.** Both passes read `[macro_aware_cognitive_complexity]` in
+  `dylint.toml`, so the limit is 9 for Windows-only code too, and neither
+  recipe carries a `max_complexity` override. `WINDOWS_TARGET` defaults to
+  `x86_64-pc-windows-msvc`, the triple the Windows leg builds natively.
+- **One macro policy.** Branches a macro generated are not counted, in either
+  pass, because it is the same lint. The only difference from the host pass is
+  the target, which is what makes the two surfaces comparable at all.
+- **No Windows toolchain.** `cargo check` does not link, so the cross-check
+  needs the target's `rust-std` and nothing else: no MSVC linker, no SDK, no
+  Windows runner.
+
+The `rust-std` component belongs in Whitaker's own toolchain, which is the
+installer's rather than the pin in `rust-toolchain.toml`.
+`make install-whitaker-windows-target` adds it with `rustup` to every channel a
+suite could run on: the ones `whitaker-installer list --json` reports as
+staged, and the one `whitaker-installer install --dry-run` would build next.
+Both are needed. An upgrade can advance the configured channel without staging
+its suite, and the bootstrap record the lint run reads keeps naming the suite
+that survived, so provisioning only the configured channel would leave that
+suite without the component. Channels whose toolchain `rustup` does not already
+have are reported and skipped, because `rustup target add` installs a missing
+toolchain on demand. `make check-whitaker-windows-target` verifies the
+component and is a prerequisite of the gate, so a missing one is reported as
+missing rather than as a lint failure from inside Cargo. The split mirrors
+`install-build-tools` and `check-build-tools`: a gate does not reach the
+network on its own.
+
+A rolling suite can change what it scores, and the command can lose its target
+without any commit here failing, so the gate carries its own evidence.
+`make check-windows-complexity-gate` runs the same command over
+`tests/fixtures/windows_complexity_probe`, a standalone crate — deliberately
+outside the workspace, or `--all-features` would fail every build — whose every
+item is `#[cfg(windows)]`. Its default build carries only an in-limit example
+and must exit zero; its `over_limit` feature adds an example that scores above
+the limit and must be reported. Running that check at the host target instead
+makes the over-limit example vanish, which is the failure the probe exists to
+catch.
+
+Two helper scripts implement the provisioning and the self-test, and both carry
+their own runtime:
+
+- `scripts/whitaker_windows_target.py` resolves the suite's toolchain and adds
+  the target's `rust-std` to it. Its `check` and `install` verbs are the
+  `make check-whitaker-windows-target` and
+  `make install-whitaker-windows-target` targets.
+- `scripts/verify_windows_complexity_gate.py` runs the probe in both directions
+  and is the `make check-windows-complexity-gate` target.
+
+Each starts with a `uv` script block, so its Python version and its `cyclopts`
+dependency travel with the file; the Makefile invokes them through
+`uv run --script` so that block is honoured. Beyond `uv`, they need only what
+the gate itself needs: `rustup`, and the `whitaker-installer` staged beside the
+selected `WHITAKER` launcher or on `PATH`. The provisioning script writes only
+into the toolchains it extends. The verifier builds the probe in place, so
+Cargo's artefacts land in the crate's own `target/` directory unless the caller
+has set `CARGO_TARGET_DIR`, which the verifier inherits and Cargo honours. Git
+ignores the default directory, and CI discards it with the other build trees; a
+caller who redirects the output owns the directory it names.
+
+Both scripts call `subprocess` directly rather than `cuprum`. The scripting
+standards require `cuprum`, but the probe needs a wall-clock deadline and a
+process group that can be signalled as a unit, so that a launcher's compilers
+cannot outlive it and hold their build locks; `cuprum` at the version the
+standards pin offers neither. Each module records that beside the boundary and
+names the 0.2 beta that adds both.
 
 ### Responding to `bumpy_road_function` findings
 
@@ -5071,6 +5162,7 @@ they take.
 | `make build`                                         | The host's standard, restated; no `-D warnings`                              | Development          |
 | `make release`                                       | None: an empty assignment displaces the configuration                        | Production           |
 | `make lint-whitaker`                                 | `-D warnings` alone                                                          | Whitaker's toolchain |
+| `make lint-whitaker-windows`                         | `-D warnings` alone, at the Windows target                                   | Whitaker's toolchain |
 | `make msrv-build`                                    | `-D warnings` alone, on the stable MSRV compiler                             | MSRV                 |
 | `clippy-beta` lane                                   | `-D warnings` alone, with `BUILD_STANDARD=0` on `cargo +beta`                | Advisory beta        |
 | Coverage in CI                                       | `-D warnings` from the job; `cargo llvm-cov` appends `-Cinstrument-coverage` | Coverage             |
@@ -5087,7 +5179,8 @@ Notes on individual rows:
   `-D warnings` by design.
 - `make lint-whitaker` assigns `STRICT_RUSTFLAGS` (`-D warnings`) alone.
   Whitaker runs on its installer-managed toolchain and takes none of the
-  standard.
+  standard. `make lint-whitaker-windows` makes the same assignment for the same
+  reason; only its target differs.
 - `make msrv-build` runs on a stable compiler, which refuses the nightly-only
   flags, so it assigns `STRICT_RUSTFLAGS` alone to displace the configuration.
 - Releases are not a development route and are not built on a stable compiler:
@@ -5163,6 +5256,18 @@ notice-only no-op on Windows, so no platform guard exists or is allowed. It
 sets no linker flag; `.cargo/config.toml` does. The Windows leg installs
 nothing because the action does nothing there, and `clippy-beta`, `msrv`,
 packaging and release do not call the installer.
+
+The action also installs `cargo-binstall` unless a caller disables it, so every
+job that calls the action without running `cargo binstall` passes
+`install-binstall: 'false'`. The tool serves only a job that invokes it: the
+release workflow's `verify-published-assets` job is the one job that does, and
+it keeps the action's default. The install is not free. Its installer requires
+`unzip`, and the `windows-2025-vs2026` image build released on 7 December 2026
+provides none on the bash `PATH` (the build before it did), so run
+48810091543's two Windows jobs failed inside `Setup Rust` before any repository
+code ran. `tests/workflow_contracts/cargo_binstall_provisioning_test.py` holds
+every `setup-rust` step to the rule in both directions: a job that runs
+`cargo binstall` must not disable the install, and a job that does not must.
 
 ### The Windows coverage command line
 
