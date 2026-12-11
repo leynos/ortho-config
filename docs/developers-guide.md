@@ -4733,14 +4733,14 @@ Two Rust lanes are outside this, each for its own reason:
 
 `rust-build-release` and `mutation-cargo` are exempt from the one-SHA
 assertion. Every other reference into the shared-actions tree sits at
-`0eabb6bc0714` today, where the repin that brought in install-whitaker 0.2.12
-left them; those two stay at `7d751eded578`. The exemption remains an allowance
-for them to diverge without the contract reporting a partial repin, as they did
-after the CodeScene coverage adoption's repin: neither serves a lane this
-wiring governs, `rust-build-release` is the release build the action excludes
-from sccache, and `mutation-cargo` is a reusable workflow, which caller job
-environments cannot reach. Moving either is a separate change that needs its
-own evidence.
+`b2cfa2197983` today, where the repin that supplied the cargo-binstall unzip
+shim (`leynos/shared-actions#758`) left them; those two stay at `7d751eded578`.
+The exemption remains an allowance for them to diverge without the contract
+reporting a partial repin, as they did after the CodeScene coverage adoption's
+repin: neither serves a lane this wiring governs, `rust-build-release` is the
+release build the action excludes from sccache, and `mutation-cargo` is a
+reusable workflow, which caller job environments cannot reach. Moving either is
+a separate change that needs its own evidence.
 
 The allowance is proved in both directions rather than assumed. Moving
 `rust-build-release` to a SHA of its own leaves the contract passing, which is
