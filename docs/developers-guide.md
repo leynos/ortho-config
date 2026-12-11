@@ -4931,8 +4931,10 @@ Each starts with a `uv` script block, so its Python version and its `cyclopts`
 dependency travel with the file; the Makefile invokes them through
 `uv run --script` so that block is honoured. Beyond `uv`, they need only what
 the gate itself needs: `rustup`, and the `whitaker-installer` staged beside the
-selected `WHITAKER` launcher or on `PATH`. Neither writes outside the
-toolchains it provisions.
+selected `WHITAKER` launcher or on `PATH`. The provisioning script writes only
+into the toolchains it extends. The verifier additionally leaves the probe's
+Cargo build artefacts in that crate's own `target/` directory, which Git
+ignores and CI discards with the other build trees.
 
 Both scripts call `subprocess` directly rather than `cuprum`. The scripting
 standards require `cuprum`, but the probe needs a wall-clock deadline and a
