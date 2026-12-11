@@ -29,12 +29,16 @@ if str(SCRIPT_DIRECTORY) not in sys.path:
 # The script directory is not a package, so the import follows the path
 # insertion above; E402 is expected here and nowhere else.
 from verify_windows_complexity_gate import (  # noqa: E402
-    STRICT_RUSTFLAGS,
     GateVerificationError,
     gate_command,
     gate_environment,
     run_gate,
 )
+
+#: The warning policy the probe must carry, written out rather than imported.
+#: Comparing against the module's own constant would still pass if that
+#: constant stopped meaning `-D warnings`, which is the property at stake.
+EXPECTED_RUSTFLAGS: typ.Final[str] = "-D warnings"
 
 #: The probe crate's manifest, which every launch must name.
 PROBE_MANIFEST = (
@@ -61,7 +65,7 @@ def test_the_gate_environment_applies_the_strict_policy(
     monkeypatch.setenv("CARGO_ENCODED_RUSTFLAGS", "-Cdebuginfo=0")
     monkeypatch.setenv("ORTHO_SENTINEL", "kept")
     environment = gate_environment()
-    assert environment["RUSTFLAGS"] == STRICT_RUSTFLAGS, environment["RUSTFLAGS"]
+    assert environment["RUSTFLAGS"] == EXPECTED_RUSTFLAGS, environment["RUSTFLAGS"]
     assert "CARGO_ENCODED_RUSTFLAGS" not in environment, "the encoded value displaces RUSTFLAGS"
     assert environment["ORTHO_SENTINEL"] == "kept", "the caller's environment must survive"
 
@@ -156,7 +160,7 @@ def test_run_gate_hands_the_probe_its_command_and_policy(
     result = run_gate(whitaker="whitaker", target="t", over_limit=True)
     assert recorded["argv"] == gate_command(whitaker="whitaker", target="t", over_limit=True)
     environment = typ.cast("dict[str, str]", recorded["env"])
-    assert environment["RUSTFLAGS"] == STRICT_RUSTFLAGS, environment["RUSTFLAGS"]
+    assert environment["RUSTFLAGS"] == EXPECTED_RUSTFLAGS, environment["RUSTFLAGS"]
     assert "CARGO_ENCODED_RUSTFLAGS" not in environment, "the encoded value must not reach the probe"
     assert result.returncode == 0
 
