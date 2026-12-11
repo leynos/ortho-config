@@ -18,12 +18,19 @@ use std::mem::size_of;
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES, FILETIME};
+#[cfg(target_arch = "x86_64")]
+use windows::Win32::System::Diagnostics::Debug::CONTEXT_CONTROL_AMD64 as CONTEXT_CONTROL;
+#[cfg(target_arch = "aarch64")]
+use windows::Win32::System::Diagnostics::Debug::CONTEXT_CONTROL_ARM64 as CONTEXT_CONTROL;
+#[cfg(target_arch = "x86")]
+use windows::Win32::System::Diagnostics::Debug::CONTEXT_CONTROL_X86 as CONTEXT_CONTROL;
+use windows::Win32::System::Diagnostics::Debug::{CONTEXT, GetThreadContext};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
 };
 use windows::Win32::System::Threading::{
     GetProcessIdOfThread, GetThreadTimes, OpenThread, ResumeThread, SuspendThread,
-    THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME,
+    THREAD_GET_CONTEXT, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME,
 };
 use windows::core::HRESULT;
 
@@ -194,7 +201,7 @@ fn open_root_thread(thread_id: ThreadId, owner: ProcessId) -> io::Result<Option<
     // SAFETY: OpenThread requests query and suspension rights for one thread.
     let raw_thread = match unsafe {
         OpenThread(
-            THREAD_SUSPEND_RESUME | THREAD_QUERY_LIMITED_INFORMATION,
+            THREAD_SUSPEND_RESUME | THREAD_QUERY_LIMITED_INFORMATION | THREAD_GET_CONTEXT,
             false,
             thread_id.raw(),
         )
@@ -253,29 +260,32 @@ fn thread_creation_time(thread: &OwnedHandle) -> io::Result<Option<u64>> {
 
 /// Suspend one opened thread and confirm the suspension took effect.
 ///
-/// `SuspendThread` returns the previous suspend count, so a second request
-/// observes the count the first request left behind. A count of at least one
-/// proves the thread is suspended; the extra count is then removed so teardown
-/// owns exactly one suspension. A thread that has already reached the maximum
-/// suspend count fails the confirmation, which is reported rather than
-/// mistaken for a suspended thread.
+/// `GetThreadContext` requires a suspended thread: a running thread has no
+/// stable context to retrieve. Reading the control context after
+/// `SuspendThread` therefore synchronizes with the suspension, and a failure
+/// resumes the thread and reports the error rather than assuming it stopped.
+/// A thread that has already reached the maximum suspend count also fails,
+/// because `SuspendThread` then reports an error.
 fn suspend_handle(thread: &OwnedHandle) -> io::Result<()> {
-    let first = ThreadSuspension::Suspend.apply(thread);
-    if first == u32::MAX {
+    let previous = ThreadSuspension::Suspend.apply(thread);
+    if previous == u32::MAX {
         return Err(io::Error::last_os_error());
     }
-    let confirmed = ThreadSuspension::Suspend.apply(thread);
-    if confirmed == u32::MAX {
+    if let Err(error) = confirm_thread_stopped(thread) {
         let _restore = apply_thread_suspension(thread, ThreadSuspension::Resume);
-        return Err(io::Error::last_os_error());
+        return Err(error);
     }
-    if confirmed == 0 {
-        let _restore = apply_thread_suspension(thread, ThreadSuspension::Resume);
-        return Err(io::Error::other(
-            "the thread suspension request was not observed",
-        ));
-    }
-    apply_thread_suspension(thread, ThreadSuspension::Resume)
+    Ok(())
+}
+
+/// Confirm that a suspended thread's control context is readable.
+fn confirm_thread_stopped(thread: &OwnedHandle) -> io::Result<()> {
+    let mut context = CONTEXT::default();
+    context.ContextFlags = CONTEXT_CONTROL;
+    // SAFETY: the handle names a suspended thread and remains valid for the
+    // duration of the call; `context` is initialized writable storage.
+    unsafe { GetThreadContext(as_handle(thread), &raw mut context) }
+        .map_err(|error| windows_api_error(&error))
 }
 
 /// Apply a suspension change to one opened thread.

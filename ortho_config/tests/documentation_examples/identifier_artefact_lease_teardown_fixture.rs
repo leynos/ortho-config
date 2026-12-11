@@ -183,7 +183,7 @@ mod tests {
     use anyhow::{Context, Result, bail, ensure};
     use cap_std::{ambient_authority, fs::Dir};
     use serial_test::serial;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
     use tempfile::TempDir;
 
     /// The qualified name of the passive helper.
@@ -194,19 +194,40 @@ mod tests {
     #[serial]
     fn a_failed_teardown_retains_the_parent_lease() -> Result<()> {
         let scratch = TempDir::new().context("create the failure scratch directory")?;
+        let deadline = scenario::deadline();
+        let mut fixture = start_failing_fixture(&scratch, deadline)?;
+        let retained = fail_probe_teardown(&mut fixture)?;
+        assert_retained_lease(deadline, &retained)?;
+        // Taking the handles out and dropping them releases both values, so
+        // this test does not poison the shared fixture for the rest of the
+        // binary.
+        let RetainedFixture {
+            probe: retained_probe,
+            lease: retained_lease,
+        } = retained;
+        drop(retained_probe.into_inner());
+        drop(retained_lease);
+        assert_target_acquirable(deadline)
+    }
+
+    /// Lease the target and start the passive helper fixture.
+    fn start_failing_fixture(scratch: &TempDir, deadline: Instant) -> Result<ProbeFixture> {
         let scratch_directory = Dir::open_ambient_dir(scratch.path(), ambient_authority())
             .context("open the failure scratch directory")?;
-        let deadline = scenario::deadline();
         let held_lease = locate_fixture(deadline)?
             .lease(deadline, None)
             .context("lease the target for the failure regression")?;
         let helper = Helper::spawn_for(PASSIVE_HELPER, scratch.path())?;
-        let mut fixture = ProbeFixture {
+        Ok(ProbeFixture {
             probe: Some(helper),
             scratch: scratch_directory,
             target_directory: None,
             held_lease: Some(held_lease),
-        };
+        })
+    }
+
+    /// Kill the helper, then prove the explicit finish retains both handles.
+    fn fail_probe_teardown(fixture: &mut ProbeFixture) -> Result<RetainedFixture> {
         // Killing the helper alone reaps its root, so the fixture's teardown
         // can no longer confirm the tree.
         fixture.probe_mut()?.kill_alone()?;
@@ -226,8 +247,6 @@ mod tests {
             probe.teardown_attempts() == 1,
             "ensure_teardown should make the first teardown attempt",
         );
-        // The explicit finish retries the unconfirmed teardown and returns
-        // the retained handles; it does not turn the failure into success.
         let outcome = fixture.finish_retaining();
         let FixtureFinish::Retained {
             error,
@@ -249,18 +268,15 @@ mod tests {
             fixture.probe.is_none(),
             "the failed finish must take the retained probe handles",
         );
+        Ok(*retained)
+    }
 
-        // The caller owns the retained values from here on.
-        let RetainedFixture {
-            probe: retained_probe,
-            lease: retained_lease,
-        } = *retained;
+    /// The retained parent lease still refuses a replacement.
+    fn assert_retained_lease(deadline: Instant, retained: &RetainedFixture) -> Result<()> {
         ensure!(
-            retained_lease.is_some(),
+            retained.lease.is_some(),
             "the failed finish should return the parent lease it retained",
         );
-        // The retained parent lease still refuses a replacement; a zero-wait
-        // acquisition observes the refusal immediately.
         let lease_error = locate_fixture(deadline)?
             .lease_within(deadline, Duration::ZERO, None)
             .err()
@@ -269,11 +285,11 @@ mod tests {
             is_lease_busy(&lease_error),
             "the retained lease refuses a replacement: {lease_error:#}",
         );
-        // Dropping the retained values releases both handles, so this test
-        // does not poison the shared fixture for the rest of the binary.
-        let handles = retained_probe.into_inner();
-        drop(handles);
-        drop(retained_lease);
+        Ok(())
+    }
+
+    /// The target is acquirable once the retained handles are dropped.
+    fn assert_target_acquirable(deadline: Instant) -> Result<()> {
         let reopened = locate_fixture(deadline)?
             .lease_within(deadline, Duration::ZERO, None)
             .context("dropping the retained handles should release the target")?;

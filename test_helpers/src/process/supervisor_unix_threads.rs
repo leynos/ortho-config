@@ -50,7 +50,14 @@ fn live_thread_state(
     let relative_tasks = format!("{process_id}/task");
     let tasks = match proc_directory.read_dir(relative_tasks.as_str()) {
         Ok(tasks) => tasks,
-        Err(error) if process_entry_disappeared(&error) => return Ok(leader_state),
+        // A zombie leader whose thread group has vanished cannot be shown to
+        // have no live thread. Fail closed rather than reporting the leader's
+        // dead state as a confirmed absence.
+        Err(error) if process_entry_disappeared(&error) => {
+            return Err(io::Error::other(
+                "the thread group disappeared while its leader was a zombie",
+            ));
+        }
         Err(error) => return Err(error),
     };
     let mut stopped = None;
@@ -141,72 +148,71 @@ mod tests {
         .expect("the fake process table should be readable")
     }
 
-    #[test]
-    fn a_zombie_leader_with_a_running_thread_is_running() {
-        let proc = FakeProc::new("running").expect("the fake tree should exist");
-        proc.write_stat("123/stat", 'Z')
-            .expect("the leader row should be written");
-        proc.write_stat("123/task/124/stat", 'R')
-            .expect("the thread row should be written");
-
-        let state = folded_state(&proc);
-
-        assert!(
-            state.is_running(),
-            "a running thread must make the group running: {state:?}",
-        );
-        proc.cleanup().expect("the fake tree should be removed");
+    /// The state a folded thread group should report.
+    enum FoldExpectation {
+        /// A running thread makes the group running.
+        Running,
+        /// A stopped live thread makes the group stopped but live.
+        Stopped,
+        /// A group with no live thread is dead.
+        Dead,
     }
 
     #[test]
-    fn a_zombie_leader_with_a_stopped_thread_is_stopped() {
-        let proc = FakeProc::new("stopped").expect("the fake tree should exist");
-        proc.write_stat("123/stat", 'Z')
-            .expect("the leader row should be written");
-        proc.write_stat("123/task/124/stat", 'T')
-            .expect("the thread row should be written");
+    fn a_zombie_leader_folds_its_thread_states() {
+        for (case, thread_state, expected) in [
+            ("running", 'R', FoldExpectation::Running),
+            ("stopped", 'T', FoldExpectation::Stopped),
+            ("dead", 'Z', FoldExpectation::Dead),
+        ] {
+            let proc = FakeProc::new(case).expect("the fake tree should exist");
+            proc.write_stat("123/stat", 'Z')
+                .expect("the leader row should be written");
+            proc.write_stat("123/task/124/stat", thread_state)
+                .expect("the thread row should be written");
+            let state = folded_state(&proc);
 
-        let state = folded_state(&proc);
-
-        assert!(
-            state.is_stopped(),
-            "a stopped live thread must make the group stopped: {state:?}",
-        );
-        assert!(
-            state.is_live(),
-            "a stopped thread is still a live member: {state:?}",
-        );
-        proc.cleanup().expect("the fake tree should be removed");
+            match expected {
+                FoldExpectation::Running => assert!(
+                    state.is_running(),
+                    "case {case}: a running thread must make the group running: {state:?}",
+                ),
+                FoldExpectation::Stopped => {
+                    assert!(
+                        state.is_stopped(),
+                        "case {case}: a stopped live thread must make the group stopped: {state:?}",
+                    );
+                    assert!(
+                        state.is_live(),
+                        "case {case}: a stopped thread is still a live member: {state:?}",
+                    );
+                }
+                FoldExpectation::Dead => assert!(
+                    !state.is_live(),
+                    "case {case}: a group with no live thread is dead: {state:?}",
+                ),
+            }
+            proc.cleanup().expect("the fake tree should be removed");
+        }
     }
 
     #[test]
-    fn a_zombie_leader_with_no_live_thread_is_dead() {
-        let proc = FakeProc::new("dead").expect("the fake tree should exist");
-        proc.write_stat("123/stat", 'Z')
-            .expect("the leader row should be written");
-        proc.write_stat("123/task/124/stat", 'Z')
-            .expect("the thread row should be written");
-
-        let state = folded_state(&proc);
-
-        assert!(
-            !state.is_live(),
-            "a group with no live thread is dead: {state:?}",
-        );
-        proc.cleanup().expect("the fake tree should be removed");
-    }
-
-    #[test]
-    fn a_vanished_task_directory_keeps_the_leader_state() {
+    fn a_vanished_task_directory_is_not_confirmed_dead() {
         let proc = FakeProc::new("vanished").expect("the fake tree should exist");
         proc.write_stat("123/stat", 'Z')
             .expect("the leader row should be written");
 
-        let state = folded_state(&proc);
+        let error = live_thread_state(
+            &proc.directory,
+            123,
+            Instant::now() + Duration::from_secs(5),
+            ProcessState::new('Z'),
+        )
+        .expect_err("a vanished thread group must not be confirmed dead");
 
         assert!(
-            !state.is_live(),
-            "a vanished task directory keeps the dead leader state: {state:?}",
+            error.to_string().contains("thread group disappeared"),
+            "the error names the vanished thread group: {error}",
         );
         proc.cleanup().expect("the fake tree should be removed");
     }

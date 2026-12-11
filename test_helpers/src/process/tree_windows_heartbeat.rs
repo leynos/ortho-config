@@ -48,6 +48,15 @@ pub(super) fn length(path: &Path) -> io::Result<u64> {
     }
 }
 
+/// Wait for two successive growths past `previous`, returning the later size.
+///
+/// The second growth starts after the first sample, so it proves the probe was
+/// still beating after the caller's last action rather than only before it.
+pub(super) fn wait_for_two_growths(path: &Path, previous: u64, limit: Duration) -> io::Result<u64> {
+    let first = wait_for_growth(path, previous, limit)?;
+    wait_for_growth(path, first, limit)
+}
+
 /// Wait until a heartbeat file grows past `previous`, returning its new size.
 pub(super) fn wait_for_growth(path: &Path, previous: u64, limit: Duration) -> io::Result<u64> {
     let deadline = Instant::now() + limit;

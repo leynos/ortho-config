@@ -298,17 +298,18 @@ fn closing_the_last_job_handle_terminates_the_tree() {
     // job alive; the last owner to drop closes the handle, and that is what
     // triggers `KILL_ON_JOB_CLOSE` for the whole hierarchy.
     drop(probe.child);
-    let root_after_child = heartbeat::wait_for_growth(&probe.root_heartbeat, root_before, BOUND)
-        .expect("the root should acknowledge the child-wrapper drop");
+    let root_after_child =
+        heartbeat::wait_for_two_growths(&probe.root_heartbeat, root_before, BOUND)
+            .expect("the root should acknowledge the child-wrapper drop");
     let nested_after_child =
-        heartbeat::wait_for_growth(&probe.nested_heartbeat, nested_before, BOUND)
+        heartbeat::wait_for_two_growths(&probe.nested_heartbeat, nested_before, BOUND)
             .expect("the nested member should acknowledge the child-wrapper drop");
     drop(probe.supervisor);
     let root_after_supervisor =
-        heartbeat::wait_for_growth(&probe.root_heartbeat, root_after_child, BOUND)
+        heartbeat::wait_for_two_growths(&probe.root_heartbeat, root_after_child, BOUND)
             .expect("the root should acknowledge the supervisor drop");
     let nested_after_supervisor =
-        heartbeat::wait_for_growth(&probe.nested_heartbeat, nested_after_child, BOUND)
+        heartbeat::wait_for_two_growths(&probe.nested_heartbeat, nested_after_child, BOUND)
             .expect("the nested member should acknowledge the supervisor drop");
     assert_probes_active(
         probe.root,

@@ -12,7 +12,10 @@ use super::{as_handle, windows_api_error};
 use std::io;
 use std::mem::{offset_of, size_of};
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
-use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0};
+use std::time::Instant;
+use windows::Win32::Foundation::{
+    ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0, WAIT_TIMEOUT,
+};
 use windows::Win32::System::JobObjects::{
     IsProcessInJob, JOBOBJECT_BASIC_PROCESS_ID_LIST, JobObjectBasicProcessIdList,
     QueryInformationJobObject,
@@ -72,48 +75,79 @@ pub(super) fn job_process_ids(job: &OwnedHandle) -> io::Result<Vec<ProcessId>> {
     Ok(process_ids)
 }
 
-/// Terminate one process, treating a process that already exited as success.
+/// Terminate one job member and wait for its process object to signal.
 ///
 /// The PID came from a job snapshot, so a different process may have reused it
 /// by the time it is opened. The retained process handle is checked against
-/// the job before termination; a non-member is skipped. If the process exits
-/// after the open but before `TerminateProcess`, the returned handle is
-/// already signalled, which is accepted as success.
-pub(super) fn terminate_process(job: &OwnedHandle, process_id: ProcessId) -> io::Result<()> {
-    // SAFETY: OpenProcess requests terminate and query rights for a PID the
-    // job has just reported as its own member.
-    let raw_process = match unsafe {
+/// the job before termination; a non-member is skipped. Waiting on that same
+/// handle after `TerminateProcess` establishes that the process object has
+/// exited, rather than relying only on its removal from the job's list. If the
+/// process exits after the open but before `TerminateProcess`, the signalled
+/// handle is accepted as success.
+pub(super) fn terminate_and_wait_process(
+    job: &OwnedHandle,
+    process_id: ProcessId,
+    deadline: Instant,
+) -> io::Result<()> {
+    let Some(process_handle) = open_job_process(process_id)? else {
+        return Ok(());
+    };
+    if !is_job_member(&process_handle, job)? {
+        return Ok(());
+    }
+    // SAFETY: the handle remains valid for the duration of TerminateProcess.
+    match unsafe { TerminateProcess(as_handle(&process_handle), 1) } {
+        Ok(()) => {}
+        Err(error) if error.code() == HRESULT::from_win32(ERROR_ACCESS_DENIED.0) => {
+            // The process can exit between the membership check and the
+            // termination request; a signalled handle confirms that outcome.
+            // SAFETY: the handle remains valid for the zero-time wait.
+            if unsafe { WaitForSingleObject(as_handle(&process_handle), 0) } != WAIT_OBJECT_0 {
+                return Err(windows_api_error(&error));
+            }
+        }
+        Err(error) => return Err(windows_api_error(&error)),
+    }
+    wait_for_process_exit(&process_handle, deadline)
+}
+
+/// Open one job-reported process for termination and waiting.
+fn open_job_process(process_id: ProcessId) -> io::Result<Option<OwnedHandle>> {
+    // SAFETY: OpenProcess requests terminate, query, and wait rights for a PID
+    // the job has just reported as its own member.
+    match unsafe {
         OpenProcess(
             PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
             false,
             process_id.raw(),
         )
     } {
-        Ok(handle) => handle,
-        Err(error) if error.code() == HRESULT::from_win32(ERROR_INVALID_PARAMETER.0) => {
-            return Ok(());
+        Ok(raw_process) => {
+            // SAFETY: OpenProcess returned an owned handle.
+            Ok(Some(unsafe {
+                OwnedHandle::from_raw_handle(raw_process.0.cast())
+            }))
         }
-        Err(error) => return Err(windows_api_error(&error)),
-    };
-    // SAFETY: OpenProcess returned an owned handle to the reported process.
-    let process_handle = unsafe { OwnedHandle::from_raw_handle(raw_process.0.cast()) };
-    if !is_job_member(&process_handle, job)? {
-        return Ok(());
-    }
-    // SAFETY: the handle remains valid for the duration of TerminateProcess.
-    match unsafe { TerminateProcess(as_handle(&process_handle), 1) } {
-        Ok(()) => Ok(()),
-        Err(error) if error.code() == HRESULT::from_win32(ERROR_ACCESS_DENIED.0) => {
-            // The process can exit between the membership check and the
-            // termination request; a signalled handle confirms that outcome.
-            // SAFETY: the handle remains valid for the zero-time wait.
-            if unsafe { WaitForSingleObject(as_handle(&process_handle), 0) } == WAIT_OBJECT_0 {
-                Ok(())
-            } else {
-                Err(windows_api_error(&error))
-            }
-        }
+        Err(error) if error.code() == HRESULT::from_win32(ERROR_INVALID_PARAMETER.0) => Ok(None),
         Err(error) => Err(windows_api_error(&error)),
+    }
+}
+
+/// Wait for a terminated process object to signal within the budget.
+fn wait_for_process_exit(process: &OwnedHandle, deadline: Instant) -> io::Result<()> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    let timeout_ms = u32::try_from(remaining.as_millis()).unwrap_or(u32::MAX);
+    // SAFETY: the handle remains valid for the wait.
+    let state = unsafe { WaitForSingleObject(as_handle(process), timeout_ms) };
+    if state == WAIT_OBJECT_0 {
+        Ok(())
+    } else if state == WAIT_TIMEOUT {
+        Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "the terminated job member did not signal before the teardown budget expired",
+        ))
+    } else {
+        Err(io::Error::last_os_error())
     }
 }
 

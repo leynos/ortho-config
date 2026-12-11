@@ -3088,6 +3088,12 @@ tree with it without waiting for the helper to die. A regression kills a helper
 mid-build and proves a second process acquires the lease only after the writer
 has stopped.
 
+The helper's explicit `finish` returns a `FinishFailure` carrying the retained
+handles, and the probe fixture's `finish_retaining` returns the retained tree
+and the parent lease so the caller decides when the target is released. The
+drop path is only a backstop; an unconfirmed teardown there is reported on
+standard error and its handles are retained.
+
 If a teardown cannot confirm the tree, the Unix helper is left stopped and
 still holds the lease. The failure report names the stopped root's process
 identifier, the leased target, and every nested process group that still had a

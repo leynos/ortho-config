@@ -87,7 +87,10 @@ pub(super) fn freeze_descendant_groups(tree: &TreeScan, deadline: Instant) -> io
     let frozen = freeze_groups_until_stable(
         deadline,
         |limit| tree.descendant_groups(limit),
-        freeze_group_number,
+        |group| {
+            scan::ensure_time_remaining(deadline, "freezing the supervised tree")?;
+            freeze_group_number(group)
+        },
         |frozen, limit| is_frozen_stable(tree, frozen, limit),
     )?;
     Ok(frozen.into_iter().collect())
@@ -106,13 +109,15 @@ fn freeze_groups_until_stable(
     let mut frozen = BTreeSet::new();
     loop {
         scan::ensure_time_remaining(deadline, "freezing the supervised tree")?;
-        let observed = scan(deadline)?;
-        freeze_new_groups(&mut frozen, observed, &mut freeze)?;
-        if stable(&frozen, deadline)? {
+        let observed = scan(deadline).map_err(|error| with_identified_groups(error, &frozen))?;
+        scan::ensure_time_remaining(deadline, "freezing the supervised tree")?;
+        freeze_new_groups(&mut frozen, observed, &mut freeze)
+            .map_err(|error| with_identified_groups(error, &frozen))?;
+        if stable(&frozen, deadline).map_err(|error| with_identified_groups(error, &frozen))? {
             return Ok(frozen);
         }
         if Instant::now() >= deadline {
-            return Err(freeze_timeout());
+            return Err(with_identified_groups(freeze_timeout(), &frozen));
         }
         sleep_until(deadline);
     }
@@ -160,6 +165,21 @@ fn is_frozen_stable(
 /// no group outside the frozen set.
 fn stable_after(frozen: &BTreeSet<u32>, running: &[u32], observed: &[u32]) -> bool {
     running.is_empty() && observed.iter().all(|group| frozen.contains(group))
+}
+
+/// Preserve the groups identified so far in a freeze failure.
+///
+/// A failed freeze leaves the supervisor stopped and holding its lease. The
+/// caller needs the recorded group identifiers to finish the recovery, so the
+/// diagnostic carries them rather than discarding the evidence.
+fn with_identified_groups(error: io::Error, frozen: &BTreeSet<u32>) -> io::Error {
+    if frozen.is_empty() {
+        return error;
+    }
+    io::Error::new(
+        error.kind(),
+        format!("{}; identified groups: {frozen:?}", error),
+    )
 }
 
 /// The timeout diagnostic for a descendant set that did not stabilise.

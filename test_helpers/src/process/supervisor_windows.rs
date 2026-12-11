@@ -22,7 +22,7 @@
 //! `KILL_ON_JOB_CLOSE` and release the lease.
 
 use super::control::ProcessId;
-use super::job::{job_process_ids, terminate_process};
+use super::job::{job_process_ids, terminate_and_wait_process};
 use super::threads::suspend_root_threads;
 use super::{active_processes, as_handle, windows_api_error};
 use process_wrap::std::ChildWrapper;
@@ -178,7 +178,7 @@ fn wait_for_descendants(
         }
         let listed = descendants.len();
         for process_id in descendants {
-            terminate_process(job, process_id)?;
+            terminate_and_wait_process(job, process_id, deadline)?;
         }
         if Instant::now() >= deadline {
             return Err(io::Error::new(
