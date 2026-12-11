@@ -146,7 +146,7 @@ mod linux {
 
     #[test]
     fn a_live_member_of_the_group_is_a_writer() {
-        let stat = stat_line("R 1 4242");
+        let stat = stat_line("R 1 4242 99");
 
         assert!(
             proc_stat_has_writer(&stat, 4242).expect("the stat parses"),
@@ -156,7 +156,7 @@ mod linux {
 
     #[test]
     fn a_zombie_in_the_group_is_not_a_writer() {
-        let stat = stat_line("Z 1 4242");
+        let stat = stat_line("Z 1 4242 99");
 
         assert!(
             !proc_stat_has_writer(&stat, 4242).expect("the stat parses"),
@@ -166,7 +166,7 @@ mod linux {
 
     #[test]
     fn a_member_of_another_group_is_ignored() {
-        let stat = stat_line("R 1 999");
+        let stat = stat_line("R 1 999 99");
 
         assert!(
             !proc_stat_has_writer(&stat, 4242).expect("the stat parses"),
@@ -204,6 +204,17 @@ mod linux {
             proc_stat_has_writer("123 (probe) R 1", 4242).expect_err("the group field is missing");
 
         assert!(error.to_string().contains("missing proc group ID"));
+    }
+
+    #[test]
+    fn a_stat_without_a_session_is_malformed() {
+        let error = proc_stat_has_writer("123 (probe) R 1 4242", 4242)
+            .expect_err("the session field is missing");
+
+        assert!(
+            error.to_string().contains("missing proc session ID"),
+            "the test expected a missing session ID, got: {error}",
+        );
     }
 
     #[test]

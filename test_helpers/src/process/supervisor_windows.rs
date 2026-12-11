@@ -1,0 +1,216 @@
+//! Confirmed termination of a supervised Windows Job Object tree.
+//!
+//! The wrapper's outer Job Object is created with
+//! `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and no breakaway limit. A nested job a
+//! supervisor creates therefore remains in the hierarchy: Windows 8 and later
+//! allow the assignment, and older hosts fail it closed.
+//!
+//! Termination is ordered so the lease holder survives its descendants. The
+//! supervised root is suspended first; it keeps its inherited lease handle
+//! open while the job's other processes are terminated and the job's process
+//! list drains. Only then is the root's job terminated. Windows documents
+//! that terminating a nested hierarchy starts with the child job at the
+//! bottom, so the root's own entry goes last even where the parent's process
+//! list does not expose nested members. A child that appears between the last
+//! empty check and the final termination is still in the job and is killed by
+//! it, so the lease cannot be reacquired while a writer from the tree is
+//! still running.
+//!
+//! A failure after the suspension leaves the root suspended and holding the
+//! lease. The caller must keep the job handle alive until it can report the
+//! unconfirmed teardown; dropping the last handle would trigger
+//! `KILL_ON_JOB_CLOSE` and release the lease.
+
+use super::control::ProcessId;
+use super::job::{job_process_ids, terminate_and_wait_process};
+use super::threads::suspend_root_threads;
+use super::{active_processes, as_handle, windows_api_error};
+use process_wrap::std::ChildWrapper;
+use std::fmt;
+use std::io;
+use std::os::windows::io::OwnedHandle;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+use windows::Win32::System::JobObjects::TerminateJobObject;
+
+/// How often a teardown re-checks the job's active-process count.
+const POLL_INTERVAL: Duration = Duration::from_millis(10);
+
+/// The state confirmed by one supervisor-tree teardown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TreeTermination {
+    /// The outer job's aggregated active-process count when confirmation ran.
+    active_processes: u32,
+}
+
+impl TreeTermination {
+    /// The outer job's aggregated active-process count at confirmation.
+    ///
+    /// Confirmed teardown always reports zero; the accessor exists so a
+    /// regression can assert the count it actually observed.
+    #[must_use]
+    pub const fn active_processes(self) -> u32 {
+        self.active_processes
+    }
+}
+
+impl fmt::Display for TreeTermination {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "terminated the owned Job Object; {} active processes remained",
+            self.active_processes,
+        )
+    }
+}
+
+/// A handle that terminates the whole tree of one spawned command.
+///
+/// [`configure`](super::configure) returns this value before the command is
+/// spawned. It shares the single owned job handle with the command wrapper and
+/// the child wrapper, so the job's kill-on-close backstop fires when all three
+/// owners are dropped.
+#[derive(Debug, Clone, Default)]
+pub struct Supervisor {
+    /// The outer job handle, shared with the child wrapper.
+    job: Arc<Mutex<Option<OwnedHandle>>>,
+}
+
+impl Supervisor {
+    /// Create a supervisor that has not observed a job yet.
+    pub(super) fn new() -> Self {
+        Self::default()
+    }
+
+    /// The job handle shared with the wrapper that will spawn the child.
+    pub(super) fn shared_job(&self) -> Arc<Mutex<Option<OwnedHandle>>> {
+        Arc::clone(&self.job)
+    }
+
+    /// Suspend the root, terminate its descendants, then terminate the job
+    /// and confirm that its whole hierarchy is empty.
+    ///
+    /// The root stays suspended and holds its inherited lease while the job's
+    /// other processes are terminated and their entries leave the job's
+    /// process list. `TerminateJobObject` then kills the root (and any child
+    /// that appeared after the last list) and the root is reaped while the
+    /// aggregated active count is polled.
+    ///
+    /// A failure after the suspension leaves the root suspended; the caller
+    /// must keep a job handle alive so the lease stays held until the failure
+    /// has been reported.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when no job was recorded, the root cannot be
+    /// suspended, a descendant cannot be terminated, the job cannot be
+    /// terminated or queried, the root cannot be reaped, or the budget expires
+    /// with descendants or the root still active.
+    pub fn terminate(
+        &self,
+        child: &mut dyn ChildWrapper,
+        budget: Duration,
+    ) -> io::Result<TreeTermination> {
+        let job = self.job_handle()?;
+        let deadline = Instant::now().checked_add(budget).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "teardown budget is out of range",
+            )
+        })?;
+        let root = ProcessId::new(child.id());
+        // The suspended root cannot start another process and still holds
+        // its lease, so no replacement can acquire the target while its
+        // descendants are being terminated.
+        suspend_root_threads(root, deadline)?;
+        wait_for_descendants(&job, root, budget, deadline)?;
+        // SAFETY: the recorded handle names the private job that owns this
+        // command's tree, and termination needs only that handle.
+        unsafe { TerminateJobObject(as_handle(&job), 1) }
+            .map_err(|error| windows_api_error(&error))?;
+        loop {
+            let _status = child.try_wait()?;
+            let active = active_processes(&job)?;
+            if active == 0 {
+                return Ok(TreeTermination {
+                    active_processes: 0,
+                });
+            }
+            if Instant::now() >= deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!(
+                        "the owned Job Object still had {active} active processes after {budget:?}"
+                    ),
+                ));
+            }
+            sleep_until(deadline);
+        }
+    }
+
+    /// A duplicate of the recorded job handle.
+    fn job_handle(&self) -> io::Result<OwnedHandle> {
+        let guard = lock(&self.job);
+        guard
+            .as_ref()
+            .ok_or_else(|| {
+                io::Error::other("the supervised Job Object was never recorded; no spawn completed")
+            })?
+            .try_clone()
+    }
+}
+
+/// Terminate every job process except the suspended root, then wait until the
+/// job's process list names none of them.
+fn wait_for_descendants(
+    job: &OwnedHandle,
+    root: ProcessId,
+    budget: Duration,
+    deadline: Instant,
+) -> io::Result<()> {
+    loop {
+        let descendants: Vec<ProcessId> = job_process_ids(job)?
+            .into_iter()
+            .filter(|process_id| *process_id != root)
+            .collect();
+        if descendants.is_empty() {
+            return Ok(());
+        }
+        let listed = descendants.len();
+        for process_id in descendants {
+            terminate_and_wait_process(job, process_id, deadline)?;
+        }
+        if Instant::now() >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!(
+                    concat!(
+                        "the supervised root {root} remains suspended with its lease; ",
+                        "{listed} descendant processes were still listed after {budget:?}",
+                    ),
+                    root = root.raw(),
+                    listed = listed,
+                    budget = budget,
+                ),
+            ));
+        }
+        sleep_until(deadline);
+    }
+}
+
+/// Lock shared supervisor state, recovering from a poisoned mutex.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Sleep for one poll interval without overrunning `deadline`.
+fn sleep_until(deadline: Instant) {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    std::thread::sleep(POLL_INTERVAL.min(remaining));
+}
+
+#[cfg(test)]
+#[path = "tree_windows_tests.rs"]
+mod tests;

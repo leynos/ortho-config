@@ -2961,6 +2961,26 @@ runner needs its own diagnostics or capture policy; do not add another
 process-group, Job Object, or blocking pipe-reader implementation to a package.
 These helpers are for tests and must not be used by production code.
 
+A specialized runner that starts a supervised root uses
+`test_helpers::process::tree::configure` or `configure_session`. Both return a
+`Supervisor` that records the spawned root. `configure` gives the root its own
+process group; `configure_session` also makes it a session leader, so a
+descendant re-parented after its own parent exits remains inside the teardown
+boundary. Use `configure_session` when a nested runner may orphan a writer that
+must still be reached, and `configure` when parent-link discovery is
+sufficient. Each configured command owns one tree and refuses a second spawn,
+and `Supervisor::terminate` rejects a child whose identifier is not the
+recorded root. The returned `TreeTermination` reports `signalled_groups` and
+`survivors` on Unix and `active_processes` on Windows. None of these helpers is
+for production code.
+
+The build boundary follows that ownership. `ortho_config` depends on
+`process-wrap` with only its `std` feature; the process-group and Job Object
+wrappers are provided by `ortho_config_test_helpers`, not by that dependency.
+On Windows, `ortho_config_test_helpers` enables `Win32_System_SystemServices`
+in its `windows` feature set for the thread suspend-count constants that
+teardown uses.
+
 The runner's own failure branches are tested against real children, and the
 deadline cases assert the child's fate rather than only the message: a runner
 that reported a timeout and then left the child running would satisfy a
@@ -3049,6 +3069,51 @@ test without saying which wait it was in. A two-process regression drives a
 second copy of the test binary: it proves the second process blocks on a held
 lease, sees the first process's artefact intact, and rebuilds it after the
 lease is released.
+
+Each nested Cargo invocation also inherits a duplicate of the lease handle as
+its standard input, so the target stays refused while Cargo lives even when the
+helper that started it dies first. Cargo passes a null standard input to its
+own children, so the handle stops at Cargo; the build script and rustc are
+removed by the helper's supervisor-tree teardown instead. That teardown,
+recorded in
+[ADR-0037](adrs/adr-0037-tie-nested-build-lifetimes-to-the-supervising-helper.md),
+freezes the helper's group and scans the helper's dedicated session on Unix,
+so a writer re-parented after Cargo exits is still reached; every distinct
+nested process group is killed and confirmed empty. On Windows it suspends the
+root until no new thread appears and each suspension is confirmed through the
+thread's suspend count, terminates the job's descendants, then terminates the
+job and polls its aggregated active-process count. The runner's own deadline
+kill is unchanged, so a nested build that outlives its bound still takes its
+tree with it without waiting for the helper to die. A regression kills a helper
+mid-build and proves a second process acquires the lease only after the writer
+has stopped.
+
+The helper's explicit `finish` returns a `FinishFailure` carrying the retained
+handles, and the probe fixture's `finish_retaining` returns the retained tree
+and the parent lease so the caller decides when the target is released. The
+drop path is only a backstop; an unconfirmed teardown there is reported on
+standard error and its handles are retained.
+
+If a teardown cannot confirm the tree, the Unix helper is left stopped and
+still holds the lease. The failure report names the stopped root's process
+identifier, the leased target, and every nested process group that still had a
+live member. Before terminating that root, re-read the target's heartbeat and
+confirm it is unchanged, then identify every nested process group the report
+names and confirm each is stopped. Send `SIGKILL` to each of those groups and
+confirm each is empty. Only then send `SIGKILL` to the stopped root's process
+group, confirm that group is empty, and re-check that the target can be leased.
+Do not signal a process the report does not identify as part of this tree; if
+the report does not identify the root and target, stop and ask the test owner
+rather than guessing.
+
+The property tests for this infrastructure live in `test_helpers`. They cover
+the freeze set difference (monotonic growth, a fixed point, and no duplicate
+freeze), the `ps` row parser, and the parent-link walk against an independent
+ancestor-chain model. The Linux zombie-leader thread-group aggregation, freeze
+convergence against live descendants, survivor confirmation, and the Windows
+suspension and job-drain paths remain covered only by real-process probes
+because they observe kernel or handle state. See
+[ADR-0037](adrs/adr-0037-tie-nested-build-lifetimes-to-the-supervising-helper.md).
 
 `ORTHO_CONFIG_FIXTURE_TELEMETRY` names a file to which each fixture build phase
 appends one record. The sink is inert unless the variable is set, so an

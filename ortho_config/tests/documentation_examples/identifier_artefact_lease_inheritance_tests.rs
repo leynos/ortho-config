@@ -119,13 +119,13 @@ fn an_inherited_handle_keeps_the_lease_after_its_holder_releases_it() -> Result<
     // This process now releases its own handle. The child's duplicate is the
     // only thing keeping the lease held.
     drop(lease);
-    let before = heartbeat_length(&target_directory);
+    let before = heartbeat_length(&target_directory)?;
     let _refusal = acquire(target.path(), Instant::now() + REFUSAL_WINDOW)
         .err()
         .context(
             "a replacement acquired the target lease while an inherited handle was still open",
         )?;
-    let during = heartbeat_length(&target_directory);
+    let during = heartbeat_length(&target_directory)?;
     ensure!(
         during > before,
         "the nested writer should still be writing to the target while the lease is refused; \
@@ -137,9 +137,9 @@ fn an_inherited_handle_keeps_the_lease_after_its_holder_releases_it() -> Result<
     writer.kill_alone()?;
     let _replacement = acquire(target.path(), Instant::now() + REPLACEMENT_WINDOW)
         .context("the lease should be free once the inherited handle has closed")?;
-    let settled = heartbeat_length(&target_directory);
+    let settled = heartbeat_length(&target_directory)?;
     ensure!(
-        heartbeat_after(&target_directory, FROZEN_WINDOW) == settled,
+        heartbeat_after(&target_directory, FROZEN_WINDOW)? == settled,
         "the heartbeat should stop when the nested writer is killed",
     );
     Ok(())
@@ -203,7 +203,7 @@ fn the_runner_deadline_kill_releases_an_inherited_lease() -> Result<()> {
 /// the proof that the child is alive and writing before the refusal is tried.
 fn wait_for_heartbeat_length(target: &Dir, minimum: u64, limit: Duration) -> Result<()> {
     let deadline = Instant::now() + limit;
-    while heartbeat_length(target) < minimum {
+    while heartbeat_length(target)? < minimum {
         ensure!(
             Instant::now() < deadline,
             "timed out waiting for the runner's child to write to the leased target",

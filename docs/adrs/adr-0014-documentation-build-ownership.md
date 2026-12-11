@@ -4,6 +4,8 @@ Status: Accepted.
 
 Date: 2026-10-19.
 
+Amended by ADR-0037 (2026-12-01).
+
 ## Context and problem statement
 
 Rust examples in the README and user's guide are compiled from their exact
@@ -584,6 +586,21 @@ hidden from it. The allowance sits inside the 960-second per-test boundary
 override, and the remaining 60 seconds cover rendering fixture roots, reading
 manifests, and reporting. Both runners remain test-only; neither is a general
 application subprocess API.
+
+## Amendments
+
+### 2026-12-01 — Supervisor-tree teardown
+
+[ADR-0037](adr-0037-tie-nested-build-lifetimes-to-the-supervising-helper.md)
+replaces the descendant-snapshot-only teardown in
+[Descendants of an interrupted helper](#descendants-of-an-interrupted-helper)
+with a confirmed supervisor-tree teardown in the shared process runner. The
+lease still covers only the interval in which Cargo lives; the supervisor now
+terminates the nested groups that outlive it before the target can be
+reacquired. That amendment does not close the ownership gap recorded in this
+document: a production supervisor's death still does not terminate its tree, so
+the bridge-build cleanup marker remains fail-closed and is never cleared
+automatically. The original decision text above is preserved.
 
 ## References
 
