@@ -280,8 +280,10 @@ fn suspend_handle(thread: &OwnedHandle) -> io::Result<()> {
 
 /// Confirm that a suspended thread's control context is readable.
 fn confirm_thread_stopped(thread: &OwnedHandle) -> io::Result<()> {
-    let mut context = CONTEXT::default();
-    context.ContextFlags = CONTEXT_CONTROL;
+    let mut context = CONTEXT {
+        ContextFlags: CONTEXT_CONTROL,
+        ..CONTEXT::default()
+    };
     // SAFETY: the handle names a suspended thread and remains valid for the
     // duration of the call; `context` is initialized writable storage.
     unsafe { GetThreadContext(as_handle(thread), &raw mut context) }
