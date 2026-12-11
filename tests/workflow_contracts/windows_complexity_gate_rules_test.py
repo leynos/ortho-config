@@ -106,16 +106,28 @@ def test_a_failure_tolerant_gate_step_is_rejected() -> None:
     )
 
 
-def test_a_missing_install_is_rejected() -> None:
-    """A leg that lints without provisioning the target has no standard library."""
+@pytest.mark.parametrize(
+    ("target", "why"),
+    [
+        (INSTALL_TARGET, "a leg that lints without the target's standard library"),
+        (SELF_TEST_TARGET, "a gate with nothing proving it can still fail"),
+    ],
+    ids=["missing-install", "missing-self-test"],
+)
+def test_a_missing_prerequisite_is_rejected(target: str, why: str) -> None:
+    """Both provisioning steps are required on the leg that runs the pass.
+
+    *why* names the failure each absence causes, so a renamed target cannot
+    make the two cases look alike while testing one thing.
+    """
     steps = [
         step
         for step in COMPLIANT_JOB["steps"]  # type: ignore[union-attr]
-        if step.get("run") != f"make {INSTALL_TARGET}"
+        if step.get("run") != f"make {target}"
     ]
     violations = gate_violations("gate", job_with_steps(steps))
-    assert any(INSTALL_TARGET in violation for violation in violations), (
-        f"a missing install must be reported: {violations}"
+    assert any(target in violation for violation in violations), (
+        f"{why} must be reported: {violations}"
     )
 
 
