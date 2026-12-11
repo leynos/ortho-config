@@ -23,8 +23,9 @@ import typing as typ
 from hypothesis import given
 from hypothesis import strategies as st
 from windows_complexity_gate import (
-    COMPARISON_OPERAND,
     DISABLED_CONDITIONS,
+    QUOTED_LITERAL,
+    _is_compared_operand,
     _runner_alternatives,
     is_disabled,
 )
@@ -90,19 +91,45 @@ def test_an_unrecognised_condition_is_treated_as_enabled(text: str) -> None:
         max_size=8,
     )
 )
-def test_runner_alternatives_never_include_a_compared_operand(
+def test_runner_alternatives_never_include_a_compared_occurrence(
     parts: typ.Sequence[str],
 ) -> None:
     """A quoted string a comparison introduces names an operand, not a runner.
 
     `github.event_name == 'pull_request'` contributes a literal that is not a
-    runner; treating it as one would reject an otherwise Linux-only job.
+    runner; treating it as one would reject an otherwise Linux-only job. The
+    property is about occurrences, not values: the same spelling may be a
+    runner elsewhere in the expression, and then it must be reported.
     """
     expression = " ".join(parts)
-    operands = set(COMPARISON_OPERAND.findall(expression))
     alternatives = _runner_alternatives(expression)
-    assert not operands & set(alternatives), (
-        f"{expression!r} reported a comparison operand as a runner: {alternatives}"
+    for match in QUOTED_LITERAL.finditer(expression):
+        compared = _is_compared_operand(expression, match.start())
+        reported = match.group(1) in alternatives
+        if compared:
+            continue
+        assert reported, (
+            f"{expression!r} dropped the runner occurrence {match.group(1)!r}"
+        )
+
+
+@given(
+    st.text(alphabet="abc-", min_size=1, max_size=8),
+    st.text(alphabet="abc-", min_size=1, max_size=8),
+)
+def test_a_value_can_be_both_an_operand_and_a_runner(
+    compared: str, runner: str
+) -> None:
+    """A spelling used as an operand keeps every later occurrence as a runner.
+
+    The expression compares against one literal and may then select it. Only
+    the occurrence the comparison introduces is an operand; dropping every
+    occurrence of that value would hide a runner the leg can land on.
+    """
+    expression = f"inputs.x == '{compared}' && '{runner}' || '{compared}'"
+    alternatives = _runner_alternatives(expression)
+    assert alternatives == [runner, compared], (
+        f"{expression!r} reported {alternatives}"
     )
 
 

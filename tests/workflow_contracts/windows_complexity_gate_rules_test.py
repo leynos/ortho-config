@@ -22,6 +22,7 @@ from windows_complexity_gate_rules import (
     INSTALL_TARGET,
     LINT_TARGET,
     SELF_TEST_TARGET,
+    enforces_the_gate,
     gate_violations,
 )
 
@@ -206,4 +207,75 @@ def test_a_step_disabled_by_condition_is_not_counted() -> None:
     ]
     assert gate_violations("gate", job_with_steps(steps)) == [], (
         "a job that never lints has nothing to enforce"
+    )
+
+
+def test_a_disabled_pass_is_not_a_gate() -> None:
+    """A job whose only pass cannot run does not count as a gate.
+
+    Counting it would let the workflow satisfy a contract whose whole point is
+    that some job runs the pass. This is the assertion the real-file test
+    relies on when it requires at least one enforcing job.
+    """
+    steps = [
+        {**step, "if": False}
+        if step.get("run") == f"make {LINT_TARGET}"
+        else step
+        for step in COMPLIANT_JOB["steps"]  # type: ignore[union-attr]
+    ]
+    assert not enforces_the_gate("gate", job_with_steps(steps)), (
+        "a job that never runs the pass must not count as a gate"
+    )
+
+
+def test_a_pass_guarded_to_another_leg_is_not_a_gate() -> None:
+    """A step the matrix excludes on every leg of its job never runs.
+
+    The comparison is evaluated against the leg's own cell, so a Windows guard
+    on a Linux-only matrix leaves no leg running the pass.
+    """
+    job = {
+        "runs-on": "${{ matrix.runner }}",
+        "strategy": {"matrix": {"include": [{"platform": "linux", "runner": "ubuntu-latest"}]}},
+        "steps": [
+            {
+                "run": f"make {LINT_TARGET}",
+                "if": "${{ matrix.platform == 'windows' }}",
+            }
+        ],
+    }
+    assert not enforces_the_gate("gate", job), (
+        "a pass guarded to another platform must not count as a gate"
+    )
+
+
+def test_a_missing_whitaker_install_is_rejected() -> None:
+    """The suite itself must be installed on the leg that lints.
+
+    Provisioning the target's standard library is not enough: without the
+    suite there is no lint to run.
+    """
+    steps = [
+        step
+        for step in COMPLIANT_JOB["steps"]  # type: ignore[union-attr]
+        if step.get("name") != "Install Whitaker"
+    ]
+    violations = gate_violations("gate", job_with_steps(steps))
+    assert any("without installing Whitaker" in v for v in violations), (
+        f"a missing suite install must be reported: {violations}"
+    )
+
+
+def test_a_whitaker_install_after_the_pass_is_rejected() -> None:
+    """An install placed after the lint cannot provision it."""
+    steps = [
+        {**step}
+        for step in COMPLIANT_JOB["steps"]  # type: ignore[union-attr]
+        if step.get("name") != "Install Whitaker"
+    ]
+    install = {"name": "Install Whitaker", "uses": "leynos/shared-actions@abc"}
+    steps.append(install)
+    violations = gate_violations("gate", job_with_steps(steps))
+    assert any("installs Whitaker after the pass" in v for v in violations), (
+        f"a late suite install must be reported: {violations}"
     )

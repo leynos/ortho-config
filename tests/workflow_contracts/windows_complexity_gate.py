@@ -170,7 +170,13 @@ def _runner_alternatives(label: str) -> list[str]:
     or a comparison operand. `matrix.runner || 'windows-latest'` names a
     runner; `github.event_name == 'pull_request'` names an event. Only the
     second is exempt, so a literal is skipped exactly when a comparison
-    operator introduces it.
+    operator introduces *that occurrence*.
+
+    Occurrences matter, not values. `inputs.runner == 'windows-latest' &&
+    'windows-latest' || 'ubuntu-latest'` compares against Windows and can then
+    select it; dropping every occurrence of the compared value would leave
+    only the Ubuntu alternative and call a job Linux-only that can land on
+    Windows.
 
     Parameters
     ----------
@@ -180,7 +186,7 @@ def _runner_alternatives(label: str) -> list[str]:
     Returns
     -------
     list of str
-        The quoted labels that are runner alternatives.
+        The quoted labels that are runner alternatives, in source order.
 
     Examples
     --------
@@ -190,9 +196,39 @@ def _runner_alternatives(label: str) -> list[str]:
     []
     >>> _runner_alternatives("ubuntu-latest")
     []
+    >>> _runner_alternatives("${{ inputs.runner == 'windows-latest' && 'windows-latest' || 'ubuntu-latest' }}")
+    ['windows-latest', 'ubuntu-latest']
     """
-    operands = set(COMPARISON_OPERAND.findall(label))
-    return [literal for literal in QUOTED_LITERAL.findall(label) if literal not in operands]
+    return [
+        match.group(1)
+        for match in QUOTED_LITERAL.finditer(label)
+        if not _is_compared_operand(label, match.start())
+    ]
+
+
+def _is_compared_operand(label: str, start: int) -> bool:
+    """Report whether the literal at *start* follows a comparison operator.
+
+    Parameters
+    ----------
+    label : str
+        The whole `runs-on` entry.
+    start : int
+        Where the literal's opening quote begins.
+
+    Returns
+    -------
+    bool
+        Whether `==` or `!=` introduces this occurrence.
+
+    Examples
+    --------
+    >>> label = "x == 'a' && 'b'"
+    >>> [_is_compared_operand(label, m.start()) for m in QUOTED_LITERAL.finditer(label)]
+    [True, False]
+    """
+    prefix = label[:start].rstrip()
+    return prefix.endswith(("==", "!="))
 
 
 def _leg_is_linux(leg: object) -> bool:

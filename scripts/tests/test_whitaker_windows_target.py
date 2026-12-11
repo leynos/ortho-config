@@ -170,8 +170,16 @@ def test_check_succeeds_when_every_identity_has_the_target(
     assert check(installer="installer") == 0
 
 
-def test_a_launch_failure_is_reported_not_raised(tools: FakeTools) -> None:
-    """A missing installer yields a message and a status, not a traceback."""
+def test_a_launch_failure_is_reported_not_raised(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A missing installer yields a message and a status, not a traceback.
+
+    The boundary is patched on the module rather than on the fake instance:
+    `tools(...)` resolves `__call__` on the type, so assigning it to the
+    instance would leave the real fake in place and this test would pass for
+    the wrong reason.
+    """
 
     def refuse(argv: list[str], *, deadline: int, check: bool = True):
         """Refuse every command, as a missing installer does.
@@ -192,8 +200,10 @@ def test_a_launch_failure_is_reported_not_raised(tools: FakeTools) -> None:
         """
         raise ToolchainLookupError("could not run installer")
 
-    tools.__call__ = refuse  # type: ignore[method-assign]
-    assert check(installer="installer") == 1
+    monkeypatch.setattr("whitaker_windows_target._run", refuse)
+    assert check(installer="installer") == 1, "a launch failure must fail the check"
+    printed = capsys.readouterr().out
+    assert "could not run installer" in printed, printed
 
 
 def test_the_installer_is_the_one_beside_the_launcher(tmp_path: pathlib.Path) -> None:

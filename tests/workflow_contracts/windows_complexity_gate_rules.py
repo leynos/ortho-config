@@ -22,6 +22,7 @@ from windows_complexity_gate import (
     _first_running,
     _is_failure_tolerant,
     _leg_is_linux,
+    _runs,
     _step_dicts,
 )
 from workflow_legs import legs
@@ -34,6 +35,9 @@ LINT_TARGET: typ.Final[str] = "lint-whitaker-windows"
 PREREQUISITE_TARGET: typ.Final[str] = "check-whitaker-windows-target"
 INSTALL_TARGET: typ.Final[str] = "install-whitaker-windows-target"
 SELF_TEST_TARGET: typ.Final[str] = "check-windows-complexity-gate"
+#: The name of the step that installs the suite itself. It is a `uses` step,
+#: so `_first_running` cannot find it: that searches `run` text.
+INSTALL_STEP: typ.Final[str] = "Install Whitaker"
 
 
 def gate_violations(job_id: str, job: dict[str, object]) -> list[str]:
@@ -94,6 +98,29 @@ def gate_violations(job_id: str, job: dict[str, object]) -> list[str]:
     return found
 
 
+def _install_step(
+    steps: typ.Sequence[dict[str, object]], cell: dict[str, str]
+) -> int | None:
+    """Return the index of the step that installs the suite, if it runs here.
+
+    Parameters
+    ----------
+    steps : sequence of dict
+        The job's steps in declaration order.
+    cell : dict
+        The matrix values of the leg being judged.
+
+    Returns
+    -------
+    int or None
+        The install step's index, or ``None`` when it does not run here.
+    """
+    for index, step in enumerate(steps):
+        if step.get("name") == INSTALL_STEP and _runs(step, cell):
+            return index
+    return None
+
+
 def _provisioning_violations(
     job_id: str,
     steps: typ.Sequence[dict[str, object]],
@@ -120,6 +147,16 @@ def _provisioning_violations(
     """
     found: list[str] = []
     gate = _first_running(steps, LINT_TARGET, cell)
+    installer = _install_step(steps, cell)
+    if installer is None:
+        found.append(
+            f"{job_id} runs the pass on {where} without installing Whitaker"
+        )
+    elif installer > gate:
+        found.append(
+            f"{job_id} installs Whitaker after the pass on {where}; "
+            "a later step cannot provision an earlier one"
+        )
     install = _first_running(steps, INSTALL_TARGET, cell)
     if install is None:
         found.append(f"{job_id} runs the pass on {where} without `make {INSTALL_TARGET}`")
@@ -134,3 +171,49 @@ def _provisioning_violations(
     elif _is_failure_tolerant(steps[self_test]):
         found.append(f"{job_id} marks `make {SELF_TEST_TARGET}` continue-on-error")
     return found
+
+
+def enforces_the_gate(job_id: str, job: dict[str, object]) -> bool:
+    """Report whether *job* runs the pass on a leg where the step can run.
+
+    A step that is disabled, or guarded to a leg this job never reaches, gives
+    the job the appearance of a gate without one. Counting it would let a
+    contract pass over a workflow whose only complexity check never runs, so
+    the caller asks this rather than searching the job's step text.
+
+    Parameters
+    ----------
+    job_id : str
+        The job's key, used only to name its legs.
+    job : dict
+        A parsed workflow job.
+
+    Returns
+    -------
+    bool
+        Whether at least one leg runs the pass.
+
+    Examples
+    --------
+    >>> job = {"runs-on": "ubuntu-latest", "steps": [{"run": "make lint-whitaker-windows"}]}
+    >>> enforces_the_gate("gate", job)
+    True
+    >>> disabled = {"runs-on": "ubuntu-latest",
+    ...             "steps": [{"run": "make lint-whitaker-windows", "if": False}]}
+    >>> enforces_the_gate("gate", disabled)
+    False
+    >>> guarded = {
+    ...     "runs-on": "${{ matrix.runner }}",
+    ...     "strategy": {"matrix": {"include": [{"platform": "linux", "runner": "ubuntu-latest"}]}},
+    ...     "steps": [{"run": "make lint-whitaker-windows",
+    ...                "if": "${{ matrix.platform == 'windows' }}"}],
+    ... }
+    >>> enforces_the_gate("gate", guarded)
+    False
+    """
+    steps = _step_dicts(job)
+    return any(
+        _first_running(steps, LINT_TARGET, leg.cell) is not None
+        for leg in legs("workflows", job_id, job)
+    )
+
