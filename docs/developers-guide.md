@@ -4917,6 +4917,30 @@ the limit and must be reported. Running that check at the host target instead
 makes the over-limit example vanish, which is the failure the probe exists to
 catch.
 
+Two helper scripts implement the provisioning and the self-test, and both carry
+their own runtime:
+
+- `scripts/whitaker_windows_target.py` resolves the suite's toolchain and adds
+  the target's `rust-std` to it. Its `check` and `install` verbs are the
+  `make check-whitaker-windows-target` and
+  `make install-whitaker-windows-target` targets.
+- `scripts/verify_windows_complexity_gate.py` runs the probe in both directions
+  and is the `make check-windows-complexity-gate` target.
+
+Each starts with a `uv` script block, so its Python version and its `cyclopts`
+dependency travel with the file; the Makefile invokes them through
+`uv run --script` so that block is honoured. Beyond `uv`, they need only what
+the gate itself needs: `rustup`, and the `whitaker-installer` staged beside the
+selected `WHITAKER` launcher or on `PATH`. Neither writes outside the
+toolchains it provisions.
+
+Both scripts call `subprocess` directly rather than `cuprum`. The scripting
+standards require `cuprum`, but the probe needs a wall-clock deadline and a
+process group that can be signalled as a unit, so that a launcher's compilers
+cannot outlive it and hold their build locks; `cuprum` at the version the
+standards pin offers neither. Each module records that beside the boundary and
+names the 0.2 beta that adds both.
+
 ### Responding to `bumpy_road_function` findings
 
 `bumpy_road_function` reports a function whose separated clusters of nested

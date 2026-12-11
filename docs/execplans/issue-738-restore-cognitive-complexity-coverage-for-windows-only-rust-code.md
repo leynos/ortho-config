@@ -132,6 +132,17 @@ the routing table gains a row, the tracing rule points at the new pass,
 `dylint.toml` records that both passes read it, and `docs/repository-layout.md`
 records the fixture's deliberate non-membership.
 
+- 2026-12-11: CodeRabbit's first pre-merge round on the ready head raised one
+  error and three warnings, all dispositioned. The error was a genuinely
+  untested boundary: `gate_environment` and the exact `gate_command` argv had
+  no test that would fail if `-D warnings`, the removal of
+  `CARGO_ENCODED_RUSTFLAGS`, or `--target` were deleted. Three tests now pin
+  them, and deleting either line was shown to fail one. The warnings were:
+  table reflow in `docs/repository-layout.md`, which is undone and replaced by
+  a prose note; undocumented tooling, now named in the developers' guide with
+  its runtime contract; and missing property tests for the script helpers, now
+  stated as properties over channels, triples, quoted words and argv.
+
 ## Acceptance criteria
 
 - [x] Windows-only code is scored in a CI complexity check.
