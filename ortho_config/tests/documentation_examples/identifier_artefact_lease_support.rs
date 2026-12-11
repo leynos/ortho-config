@@ -33,7 +33,7 @@ use super::process_runner;
 #[path = "identifier_artefact_lease_helper_state.rs"]
 mod helper_state;
 
-pub(crate) use helper_state::RetainedTree;
+pub(crate) use helper_state::{RetainedTree, leaked_handle_count};
 #[path = "identifier_artefact_lease_spawn.rs"]
 mod spawn;
 

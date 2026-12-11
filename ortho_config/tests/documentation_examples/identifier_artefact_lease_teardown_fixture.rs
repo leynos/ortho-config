@@ -176,9 +176,11 @@ pub(super) fn start_contender(scratch: &TempDir, fixture: &ProbeFixture) -> Resu
 mod tests {
     //! The failed-teardown retention path.
 
-    use super::{FixtureFinish, ProbeFixture, RetainedFixture};
+    use super::{FixtureFinish, ProbeFixture, RetainedFixture, start_probe};
     use crate::identifier_artefact_e2e_support::{is_lease_busy, locate_fixture};
     use crate::identifier_artefact_lease_support::Helper;
+    use crate::identifier_artefact_lease_support::leaked_handle_count;
+    use crate::process_liveness::process_is_active;
     use crate::scenario;
     use anyhow::{Context, Result, bail, ensure};
     use cap_std::{ambient_authority, fs::Dir};
@@ -294,6 +296,36 @@ mod tests {
             .lease_within(deadline, Duration::ZERO, None)
             .context("dropping the retained handles should release the target")?;
         drop(reopened);
+        Ok(())
+    }
+
+    #[test]
+    #[serial]
+    fn dropping_a_live_fixture_stops_the_writer_and_releases_the_parent_lease() -> Result<()> {
+        let scratch = TempDir::new().context("create the drop scratch directory")?;
+        let deadline = scenario::deadline();
+        let fixture = start_probe(&scratch)?;
+        let writer = super::super::helpers::read_writer_pid(&fixture.scratch)?;
+        drop(fixture);
+        ensure!(
+            !process_is_active(writer)?,
+            "the writer should be stopped before the parent lease is released",
+        );
+        assert_target_acquirable(deadline)
+    }
+
+    #[test]
+    #[serial]
+    fn dropping_an_unconfirmed_helper_leaks_its_handles() -> Result<()> {
+        let scratch = TempDir::new().context("create the leak scratch directory")?;
+        let mut helper = Helper::spawn_for(PASSIVE_HELPER, scratch.path())?;
+        helper.kill_alone()?;
+        let before = leaked_handle_count();
+        drop(helper);
+        ensure!(
+            leaked_handle_count() > before,
+            "an unconfirmed drop must leak its handles rather than release them",
+        );
         Ok(())
     }
 }

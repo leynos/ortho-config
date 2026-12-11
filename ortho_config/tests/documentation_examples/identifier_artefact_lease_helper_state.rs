@@ -7,6 +7,15 @@
 
 use super::{Helper, HelperHandles, TeardownState};
 use anyhow::Result;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// How many failed drop-time teardowns have leaked their handles.
+pub(crate) static LEAKED_HANDLES: AtomicUsize = AtomicUsize::new(0);
+
+/// The number of failed drop-time teardowns that leaked their handles.
+pub(crate) fn leaked_handle_count() -> usize {
+    LEAKED_HANDLES.load(Ordering::Relaxed)
+}
 
 /// A finish that could not confirm the tree.
 ///
@@ -105,6 +114,7 @@ impl Helper {
     pub(super) fn leak_handles(&mut self) {
         if let Some(handles) = self.handles.take() {
             let _retained: &'static mut HelperHandles = Box::leak(Box::new(handles));
+            LEAKED_HANDLES.fetch_add(1, Ordering::Relaxed);
         }
     }
 }

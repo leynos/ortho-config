@@ -32,7 +32,7 @@ use tempfile::TempDir;
 #[path = "identifier_artefact_lease_handoff_tests.rs"]
 mod handoff_tests;
 #[path = "identifier_artefact_lease_teardown_helpers.rs"]
-mod helpers;
+pub(super) mod helpers;
 
 /// The qualified name of the ignored real-Cargo probe helper.
 const NESTED_CARGO_HELPER: &str =

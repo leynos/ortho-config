@@ -33,7 +33,10 @@ pub(super) fn linux_process_fields(
     let (leader_char, parent, group, session) = proc_stat_fields(&stat)?;
     let leader_state = ProcessState::new(leader_char);
     let state = if leader_state.is_dead() {
-        live_thread_state(proc_directory, process_id, deadline, leader_state)?
+        match live_thread_state(proc_directory, process_id, deadline, leader_state)? {
+            Some(state) => state,
+            None => return Ok(None),
+        }
     } else {
         leader_state
     };
@@ -41,22 +44,29 @@ pub(super) fn linux_process_fields(
 }
 
 /// The state a zombie leader's thread group still carries.
+///
+/// Returns `None` when the leader itself vanished during the scan; such a
+/// process is absent rather than confirmed dead. A leader that still exists
+/// while its thread group cannot be read is an error: teardown must not treat
+/// an uninspectable group as empty.
 fn live_thread_state(
     proc_directory: &Dir,
     process_id: u32,
     deadline: Instant,
     leader_state: ProcessState,
-) -> io::Result<ProcessState> {
+) -> io::Result<Option<ProcessState>> {
     let relative_tasks = format!("{process_id}/task");
     let tasks = match proc_directory.read_dir(relative_tasks.as_str()) {
         Ok(tasks) => tasks,
-        // A zombie leader whose thread group has vanished cannot be shown to
-        // have no live thread. Fail closed rather than reporting the leader's
-        // dead state as a confirmed absence.
         Err(error) if process_entry_disappeared(&error) => {
-            return Err(io::Error::other(
-                "the thread group disappeared while its leader was a zombie",
-            ));
+            let relative_stat = format!("{process_id}/stat");
+            return match proc_directory.read_to_string(relative_stat.as_str()) {
+                Ok(_) => Err(io::Error::other(
+                    "the thread group disappeared while its leader was a zombie",
+                )),
+                Err(stat_error) if process_entry_disappeared(&stat_error) => Ok(None),
+                Err(stat_error) => Err(stat_error),
+            };
         }
         Err(error) => return Err(error),
     };
@@ -75,13 +85,13 @@ fn live_thread_state(
         let (state_char, ..) = proc_stat_fields(&stat)?;
         let state = ProcessState::new(state_char);
         if state.is_running() {
-            return Ok(state);
+            return Ok(Some(state));
         }
         if state.is_live() {
             stopped = Some(state);
         }
     }
-    Ok(stopped.unwrap_or(leader_state))
+    Ok(Some(stopped.unwrap_or(leader_state)))
 }
 
 #[cfg(test)]
@@ -146,6 +156,7 @@ mod tests {
             ProcessState::new('Z'),
         )
         .expect("the fake process table should be readable")
+        .expect("the fake leader should exist")
     }
 
     /// The state a folded thread group should report.
@@ -213,6 +224,25 @@ mod tests {
         assert!(
             error.to_string().contains("thread group disappeared"),
             "the error names the vanished thread group: {error}",
+        );
+        proc.cleanup().expect("the fake tree should be removed");
+    }
+
+    #[test]
+    fn a_vanished_leader_is_absent() {
+        let proc = FakeProc::new("absent").expect("the fake tree should exist");
+
+        let state = live_thread_state(
+            &proc.directory,
+            123,
+            Instant::now() + Duration::from_secs(5),
+            ProcessState::new('Z'),
+        )
+        .expect("the fake process table should be readable");
+
+        assert!(
+            state.is_none(),
+            "a leader that vanished during the scan is absent, not dead",
         );
         proc.cleanup().expect("the fake tree should be removed");
     }

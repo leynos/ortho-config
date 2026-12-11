@@ -106,6 +106,38 @@ fn nested_build_helper() -> Result<()> {
     Ok(())
 }
 
+/// Dropping a live helper stops its writer and releases its lease.
+#[test]
+// Serial for the shared fixture crate's build tree and artefact lease, not for the environment.
+#[serial]
+fn dropping_a_live_helper_stops_the_writer_and_releases_the_lease() -> Result<()> {
+    let scratch = TempDir::new().context("create the drop scratch directory")?;
+    let scratch_directory = Dir::open_ambient_dir(scratch.path(), ambient_authority())
+        .context("open the drop scratch directory")?;
+    let mut helper = Helper::spawn_for(NESTED_BUILD_HELPER, scratch.path())?;
+    wait_for_marker(
+        &mut helper,
+        &scratch_directory,
+        "lease_held",
+        HELPER_STARTUP,
+    )?;
+    let target = announced_target(&scratch_directory)?;
+    let target_directory =
+        Dir::open_ambient_dir(&target, ambient_authority()).context("open the leased target")?;
+    wait_for_heartbeat(&mut helper, &target_directory, 2, HELPER_STARTUP)?;
+
+    drop(helper);
+
+    let settled = heartbeat_length(&target_directory)?;
+    ensure!(
+        heartbeat_after(&target_directory, FROZEN_WINDOW)? == settled,
+        "the nested writer should stop when the helper is dropped",
+    );
+    let _replacement = acquire(&target, Instant::now() + REPLACEMENT_WINDOW)
+        .context("dropping the helper should release its lease")?;
+    Ok(())
+}
+
 /// A killed helper's nested writer keeps both the lease and its write access.
 #[test]
 // Serial for the shared fixture crate's build tree and artefact lease, not for the environment.
