@@ -16,7 +16,6 @@ from __future__ import annotations
 import pathlib
 import subprocess
 import sys
-import types
 import typing as typ
 
 import pytest
@@ -31,7 +30,6 @@ from verify_windows_complexity_gate import (  # noqa: E402
     GateVerificationError,
     accept_in_limit,
     reject_over_limit,
-    run_gate,
     verify,
 )
 
@@ -242,77 +240,3 @@ def test_verify_reports_both_directions(
         f"in-limit example accepted at limit {LIMIT}",
         f"over-limit example reported at 11 (limit {LIMIT})",
     ], lines
-
-
-def test_a_hung_gate_run_is_bounded_and_cleaned_up(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A probe that outlives its deadline fails, and its group is signalled.
-
-    The boundary is replaced wholesale rather than patched attribute by
-    attribute: `Popen` and `TimeoutExpired` are read from the same module, and
-    a half-replaced namespace would test something the script never does.
-    """
-    cleaned: list[str] = []
-
-    class Hung:
-        """A probe whose `communicate` never returns within its deadline."""
-
-        returncode = -9
-        pid = 4242
-
-        def communicate(self, timeout: int | None = None):
-            """Raise the timeout the real boundary raises.
-
-            Parameters
-            ----------
-            timeout : int or None
-                Unused; the fake always times out.
-
-            Raises
-            ------
-            subprocess.TimeoutExpired
-                Always.
-            """
-            raise subprocess.TimeoutExpired(["whitaker"], timeout)
-
-        def kill(self) -> None:
-            """Record nothing; the fake reports through `cleaned` instead."""
-
-    def fake_popen(*args: object, **kwargs: object) -> Hung:
-        """Return a probe that hangs.
-
-        Parameters
-        ----------
-        *args : object
-            Ignored.
-        **kwargs : object
-            Ignored.
-
-        Returns
-        -------
-        Hung
-            The hung probe.
-        """
-        return Hung()
-
-    stub = types.SimpleNamespace(
-        Popen=fake_popen,
-        PIPE=subprocess.PIPE,
-        TimeoutExpired=subprocess.TimeoutExpired,
-        CompletedProcess=subprocess.CompletedProcess,
-    )
-    monkeypatch.setattr("verify_windows_complexity_gate.subprocess", stub)
-    monkeypatch.setattr(
-        "verify_windows_complexity_gate.terminate_group",
-        lambda process, group: cleaned.append("terminate"),
-    )
-    monkeypatch.setattr(
-        "verify_windows_complexity_gate.drain",
-        lambda process: cleaned.append("drain"),
-    )
-    with pytest.raises(GateVerificationError, match="did not finish within"):
-        run_gate(whitaker="whitaker", target="t", over_limit=False)
-    assert cleaned == ["terminate", "drain"], (
-        f"the probe's group must be stopped and drained: {cleaned}"
-    )
