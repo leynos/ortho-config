@@ -124,10 +124,18 @@ jobs:
         # exclude it. The action sets no linker flag; `.cargo/config.toml`
         # selects mold. `mold-version` is held equal to tools/mold/VERSION by
         # tests/workflow_contracts/build_tools_provisioning_test.py.
+        #
+        # `install-binstall` is off because no step in this workflow runs
+        # `cargo binstall`. The installer it controls requires `unzip`, which
+        # the 7 December 2026 `windows-latest` image build does not put on the
+        # bash `PATH`, and an install nothing uses must not be able to fail
+        # the job. tests/workflow_contracts/cargo_binstall_provisioning_test.py
+        # holds every setup-rust step to this rule.
         uses: leynos/shared-actions/.github/actions/setup-rust@0eabb6bc07148981de5da395e30cd78d83f5c7c2
         with:
           install-mold: 'true'
           mold-version: '2.41.0'
+          install-binstall: 'false'
 
       # The Windows coverage action uses Bash, which prepends Git's /usr/bin
       # ahead of Visual Studio. Pin the linker and export its SDK search paths
@@ -563,7 +571,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Setup Rust
+        # No step in this job runs `cargo binstall`; see build-test's
+        # Setup Rust for why that turns the install off.
         uses: leynos/shared-actions/.github/actions/setup-rust@0eabb6bc07148981de5da395e30cd78d83f5c7c2
+        with:
+          install-binstall: 'false'
 
       # The same pinned action the required Linux leg installs, so the suite
       # this job lints with is the suite that leg lints with.
@@ -758,7 +770,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Setup Rust
+        # The archive checks below read the binstall templates with a script;
+        # no step runs `cargo binstall`. See build-test's Setup Rust.
         uses: leynos/shared-actions/.github/actions/setup-rust@0eabb6bc07148981de5da395e30cd78d83f5c7c2
+        with:
+          install-binstall: 'false'
 
       - name: Setup uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0

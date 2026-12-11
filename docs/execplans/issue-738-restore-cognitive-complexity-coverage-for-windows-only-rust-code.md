@@ -200,3 +200,14 @@ records the fixture's deliberate non-membership.
   The shared compile pool held 251 waiting requests from other agents'
   worktrees at the time, and the same tests pass in CI on this commit. Local
   discharge is blocked on host load, not on this change.
+- 2026-12-11: Windows CI turned red independently of this change. The
+  `windows-latest` label moved from image build `20261129.326` to
+  `20261207.335.1`, which provides no `unzip` on the bash `PATH`, and the shared
+  `setup-rust` action's cargo-binstall installer calls one. Run 48810091543
+  attempt 4 failed both Windows jobs inside `Setup Rust` before any repository
+  code ran, and netsuke's Windows jobs failed identically. No job here runs
+  `cargo binstall`, so all five `setup-rust` steps now pass
+  `install-binstall: 'false'`, and
+  `tests/workflow_contracts/cargo_binstall_provisioning_test.py` holds the rule
+  in both directions. The shared-actions fix (PR #758) remains the durable
+  correction for jobs that do need the tool.

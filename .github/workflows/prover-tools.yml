@@ -57,10 +57,13 @@ jobs:
       # RUSTC_WRAPPER would hand that driver to sccache, which cannot cache it.
       # Disable sccache rather than wrap a compiler it does not know.
       - name: Setup Rust
+        # No step in this job runs `cargo binstall`; see ci.yml's build-test
+        # for why that turns the install off.
         uses: leynos/shared-actions/.github/actions/setup-rust@0eabb6bc07148981de5da395e30cd78d83f5c7c2
         with:
           install-mold: 'true'
           use-sccache: 'false'
+          install-binstall: 'false'
 
       - name: Setup uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0

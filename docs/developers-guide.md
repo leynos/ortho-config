@@ -5238,6 +5238,18 @@ sets no linker flag; `.cargo/config.toml` does. The Windows leg installs
 nothing because the action does nothing there, and `clippy-beta`, `msrv`,
 packaging and release do not call the installer.
 
+The action also installs `cargo-binstall` unless a caller disables it, so every
+job that calls the action without running `cargo binstall` passes
+`install-binstall: 'false'`. The tool serves only a job that invokes it: the
+release workflow's `verify-published-assets` job is the one job that does, and
+it keeps the action's default. The install is not free. Its installer requires
+`unzip`, and the `windows-2025-vs2026` image build released on 7 December 2026
+provides none on the bash `PATH` (the build before it did), so run
+48810091543's two Windows jobs failed inside `Setup Rust` before any repository
+code ran. `tests/workflow_contracts/cargo_binstall_provisioning_test.py` holds
+every `setup-rust` step to the rule in both directions: a job that runs
+`cargo binstall` must not disable the install, and a job that does not must.
+
 ### The Windows coverage command line
 
 Windows enforces two different length limits, and they fail differently. The
