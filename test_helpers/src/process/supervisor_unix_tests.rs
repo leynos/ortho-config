@@ -39,6 +39,14 @@ const WRITER_PID_MARKER: &str = "LEASE_NESTED_WRITER_PID=";
 /// The marker the orphaned-writer probe prints before the orphan's PID.
 const ORPHAN_PID_MARKER: &str = "LEASE_ORPHANED_WRITER_PID=";
 
+/// The qualified name of the ignored zombie-leader probe.
+#[cfg(target_os = "linux")]
+const ZOMBIE_LEADER_PROBE: &str = "process::tree::supervisor::tests::zombie_leader_probe";
+
+/// The marker the zombie-leader probe prints before the worker PID.
+#[cfg(target_os = "linux")]
+const ZOMBIE_LEADER_MARKER: &str = "LEASE_ZOMBIE_LEADER_PID=";
+
 /// Start `sleep` in a process group of its own and report its PID.
 ///
 /// Ignored so an ordinary run never starts it; the regressions below select it
@@ -77,6 +85,36 @@ fn orphaned_writer_probe() {
         .spawn()
         .expect("the intermediate process should start");
     let _status = shell.wait().expect("the intermediate process should exit");
+    std::thread::sleep(Duration::from_secs(60));
+}
+
+/// Start a process whose thread-group leader exits while a worker sleeps.
+///
+/// Ignored so an ordinary run never starts it; the zombie-leader regression
+/// selects it by exact name. `pthread_exit` on the Python main thread leaves
+/// the leader as a zombie while the sleeping worker keeps the group live.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "executed as a supervised root by the zombie-leader regression"]
+fn zombie_leader_probe() {
+    let script = concat!(
+        "import ctypes, threading, time\n",
+        "threading.Thread(target=time.sleep, args=(60,)).start()\n",
+        "ctypes.CDLL(None).pthread_exit(None)\n",
+    );
+    let child = Command::new("python3")
+        .args(["-c", script])
+        .process_group(0)
+        .spawn()
+        .expect("the python worker should start");
+    let standard_output = std::io::stdout();
+    let mut output = standard_output.lock();
+    writeln!(output, "{ZOMBIE_LEADER_MARKER}{}", child.id())
+        .expect("the zombie leader PID should be reported");
+    output
+        .flush()
+        .expect("the zombie leader PID should reach the parent");
+    drop(child);
     std::thread::sleep(Duration::from_secs(60));
 }
 

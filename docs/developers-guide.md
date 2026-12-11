@@ -2961,6 +2961,26 @@ runner needs its own diagnostics or capture policy; do not add another
 process-group, Job Object, or blocking pipe-reader implementation to a package.
 These helpers are for tests and must not be used by production code.
 
+A specialized runner that starts a supervised root uses
+`test_helpers::process::tree::configure` or `configure_session`. Both return a
+`Supervisor` that records the spawned root. `configure` gives the root its own
+process group; `configure_session` also makes it a session leader, so a
+descendant re-parented after its own parent exits remains inside the teardown
+boundary. Use `configure_session` when a nested runner may orphan a writer that
+must still be reached, and `configure` when parent-link discovery is
+sufficient. Each configured command owns one tree and refuses a second spawn,
+and `Supervisor::terminate` rejects a child whose identifier is not the
+recorded root. The returned `TreeTermination` reports `signalled_groups` and
+`survivors` on Unix and `active_processes` on Windows. None of these helpers is
+for production code.
+
+The build boundary follows that ownership. `ortho_config` depends on
+`process-wrap` with only its `std` feature; the process-group and Job Object
+wrappers are provided by `ortho_config_test_helpers`, not by that dependency.
+On Windows, `ortho_config_test_helpers` enables `Win32_System_SystemServices`
+in its `windows` feature set for the thread suspend-count constants that
+teardown uses.
+
 The runner's own failure branches are tested against real children, and the
 deadline cases assert the child's fate rather than only the message: a runner
 that reported a timeout and then left the child running would satisfy a

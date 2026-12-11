@@ -76,3 +76,138 @@ fn live_thread_state(
     }
     Ok(stopped.unwrap_or(leader_state))
 }
+
+#[cfg(test)]
+mod tests {
+    //! The thread-group fold over a temporary `/proc`-shaped tree.
+    //!
+    //! Each case writes a leader row and zero or more thread rows into a
+    //! capability-scoped directory and asks the fold for the group state. No
+    //! real process is involved, so the running, stopped, dead, and vanished
+    //! distinctions are deterministic.
+
+    use super::{ProcessState, live_thread_state};
+    use camino::Utf8PathBuf;
+    use cap_std::ambient_authority;
+    use cap_std::fs_utf8::Dir;
+    use std::io;
+    use std::time::{Duration, Instant};
+
+    /// A temporary `/proc`-shaped tree and its open directory handle.
+    struct FakeProc {
+        /// The directory the fold reads through.
+        directory: Dir,
+        /// The temporary path that owns the tree.
+        path: Utf8PathBuf,
+    }
+
+    impl FakeProc {
+        /// Create an empty fake process table named for `case`.
+        fn new(case: &str) -> io::Result<Self> {
+            let path = Utf8PathBuf::try_from(std::env::temp_dir().join(format!(
+                "ortho-config-thread-state-{}-{case}",
+                std::process::id(),
+            )))
+            .expect("the temporary path should be UTF-8");
+            Dir::create_ambient_dir_all(&path, ambient_authority())?;
+            let directory = Dir::open_ambient_dir(&path, ambient_authority())?;
+            Ok(Self { directory, path })
+        }
+
+        /// Write one stat row, creating its parent directory.
+        fn write_stat(&self, relative: &str, state: char) -> io::Result<()> {
+            if let Some((parent, _file)) = relative.rsplit_once('/') {
+                self.directory.create_dir_all(parent)?;
+            }
+            self.directory
+                .write(relative, format!("123 (probe) {state} 1 123 123 0 0"))
+        }
+
+        /// Remove the temporary tree.
+        fn cleanup(self) -> io::Result<()> {
+            let _path = self.path;
+            self.directory.remove_open_dir_all()
+        }
+    }
+
+    /// Fold `leader` with the thread rows already written.
+    fn folded_state(proc: &FakeProc) -> ProcessState {
+        live_thread_state(
+            &proc.directory,
+            123,
+            Instant::now() + Duration::from_secs(5),
+            ProcessState::new('Z'),
+        )
+        .expect("the fake process table should be readable")
+    }
+
+    #[test]
+    fn a_zombie_leader_with_a_running_thread_is_running() {
+        let proc = FakeProc::new("running").expect("the fake tree should exist");
+        proc.write_stat("123/stat", 'Z')
+            .expect("the leader row should be written");
+        proc.write_stat("123/task/124/stat", 'R')
+            .expect("the thread row should be written");
+
+        let state = folded_state(&proc);
+
+        assert!(
+            state.is_running(),
+            "a running thread must make the group running: {state:?}",
+        );
+        proc.cleanup().expect("the fake tree should be removed");
+    }
+
+    #[test]
+    fn a_zombie_leader_with_a_stopped_thread_is_stopped() {
+        let proc = FakeProc::new("stopped").expect("the fake tree should exist");
+        proc.write_stat("123/stat", 'Z')
+            .expect("the leader row should be written");
+        proc.write_stat("123/task/124/stat", 'T')
+            .expect("the thread row should be written");
+
+        let state = folded_state(&proc);
+
+        assert!(
+            state.is_stopped(),
+            "a stopped live thread must make the group stopped: {state:?}",
+        );
+        assert!(
+            state.is_live(),
+            "a stopped thread is still a live member: {state:?}",
+        );
+        proc.cleanup().expect("the fake tree should be removed");
+    }
+
+    #[test]
+    fn a_zombie_leader_with_no_live_thread_is_dead() {
+        let proc = FakeProc::new("dead").expect("the fake tree should exist");
+        proc.write_stat("123/stat", 'Z')
+            .expect("the leader row should be written");
+        proc.write_stat("123/task/124/stat", 'Z')
+            .expect("the thread row should be written");
+
+        let state = folded_state(&proc);
+
+        assert!(
+            !state.is_live(),
+            "a group with no live thread is dead: {state:?}",
+        );
+        proc.cleanup().expect("the fake tree should be removed");
+    }
+
+    #[test]
+    fn a_vanished_task_directory_keeps_the_leader_state() {
+        let proc = FakeProc::new("vanished").expect("the fake tree should exist");
+        proc.write_stat("123/stat", 'Z')
+            .expect("the leader row should be written");
+
+        let state = folded_state(&proc);
+
+        assert!(
+            !state.is_live(),
+            "a vanished task directory keeps the dead leader state: {state:?}",
+        );
+        proc.cleanup().expect("the fake tree should be removed");
+    }
+}

@@ -5,8 +5,9 @@
 //! each module keeps one concern.
 
 use super::{
-    BUDGET, Command, CommandWrap, Instant, Pid, ProcessId, Signal, killpg, process_is_active,
-    spawn_supervised, supervised_probe, wait_until_inactive, wait_until_stopped,
+    BUDGET, Command, CommandWrap, Duration, Instant, Pid, ProcessId, Signal, ZOMBIE_LEADER_MARKER,
+    ZOMBIE_LEADER_PROBE, killpg, process_is_active, read_marked_pid, spawn_probe, spawn_supervised,
+    supervised_probe, wait_until_inactive, wait_until_stopped,
 };
 use crate::process::tree::configure;
 
@@ -98,4 +99,144 @@ fn teardown_refuses_a_child_that_is_not_the_recorded_root() {
         report.survivors().is_empty(),
         "the matching teardown is confirmed: {report}",
     );
+}
+
+/// The raw state character of the thread-group leader.
+#[cfg(target_os = "linux")]
+fn raw_leader_state(process_id: u32) -> std::io::Result<char> {
+    let proc_directory =
+        cap_std::fs_utf8::Dir::open_ambient_dir("/proc", cap_std::ambient_authority())?;
+    let stat = proc_directory.read_to_string(format!("{process_id}/stat"))?;
+    let (state, ..) = super::super::super::proc_stat_fields(&stat)?;
+    Ok(state)
+}
+
+/// The number of threads in the process's thread group.
+#[cfg(target_os = "linux")]
+fn thread_count(process_id: u32) -> std::io::Result<usize> {
+    let proc_directory =
+        cap_std::fs_utf8::Dir::open_ambient_dir("/proc", cap_std::ambient_authority())?;
+    Ok(proc_directory
+        .read_dir(format!("{process_id}/task"))?
+        .count())
+}
+
+/// Wait until the leader is a zombie while another thread remains.
+#[cfg(target_os = "linux")]
+fn wait_for_zombie_leader(process_id: u32, limit: Duration) -> std::io::Result<()> {
+    let deadline = Instant::now() + limit;
+    loop {
+        let state = raw_leader_state(process_id)?;
+        let threads = thread_count(process_id)?;
+        if state == 'Z' && threads > 1 {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("process {process_id} did not become a zombie leader with a live thread",),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// A zombie leader with a live thread is a live group for teardown.
+#[cfg(target_os = "linux")]
+#[test]
+fn teardown_reaches_a_zombie_leader_with_a_live_thread() {
+    let (mut child, supervisor) =
+        spawn_probe(ZOMBIE_LEADER_PROBE, configure).expect("the zombie-leader probe should start");
+    let worker = read_marked_pid(child.as_mut(), ZOMBIE_LEADER_MARKER)
+        .expect("the probe should report its python worker");
+    wait_for_zombie_leader(worker, BUDGET).expect("the worker should become a zombie leader");
+
+    let state = super::super::scan::process_state(ProcessId::new(worker), Instant::now() + BUDGET)
+        .expect("the folded process state should be readable")
+        .expect("the worker should still exist");
+    assert!(
+        state.is_running(),
+        "the sleeping worker must keep the group running: {state:?}",
+    );
+    assert!(
+        process_is_active(ProcessId::new(worker), Instant::now() + BUDGET)
+            .expect("the worker should be observable"),
+        "a zombie leader with a live thread must read as active",
+    );
+
+    let report = supervisor
+        .terminate(child.as_mut(), BUDGET)
+        .expect("teardown should confirm the tree");
+    assert!(
+        report.survivors().is_empty(),
+        "a confirmed teardown reports no survivors: {report}",
+    );
+    wait_until_inactive(ProcessId::new(worker), BUDGET).expect("the python worker should be gone");
+}
+
+/// Wait until `process_id` has exited without reaping it.
+#[cfg(target_os = "linux")]
+fn wait_for_exit_without_reaping(process_id: u32, limit: Duration) -> std::io::Result<()> {
+    use nix::sys::wait::{Id, WaitPidFlag, WaitStatus};
+    let raw = i32::try_from(process_id)
+        .map_err(|_| std::io::Error::other("invalid process identifier"))?;
+    let deadline = Instant::now() + limit;
+    loop {
+        let status = nix::sys::wait::waitid(
+            Id::Pid(Pid::from_raw(raw)),
+            WaitPidFlag::WEXITED | WaitPidFlag::WNOHANG | WaitPidFlag::WNOWAIT,
+        )
+        .map_err(std::io::Error::from)?;
+        if !matches!(status, WaitStatus::StillAlive) {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("process {process_id} did not exit before the bound"),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// A running root reports the freeze-confirmation timeout.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_running_root_reports_the_freeze_timeout() {
+    let mut child = Command::new("sleep")
+        .arg("60")
+        .spawn()
+        .expect("the sleeping root should start");
+
+    let error = super::super::exit::confirm_stopped(child.id(), Instant::now())
+        .expect_err("a running root cannot confirm the stop");
+
+    assert_eq!(
+        error.kind(),
+        std::io::ErrorKind::TimedOut,
+        "an expired confirmation is a timeout: {error}",
+    );
+    let _kill = child.kill();
+    let _wait = child.wait();
+}
+
+/// A root that exited before enumeration is reported as such.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_exited_root_is_reported_before_enumeration() {
+    let mut child = Command::new("true")
+        .spawn()
+        .expect("the short-lived root should start");
+    wait_for_exit_without_reaping(child.id(), BUDGET)
+        .expect("the root should exit before the bound");
+
+    let error = super::super::exit::confirm_stopped(child.id(), Instant::now() + BUDGET)
+        .expect_err("an exited root cannot confirm the stop");
+
+    assert!(
+        error.to_string().contains("exited before"),
+        "the error names the pre-enumeration exit: {error}",
+    );
+    let _status = child.wait();
 }

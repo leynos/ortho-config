@@ -311,12 +311,20 @@ The pure parts of the scan carry property tests in `test_helpers`:
   nodes whose parent chain reaches the root, and it never contains the root or
   one of its ancestors.
 
+Linux thread-group aggregation also has a hosted Linux regression: a Python
+process whose main thread calls `pthread_exit` while a worker sleeps leaves a
+zombie leader, the folded state stays running, and teardown confirms the tree.
+The fold's running, stopped, dead, and vanished-task cases have unit tests
+against a temporary `/proc`-shaped directory. The `ps` no-match and table
+helpers have unit tests in their module, but that module compiles only on Unix
+targets without `/proc`, so no hosted CI leg executes those tests today.
+
 The remaining invariants are covered only by real-process probes because they
-depend on kernel state or Windows handles: Linux thread-group aggregation for a
-zombie leader, freeze convergence against running descendants, survivor
-confirmation after `SIGKILL`, and Windows suspension confirmation and job
-drain. No bounded-model or deductive proof is claimed; the properties above are
-samples over their stated generators, not a proof for all inputs.
+depend on kernel state or Windows handles: freeze convergence against running
+descendants, survivor confirmation after `SIGKILL`, and Windows suspension
+confirmation and job drain. No bounded-model or deductive proof is claimed; the
+properties above are samples over their stated generators, not a proof for all
+inputs.
 
 ## Architectural rationale
 

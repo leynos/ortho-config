@@ -22,7 +22,7 @@ mod members;
 #[cfg(any(not(target_os = "linux"), test))]
 #[path = "supervisor_unix_parse.rs"]
 mod parse;
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(not(target_os = "linux"), test))]
 #[path = "supervisor_unix_ps.rs"]
 mod ps;
 #[cfg(target_os = "linux")]
