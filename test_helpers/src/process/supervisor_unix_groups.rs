@@ -178,7 +178,7 @@ fn with_identified_groups(error: io::Error, frozen: &BTreeSet<u32>) -> io::Error
     }
     io::Error::new(
         error.kind(),
-        format!("{}; identified groups: {frozen:?}", error),
+        format!("{error}; identified groups: {frozen:?}"),
     )
 }
 
