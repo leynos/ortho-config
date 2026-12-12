@@ -113,7 +113,7 @@ jobs:
         # On a hosted runner (Windows, or a fork's Linux fallback) there is
         # no proxy and the action fails closed, so it runs on Ubicloud only.
         if: ${{ runner.environment == 'self-hosted' }}
-        uses: leynos/shared-actions/.github/actions/export-ubicloud-cache-credentials@0eabb6bc07148981de5da395e30cd78d83f5c7c2
+        uses: leynos/shared-actions/.github/actions/export-ubicloud-cache-credentials@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
 
       - name: Setup Rust
         # `install-mold` puts the pinned, digest-verified mold on PATH on a
@@ -124,7 +124,7 @@ jobs:
         # exclude it. The action sets no linker flag; `.cargo/config.toml`
         # selects mold. `mold-version` is held equal to tools/mold/VERSION by
         # tests/workflow_contracts/build_tools_provisioning_test.py.
-        uses: leynos/shared-actions/.github/actions/setup-rust@0eabb6bc07148981de5da395e30cd78d83f5c7c2
+        uses: leynos/shared-actions/.github/actions/setup-rust@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
         with:
           install-mold: 'true'
           mold-version: '2.41.0'
@@ -190,7 +190,7 @@ jobs:
         # first release with `--check` and `--git`. The Markdown check is
         # platform-independent, so it runs on the Linux lane only.
         if: ${{ matrix.platform == 'linux' }}
-        uses: leynos/shared-actions/.github/actions/install-mdtablefix@0eabb6bc07148981de5da395e30cd78d83f5c7c2
+        uses: leynos/shared-actions/.github/actions/install-mdtablefix@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
         with:
           version: "0.6.1"
 
@@ -220,7 +220,7 @@ jobs:
         run: make test-bump-confinement
 
       - name: Install Nixie and Merman
-        uses: leynos/shared-actions/.github/actions/install-nixie@0eabb6bc07148981de5da395e30cd78d83f5c7c2
+        uses: leynos/shared-actions/.github/actions/install-nixie@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
         with:
           nixie-version: '1.1.0'
           merman-version: '0.7.0'
@@ -238,7 +238,7 @@ jobs:
 
       - name: Install Whitaker
         if: ${{ matrix.platform == 'linux' }}
-        uses: leynos/shared-actions/.github/actions/install-whitaker@0eabb6bc07148981de5da395e30cd78d83f5c7c2
+        uses: leynos/shared-actions/.github/actions/install-whitaker@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
 
       - name: Disk sample (before lint)
         if: ${{ always() && matrix.platform == 'linux' }}
@@ -327,7 +327,7 @@ jobs:
         # chooser. The values match so cargo-llvm-cov does not append
         # `llvm-cov-target` again. Linux keeps nested trybuild projects outside
         # this checkout; Windows also keeps the compiler command line short.
-        uses: leynos/shared-actions/.github/actions/generate-coverage@0eabb6bc07148981de5da395e30cd78d83f5c7c2
+        uses: leynos/shared-actions/.github/actions/generate-coverage@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
         env:
           # The nextest setup script (`make test-warmup-full`) warms the nested
           # builds with the features this leg tests, because trybuild derives
@@ -351,7 +351,7 @@ jobs:
       - name: Test and Measure Coverage (without serde_saphyr)
         # Same short Windows target root as the first leg, and from the same
         # place: the step that chooses it republishes through GITHUB_ENV.
-        uses: leynos/shared-actions/.github/actions/generate-coverage@0eabb6bc07148981de5da395e30cd78d83f5c7c2
+        uses: leynos/shared-actions/.github/actions/generate-coverage@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
         env:
           WARMUP_FEATURES: --features 'serde_json toml json5'
         with:
@@ -678,7 +678,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@0eabb6bc07148981de5da395e30cd78d83f5c7c2
+        uses: leynos/shared-actions/.github/actions/setup-rust@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
 
       - name: Setup uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
