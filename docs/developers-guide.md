@@ -4734,8 +4734,9 @@ Two Rust lanes are outside this, each for its own reason:
 
 `rust-build-release` and `mutation-cargo` are exempt from the one-SHA
 assertion. Every other reference into the shared-actions tree sits at
-`b2cfa2197983` today, where the repin that supplied the cargo-binstall unzip
-shim (`leynos/shared-actions#758`) left them; those two stay at `7d751eded578`.
+`a84a9e93fef3` today, the merge of `leynos/shared-actions#761`, which follows
+the cargo-binstall unzip shim (`leynos/shared-actions#758`); `rust-build-release`
+now sits there too, and `mutation-cargo` stays at `7d751eded578`.
 The exemption remains an allowance for them to diverge without the contract
 reporting a partial repin, as they did after the CodeScene coverage adoption's
 repin: neither serves a lane this wiring governs, `rust-build-release` is the
