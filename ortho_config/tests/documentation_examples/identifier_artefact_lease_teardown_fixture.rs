@@ -6,6 +6,7 @@
 //! probe handles and the parent lease alive for the rest of the process.
 
 use super::{LEASE_CONTENDER, NESTED_CARGO_HELPER};
+use crate::identifier_artefact_e2e_support::lease::TargetLease;
 use crate::identifier_artefact_e2e_support::{FixtureCargo, locate_fixture};
 use crate::identifier_artefact_lease_support::RetainedTree;
 use crate::identifier_artefact_lease_support::{
@@ -27,6 +28,9 @@ pub(super) struct ProbeFixture {
     /// The parent's own lease, held until a confirmed teardown or returned
     /// with the retained handles when teardown is unconfirmed.
     held_lease: Option<FixtureCargo>,
+    /// A lease on a private target, for a regression that must not contend
+    /// for the shared fixture target.
+    private_lease: Option<TargetLease>,
 }
 
 impl ProbeFixture {
@@ -40,6 +44,7 @@ impl ProbeFixture {
     /// Release the parent's lease after a confirmed teardown.
     pub(super) fn release_lease(&mut self) {
         drop(self.held_lease.take());
+        drop(self.private_lease.take());
     }
 
     /// The opened target directory, once startup has reached it.
@@ -69,6 +74,7 @@ impl ProbeFixture {
                 retained: Box::new(RetainedFixture {
                     probe: failure.retained,
                     lease: self.held_lease.take(),
+                    private_lease: self.private_lease.take(),
                 }),
                 attempts: failure.attempts,
             },
@@ -97,6 +103,8 @@ pub(super) struct RetainedFixture {
     probe: RetainedTree,
     /// The parent's lease, when it had not been released already.
     lease: Option<FixtureCargo>,
+    /// The private target's lease, when the fixture held one.
+    private_lease: Option<TargetLease>,
 }
 
 impl Drop for ProbeFixture {
@@ -147,6 +155,7 @@ pub(super) fn start_probe(scratch: &TempDir) -> Result<ProbeFixture> {
         scratch: scratch_directory,
         target_directory: None,
         held_lease: Some(held_lease),
+        private_lease: None,
     };
     let probe_handle = fixture
         .probe
@@ -177,9 +186,9 @@ mod tests {
     //! The failed-teardown retention path.
 
     use super::{FixtureFinish, ProbeFixture, RetainedFixture};
-    use crate::identifier_artefact_e2e_support::{is_lease_busy, locate_fixture};
+    use crate::identifier_artefact_e2e_support::{is_lease_busy, lease, locate_fixture};
     use crate::identifier_artefact_lease_support::Helper;
-    use crate::identifier_artefact_lease_support::{HELPER_STARTUP, TEARDOWN, leaked_handle_count};
+    use crate::identifier_artefact_lease_support::{TEARDOWN, leaked_handle_count};
     use crate::process_liveness::process_is_active;
     use crate::scenario;
     use anyhow::{Context, Result, bail, ensure};
@@ -206,33 +215,42 @@ mod tests {
         let RetainedFixture {
             probe: retained_probe,
             lease: retained_lease,
+            private_lease,
         } = retained;
         drop(retained_probe.into_inner());
         drop(retained_lease);
+        drop(private_lease);
         assert_target_acquirable(deadline)
     }
 
-    /// Lease the target and start a passive helper that adopts it.
+    /// Start a passive helper on a target private to this regression.
+    ///
+    /// The drop path needs a live helper that holds a lease, not the shared
+    /// fixture target. A private target keeps this scenario from competing
+    /// with the real-Cargo regressions for the one shared lease, which would
+    /// otherwise starve whichever helper acquired it second.
     fn start_passive_fixture(scratch: &TempDir, deadline: Instant) -> Result<ProbeFixture> {
-        // One bound covers discovery, the lease wait, and the drop path. A
-        // sibling test process can hold the shared target until its own
-        // scenario ends, so the wait is charged here rather than failing the
-        // helper with a lease diagnostic.
-        let setup_deadline = deadline.min(Instant::now() + HELPER_STARTUP);
         let scratch_directory = Dir::open_ambient_dir(scratch.path(), ambient_authority())
             .context("open the drop scratch directory")?;
-        let held_lease = locate_fixture(setup_deadline)?
-            .lease(setup_deadline, None)
-            .context("lease the target for the drop regression")?;
-        // The passive helper adopts the parent's lease and then waits to be
-        // torn down, so the regression can prove the drop path stops it before
-        // the parent lease is released.
-        let probe = Helper::spawn_adopting(PASSIVE_HELPER, scratch.path(), &held_lease)?;
+        let target = scratch.path().join("drop-target");
+        let lease = lease::acquire(&target, deadline).context("lease the private drop target")?;
+        // The helper inherits the lease handle on stdin, so it holds the
+        // private target for as long as it lives. The fixture keeps the
+        // original handle, so the drop path must stop the helper before that
+        // handle is released.
+        let probe = Helper::spawn_for_with_stdin(
+            PASSIVE_HELPER,
+            scratch.path(),
+            Some(lease.inherited_handle()?),
+        )?;
+        let target_directory =
+            Dir::open_ambient_dir(&target, ambient_authority()).context("open the drop target")?;
         Ok(ProbeFixture {
             probe: Some(probe),
             scratch: scratch_directory,
-            target_directory: None,
-            held_lease: Some(held_lease),
+            target_directory: Some(target_directory),
+            held_lease: None,
+            private_lease: Some(lease),
         })
     }
 
@@ -249,6 +267,7 @@ mod tests {
             scratch: scratch_directory,
             target_directory: None,
             held_lease: Some(held_lease),
+            private_lease: None,
         })
     }
 

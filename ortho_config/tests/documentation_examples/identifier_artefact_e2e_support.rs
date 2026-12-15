@@ -54,7 +54,7 @@ mod fixture_build;
 #[path = "identifier_artefact_fixture_tests.rs"]
 mod fixture_tests;
 #[path = "identifier_artefact_lease.rs"]
-mod lease;
+pub(super) mod lease;
 #[path = "identifier_artefact_telemetry.rs"]
 mod telemetry;
 
