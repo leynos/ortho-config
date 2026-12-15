@@ -218,11 +218,11 @@ mod tests {
         // sibling test process can hold the shared target until its own
         // scenario ends, so the wait is charged here rather than failing the
         // helper with a lease diagnostic.
-        let deadline = deadline.min(Instant::now() + HELPER_STARTUP);
+        let setup_deadline = deadline.min(Instant::now() + HELPER_STARTUP);
         let scratch_directory = Dir::open_ambient_dir(scratch.path(), ambient_authority())
             .context("open the drop scratch directory")?;
-        let held_lease = locate_fixture(deadline)?
-            .lease(deadline, None)
+        let held_lease = locate_fixture(setup_deadline)?
+            .lease(setup_deadline, None)
             .context("lease the target for the drop regression")?;
         // The passive helper adopts the parent's lease and then waits to be
         // torn down, so the regression can prove the drop path stops it before
