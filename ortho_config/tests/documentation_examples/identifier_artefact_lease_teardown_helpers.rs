@@ -13,8 +13,8 @@ use crate::identifier_artefact_lease_cargo_build_tests::{
     probe_build_command, probe_build_script, reset_heartbeat, write_probe_project,
 };
 use crate::identifier_artefact_lease_support::{
-    HELPER_LEASE_WAIT, HELPER_WORK_BOUND, POLL_INTERVAL, announced_target, heartbeat_after,
-    heartbeat_length, required_scratch, required_scratch_path,
+    HELPER_WORK_BOUND, POLL_INTERVAL, announced_target, heartbeat_after, heartbeat_length,
+    required_scratch, required_scratch_path,
 };
 use crate::process_liveness::process_is_active;
 use anyhow::{Context, Result, ensure};
@@ -253,12 +253,17 @@ fn deadline_probe_helper() -> Result<()> {
     let scratch = required_scratch()?;
     let scratch_path = required_scratch_path()?;
     let deadline = scenario::deadline().min(Instant::now() + HELPER_WORK_BOUND);
-    let location = locate_fixture(deadline)?;
-    let target = location.target_directory().to_path_buf();
+    // The runner's own deadline kill is the behaviour under test, so this
+    // helper needs no shared fixture target and takes no cross-process lease.
+    // A private target whose lifetime is this process keeps two test processes
+    // from contending for the one shared target lease, which would otherwise
+    // fail here with a lease diagnostic instead of exercising the runner.
+    let target = scratch_path.join("deadline-probe-target");
+    Dir::create_ambient_dir_all(&target, ambient_authority())
+        .context("create the deadline probe target")?;
     scratch
         .write("target.txt", target.display().to_string())
-        .context("announce the leased target")?;
-    let cargo = location.lease_within(deadline, HELPER_LEASE_WAIT, None)?;
+        .context("announce the probe target")?;
     write_probe_project(&scratch, &probe_build_script())?;
     reset_heartbeat(&target)?;
     warm_probe_target(&scratch_path, &target, deadline)?;
@@ -269,11 +274,10 @@ fn deadline_probe_helper() -> Result<()> {
     apply_probe_environment(&mut command, &scratch_path, &target);
     command.env(PROBE_PHASE_VARIABLE, PROBE_RUN_PHASE);
     let build_cap = DEADLINE_CAP.min(scenario::remaining(deadline)?);
-    let run = process_runner::run_with_policy_with_stdin(
+    let run = process_runner::run_with_policy(
         &mut command,
         process_runner::Operation("run a probe build past its short deadline"),
         process_runner::Policy::build().bounded_by(build_cap),
-        cargo.inherited_lease()?,
     );
     let error = run
         .err()
