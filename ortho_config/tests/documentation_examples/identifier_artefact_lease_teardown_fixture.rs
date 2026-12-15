@@ -176,7 +176,7 @@ pub(super) fn start_contender(scratch: &TempDir, fixture: &ProbeFixture) -> Resu
 mod tests {
     //! The failed-teardown retention path.
 
-    use super::{FixtureFinish, ProbeFixture, RetainedFixture, start_probe};
+    use super::{FixtureFinish, ProbeFixture, RetainedFixture};
     use crate::identifier_artefact_e2e_support::{is_lease_busy, locate_fixture};
     use crate::identifier_artefact_lease_support::Helper;
     use crate::identifier_artefact_lease_support::leaked_handle_count;
@@ -210,6 +210,25 @@ mod tests {
         drop(retained_probe.into_inner());
         drop(retained_lease);
         assert_target_acquirable(deadline)
+    }
+
+    /// Lease the target and start a passive helper that adopts it.
+    fn start_passive_fixture(scratch: &TempDir, deadline: Instant) -> Result<ProbeFixture> {
+        let scratch_directory = Dir::open_ambient_dir(scratch.path(), ambient_authority())
+            .context("open the drop scratch directory")?;
+        let held_lease = locate_fixture(deadline)?
+            .lease(deadline, None)
+            .context("lease the target for the drop regression")?;
+        // The passive helper adopts the parent's lease and then waits to be
+        // torn down, so the regression can prove the drop path stops it before
+        // the parent lease is released.
+        let probe = Helper::spawn_adopting(PASSIVE_HELPER, scratch.path(), &held_lease)?;
+        Ok(ProbeFixture {
+            probe: Some(probe),
+            scratch: scratch_directory,
+            target_directory: None,
+            held_lease: Some(held_lease),
+        })
     }
 
     /// Lease the target and start the passive helper fixture.
@@ -301,15 +320,15 @@ mod tests {
 
     #[test]
     #[serial]
-    fn dropping_a_live_fixture_stops_the_writer_and_releases_the_parent_lease() -> Result<()> {
+    fn dropping_a_live_fixture_stops_the_helper_and_releases_the_parent_lease() -> Result<()> {
         let scratch = TempDir::new().context("create the drop scratch directory")?;
         let deadline = scenario::deadline();
-        let fixture = start_probe(&scratch)?;
-        let writer = super::super::helpers::read_writer_pid(&fixture.scratch)?;
+        let mut fixture = start_passive_fixture(&scratch, deadline)?;
+        let root = fixture.probe_mut()?.pid()?;
         drop(fixture);
         ensure!(
-            !process_is_active(writer)?,
-            "the writer should be stopped before the parent lease is released",
+            !process_is_active(root)?,
+            "the helper should be stopped before the parent lease is released",
         );
         assert_target_acquirable(deadline)
     }
