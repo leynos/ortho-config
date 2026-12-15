@@ -205,8 +205,9 @@ records the fixture's deliberate non-membership.
   `20261207.335.1`, which provides no `unzip` on the bash `PATH`, and the shared
   `setup-rust` action's cargo-binstall installer calls one. Run 48810091543
   attempt 4 failed both Windows jobs inside `Setup Rust` before any repository
-  code ran, and netsuke's Windows jobs failed identically. No job here runs
-  `cargo binstall`, so all five `setup-rust` steps now pass
+  code ran, and netsuke's Windows jobs failed identically. The release
+  workflow's `verify-published-assets` job is the one job here that runs
+  `cargo binstall`; every other `setup-rust` step now passes
   `install-binstall: 'false'`, and
   `tests/workflow_contracts/cargo_binstall_provisioning_test.py` holds the rule
   in both directions. The shared-actions fix (PR #758) remains the durable

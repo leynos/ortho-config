@@ -4947,14 +4947,21 @@ their own runtime:
 
 Each starts with a `uv` script block, so its Python version and its `cyclopts`
 dependency travel with the file; the Makefile invokes them through
-`uv run --script` so that block is honoured. Beyond `uv`, they need only what
-the gate itself needs: `rustup`, and the `whitaker-installer` staged beside the
-selected `WHITAKER` launcher or on `PATH`. The provisioning script writes only
-into the toolchains it extends. The verifier builds the probe in place, so
-Cargo's artefacts land in the crate's own `target/` directory unless the caller
-has set `CARGO_TARGET_DIR`, which the verifier inherits and Cargo honours. Git
-ignores the default directory, and CI discards it with the other build trees; a
-caller who redirects the output owns the directory it names.
+`uv run --script` so that block is honoured. The block's floor is
+`cyclopts>=4`, the first release that applies a command's return value as the
+exit status, and each entry point still reads `raise SystemExit(app())`: a
+command that returns `1` after reporting a failure must fail the Make step, and
+on the 2.9 floor they once declared the bare call exited `0` while printing the
+failure. `scripts/tests/test_helper_cli_exit_status.py` launches both CLIs and
+reads their entry points, so a reverted call or a lowered floor fails there
+rather than in a green gate. Beyond `uv`, they need only what the gate itself
+needs: `rustup`, and the `whitaker-installer` staged beside the selected
+`WHITAKER` launcher or on `PATH`. The provisioning script writes only into the
+toolchains it extends. The verifier builds the probe in place, so Cargo's
+artefacts land in the crate's own `target/` directory unless the caller has set
+`CARGO_TARGET_DIR`, which the verifier inherits and Cargo honours. Git ignores
+the default directory, and CI discards it with the other build trees; a caller
+who redirects the output owns the directory it names.
 
 Both scripts call `subprocess` directly rather than `cuprum`. The scripting
 standards require `cuprum`, but the probe needs a wall-clock deadline and a

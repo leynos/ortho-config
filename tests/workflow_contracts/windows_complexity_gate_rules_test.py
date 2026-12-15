@@ -171,8 +171,9 @@ WINDOWS_MATRIX: typ.Final[dict[str, object]] = {
         ("windows-latest", None),
         ("${{ matrix.runner }}", WINDOWS_MATRIX),
         ("${{ matrix.runner || 'windows-latest' }}", WINDOWS_MATRIX),
+        ("${{ inputs.runner || 'ubuntu-latest' }}", None),
     ],
-    ids=["plain-label", "matrix-arm", "fallback-literal"],
+    ids=["plain-label", "matrix-arm", "fallback-literal", "open-ended-runner"],
 )
 def test_a_leg_that_can_land_off_linux_is_rejected(
     runs_on: str, strategy: dict[str, object] | None
@@ -181,7 +182,10 @@ def test_a_leg_that_can_land_off_linux_is_rejected(
 
     The second case is a matrix arm naming a Windows runner and the third a
     fallback that can select one. Both can land off Linux, and the rule has to
-    see that rather than accepting a label it happens to resolve first.
+    see that rather than accepting a label it happens to resolve first. The
+    fourth names an identifier the reader cannot enumerate at all: it can
+    select any runner, so the Ubuntu literal it falls back to is not proof
+    that the leg lands there.
     """
     job = job_with(**{"runs-on": runs_on})
     if strategy is not None:
@@ -247,6 +251,41 @@ def test_a_pass_guarded_to_another_leg_is_not_a_gate() -> None:
     assert not enforces_the_gate("gate", job), (
         "a pass guarded to another platform must not count as a gate"
     )
+
+
+def test_a_longer_target_name_is_not_the_gate() -> None:
+    """A recipe whose name merely starts with the pass does not count.
+
+    Reading it as the pass would let a job satisfy the contract while the
+    gate itself never ran. The matcher requires the target as a whole word.
+    """
+    steps = [
+        {**step, "run": f"make {LINT_TARGET}-extra"}
+        if step.get("run") == f"make {LINT_TARGET}"
+        else step
+        for step in COMPLIANT_JOB["steps"]  # type: ignore[union-attr]
+    ]
+    assert not enforces_the_gate("gate", job_with_steps(steps)), (
+        "a longer target name must not count as the pass"
+    )
+
+
+def test_the_gate_named_among_other_arguments_is_found() -> None:
+    """A real invocation the word boundary must not reject.
+
+    `make -n <target>` and `VAR=1 make <target>` both run the recipe, so the
+    boundary is applied to the target rather than to the whole command.
+    """
+    for run in (f"make -n {LINT_TARGET}", f"BUILD_STANDARD=0 make {LINT_TARGET}"):
+        steps = [
+            {**step, "run": run}
+            if step.get("run") == f"make {LINT_TARGET}"
+            else step
+            for step in COMPLIANT_JOB["steps"]  # type: ignore[union-attr]
+        ]
+        assert enforces_the_gate("gate", job_with_steps(steps)), (
+            f"{run!r} runs the pass and must count as a gate"
+        )
 
 
 def test_a_missing_whitaker_install_is_rejected() -> None:

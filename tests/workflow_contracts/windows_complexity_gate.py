@@ -24,6 +24,15 @@ from workflow_legs import is_linux, runs_on_linux, step_runs_on
 #: A ``matrix.<key>`` reference inside a ``runs-on`` expression.
 MATRIX_REFERENCE: typ.Final[re.Pattern[str]] = re.compile(r"matrix\.([A-Za-z_][\w-]*)")
 
+#: A context this reader cannot resolve to runner labels. A `runs-on` that
+#: names one can select any runner, so no literal it falls back to proves
+#: where the leg lands. `github.*` and `matrix.*` are excluded because the
+#: first is event data the job cannot change the runner with, and the second
+#: is what `MATRIX_REFERENCE` enumerates.
+UNRESOLVED_IDENTIFIER: typ.Final[re.Pattern[str]] = re.compile(
+    r"\b(?:inputs|needs|env|runner|steps|vars|secrets)\."
+)
+
 #: A quoted string a comparison introduces, which names no runner.
 COMPARISON_OPERAND: typ.Final[re.Pattern[str]] = re.compile(r"(?:==|!=)\s*'([^']+)'")
 
@@ -262,14 +271,27 @@ def _leg_is_linux(leg: object) -> bool:
     >>> fallback = {"runs-on": "${{ matrix.runner || 'windows-latest' }}"}
     >>> _leg_is_linux(Leg("ci.yml", "gate", {"runner": "ubuntu-latest"}, fallback))
     False
+
+    An expression naming an identifier this reader cannot enumerate can select
+    any runner, and the literal it falls back to is not proof of where the leg
+    lands: `inputs.runner || 'ubuntu-latest'` chooses the input whenever it is
+    set. Such an expression is not Linux-only, whatever literals it names.
+
+    >>> open_ended = {"runs-on": "${{ inputs.runner || 'ubuntu-latest' }}"}
+    >>> _leg_is_linux(Leg("ci.yml", "gate", {"runner": "ubuntu-latest"}, open_ended))
+    False
     """
     runs_on = str(leg.job.get("runs-on", ""))
-    keys = MATRIX_REFERENCE.findall(runs_on)
-    alternatives = _runner_alternatives(runs_on)
-    if not keys and not alternatives:
-        return runs_on_linux(leg)
-    matrix_arms = [leg.cell[key] for key in keys if key in leg.cell]
-    return all(is_linux(label) for label in [*matrix_arms, *alternatives])
+    if "${{" in runs_on:
+        if UNRESOLVED_IDENTIFIER.search(runs_on):
+            return False
+        keys = MATRIX_REFERENCE.findall(runs_on)
+        alternatives = _runner_alternatives(runs_on)
+        if not keys and not alternatives:
+            return False
+        matrix_arms = [leg.cell[key] for key in keys if key in leg.cell]
+        return all(is_linux(label) for label in [*matrix_arms, *alternatives])
+    return runs_on_linux(leg)
 
 
 def _first_running(
@@ -302,9 +324,29 @@ def _first_running(
     >>> guarded = [{"run": "make lint", "if": "${{ matrix.platform == 'windows' }}"}]
     >>> _first_running(guarded, "lint", {"platform": "linux"}) is None
     True
+
+    The target must appear as a whole word, so a longer target that merely
+    starts with its name is not accepted. `make lint-whitaker-windows-extra`
+    is a different recipe, and reading it as the gate would pass a job whose
+    actual gate never ran.
+
+    >>> _first_running([{"run": "make lint-whitaker-windows-extra"}], "lint-whitaker-windows", {}) is None
+    True
+    >>> _first_running([{"run": "make -n lint-whitaker-windows"}], "lint-whitaker-windows", {})
+    0
     """
+    # The target is matched as a whole word anywhere after `make` in the same
+    # command, because a real invocation may put options or variable
+    # assignments between them (`make -n <target>`, `VAR=1 make <target>`).
+    # `_` is a word character, so `\b` alone would let
+    # `lint-whitaker-windows-extra` match the shorter name; the lookarounds
+    # require a real separator on both sides.
+    between = r"[^\n;&|]*"
+    pattern = re.compile(
+        rf"(?<![\w-])make\b{between}{re.escape(target)}(?![\w-])"
+    )
     for index, step in enumerate(steps):
-        if f"make {target}" in str(step.get("run", "")) and _runs(step, cell):
+        if pattern.search(str(step.get("run", ""))) and _runs(step, cell):
             return index
     return None
 

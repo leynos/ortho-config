@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.14"
-# dependencies = ["cyclopts>=2.9"]
+# dependencies = ["cyclopts>=4"]
 # ///
 """Prove the Windows-target complexity gate passes and fails as specified.
 
@@ -623,4 +623,8 @@ def verify_command(
 
 
 if __name__ == "__main__":
-    app()
+    # The command's return value is the exit status, but cyclopts did not
+    # apply it until 4.0, so `app()` alone exits 0 on every version this
+    # script's floor once admitted. The self-test would then pass while
+    # reporting a failure. Raising here works on every version.
+    raise SystemExit(app())

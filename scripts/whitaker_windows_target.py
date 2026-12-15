@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.14"
-# dependencies = ["cyclopts>=2.9"]
+# dependencies = ["cyclopts>=4"]
 # ///
 """Keep Whitaker's suite toolchain able to build the Windows target.
 
@@ -753,4 +753,8 @@ app.command(install)
 
 
 if __name__ == "__main__":
-    app()
+    # The command's return value is the exit status, but cyclopts did not
+    # apply it until 4.0, so `app()` alone exits 0 on every version this
+    # script's floor once admitted. A missing target would then fail the
+    # step silently. Raising here works on every version.
+    raise SystemExit(app())
