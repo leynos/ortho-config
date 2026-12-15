@@ -35,13 +35,6 @@ WORKFLOWS: typ.Final[pathlib.Path] = REPOSITORY_ROOT / ".github" / "workflows"
 #: executable text only: prose, comments and printed text are not consumers.
 BINSTALL_INVOCATION: typ.Final[re.Pattern[str]] = re.compile(r"\bcargo\s+binstall\b")
 
-#: A shell-quoted span. Data, not command: an `echo` prints it and `bash -c`
-#: would run it only through another process, which this reader does not
-#: follow. The pattern does not model escapes, so a span containing one is
-#: left in place, which can only suppress a match — the safe direction, since
-#: an unrecognised consumer fails the contract rather than the job.
-QUOTED_TEXT: typ.Final[re.Pattern[str]] = re.compile(r"'[^']*'|\"[^\"]*\"")
-
 #: The input that decides whether the action installs the tool.
 BINSTALL_INPUT: typ.Final[str] = "install-binstall"
 
@@ -96,12 +89,19 @@ def setup_steps(job: typ.Mapping[str, object]) -> list[dict[str, object]]:
 def executable_text(script: str) -> str:
     """Return the parts of a shell script a shell would execute.
 
-    Quoted spans are data — printed, or handed to another program — and a
-    comment runs nothing. Both are removed before the invocation is looked
-    for, so neither an `echo` of the command nor a commented-out one counts
-    as a consumer. The removal is deliberately crude: a quoted span survives
-    when it contains an escape, which can only hide a consumer and so fail
-    the contract rather than pass an unused install.
+    Three things are data rather than commands: a single-quoted span, the
+    contents of a double-quoted span that is not a command substitution, and
+    a comment. Three things are still executed and must survive: a command
+    substitution (`"$(cargo …)"` or a backtick), and any text after a `#`
+    that is part of a word, as in `${name#pre}`. Dropping an `#` at a word
+    boundary and truncating only there is what keeps a parameter expansion
+    from hiding a later command.
+
+    Emitting the command substitutions' contents means a script that runs the
+    tool inside one is counted as a consumer, which it is. The scan is
+    deliberately literal about escapes and nested quotes: where it cannot tell
+    data from command it keeps the text, which can only fail the contract,
+    never pass an unused install.
 
     Parameters
     ----------
@@ -111,7 +111,7 @@ def executable_text(script: str) -> str:
     Returns
     -------
     str
-        The text with quoted spans and comments removed, one line per input
+        The text with quoted data and comments removed, one line per input
         line.
 
     Examples
@@ -122,15 +122,144 @@ def executable_text(script: str) -> str:
     ''
     >>> executable_text("echo 'cargo binstall -y cargo-x'")
     'echo '
+    >>> executable_text('result="$(cargo binstall -y cargo-x)"')
+    'result= cargo binstall -y cargo-x'
     >>> executable_text("cargo test  # cargo binstall -y cargo-x")
     'cargo test  '
+    >>> executable_text("printf '%s' ${name#pre}; cargo binstall -y x")
+    'printf  ${name#pre}; cargo binstall -y x'
     """
-    lines = []
-    for line in script.splitlines():
-        unquoted = QUOTED_TEXT.sub("", line)
-        code, _, _ = unquoted.partition("#")
-        lines.append(code)
-    return "\n".join(lines)
+    kept = [_executable_text_of_line(line) for line in script.splitlines()]
+    return "\n".join(kept)
+
+
+def _executable_text_of_line(line: str) -> str:
+    """Return the text of one shell line a shell would execute.
+
+    Parameters
+    ----------
+    line : str
+        One line of a ``run`` script.
+
+    Returns
+    -------
+    str
+        The line with comments and quoted data removed, and the contents of
+        any command substitution retained.
+    """
+    out: list[str] = []
+    index = 0
+    while index < len(line):
+        character = line[index]
+        following = line[index + 1] if index + 1 < len(line) else ""
+        if character == "\\" and following:
+            out.append(character + following)
+            index += 2
+            continue
+        if character == "'":
+            index = _skip_single_quote(line, index)
+            continue
+        if character == '"':
+            index = _consume_double_quote(line, index, out)
+            continue
+        if character == "#" and _starts_comment(line, index):
+            break
+        out.append(character)
+        index += 1
+    return "".join(out)
+
+
+def _starts_comment(line: str, index: int) -> bool:
+    """Report whether the ``#`` at *index* begins a shell comment.
+
+    Bash begins a comment only at the start of a word, so `${name#pre}` and
+    `a#b` are not comments.
+
+    Parameters
+    ----------
+    line : str
+        The whole line.
+    index : int
+        Where the ``#`` sits.
+
+    Returns
+    -------
+    bool
+        Whether everything from here is comment text.
+
+    Examples
+    --------
+    >>> _starts_comment("echo hi  # note", 9)
+    True
+    >>> _starts_comment("echo ${name#pre}", 11)
+    False
+    """
+    return index == 0 or line[index - 1].isspace()
+
+
+def _skip_single_quote(line: str, start: int) -> int:
+    """Return the index just past a single-quoted span.
+
+    Parameters
+    ----------
+    line : str
+        The whole line.
+    start : int
+        Where the opening quote sits.
+
+    Returns
+    -------
+    int
+        The index just past the closing quote, or the line's end.
+    """
+    closing = line.find("'", start + 1)
+    return len(line) if closing < 0 else closing + 1
+
+
+def _consume_double_quote(line: str, start: int, out: list[str]) -> int:
+    """Append a double-quoted span's commands to *out* and return its end.
+
+    A ``$(...)`` or backtick inside the span is a command the shell runs, so
+    its own text is kept; the rest of the span is data and is dropped. A
+    space separates it from surrounding text, so it stays its own word for
+    the invocation pattern without the quotes that marked it as data.
+
+    Parameters
+    ----------
+    line : str
+        The whole line.
+    start : int
+        Where the opening quote sits.
+    out : list of str
+        The executable text accumulated so far for the line.
+
+    Returns
+    -------
+    int
+        The index just past the closing quote, or the line's end.
+    """
+    index = start + 1
+    while index < len(line):
+        character = line[index]
+        if character == '"':
+            return index + 1
+        if character == "$" and line[index + 1 : index + 2] == "(":
+            closing = line.find(")", index + 2)
+            if closing < 0:
+                out.append(" " + _executable_text_of_line(line[index + 2 :]))
+                return len(line)
+            out.append(" " + _executable_text_of_line(line[index + 2 : closing]))
+            index = closing + 1
+            continue
+        if character == "`":
+            closing = line.find("`", index + 1)
+            if closing < 0:
+                return len(line)
+            out.append(" " + _executable_text_of_line(line[index + 1 : closing]))
+            index = closing + 1
+            continue
+        index += 1
+    return len(line)
 
 
 def runs_binstall(job: typ.Mapping[str, object]) -> bool:
@@ -300,6 +429,39 @@ def test_a_comment_or_printed_text_is_not_a_consumer() -> None:
         assert violations("ci.yml", "lint", job), (
             f"the unused install must still be reported when {script!r} is present"
         )
+
+
+def test_a_command_substitution_is_a_consumer() -> None:
+    """The shell runs a substitution, so the tool is a consumer there.
+
+    `result="$(cargo binstall -y cargo-x)"` assigns the command's output,
+    and stripping the double-quoted span wholesale would hide it: a job that
+    disables the install would then pass the contract while running the
+    tool. The substitution survives the scan, and the job is a consumer.
+    """
+    for script in (
+        'result="$(cargo binstall -y cargo-x)"',
+        "result=`cargo binstall -y cargo-x`",
+        'echo "$(cargo binstall -y cargo-x)"',
+    ):
+        job = {"steps": [{"uses": SETUP_RUST + "abc", "with": {"install-binstall": "false"}}, {"run": script}]}
+        assert runs_binstall(job), f"{script!r} runs the tool"
+        assert violations("ci.yml", "lint", job), (
+            f"a disabled install over a consumer must be reported: {script!r}"
+        )
+
+
+def test_a_hash_inside_a_word_does_not_start_a_comment() -> None:
+    """A parameter expansion is not a comment, and hides nothing after it.
+
+    Bash starts a comment only at a word boundary, so `${name#pre}` is part
+    of the command and the `cargo binstall` after the `;` still runs. Cutting
+    the line at the first `#` would hide that consumer.
+    """
+    script = "name=prefix; printf '%s' ${name#pre}; cargo binstall -y cargo-x"
+    job = {"steps": [{"uses": SETUP_RUST + "abc", "with": {"install-binstall": "false"}}, {"run": script}]}
+    assert runs_binstall(job), "a `#` inside a word is not a comment"
+    assert violations("ci.yml", "lint", job), "the consumer after the expansion must be reported"
 
 
 def test_a_job_without_the_action_is_silent() -> None:

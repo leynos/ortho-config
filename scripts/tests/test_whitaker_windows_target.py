@@ -19,6 +19,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import typing as typ
 
 import pytest
 
@@ -181,7 +182,9 @@ def test_a_launch_failure_is_reported_not_raised(
     the wrong reason.
     """
 
-    def refuse(argv: list[str], *, deadline: int, check: bool = True):
+    def refuse(
+        argv: list[str], *, deadline: int, check: bool = True
+    ) -> typ.Never:
         """Refuse every command, as a missing installer does.
 
         Parameters

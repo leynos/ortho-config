@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import typing as typ
 
 #: The channel the fake installer stages, and the one its dry run names.
 STAGED_CHANNEL = "nightly-staged"
@@ -73,7 +74,9 @@ class FakeTools:
         self.dry_run_fails = False
         self.installs: list[tuple[str, str, str]] = []
 
-    def __call__(self, argv: list[str], *, deadline: int, check: bool = True):
+    def __call__(
+        self, argv: list[str], *, deadline: int, check: bool = True
+    ) -> subprocess.CompletedProcess[str]:
         """Return the fake answer for one command line.
 
         Parameters
@@ -94,7 +97,9 @@ class FakeTools:
         handler = self._handler_for(argv)
         return self._checked(handler(argv), check)
 
-    def _handler_for(self, argv: list[str]):
+    def _handler_for(
+        self, argv: list[str]
+    ) -> typ.Callable[[list[str]], subprocess.CompletedProcess[str]]:
         """Return the answer for the command shape *argv* names.
 
         Each query is one small method, so a new command is one entry here
@@ -210,7 +215,9 @@ class FakeTools:
         return completed(0)
 
     @staticmethod
-    def _checked(result, check: bool):
+    def _checked(
+        result: subprocess.CompletedProcess[str], check: bool
+    ) -> subprocess.CompletedProcess[str]:
         """Raise for a failing result where the real boundary would.
 
         Parameters

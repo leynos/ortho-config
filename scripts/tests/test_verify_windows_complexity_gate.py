@@ -80,7 +80,9 @@ def gate(monkeypatch: pytest.MonkeyPatch) -> typ.Callable[..., list[bool]]:
     results: list[subprocess.CompletedProcess[str]] = []
     calls: list[bool] = []
 
-    def fake_run_gate(*, whitaker: str, target: str, over_limit: bool):
+    def fake_run_gate(
+        *, whitaker: str, target: str, over_limit: bool
+    ) -> subprocess.CompletedProcess[str]:
         """Return the next scripted result and record the direction asked for.
 
         Parameters
@@ -226,7 +228,9 @@ def test_the_over_limit_score_is_returned(
 ) -> None:
     """The genuine diagnostic yields its score, which `verify` reports."""
     calls = gate(finished(1, OVER_LIMIT_DIAGNOSTIC))
-    assert reject_over_limit(whitaker="w", target="t", limit=LIMIT) == 11
+    assert reject_over_limit(whitaker="w", target="t", limit=LIMIT) == 11, (
+        "the diagnostic's score must be returned"
+    )
     assert calls == [True], f"the over-limit run enables the feature: {calls}"
 
 

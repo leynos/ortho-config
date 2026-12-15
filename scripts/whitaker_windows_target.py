@@ -168,7 +168,7 @@ def launcher_program(launcher: str) -> pathlib.Path | None:
             # Absolute, but not resolved through symlinks: the wrapper finds
             # its installer beside the path it was invoked as, which is where
             # `BASH_SOURCE[0]` points, not where a symlink leads.
-            return pathlib.Path(os.path.abspath(resolved))
+            return pathlib.Path(resolved).absolute()
     return None
 
 
@@ -337,13 +337,6 @@ def _run(
 ) -> subprocess.CompletedProcess[str]:
     """Run one local query or install, capturing both streams.
 
-    This is `subprocess` rather than `cuprum`, which the scripting standards
-    otherwise require, because every call here is bounded by a deadline and
-    `cuprum` 0.1.0 — the version the standards pin — has none. The deadlines
-    are what stop a stalled `rustup` or installer from occupying a gate
-    indefinitely. `cuprum` 0.2.0b2 adds a `timeout`, and this should move to
-    it once that release is no longer a beta.
-
     Parameters
     ----------
     argv : list of str
@@ -363,6 +356,11 @@ def _run(
     ToolchainLookupError
         If the command cannot be run or outlives its deadline.
     """
+    # `subprocess` rather than `cuprum`, which the scripting standards
+    # otherwise require: every call here is bounded by a deadline, and
+    # `cuprum` 0.1.0 (the pinned version) has none. A stalled `rustup` or
+    # installer would occupy a gate indefinitely without it. `cuprum`
+    # 0.2.0b2 adds a `timeout`; move to it once that is no longer a beta.
     try:
         return subprocess.run(  # noqa: S603 - a fixed argv, no shell.
             argv,

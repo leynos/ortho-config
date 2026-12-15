@@ -16,6 +16,7 @@ Run via ``make test-workflow-contracts``.
 
 from __future__ import annotations
 
+import re
 import typing as typ
 
 from windows_complexity_gate import (
@@ -38,6 +39,16 @@ SELF_TEST_TARGET: typ.Final[str] = "check-windows-complexity-gate"
 #: The name of the step that installs the suite itself. It is a `uses` step,
 #: so `_first_running` cannot find it: that searches `run` text.
 INSTALL_STEP: typ.Final[str] = "Install Whitaker"
+
+#: A shell form that turns *that step's own* failure into success. `|| true`
+#: and `|| :` run a command whose status is zero, so a recipe the step
+#: already ran reports nothing; `set +e` makes every later status ignorable.
+#: A trailing `|| echo …` is deliberately not listed: it runs after the
+#: recipe and still reports the recipe's status as the step's, which is the
+#: `tee`-and-pipeline case the repository uses on purpose.
+MASKING_FORM: typ.Final[re.Pattern[str]] = re.compile(
+    r"\|\|\s*(?:true|:)(?![\w-])|(?<![\w-])set\s+\+e(?![\w-])"
+)
 
 
 def gate_violations(job_id: str, job: dict[str, object]) -> list[str]:
@@ -92,10 +103,102 @@ def gate_violations(job_id: str, job: dict[str, object]) -> list[str]:
             )
         if _is_failure_tolerant(steps[gate]):
             found.append(f"{job_id} marks `make {LINT_TARGET}` continue-on-error")
+        if not _propagates_failure(str(steps[gate].get("run", "")), LINT_TARGET):
+            found.append(
+                f"{job_id} runs `make {LINT_TARGET}` in a form that masks its "
+                "failure, so the gate cannot block a merge"
+            )
         found.extend(_provisioning_violations(job_id, steps, leg.cell, where))
         if not _leg_is_linux(leg):
             found.append(f"{job_id} runs the pass on a leg that can land off Linux")
     return found
+
+
+#: A job condition that is a comparison of two constants, such as
+#: `${{ 1 == 2 }}`. GitHub evaluates it before the job starts, so a false one
+#: skips the job and a skipped job reports success while running nothing.
+CONSTANT_COMPARISON: typ.Final[re.Pattern[str]] = re.compile(
+    r"^\s*(?:-?\d+|true|false|null|'[^']*'|\"[^\"]*\")\s*(?:==|!=)\s*"
+    r"(?:-?\d+|true|false|null|'[^']*'|\"[^\"]*\")\s*$",
+    re.IGNORECASE,
+)
+
+
+def is_execution_evidence(entry: typ.Mapping[str, object]) -> bool:
+    """Report whether a job's condition proves it can run.
+
+    `is_disabled` answers whether a condition is one of the spellings known
+    to be false. That is not the same as proving the job runs: a condition of
+    two constants the reader does not evaluate, such as `${{ 1 == 2 }}`, is
+    skipped by GitHub but is not in that set. A contract that needs an
+    executing gate must not read "not known to be disabled" as "proved to
+    run", so a constant comparison must be true, and any other condition it
+    cannot evaluate is not evidence.
+
+    Parameters
+    ----------
+    entry : Mapping
+        A parsed workflow job or step.
+
+    Returns
+    -------
+    bool
+        Whether the entry has no condition, or a condition this reader can
+        show is true.
+
+    Examples
+    --------
+    >>> is_execution_evidence({})
+    True
+    >>> is_execution_evidence({"if": "${{ 1 == 2 }}"})
+    False
+    >>> is_execution_evidence({"if": "${{ 1 == 1 }}"})
+    True
+    >>> is_execution_evidence({"if": "${{ matrix.platform == 'linux' }}"})
+    False
+    """
+    condition = entry.get("if")
+    if condition is None or isinstance(condition, bool):
+        return condition is None or condition
+    text = str(condition).strip()
+    if text.startswith("${{") and text.endswith("}}"):
+        text = text[3:-2].strip()
+    if not CONSTANT_COMPARISON.match(text):
+        return False
+    left, operator, right = re.split(r"\s*(==|!=)\s*", text, maxsplit=1)
+    same = left.strip().strip("'\"") == right.strip().strip("'\"")
+    return same if operator == "==" else not same
+
+
+def _propagates_failure(script: str, target: str) -> bool:
+    """Report whether a step's script lets *target*'s failure reach the job.
+
+    Parameters
+    ----------
+    script : str
+        The step's ``run`` text.
+    target : str
+        The Make target whose status must propagate.
+
+    Returns
+    -------
+    bool
+        Whether a failure of the target fails the step.
+
+    Examples
+    --------
+    >>> _propagates_failure("make lint", "lint")
+    True
+    >>> _propagates_failure("make lint || true", "lint")
+    False
+    >>> _propagates_failure("make lint || :", "lint")
+    False
+    >>> _propagates_failure("set +e\\nmake lint", "lint")
+    False
+    >>> _propagates_failure("make lint | tee out", "lint")
+    True
+    """
+    return MASKING_FORM.search(script) is None
 
 
 def _install_step(
@@ -210,7 +313,19 @@ def enforces_the_gate(job_id: str, job: dict[str, object]) -> bool:
     ... }
     >>> enforces_the_gate("gate", guarded)
     False
+
+    A job condition GitHub can evaluate before starting must not skip the job.
+    `${{ 1 == 2 }}` is not one of the constant spellings `is_disabled` knows,
+    but GitHub skips the job, and a skipped job reports success while running
+    nothing.
+
+    >>> skipped = {"runs-on": "ubuntu-latest", "if": "${{ 1 == 2 }}",
+    ...            "steps": [{"run": "make lint-whitaker-windows"}]}
+    >>> enforces_the_gate("gate", skipped)
+    False
     """
+    if not is_execution_evidence(job):
+        return False
     steps = _step_dicts(job)
     return any(
         _first_running(steps, LINT_TARGET, leg.cell) is not None

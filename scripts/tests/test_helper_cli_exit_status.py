@@ -82,6 +82,16 @@ def run_script(script: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+#: The prefix each script's own failure handler prints. A non-zero status
+#: from `uv` itself — a resolution failure, a missing interpreter — does not
+#: carry this, so asserting it separates the helper's failure from the
+#: launcher's.
+FAILURE_PREFIX: typ.Final[dict[str, str]] = {
+    "verify_windows_complexity_gate.py": "windows complexity gate: ",
+    "whitaker_windows_target.py": "whitaker windows target: ",
+}
+
+
 @pytest.mark.parametrize("script", SCRIPTS)
 def test_a_failing_command_exits_non_zero(script: str) -> None:
     """A reported failure must reach the process exit status.
@@ -90,11 +100,19 @@ def test_a_failing_command_exits_non_zero(script: str) -> None:
     bare call also passes here, so it is the readings below that reject
     that implementation; this case catches a different class of defect,
     such as a failure swallowed before it becomes a return value.
+
+    The helper's own diagnostic is required as well as a non-zero status:
+    otherwise a `uv` that failed to resolve the script's dependencies would
+    satisfy the assertion without the helper having run at all.
     """
     completed = run_script(script)
     assert completed.returncode != 0, (
         f"{script} reported a failure and exited "
         f"{completed.returncode}: {completed.stdout}{completed.stderr}"
+    )
+    output = completed.stdout + completed.stderr
+    assert FAILURE_PREFIX[script] in output, (
+        f"{script} exited {completed.returncode} without its own diagnostic: {output}"
     )
 
 

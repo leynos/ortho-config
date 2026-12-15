@@ -273,19 +273,97 @@ def test_a_longer_target_name_is_not_the_gate() -> None:
 def test_the_gate_named_among_other_arguments_is_found() -> None:
     """A real invocation the word boundary must not reject.
 
-    `make -n <target>` and `VAR=1 make <target>` both run the recipe, so the
-    boundary is applied to the target rather than to the whole command.
+    `VAR=1 make <target>` runs the recipe, so the boundary is applied to the
+    target rather than to the whole command. A dry run is the opposite case:
+    `make -n <target>` prints the recipe and runs nothing, so it is not a
+    gate and must be rejected.
     """
-    for run in (f"make -n {LINT_TARGET}", f"BUILD_STANDARD=0 make {LINT_TARGET}"):
-        steps = [
-            {**step, "run": run}
-            if step.get("run") == f"make {LINT_TARGET}"
-            else step
-            for step in COMPLIANT_JOB["steps"]  # type: ignore[union-attr]
-        ]
-        assert enforces_the_gate("gate", job_with_steps(steps)), (
-            f"{run!r} runs the pass and must count as a gate"
-        )
+    running = f"BUILD_STANDARD=0 make {LINT_TARGET}"
+    steps = [
+        {**step, "run": running}
+        if step.get("run") == f"make {LINT_TARGET}"
+        else step
+        for step in COMPLIANT_JOB["steps"]  # type: ignore[union-attr]
+    ]
+    assert enforces_the_gate("gate", job_with_steps(steps)), (
+        f"{running!r} runs the pass and must count as a gate"
+    )
+    dry_run = f"make -n {LINT_TARGET}"
+    steps = [
+        {**step, "run": dry_run}
+        if step.get("run") == f"make {LINT_TARGET}"
+        else step
+        for step in COMPLIANT_JOB["steps"]  # type: ignore[union-attr]
+    ]
+    assert not enforces_the_gate("gate", job_with_steps(steps)), (
+        f"{dry_run!r} executes nothing and must not count as a gate"
+    )
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        f"make {LINT_TARGET} || true",
+        f"make {LINT_TARGET} || :",
+        f"set +e\nmake {LINT_TARGET}",
+    ],
+    ids=["or-true", "or-colon", "set-plus-e"],
+)
+def test_a_failure_masking_invocation_is_rejected(script: str) -> None:
+    """The step must let the recipe's failure reach the job.
+
+    `|| true` runs a zero-status command after a failure, so the step reports
+    success; `set +e` makes every later status ignorable. Either form lets the
+    gate pass a merge it should block, whatever `continue-on-error` says.
+    """
+    steps = [
+        {**step, "run": script}
+        if step.get("run") == f"make {LINT_TARGET}"
+        else step
+        for step in COMPLIANT_JOB["steps"]  # type: ignore[union-attr]
+    ]
+    assert gate_violations("gate", job_with_steps(steps)), (
+        f"a masked pass must be reported: {script!r}"
+    )
+
+
+def test_a_piped_pass_is_still_a_gate() -> None:
+    """Piping to `tee` keeps the failure status with `pipefail` off only.
+
+    The repository's own steps pipe to `tee`, and a plain pipe reports the
+    last command's status rather than the recipe's. This is a known and
+    accepted shape, so the masking rule must not reject it.
+    """
+    steps = [
+        {**step, "run": f"set -o pipefail\nmake {LINT_TARGET} | tee out"}
+        if step.get("run") == f"make {LINT_TARGET}"
+        else step
+        for step in COMPLIANT_JOB["steps"]  # type: ignore[union-attr]
+    ]
+    assert gate_violations("gate", job_with_steps(steps)) == [], (
+        "a pipefail-guarded tee is not failure masking"
+    )
+
+
+def test_a_job_skipped_by_a_constant_comparison_is_not_a_gate() -> None:
+    """GitHub skips the job, and a skipped job reports success.
+
+    `${{ 1 == 2 }}` is not one of the constant spellings `is_disabled` knows,
+    so counting "not known to be disabled" as execution evidence would let a
+    job that never runs satisfy the contract.
+    """
+    job = job_with(**{"if": "${{ 1 == 2 }}"})
+    assert not enforces_the_gate("gate", job), (
+        "a job GitHub skips must not count as a gate"
+    )
+
+
+def test_a_job_with_a_true_constant_comparison_is_a_gate() -> None:
+    """A constant comparison the reader can evaluate as true is evidence."""
+    job = job_with(**{"if": "${{ 1 == 1 }}"})
+    assert enforces_the_gate("gate", job), (
+        "a job whose condition is provably true must count as a gate"
+    )
 
 
 def test_a_missing_whitaker_install_is_rejected() -> None:

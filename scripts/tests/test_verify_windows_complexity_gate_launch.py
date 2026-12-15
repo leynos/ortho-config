@@ -86,12 +86,14 @@ def test_the_gate_command_is_exact() -> None:
         "--target",
         "x86_64-pc-windows-msvc",
     ]
-    assert gate_command(whitaker="whitaker", target="x86_64-pc-windows-msvc", over_limit=False) == base
-    assert gate_command(whitaker="whitaker", target="x86_64-pc-windows-msvc", over_limit=True) == [
-        *base,
-        "--features",
-        "over_limit",
-    ]
+    default = gate_command(
+        whitaker="whitaker", target="x86_64-pc-windows-msvc", over_limit=False
+    )
+    assert default == base, f"the default launch is {default}"
+    over = gate_command(
+        whitaker="whitaker", target="x86_64-pc-windows-msvc", over_limit=True
+    )
+    assert over == [*base, "--features", "over_limit"], f"the over-limit launch is {over}"
 
 
 def test_run_gate_hands_the_probe_its_command_and_policy(
@@ -158,11 +160,12 @@ def test_run_gate_hands_the_probe_its_command_and_policy(
         ),
     )
     result = run_gate(whitaker="whitaker", target="t", over_limit=True)
-    assert recorded["argv"] == gate_command(whitaker="whitaker", target="t", over_limit=True)
+    expected = gate_command(whitaker="whitaker", target="t", over_limit=True)
+    assert recorded["argv"] == expected, f"launched {recorded['argv']}, not {expected}"
     environment = typ.cast("dict[str, str]", recorded["env"])
     assert environment["RUSTFLAGS"] == EXPECTED_RUSTFLAGS, environment["RUSTFLAGS"]
     assert "CARGO_ENCODED_RUSTFLAGS" not in environment, "the encoded value must not reach the probe"
-    assert result.returncode == 0
+    assert result.returncode == 0, f"the probe exited {result.returncode}"
 
 
 def test_a_hung_gate_run_is_bounded_and_cleaned_up(
@@ -182,7 +185,7 @@ def test_a_hung_gate_run_is_bounded_and_cleaned_up(
         returncode = -9
         pid = 4242
 
-        def communicate(self, timeout: int | None = None):
+        def communicate(self, timeout: int | None = None) -> typ.Never:
             """Raise the timeout the real boundary raises.
 
             Parameters

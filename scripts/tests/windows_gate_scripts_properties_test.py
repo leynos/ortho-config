@@ -32,11 +32,14 @@ import verify_windows_complexity_gate as verifier  # noqa: E402
 import whitaker_windows_target as target_helper  # noqa: E402
 
 #: A word that neither starts nor ends with a quote and holds no whitespace.
+#: The flag spellings are excluded because a target triple never contains
+#: them, and a word that did would make the argv property assert that the
+#: command lacks the flag its own argument happens to spell.
 PLAIN_WORD = st.text(
     alphabet=string.ascii_letters + string.digits + "-_./:",
     min_size=1,
     max_size=20,
-)
+).filter(lambda word: "--features" not in word)
 
 #: A channel name shaped like a rustup channel.
 CHANNEL = st.from_regex(r"nightly-[0-9]{4}-[0-9]{2}-[0-9]{2}", fullmatch=True)
@@ -97,8 +100,17 @@ def test_a_host_qualified_identity_names_its_channel(
     that the unqualified channel exists.
     """
     identity = f"{channel}-{host}"
-    assert target_helper.resolve_toolchains(channel, [identity]) == [identity]
-    assert target_helper.resolve_toolchains(f"{channel}-other", [identity]) == []
+    found = target_helper.resolve_toolchains(channel, [identity])
+    assert found == [identity], f"{channel!r} did not resolve to {identity!r}: {found}"
+    # A competing channel must not be a prefix of the identity, or the
+    # identity legitimately names it and this half of the property would be
+    # asserting the opposite of the rule. HOST always starts with a digit, so
+    # a suffix that also starts with a digit cannot prefix the host.
+    competing = f"{channel}-0competing"
+    matched = target_helper.resolve_toolchains(competing, [identity])
+    assert matched == [], (
+        f"{identity!r} must not stand as proof of {competing!r}: {matched}"
+    )
 
 
 @given(CHANNEL, CHANNEL)
@@ -123,7 +135,10 @@ def test_a_missing_configured_channel_does_not_erase_the_staged_one(
     The configured channel is absent in exactly the interrupted-upgrade state
     the staged suites exist to survive.
     """
-    assert target_helper.candidate_channels(None, [channel]) == [channel]
+    retained = target_helper.candidate_channels(None, [channel])
+    assert retained == [channel], (
+        f"an absent configured channel dropped the staged {channel!r}: {retained}"
+    )
 
 
 @given(PLAIN_WORD)

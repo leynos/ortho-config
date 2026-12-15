@@ -294,6 +294,44 @@ def _leg_is_linux(leg: object) -> bool:
     return runs_on_linux(leg)
 
 
+def _make_invocation(target: str) -> str:
+    """Return a pattern matching a Make command that runs *target*.
+
+    The target may follow options or variable assignments, which is why the
+    command is matched as a whole rather than as `make <target>`. `_` is a
+    word character, so `\\b` alone would let `lint-whitaker-windows-extra`
+    match the shorter name; the lookarounds require a real separator on both
+    sides. The flags that only print or query are excluded, because none of
+    them runs the recipe: `-n` and `--dry-run` print it, `-q` only asks, and
+    `-p`/`--print-data-base` dump the database.
+
+    Parameters
+    ----------
+    target : str
+        The Make target that must run.
+
+    Returns
+    -------
+    str
+        A pattern for `re.compile`.
+
+    Examples
+    --------
+    >>> bool(re.search(_make_invocation("lint"), "make lint"))
+    True
+    >>> bool(re.search(_make_invocation("lint"), "make -n lint"))
+    False
+    >>> bool(re.search(_make_invocation("lint"), "make --dry-run lint"))
+    False
+    >>> bool(re.search(_make_invocation("lint"), "make -j8 lint"))
+    True
+    """
+    dry_run = r"(?![^\n;&|]*?(?<![\w-])(?:-\w*n|--dry-run|-q|--question|-p|--print-data-base)(?![\w-]))"
+    return (
+        rf"(?<![\w-])make\b{dry_run}[^\n;&|]*?{re.escape(target)}(?![\w-])"
+    )
+
+
 def _first_running(
     steps: typ.Sequence[dict[str, object]], target: str, cell: dict[str, str]
 ) -> int | None:
@@ -328,23 +366,17 @@ def _first_running(
     The target must appear as a whole word, so a longer target that merely
     starts with its name is not accepted. `make lint-whitaker-windows-extra`
     is a different recipe, and reading it as the gate would pass a job whose
-    actual gate never ran.
+    actual gate never ran. A dry run is not execution either: `make -n`
+    prints the recipes, so it cannot prove the lint ran.
 
     >>> _first_running([{"run": "make lint-whitaker-windows-extra"}], "lint-whitaker-windows", {}) is None
     True
-    >>> _first_running([{"run": "make -n lint-whitaker-windows"}], "lint-whitaker-windows", {})
+    >>> _first_running([{"run": "make -n lint-whitaker-windows"}], "lint-whitaker-windows", {}) is None
+    True
+    >>> _first_running([{"run": "BUILD_STANDARD=0 make lint-whitaker-windows"}], "lint-whitaker-windows", {})
     0
     """
-    # The target is matched as a whole word anywhere after `make` in the same
-    # command, because a real invocation may put options or variable
-    # assignments between them (`make -n <target>`, `VAR=1 make <target>`).
-    # `_` is a word character, so `\b` alone would let
-    # `lint-whitaker-windows-extra` match the shorter name; the lookarounds
-    # require a real separator on both sides.
-    between = r"[^\n;&|]*"
-    pattern = re.compile(
-        rf"(?<![\w-])make\b{between}{re.escape(target)}(?![\w-])"
-    )
+    pattern = re.compile(_make_invocation(target))
     for index, step in enumerate(steps):
         if pattern.search(str(step.get("run", ""))) and _runs(step, cell):
             return index
