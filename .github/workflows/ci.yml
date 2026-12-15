@@ -204,10 +204,15 @@ jobs:
 
       - name: Install Mermaid CLI
         shell: bash
+        # `bun.lock` pins `@puppeteer/browsers`, so `bun x` runs the checked-in
+        # version. The earlier `bun x @puppeteer/browsers browsers install ...`
+        # form resolved whatever newest release it found; that release renamed
+        # its `browsers` subcommand and failed with `Unknown commands`.
         run: |
           set -euxo pipefail
           bun install --no-progress --global @mermaid-js/mermaid-cli@11.9.0
-          bun x @puppeteer/browsers browsers install chrome-headless-shell
+          bun install --no-progress --frozen-lockfile
+          bun x @puppeteer/browsers install chrome-headless-shell
           mmdc --version
 
       - name: Setup uv

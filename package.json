@@ -1,0 +1,8 @@
+{
+  "name": "ortho-config-workflow-tools",
+  "private": true,
+  "description": "Pinned Node tooling the CI workflows install; no application code depends on this package.",
+  "devDependencies": {
+    "@puppeteer/browsers": "2.10.10"
+  }
+}
