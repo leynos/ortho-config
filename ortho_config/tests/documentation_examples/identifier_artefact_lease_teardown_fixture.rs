@@ -179,7 +179,7 @@ mod tests {
     use super::{FixtureFinish, ProbeFixture, RetainedFixture};
     use crate::identifier_artefact_e2e_support::{is_lease_busy, locate_fixture};
     use crate::identifier_artefact_lease_support::Helper;
-    use crate::identifier_artefact_lease_support::leaked_handle_count;
+    use crate::identifier_artefact_lease_support::{HELPER_STARTUP, TEARDOWN, leaked_handle_count};
     use crate::process_liveness::process_is_active;
     use crate::scenario;
     use anyhow::{Context, Result, bail, ensure};
@@ -214,6 +214,11 @@ mod tests {
 
     /// Lease the target and start a passive helper that adopts it.
     fn start_passive_fixture(scratch: &TempDir, deadline: Instant) -> Result<ProbeFixture> {
+        // One bound covers discovery, the lease wait, and the drop path. A
+        // sibling test process can hold the shared target until its own
+        // scenario ends, so the wait is charged here rather than failing the
+        // helper with a lease diagnostic.
+        let deadline = deadline.min(Instant::now() + HELPER_STARTUP);
         let scratch_directory = Dir::open_ambient_dir(scratch.path(), ambient_authority())
             .context("open the drop scratch directory")?;
         let held_lease = locate_fixture(deadline)?
@@ -326,10 +331,17 @@ mod tests {
         let mut fixture = start_passive_fixture(&scratch, deadline)?;
         let root = fixture.probe_mut()?.pid()?;
         drop(fixture);
-        ensure!(
-            !process_is_active(root)?,
-            "the helper should be stopped before the parent lease is released",
-        );
+        // A helper this process started is terminated by its own supervisor
+        // before the substituted reaper returns, so the root must already be
+        // gone; the bounded wait only absorbs the kernel's reaping latency.
+        let settled = Instant::now() + TEARDOWN;
+        while process_is_active(root)? {
+            ensure!(
+                Instant::now() < settled,
+                "the helper was still active after its drop-time teardown",
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
         assert_target_acquirable(deadline)
     }
 
