@@ -4700,10 +4700,11 @@ Dependabot owns scheduled dependency updates through `.github/dependabot.yml`:
   `cargo` labels.
 - Python test requirements in `scripts/` update daily and use the
   `dependencies` and `python` labels.
-- The root `rust-toolchain.toml` updates daily through the independent
-  `rust-toolchain` route, using the `dependencies` and `rust-toolchain` labels.
-  [Toolchain pin and freshness](#toolchain-pin-and-freshness)
-  explains why the interval is daily and carries no cooldown.
+- The root `rust-toolchain.toml` updates weekly, on Thursday, through the
+  independent `rust-toolchain` route, using the `dependencies` and
+  `rust-toolchain` labels.
+  [Toolchain pin and freshness](#toolchain-pin-and-freshness) explains why the
+  interval is weekly on Thursday and carries no cooldown.
 - The Cargo entry's `ortho-config-fluent-bundle` group takes `ortho_config` and
   `fluent-bundle` together, ahead of the `minor-and-patch` catch-all (the
   Concordat dependency-family rule requires a group for that pair, because the
@@ -4798,14 +4799,14 @@ Two Rust lanes are outside this, each for its own reason:
 
 `rust-build-release` and `mutation-cargo` are exempt from the one-SHA
 assertion. Every other reference into the shared-actions tree sits at
-`0eabb6bc0714` today, where the repin that brought in install-whitaker 0.2.12
-left them; those two stay at `7d751eded578`. The exemption remains an allowance
-for them to diverge without the contract reporting a partial repin, as they did
-after the CodeScene coverage adoption's repin: neither serves a lane this
-wiring governs, `rust-build-release` is the release build the action excludes
-from sccache, and `mutation-cargo` is a reusable workflow, which caller job
-environments cannot reach. Moving either is a separate change that needs its
-own evidence.
+`b2cfa2197983` today, where the repin that supplied the cargo-binstall unzip
+shim (`leynos/shared-actions#758`) left them; those two stay at `7d751eded578`.
+The exemption remains an allowance for them to diverge without the contract
+reporting a partial repin, as they did after the CodeScene coverage adoption's
+repin: neither serves a lane this wiring governs, `rust-build-release` is the
+release build the action excludes from sccache, and `mutation-cargo` is a
+reusable workflow, which caller job environments cannot reach. Moving either is
+a separate change that needs its own evidence.
 
 The allowance is proved in both directions rather than assumed. Moving
 `rust-build-release` to a SHA of its own leaves the contract passing, which is
@@ -5436,17 +5437,21 @@ dated nightly other than the pin (estate rule RT-027).
 ### Dependabot keeps the pin fresh
 
 `.github/dependabot.yml` carries a `rust-toolchain` entry on `/`. It runs
-daily, sits in the catch-all `minor-and-patch` group (patterns `*`, update types
-`minor` and `patch`), uses the `dependencies` and `rust-toolchain` labels, and
-has no cooldown. The reasoning is:
+weekly on Thursday at 09:00 UTC, sits in the catch-all `minor-and-patch` group
+(patterns `*`, update types `minor` and `patch`), uses the `dependencies` and
+`rust-toolchain` labels, and has no cooldown. The reasoning is:
 
 - The estate audit requires a Dependabot `rust-toolchain` entry that is daily or
   weekly (RT-024), and a pinned dated nightly no older than 56 days (RT-023).
-- The estate Dependabot-shape rule requires every entry to be daily with a final
-  catch-all group (DB-005). Daily is the one interval that satisfies both
-  interval rules.
-- No rule asks for a cooldown, and a nightly's age is its date, so a cooldown
-  would spend part of the 56-day window before the bump pull request opened.
+- The estate moves nightly pins only to Thursday-dated nightlies, so the
+  toolchain caches hold one nightly per week. A Thursday nightly is published
+  by about 01:15 UTC, so 09:00 UTC leaves hours of margin. The Dependabot-shape
+  rule (DB-005) asks for daily entries, and the `rust-toolchain` entry is the
+  deliberate exception.
+- A weekly interval makes a cooldown redundant, and a nightly's age is its
+  date, so a cooldown would spend part of the 56-day window before the bump
+  pull request opened. Merge a bump only when its date is a Thursday and CI is
+  green; otherwise close it and wait a week.
 
 ### Bumping the pin
 
@@ -5749,7 +5754,7 @@ platforms; coverage remains LLVM-only.
 
 ### Remeasuring after a toolchain bump
 
-Remeasure on every toolchain bump, because Dependabot moves the pin daily.
+Remeasure on every toolchain bump, because Dependabot moves the pin weekly.
 Rewrite the record line near the top of this section with the current pin and
 measurement date. Compare the probe and suite with the historical results above
 and keep the test routing aligned with the observed backend behaviour.
@@ -6375,7 +6380,7 @@ through an allow-list and drops it only when it names `cargo-llvm-cov`, so the
 lever exists, and
 [issue 614](https://github.com/leynos/ortho-config/issues/614) still tracks
 whether the cold bound holds. A cold cache is inherent to a dated nightly that
-Dependabot moves daily, so the budget has to carry it rather than the sample
+Dependabot moves weekly, so the budget has to carry it rather than the sample
 that predates the pin.
 
 [Issue 483](https://github.com/leynos/ortho-config/issues/483) asked for these
