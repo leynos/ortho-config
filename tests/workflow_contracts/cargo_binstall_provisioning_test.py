@@ -243,23 +243,103 @@ def _consume_double_quote(line: str, start: int, out: list[str]) -> int:
         character = line[index]
         if character == '"':
             return index + 1
-        if character == "$" and line[index + 1 : index + 2] == "(":
-            closing = line.find(")", index + 2)
-            if closing < 0:
-                out.append(" " + _executable_text_of_line(line[index + 2 :]))
-                return len(line)
-            out.append(" " + _executable_text_of_line(line[index + 2 : closing]))
-            index = closing + 1
-            continue
-        if character == "`":
-            closing = line.find("`", index + 1)
-            if closing < 0:
-                return len(line)
-            out.append(" " + _executable_text_of_line(line[index + 1 : closing]))
-            index = closing + 1
+        consumed = _consume_substitution(line, index, out)
+        if consumed is not None:
+            index = consumed
             continue
         index += 1
     return len(line)
+
+
+def _consume_substitution(line: str, start: int, out: list[str]) -> int | None:
+    """Append a substitution beginning at *start* to *out*, and return its end.
+
+    A substitution is ``$(...)`` or a backtick span; it is a command the shell
+    runs, so its own text is kept as executable. Anything else, including a
+    backtick or a ``$`` that opens no substitution, returns ``None`` and the
+    caller advances by one character.
+
+    Parameters
+    ----------
+    line : str
+        The whole line.
+    start : int
+        Where the suspected ``$`` or backtick sits.
+    out : list of str
+        The executable text accumulated so far for the line.
+
+    Returns
+    -------
+    int or None
+        The index just past the substitution, or ``None`` when none starts
+        here.
+
+    Examples
+    --------
+    >>> out: list[str] = []
+    >>> _consume_substitution('$(echo hi)', 0, out)
+    10
+    >>> out
+    [' echo hi']
+    >>> _consume_substitution("plain", 0, out) is None
+    True
+    """
+    character = line[start]
+    if character == "$":
+        return _consume_parens_substitution(line, start, out)
+    if character == "`":
+        return _consume_backtick_substitution(line, start, out)
+    return None
+
+
+def _consume_parens_substitution(line: str, start: int, out: list[str]) -> int | None:
+    """Append a ``$(...)`` substitution to *out*, and return its end.
+
+    Parameters
+    ----------
+    line : str
+        The whole line.
+    start : int
+        Where the ``$`` sits.
+    out : list of str
+        The executable text accumulated so far for the line.
+
+    Returns
+    -------
+    int or None
+        The index just past the ``)``, or ``None`` when this ``$`` opens none.
+    """
+    if line[start + 1 : start + 2] != "(":
+        return None
+    closing = line.find(")", start + 2)
+    inner = line[start + 2 :] if closing < 0 else line[start + 2 : closing]
+    out.append(" " + _executable_text_of_line(inner))
+    return closing + 1 if closing >= 0 else len(line)
+
+
+def _consume_backtick_substitution(line: str, start: int, out: list[str]) -> int | None:
+    """Append a backtick substitution to *out*, and return its end.
+
+    Parameters
+    ----------
+    line : str
+        The whole line.
+    start : int
+        Where the opening backtick sits.
+    out : list of str
+        The executable text accumulated so far for the line.
+
+    Returns
+    -------
+    int or None
+        The index just past the closing backtick, or ``None`` when there is
+        none.
+    """
+    closing = line.find("`", start + 1)
+    if closing < 0:
+        return len(line)
+    out.append(" " + _executable_text_of_line(line[start + 1 : closing]))
+    return closing + 1
 
 
 def runs_binstall(job: typ.Mapping[str, object]) -> bool:
