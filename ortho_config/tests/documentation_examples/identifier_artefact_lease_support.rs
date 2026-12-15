@@ -160,9 +160,9 @@ enum TeardownState {
 impl Helper {
     /// The second process's identifier, while it is alive.
     ///
-    /// Only Unix teardown needs it: Windows relies on the helper's Job Object
-    /// and never records descendants.
-    #[cfg(unix)]
+    /// Unix teardown records this root's descendants before they are
+    /// re-parented, and a drop-time regression on either platform proves the
+    /// helper itself has stopped, so the identifier is reported everywhere.
     pub(super) fn pid(&self) -> Result<u32> {
         self.handles
             .as_ref()
