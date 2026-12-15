@@ -15,6 +15,7 @@ use crate::identifier_artefact_lease_support::{
 use crate::scenario;
 use anyhow::{Context, Result};
 use cap_std::{ambient_authority, fs::Dir};
+use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
 /// The probe and the parent handles its regression observes it through.
@@ -31,6 +32,8 @@ pub(super) struct ProbeFixture {
     /// A lease on a private target, for a regression that must not contend
     /// for the shared fixture target.
     private_lease: Option<TargetLease>,
+    /// The private target's path, when the fixture holds one.
+    private_target: Option<PathBuf>,
 }
 
 impl ProbeFixture {
@@ -75,6 +78,7 @@ impl ProbeFixture {
                     probe: failure.retained,
                     lease: self.held_lease.take(),
                     private_lease: self.private_lease.take(),
+                    private_target: self.private_target.take(),
                 }),
                 attempts: failure.attempts,
             },
@@ -105,6 +109,15 @@ pub(super) struct RetainedFixture {
     lease: Option<FixtureCargo>,
     /// The private target's lease, when the fixture held one.
     private_lease: Option<TargetLease>,
+    /// The private target's path, when the fixture held one.
+    private_target: Option<PathBuf>,
+}
+
+impl RetainedFixture {
+    /// The private target the retained lease still holds, if any.
+    pub(super) fn target_directory(&self) -> Option<&Path> {
+        self.private_target.as_deref()
+    }
 }
 
 impl Drop for ProbeFixture {
@@ -156,6 +169,7 @@ pub(super) fn start_probe(scratch: &TempDir) -> Result<ProbeFixture> {
         target_directory: None,
         held_lease: Some(held_lease),
         private_lease: None,
+        private_target: None,
     };
     let probe_handle = fixture
         .probe
@@ -208,7 +222,7 @@ mod tests {
         let deadline = scenario::deadline();
         let mut fixture = start_failing_fixture(&scratch, deadline)?;
         let retained = fail_probe_teardown(&mut fixture)?;
-        assert_retained_lease(deadline, &retained)?;
+        assert_retained_lease(&retained)?;
         // Taking the handles out and dropping them releases both values, so
         // this test does not poison the shared fixture for the rest of the
         // binary.
@@ -216,6 +230,7 @@ mod tests {
             probe: retained_probe,
             lease: retained_lease,
             private_lease,
+            ..
         } = retained;
         drop(retained_probe.into_inner());
         drop(retained_lease);
@@ -251,23 +266,29 @@ mod tests {
             target_directory: Some(target_directory),
             held_lease: None,
             private_lease: Some(lease),
+            private_target: Some(target),
         })
     }
 
-    /// Lease the target and start the passive helper fixture.
+    /// Start a passive helper on a private target for the failure path.
+    ///
+    /// The regression proves that an unconfirmed teardown retains the lease;
+    /// it never builds the fixture, so it leases a target private to its own
+    /// scenario and does not compete with the real-Cargo regressions.
     fn start_failing_fixture(scratch: &TempDir, deadline: Instant) -> Result<ProbeFixture> {
         let scratch_directory = Dir::open_ambient_dir(scratch.path(), ambient_authority())
             .context("open the failure scratch directory")?;
-        let held_lease = locate_fixture(deadline)?
-            .lease(deadline, None)
-            .context("lease the target for the failure regression")?;
+        let target = scratch.path().join("failure-target");
+        let lease =
+            lease::acquire(&target, deadline).context("lease the private failure target")?;
         let helper = Helper::spawn_for(PASSIVE_HELPER, scratch.path())?;
         Ok(ProbeFixture {
             probe: Some(helper),
             scratch: scratch_directory,
             target_directory: None,
-            held_lease: Some(held_lease),
-            private_lease: None,
+            held_lease: None,
+            private_lease: Some(lease),
+            private_target: Some(target),
         })
     }
 
@@ -317,13 +338,15 @@ mod tests {
     }
 
     /// The retained parent lease still refuses a replacement.
-    fn assert_retained_lease(deadline: Instant, retained: &RetainedFixture) -> Result<()> {
+    fn assert_retained_lease(retained: &RetainedFixture) -> Result<()> {
+        let target = retained
+            .target_directory()
+            .context("the failed finish should return the retained target")?;
         ensure!(
-            retained.lease.is_some(),
+            retained.private_lease.is_some(),
             "the failed finish should return the parent lease it retained",
         );
-        let lease_error = locate_fixture(deadline)?
-            .lease_within(deadline, Duration::ZERO, None)
+        let lease_error = lease::acquire(target, Instant::now())
             .err()
             .context("the retained parent lease must keep the target held")?;
         ensure!(
