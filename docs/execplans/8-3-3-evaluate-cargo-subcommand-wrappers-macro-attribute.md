@@ -5,8 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT (design review applied; Q1–Q3 answered "yes" on 2026-11-30;
-awaiting explicit approval of the plan; no implementation has started)
+Status: APPROVED (design review applied; Q1–Q3 answered "yes" on 2026-11-30;
+approved by the user on 2026-12-16; implementation in progress)
 
 Branch: `8-3-3-evaluate-cargo-subcommand-wrappers-macro-attribute`
 
@@ -338,7 +338,9 @@ Classification is by whole file:
   The branch was rebased onto `origin/main` at
   `bacb1a1067089f21f4748f3493134627ab2d0132`, and moved anchors were refreshed.
 - [x] (2026-12-16) Moved the rejection-path migration to v0.13.0 (D14).
-- [ ] Plan approved explicitly by the user.
+- [x] (2026-12-16) The user approved the plan, and the branch was rebased
+  onto `origin/main` at
+  `4cc66bc8712ba962f9d9596a65772745e28c314d` with no conflicts.
 - [ ] `EP-M1`: prototype, `macro_rules!` syntax stand-in, and census evidence
   committed. All gates green.
 - [ ] `EP-M2`: decision gate scored and the ADR drafted as `Proposed`.
