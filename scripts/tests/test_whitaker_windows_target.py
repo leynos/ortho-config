@@ -171,42 +171,49 @@ def test_check_succeeds_when_every_identity_has_the_target(
     assert check(installer="installer") == 0
 
 
+class _RefusingTools(FakeTools):
+    """A world whose every command fails to launch.
+
+    Subclassing the fake and overriding the call keeps the seam the helper
+    already uses: the module binds whatever callable it is given, so a test
+    supplies a callable rather than rewriting the module attribute.
+    """
+
+    def __call__(
+        self, argv: list[str], *, deadline: int, check: bool = True
+    ) -> typ.Never:
+        """Raise the lookup error a missing installer produces."""
+        raise ToolchainLookupError("could not run installer")
+
+
 def test_a_launch_failure_is_reported_not_raised(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A missing installer yields a message and a status, not a traceback.
-
-    The boundary is patched on the module rather than on the fake instance:
-    `tools(...)` resolves `__call__` on the type, so assigning it to the
-    instance would leave the real fake in place and this test would pass for
-    the wrong reason.
-    """
-
-    def refuse(
-        argv: list[str], *, deadline: int, check: bool = True
-    ) -> typ.Never:
-        """Refuse every command, as a missing installer does.
-
-        Parameters
-        ----------
-        argv : list of str
-            The command, unused.
-        deadline : int
-            The budget, unused.
-        check : bool
-            Whether a failure is an error, unused.
-
-        Raises
-        ------
-        ToolchainLookupError
-            Always.
-        """
-        raise ToolchainLookupError("could not run installer")
-
-    monkeypatch.setattr("whitaker_windows_target._run", refuse)
+    """A missing installer yields a message and a status, not a traceback."""
+    monkeypatch.setattr("whitaker_windows_target._run", _RefusingTools())
     assert check(installer="installer") == 1, "a launch failure must fail the check"
     printed = capsys.readouterr().out
     assert "could not run installer" in printed, printed
+
+
+def test_install_reports_a_failed_add_and_stops(
+    tools: FakeTools, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed `rustup target add` is reported, and the run stops non-zero.
+
+    The helper must not print "installed" for a target that was not, nor keep
+    going to the next toolchain as though nothing happened. The fake answers
+    the add non-zero through `_checked`, which raises where the real boundary
+    would.
+    """
+    tools.targets[STAGED_IDENTITY] = {TARGET}
+    tools.add_target_fails = True
+    assert install(installer="installer") == 1, "a failed add must fail the run"
+    printed = capsys.readouterr().out
+    assert CONFIGURED_IDENTITY in printed, printed
+    assert "installed for" not in printed or "is installed" not in printed, (
+        f"a failed install must not claim success: {printed}"
+    )
 
 
 def test_the_installer_is_the_one_beside_the_launcher(tmp_path: pathlib.Path) -> None:

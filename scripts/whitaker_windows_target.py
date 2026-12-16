@@ -731,7 +731,10 @@ def install(*, target: str = DEFAULT_TARGET, launcher: str = DEFAULT_LAUNCHER,
             install_target(channel, target)
             print(f"whitaker windows target: {target} installed for {channel}")
     except ToolchainLookupError as error:
-        print(f"whitaker windows target: {error}")
+        # Name the toolchain the add failed for: the error text alone does not
+        # say which identity was being extended, and an operator provisioning
+        # several needs to know where it stopped.
+        print(f"whitaker windows target: {target} not installed for {channel}: {error}")
         return 1
     if not missing:
         print(

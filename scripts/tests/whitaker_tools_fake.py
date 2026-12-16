@@ -18,6 +18,8 @@ import json
 import subprocess
 import typing as typ
 
+from whitaker_windows_target import ToolchainLookupError
+
 #: The channel the fake installer stages, and the one its dry run names.
 STAGED_CHANNEL = "nightly-staged"
 CONFIGURED_CHANNEL = "nightly-configured"
@@ -72,6 +74,7 @@ class FakeTools:
         self.installed = [STAGED_IDENTITY, CONFIGURED_IDENTITY]
         self.targets = {STAGED_IDENTITY: set(), CONFIGURED_IDENTITY: set()}
         self.dry_run_fails = False
+        self.add_target_fails = False
         self.installs: list[tuple[str, str, str]] = []
 
     def __call__(
@@ -199,6 +202,9 @@ class FakeTools:
     def _add_target(self, argv: list[str]):
         """Record one target install and apply it to the fake world.
 
+        A world with ``add_target_fails`` answers the install non-zero, as a
+        `rustup target add` does when its toolchain cannot be reached.
+
         Parameters
         ----------
         argv : list of str
@@ -207,10 +213,12 @@ class FakeTools:
         Returns
         -------
         subprocess.CompletedProcess
-            A successful install.
+            A successful install, or a failure when the world says so.
         """
         identity, target = argv[4], argv[5]
         self.installs.append(("add", identity, target))
+        if self.add_target_fails:
+            return completed(1)
         self.targets[identity].add(target)
         return completed(0)
 
@@ -218,7 +226,13 @@ class FakeTools:
     def _checked(
         result: subprocess.CompletedProcess[str], check: bool
     ) -> subprocess.CompletedProcess[str]:
-        """Raise for a failing result where the real boundary would.
+        """Raise for a failing result as the helper's `_run` would.
+
+        `_run` converts a `CalledProcessError` it raises from
+        `subprocess.run(check=True)` into `ToolchainLookupError`. The fake
+        raises the same type, so a test that drives the helper through this
+        callable exercises the helper's real error handling rather than a
+        `CalledProcessError` the real boundary would never let escape.
 
         Parameters
         ----------
@@ -231,7 +245,12 @@ class FakeTools:
         -------
         subprocess.CompletedProcess
             The same result, when it is not a failure.
+
+        Raises
+        ------
+        ToolchainLookupError
+            When the answer is a failure and *check* is set.
         """
         if check and result.returncode != 0:
-            raise subprocess.CalledProcessError(result.returncode, [])
+            raise ToolchainLookupError(f"{result.returncode} failed: called process")
         return result

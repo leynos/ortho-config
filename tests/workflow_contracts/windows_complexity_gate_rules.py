@@ -26,6 +26,7 @@ from windows_complexity_gate import (
     _runs,
     _step_dicts,
 )
+from workflow_gate_shell_forms import masks_failure
 from workflow_legs import legs
 
 
@@ -39,17 +40,6 @@ SELF_TEST_TARGET: typ.Final[str] = "check-windows-complexity-gate"
 #: The name of the step that installs the suite itself. It is a `uses` step,
 #: so `_first_running` cannot find it: that searches `run` text.
 INSTALL_STEP: typ.Final[str] = "Install Whitaker"
-
-#: A shell form that turns *that step's own* failure into success. `|| true`
-#: and `|| :` run a command whose status is zero, so a recipe the step
-#: already ran reports nothing; `set +e` makes every later status ignorable.
-#: A trailing `|| echo …` is deliberately not listed: it runs after the
-#: recipe and still reports the recipe's status as the step's, which is the
-#: `tee`-and-pipeline case the repository uses on purpose.
-MASKING_FORM: typ.Final[re.Pattern[str]] = re.compile(
-    r"\|\|\s*(?:true|:)(?![\w-])|(?<![\w-])set\s+\+e(?![\w-])"
-)
-
 
 def gate_violations(job_id: str, job: dict[str, object]) -> list[str]:
     """Return every way *job* fails to enforce the Windows complexity gate.
@@ -196,9 +186,13 @@ def _propagates_failure(script: str, target: str) -> bool:
     >>> _propagates_failure("set +e\\nmake lint", "lint")
     False
     >>> _propagates_failure("make lint | tee out", "lint")
+    False
+    >>> _propagates_failure("set -o pipefail\\nmake lint | tee out", "lint")
     True
+    >>> _propagates_failure("make lint || echo failed", "lint")
+    False
     """
-    return MASKING_FORM.search(script) is None
+    return not masks_failure(script)
 
 
 def _install_step(

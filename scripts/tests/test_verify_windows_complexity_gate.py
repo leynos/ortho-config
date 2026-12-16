@@ -29,6 +29,7 @@ if str(SCRIPT_DIRECTORY) not in sys.path:
 from verify_windows_complexity_gate import (  # noqa: E402
     GateVerificationError,
     accept_in_limit,
+    configured_limit,
     reject_over_limit,
     verify,
 )
@@ -244,3 +245,24 @@ def test_verify_reports_both_directions(
         f"in-limit example accepted at limit {LIMIT}",
         f"over-limit example reported at 11 (limit {LIMIT})",
     ], lines
+
+
+def test_the_configured_limit_is_read_from_real_configuration_text() -> None:
+    """A real `dylint.toml` body yields the threshold it sets.
+
+    `configured_limit` is stubbed in every gate case above, so this is the
+    only test that exercises its success path against the file's actual text.
+    """
+    text = "[whitaker]\nexperimental = []\n\n[macro_aware_cognitive_complexity]\nmax_complexity = 9\n"
+    assert configured_limit(text) == 9, "the configured limit must be read"
+
+
+def test_several_configured_limits_are_rejected() -> None:
+    """Two different `max_complexity` values make the threshold ambiguous.
+
+    Reading either one would score the probe at a limit the workspace does not
+    have, so the ambiguity is a failure rather than a guess.
+    """
+    text = "max_complexity = 9\nmax_complexity = 11\n"
+    with pytest.raises(GateVerificationError, match="several max_complexity"):
+        configured_limit(text)

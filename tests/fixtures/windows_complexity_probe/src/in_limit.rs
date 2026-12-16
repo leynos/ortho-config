@@ -1,4 +1,14 @@
-//! The Windows-only example the gate must accept.
+//! The Windows-only in-limit example for the complexity gate.
+//!
+//! `in_limit` encodes a path as UTF-16 code units the way Windows compares
+//! them: it lowercases ASCII uppercase units and maps `/` to `\`. The shape is
+//! one `match` with two explicit arms and a wildcard, which the metric counts
+//! as a single decision, well inside the limit of 9.
+//!
+//! `lib.rs` compiles this module only under `cfg(windows)` and re-exports
+//! `in_limit` from the crate root, so the cross-target gate scores it at the
+//! shared limit of 9 and must accept it. A failure here means the threshold
+//! moved or the metric stopped recognising a `match` arm as one decision.
 
 use std::path::Path;
 

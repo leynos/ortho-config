@@ -216,7 +216,14 @@ def _runner_alternatives(label: str) -> list[str]:
 
 
 def _is_compared_operand(label: str, start: int) -> bool:
-    """Report whether the literal at *start* follows a comparison operator.
+    """Report whether the literal at *start* is a comparison operand.
+
+    A literal is an operand when `==` or `!=` immediately precedes it, as in
+    `event == 'pull_request'`, or immediately follows it, as in
+    `'ubuntu-latest' == inputs.runner`. Both directions are operands: an
+    expression may put the constant on the left, and a literal read as a
+    runner because the operator was on its right would let a job land on a
+    label the expression never selects as a runner.
 
     Parameters
     ----------
@@ -228,16 +235,25 @@ def _is_compared_operand(label: str, start: int) -> bool:
     Returns
     -------
     bool
-        Whether `==` or `!=` introduces this occurrence.
+        Whether `==` or `!=` introduces, or immediately follows, this
+        occurrence.
 
     Examples
     --------
     >>> label = "x == 'a' && 'b'"
     >>> [_is_compared_operand(label, m.start()) for m in QUOTED_LITERAL.finditer(label)]
     [True, False]
+    >>> left = "'ubuntu-latest' == inputs.runner"
+    >>> [_is_compared_operand(left, m.start()) for m in QUOTED_LITERAL.finditer(left)]
+    [True]
     """
     prefix = label[:start].rstrip()
-    return prefix.endswith(("==", "!="))
+    if prefix.endswith(("==", "!=")):
+        return True
+    match = QUOTED_LITERAL.match(label, start)
+    if match is None:
+        return False
+    return label[match.end() :].lstrip().startswith(("==", "!="))
 
 
 def _leg_is_linux(leg: object) -> bool:
@@ -289,9 +305,58 @@ def _leg_is_linux(leg: object) -> bool:
         alternatives = _runner_alternatives(runs_on)
         if not keys and not alternatives:
             return False
-        matrix_arms = [leg.cell[key] for key in keys if key in leg.cell]
+        matrix_arms = [
+            leg.cell[key] for key in keys if key in leg.cell and _selects_runner(runs_on, key)
+        ]
         return all(is_linux(label) for label in [*matrix_arms, *alternatives])
     return runs_on_linux(leg)
+
+
+def _selects_runner(runs_on: str, key: str) -> bool:
+    """Report whether matrix *key*'s value is a runner the expression selects.
+
+    A matrix key used only as a comparison operand is not a runner: in
+    `matrix.platform == 'linux' && matrix.runner`, `platform` decides which
+    runner string is chosen, and its value (`linux`) is a label no runner
+    answers to. Counting it would read a Linux-only job as selecting `linux`,
+    a label `is_linux` may not recognise, and is simply not a runner at all.
+    A key the expression selects, or names in a non-comparison position such
+    as `|| matrix.runner`, stays a runner.
+
+    Parameters
+    ----------
+    runs_on : str
+        The whole `runs-on` expression.
+    key : str
+        One matrix key the expression names.
+
+    Returns
+    -------
+    bool
+        Whether the key is selected as a runner rather than only compared.
+
+    Examples
+    --------
+    >>> _selects_runner("${{ matrix.runner }}", "runner")
+    True
+    >>> _selects_runner("${{ matrix.runner || 'ubuntu-latest' }}", "runner")
+    True
+    >>> _selects_runner(
+    ...     "${{ matrix.platform == 'linux' && matrix.runner }}", "platform"
+    ... )
+    False
+    >>> _selects_runner(
+    ...     "${{ matrix.platform == 'linux' && matrix.runner }}", "runner"
+    ... )
+    True
+    """
+    for match in MATRIX_REFERENCE.finditer(runs_on):
+        if match.group(1) != key:
+            continue
+        following = runs_on[match.end() :].lstrip()
+        if not following.startswith(("==", "!=")):
+            return True
+    return False
 
 
 def _make_invocation(target: str) -> str:

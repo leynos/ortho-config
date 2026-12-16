@@ -1,4 +1,15 @@
-//! The Windows-only example the gate must report.
+//! The Windows-only over-limit example the gate must report.
+//!
+//! `over_limit` is ten sibling `if`s, and the metric adds one per decision, so
+//! it scores above the limit of 9 — the failure the probe requires. The ladder
+//! is flat rather than nested, so the score says exactly what the gate counts,
+//! a decision, and nothing about where it sits.
+//!
+//! `lib.rs` compiles this module only under
+//! `all(windows, feature = "over_limit")`, so only the feature-enabled build
+//! carries it. `scripts/verify_windows_complexity_gate.py` builds that
+//! configuration and expects a diagnostic naming `over_limit` at a score above
+//! the limit of 9.
 
 /// Accumulates a score with ten sibling decisions.
 ///

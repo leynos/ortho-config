@@ -305,16 +305,30 @@ def test_the_gate_named_among_other_arguments_is_found() -> None:
     [
         f"make {LINT_TARGET} || true",
         f"make {LINT_TARGET} || :",
+        f"make {LINT_TARGET} || echo failed",
         f"set +e\nmake {LINT_TARGET}",
+        f"make {LINT_TARGET} | tee out",
+        f"make {LINT_TARGET} | tee out\n",
+        f"make {LINT_TARGET} || exit 0",
     ],
-    ids=["or-true", "or-colon", "set-plus-e"],
+    ids=[
+        "or-true",
+        "or-colon",
+        "or-echo",
+        "set-plus-e",
+        "bare-pipe",
+        "bare-pipe-trailing-newline",
+        "or-exit-zero",
+    ],
 )
 def test_a_failure_masking_invocation_is_rejected(script: str) -> None:
     """The step must let the recipe's failure reach the job.
 
-    `|| true` runs a zero-status command after a failure, so the step reports
-    success; `set +e` makes every later status ignorable. Either form lets the
-    gate pass a merge it should block, whatever `continue-on-error` says.
+    Any `||` fallback runs a command whose status becomes the step's, so
+    `|| true`, `|| :` and even `|| echo` report success. `set +e` makes every
+    later status ignorable, and a bare pipe reports the last stage's status
+    rather than the recipe's. Each lets the gate pass a merge it should block,
+    whatever `continue-on-error` says.
     """
     steps = [
         {**step, "run": script}
@@ -327,21 +341,31 @@ def test_a_failure_masking_invocation_is_rejected(script: str) -> None:
     )
 
 
-def test_a_piped_pass_is_still_a_gate() -> None:
-    """Piping to `tee` keeps the failure status with `pipefail` off only.
+@pytest.mark.parametrize(
+    "script",
+    [
+        f"set -o pipefail\nmake {LINT_TARGET} | tee out",
+        f"set -euxo pipefail\nmake {LINT_TARGET} | tee out",
+        f"echo 'never || true'\nmake {LINT_TARGET}",
+        f"make {LINT_TARGET}  # not || true",
+    ],
+    ids=["pipefail", "combined-pipefail", "quoted-text", "comment"],
+)
+def test_a_status_preserving_step_is_a_gate(script: str) -> None:
+    """`pipefail` and quoting keep the recipe's status, so the step gates.
 
-    The repository's own steps pipe to `tee`, and a plain pipe reports the
-    last command's status rather than the recipe's. This is a known and
-    accepted shape, so the masking rule must not reject it.
+    The repository's own steps pipe to `tee` under `set -euo pipefail`, which
+    reports the pipeline's first failure. A literal `|| true` inside a quoted
+    string or a comment is not a fallback, so neither masks anything.
     """
     steps = [
-        {**step, "run": f"set -o pipefail\nmake {LINT_TARGET} | tee out"}
+        {**step, "run": script}
         if step.get("run") == f"make {LINT_TARGET}"
         else step
         for step in COMPLIANT_JOB["steps"]  # type: ignore[union-attr]
     ]
     assert gate_violations("gate", job_with_steps(steps)) == [], (
-        "a pipefail-guarded tee is not failure masking"
+        f"a status-preserving step must not be reported: {script!r}"
     )
 
 
