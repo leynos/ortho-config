@@ -566,9 +566,7 @@ spellcheck: ## Enforce en-GB-oxendict (Oxford) spelling over Markdown prose
 spelling: spellcheck ## Alias for spellcheck
 
 nixie:
-	# CI currently requires --no-sandbox; remove once nixie supports
-	# environment variable control for this option
-	$(NIXIE) --no-sandbox
+	$(NIXIE) --renderer merman
 
 powershell-wrapper-validate: ## Validate PowerShell wrapper output (Windows only)
 ifeq ($(OS),Windows_NT)

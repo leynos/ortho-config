@@ -202,18 +202,6 @@ jobs:
         if: ${{ matrix.platform != 'linux' }}
         run: cargo fmt --all -- --check
 
-      - name: Install Mermaid CLI
-        shell: bash
-        run: |
-          set -euxo pipefail
-          bun install --no-progress --global @mermaid-js/mermaid-cli@11.9.0
-          # `bun x @puppeteer/browsers` runs that package's `browsers` binary,
-          # so the command is `install`. A second `browsers` word is read as a
-          # subcommand and rejected ("Unknown commands: browsers, …"); it
-          # regressed here because the package is unpinned (#831).
-          bun x @puppeteer/browsers install chrome-headless-shell
-          mmdc --version
-
       - name: Setup uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
