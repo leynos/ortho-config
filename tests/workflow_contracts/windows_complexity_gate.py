@@ -349,13 +349,25 @@ def _selects_runner(runs_on: str, key: str) -> bool:
     ...     "${{ matrix.platform == 'linux' && matrix.runner }}", "runner"
     ... )
     True
+
+    The operand may sit on either side: `'windows' == matrix.platform` compares
+    the same key, so its value is still not a runner.
+
+    >>> _selects_runner(
+    ...     "${{ 'windows' == matrix.platform && 'ubuntu-latest' }}", "platform"
+    ... )
+    False
+    >>> _selects_runner("${{ matrix.platform != 'linux' && matrix.runner }}", "platform")
+    False
     """
     for match in MATRIX_REFERENCE.finditer(runs_on):
         if match.group(1) != key:
             continue
-        following = runs_on[match.end() :].lstrip()
-        if not following.startswith(("==", "!=")):
-            return True
+        before = runs_on[: match.start()].rstrip()
+        after = runs_on[match.end() :].lstrip()
+        if before.endswith(("==", "!=")) or after.startswith(("==", "!=")):
+            continue
+        return True
     return False
 
 

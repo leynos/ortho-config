@@ -306,29 +306,29 @@ def test_the_gate_named_among_other_arguments_is_found() -> None:
         f"make {LINT_TARGET} || true",
         f"make {LINT_TARGET} || :",
         f"make {LINT_TARGET} || echo failed",
-        f"set +e\nmake {LINT_TARGET}",
-        f"make {LINT_TARGET} | tee out",
-        f"make {LINT_TARGET} | tee out\n",
         f"make {LINT_TARGET} || exit 0",
+        f"set +e\nmake {LINT_TARGET}",
+        f"set +e\nmake {LINT_TARGET}\nset -e",
+        f"set +o pipefail\nmake {LINT_TARGET} | tee out",
     ],
     ids=[
         "or-true",
         "or-colon",
         "or-echo",
-        "set-plus-e",
-        "bare-pipe",
-        "bare-pipe-trailing-newline",
         "or-exit-zero",
+        "set-plus-e",
+        "set-plus-e-the-gate",
+        "pipefail-off",
     ],
 )
 def test_a_failure_masking_invocation_is_rejected(script: str) -> None:
     """The step must let the recipe's failure reach the job.
 
-    Any `||` fallback runs a command whose status becomes the step's, so
-    `|| true`, `|| :` and even `|| echo` report success. `set +e` makes every
-    later status ignorable, and a bare pipe reports the last stage's status
-    rather than the recipe's. Each lets the gate pass a merge it should block,
-    whatever `continue-on-error` says.
+    Any `||` fallback attached to the make command runs a command whose status
+    becomes the command's, so `|| true`, `|| :`, `|| echo` and `|| exit 0` all
+    report success. `set +e` in effect at the command makes its status
+    ignorable, even with a later `set -e`. A pipeline only masks when
+    `pipefail` has been turned off, which is the last case.
     """
     steps = [
         {**step, "run": script}
@@ -346,17 +346,29 @@ def test_a_failure_masking_invocation_is_rejected(script: str) -> None:
     [
         f"set -o pipefail\nmake {LINT_TARGET} | tee out",
         f"set -euxo pipefail\nmake {LINT_TARGET} | tee out",
+        f"make {LINT_TARGET} | tee out",
+        f"make {LINT_TARGET} | tee out\n",
         f"echo 'never || true'\nmake {LINT_TARGET}",
-        f"make {LINT_TARGET}  # not || true",
+        f"echo ok || true\nmake {LINT_TARGET}",
+        f'make {LINT_TARGET}  # not || true',
     ],
-    ids=["pipefail", "combined-pipefail", "quoted-text", "comment"],
+    ids=[
+        "pipefail",
+        "combined-pipefail",
+        "bare-pipe-default-shell",
+        "bare-pipe-trailing-newline",
+        "quoted-text",
+        "fallback-on-another-command",
+        "comment",
+    ],
 )
 def test_a_status_preserving_step_is_a_gate(script: str) -> None:
-    """`pipefail` and quoting keep the recipe's status, so the step gates.
+    """`pipefail`, the default shell, and scoping keep the recipe's status.
 
-    The repository's own steps pipe to `tee` under `set -euo pipefail`, which
-    reports the pipeline's first failure. A literal `|| true` inside a quoted
-    string or a comment is not a fallback, so neither masks anything.
+    GitHub's default shell runs `-eo pipefail`, so a bare `| tee` reports the
+    pipeline's first failure. A `|| true` on another command does not attach
+    to the make command, so it cannot mask the gate's status, and a `|| true`
+    inside a quoted string or a comment never runs. None of these masks.
     """
     steps = [
         {**step, "run": script}

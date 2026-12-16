@@ -186,13 +186,13 @@ def _propagates_failure(script: str, target: str) -> bool:
     >>> _propagates_failure("set +e\\nmake lint", "lint")
     False
     >>> _propagates_failure("make lint | tee out", "lint")
-    False
-    >>> _propagates_failure("set -o pipefail\\nmake lint | tee out", "lint")
     True
+    >>> _propagates_failure("set +o pipefail\\nmake lint | tee out", "lint")
+    False
     >>> _propagates_failure("make lint || echo failed", "lint")
     False
     """
-    return not masks_failure(script)
+    return not masks_failure(script, target)
 
 
 def _install_step(
