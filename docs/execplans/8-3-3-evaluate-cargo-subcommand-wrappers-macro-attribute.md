@@ -188,7 +188,7 @@ Classification is by whole file:
   | Design §4.17                      | 25                |
   | User's guide                      | 25                |
   | Developers' guide                 | 30                |
-  | `docs/v0-12-0-migration-guide.md` | 25                |
+  | `docs/v0-13-0-migration-guide.md` | 25                |
   | CHANGELOG                         | 12                |
   | `docs/contents.md`                | 6                 |
   | Roadmap (tick 8.3.3, add 8.3.5)   | 27                |
@@ -270,7 +270,7 @@ Classification is by whole file:
 - **Mitigation:**
   - A search on 2026-11-28 found no attribute-form use
     (`Surprises & discoveries`).
-  - The change ships in the next minor release (0.12.0), not a 0.11.x patch.
+  - The change targets the next unreleased minor version (D14).
   - It carries a `**Breaking:**` CHANGELOG entry and a migration-guide row.
   - The crates are pre-1.0, so no compatibility shim is warranted.
 
@@ -337,6 +337,7 @@ Classification is by whole file:
 - [x] (2026-11-30) The user answered Q1–Q3 "yes", recorded as D16–D18.
   The branch was rebased onto `origin/main` at
   `bacb1a1067089f21f4748f3493134627ab2d0132`, and moved anchors were refreshed.
+- [x] (2026-12-16) Moved the rejection-path migration to v0.13.0 (D14).
 - [ ] Plan approved explicitly by the user.
 - [ ] `EP-M1`: prototype, `macro_rules!` syntax stand-in, and census evidence
   committed. All gates green.
@@ -701,17 +702,22 @@ consumer of documentation metadata. The ADR records:
 
 ### D14. Changelog and migration
 
-The diagnostic ships in the next minor release, 0.12.0. It gets:
+The rejection path targets v0.13.0. Before EP-M3, check the release tags and
+CHANGELOG on the latest `main`. If v0.13.0 has shipped, move the target and
+guide references in this plan to the next unreleased minor version. Leave
+published migration guides unchanged.
 
-- a `### Changed (derive attributes)` CHANGELOG entry that opens with
-  `**Breaking:**`;
-- a row in the "Impact at a glance" table of
-  `docs/v0-12-0-migration-guide.md`;
-- a short section in that guide quoting the new error.
+The diagnostic requires three documentation updates.
 
-The guide's opening currently says "Most applications need no code changes" (it
-changed on `main` with #780). It gains one clause naming the rejected attribute
-keys. The change only affects code that used a syntax which never worked.
+- Open the `### Changed (derive attributes)` CHANGELOG entry with
+  `**Breaking:**`.
+- Add a row to the "Impact at a glance" table in
+  `docs/v0-13-0-migration-guide.md`.
+- Quote the new error in a short section of that guide.
+
+Qualify "Most applications need no code changes" in the guide's opening by
+naming the rejected keys. Only applications that used these previously ignored
+keys need to change their derives.
 
 ### D15. Commit plan
 
@@ -728,10 +734,10 @@ transcript, and the red and green states land in one commit. The commits are:
 
 ### D16. Q1 answered: ship the targeted diagnostic (2026-11-30)
 
-The user approved D6 as specified: a targeted compile error for struct-level
-`cargo_subcommand` and `cargo_bin`, released in 0.12.0 with a breaking
-CHANGELOG entry and migration guidance (D14). It applies on the rejection path.
-On the acceptance path the keys become the accepted surface instead.
+The user approved a targeted compile error for struct-level `cargo_subcommand`
+and `cargo_bin` with a breaking CHANGELOG entry and migration guidance. D14
+tracks the release for this rejection path. On the acceptance path the keys
+become the accepted surface instead.
 
 ### D17. Q2 answered: add a conditional roadmap item for the metadata helper (2026-11-30)
 
@@ -968,7 +974,7 @@ Researched with Firecrawl on 2026-11-28:
   - "Derive expansion ownership" (line 638);
   - "Testing these diagnostics" (line 3840);
 - `docs/documentation-style-guide.md` §ADRs (line 520 onwards);
-- `docs/v0-12-0-migration-guide.md`;
+- `docs/v0-13-0-migration-guide.md` on `origin/main` (D14);
 - `docs/rust-testing-with-rstest-fixtures.md`;
 - `docs/rstest-bdd-users-guide.md`;
 - `docs/rust-doctest-dry-guide.md`;
@@ -1265,9 +1271,10 @@ message (D15).
     `OrthoConfig` and `RequiredConfigSchema`;
   - the enum derives already reject them;
   - the helper and the templates are the supported routes.
-- **`docs/v0-12-0-migration-guide.md`.** Add an "Impact at a glance" row and a
-  short section quoting the error (D14). Qualify the sentence "No code changes
-  are required".
+- **`docs/v0-13-0-migration-guide.md`.** Add an "Impact at a glance" row and a
+  short section quoting the error (D14). Explain how to remove the ignored keys
+  and use the helper or templates. Mention affected derives in "Who should read
+  this".
 - **`docs/developers-guide.md`.**
   - "Derive expansion ownership": `cargo_keys.rs`, its sole caller, and its
     reuse policy.
@@ -1309,9 +1316,9 @@ message (D15).
 ### Approval questions (answered "yes" on 2026-11-30; see D16–D18)
 
 - **Q1.** Approve D6: a targeted compile error for struct-level
-  `cargo_subcommand` and `cargo_bin`, released in 0.12.0 as a breaking
-  CHANGELOG entry with migration guidance? The alternative is documentation
-  only, which leaves the floated syntax silently accepted.
+  `cargo_subcommand` and `cargo_bin` with a breaking CHANGELOG entry and
+  migration guidance in the next minor release? The alternative is
+  documentation only, which leaves the floated syntax silently accepted.
 - **Q2.** On the rejection path, should a roadmap item be added now for the
   `DocMetadata` Cargo-entry function (D9)? It would be conditional on a second
   consumer. Or should the ADR record only the direction and its revisit trigger?
@@ -1384,6 +1391,8 @@ test tests/ui/cargo_subcommand_attribute_rejected.rs ... ok
 - `make check-fmt`, `make markdownlint`, `make lint` and `make test` pass.
 - Design §4.17 no longer presents the attribute as an open candidate.
 - The ADR is `Accepted`, with no outstanding decisions.
+- The Unreleased CHANGELOG and the migration guide selected in D14 cover
+  both rejected keys. Published migration guides are unchanged.
 - Roadmap 8.3.3 is `[x]`.
 
 **Overall.** `make check-fmt`, `make lint` and `make test` succeed after every
@@ -1744,3 +1753,6 @@ use the existing `rstest`, `proptest` and `anyhow`.
   - Files and code gain explicit allowances for F.
 
   The plan still awaits explicit approval before EP-M1.
+- 2026-12-16, revision 3. v0.12.0 shipped before the diagnostic. The original
+  Q1 target was v0.12.0. D14 now targets v0.13.0 and requires a release check
+  before EP-M3 so EP-M4 updates the correct guide. Approval remains pending.
