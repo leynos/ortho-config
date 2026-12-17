@@ -46,11 +46,14 @@ GATE_COMMAND: typ.Final[str] = (
 
 
 def unquoted(script: str) -> str:
-    """Return *script* with quoted spans and comments replaced by spaces.
+    """Return *script* with quoted spans and comments removed.
 
-    An escaped character inside a double-quoted string is kept as a pair, so
-    an escaped quote does not end the string. A comment runs from a `#` at the
-    start of a word to the end of its line.
+    A quoted span is replaced by a single word character, so it joins the
+    unquoted text around it as shell does: `lint'.extra'` stays one word and
+    does not match the target `lint`. A comment keeps its terminating newline,
+    so a command on the next line stays at a command boundary. An escaped
+    character inside a double-quoted string is kept as a pair, so an escaped
+    quote does not end the string.
 
     Parameters
     ----------
@@ -67,9 +70,11 @@ def unquoted(script: str) -> str:
     >>> unquoted("echo hi")
     'echo hi'
     >>> unquoted("echo 'a || true' && make lint")
-    'echo   && make lint'
+    'echo _ && make lint'
     >>> unquoted("make lint  # || true")
     'make lint   '
+    >>> unquoted("echo hi # note\\nmake lint")
+    'echo hi \\nmake lint'
     """
     out: list[str] = []
     index = 0
@@ -103,7 +108,7 @@ def _unexecuted_piece(script: str, index: int) -> tuple[str, int] | None:
     Examples
     --------
     >>> _unexecuted_piece("'abc' rest", 0)
-    (' ', 5)
+    ('_', 5)
     >>> _unexecuted_piece("x rest", 0) is None
     True
     """
@@ -111,9 +116,12 @@ def _unexecuted_piece(script: str, index: int) -> tuple[str, int] | None:
     if character == "\\" and index + 1 < len(script):
         return script[index : index + 2], index + 2
     if character in "'\"":
-        return " ", _skip(script, index, character)
+        return "_", _skip(script, index, character)
     if character == "#" and starts_comment(script, index):
-        return " ", _skip(script, index, "\n")
+        end = _skip(script, index, "\n")
+        if end > index and script[end - 1] == "\n":
+            return "\n", end
+        return " ", end
     return None
 
 

@@ -274,12 +274,14 @@ def test_an_unresolved_step_condition_is_not_execution() -> None:
         f"make GATE={LINT_TARGET}",
         f"make {LINT_TARGET}.extra",
         f"make {LINT_TARGET}=1",
+        f"make {LINT_TARGET}'.extra'",
     ],
     ids=[
         "longer-target",
         "variable-assignment",
         "dotted-suffix",
         "assigned-suffix",
+        "joined-quoted-suffix",
     ],
 )
 def test_a_target_that_is_not_the_make_argument_is_not_execution(script: str) -> None:

@@ -253,3 +253,5 @@ records the fixture's deliberate non-membership.
   numeric coercion accepts exponent forms such as `1e0`, `github.*` values that
   flow to a `runs-on` result are rejected while boolean uses remain allowed,
   and the failed-add test also rejects the `is installed for` success line.
+  Quoted spans are replaced with a word character, so a joined quoted suffix
+  such as `lint'.extra'` stays one word and does not match the target.
