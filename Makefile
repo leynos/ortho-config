@@ -171,7 +171,7 @@ POWERSHELL ?= pwsh
 
 # The shared package has a separate Python 3.14 requirement. Keep its isolated
 # interpreter and repository-local uv state out of the existing script tools.
-PROVER_TOOLS_SOURCE ?= 592558f7183b554fc749696246984c5d7300d029
+PROVER_TOOLS_SOURCE ?= 74b3faf341f0f95199730e199d9f914e4fc1a125
 PROVER_TOOLS = $(UV_ENV) $(UV) tool run --python 3.14 --from \
 	'git+https://github.com/leynos/rust-prover-tools@$(PROVER_TOOLS_SOURCE)' \
 	prover-tools
@@ -196,10 +196,10 @@ VERUS_PROOF_FILES ?= verus/profile_redaction.rs
 VERUS_INSTALL_FLAGS ?=
 # A Verus release only accepts the Z3 build it shipped with: 0.2026.01.30
 # expects 4.12.5 and refuses to run against a newer solver. The shared package's
-# standalone `z3 install` pins 4.16.0 for other repositories, so use the
-# bundle's own solver instead of a separately downloaded one.
+# standalone `z3 install` pins 4.16.0 for other repositories, and its `verus
+# run` qualifies any `VERUS_Z3_PATH` against that pin. This Makefile therefore
+# sets no `VERUS_Z3_PATH`, so Verus uses the solver bundled with its release.
 VERUS_VERSION := $(strip $(shell cat tools/verus/VERSION 2>/dev/null))
-VERUS_Z3_PATH ?= $(CURDIR)/.verus/$(VERUS_VERSION)/verus/z3
 # Verus embeds the exact Rust toolchain it was built with and refuses to run
 # without it. The release names that toolchain in its own version.json, so read
 # it from there rather than duplicating a pin that could drift from the release.
@@ -429,8 +429,7 @@ verus: ## Run explicitly selected production Verus proof files
 # are treated as separate options, so passing only the first would still let a
 # proof run install a toolchain behind the caller's back. `make install-verus`
 # is the single installing step.
-	VERUS_Z3_PATH=$(call shell_quote,$(VERUS_Z3_PATH)) \
-		$(PROVER_TOOLS) verus run --repo-root $(call shell_quote,$(CURDIR)) \
+	$(PROVER_TOOLS) verus run --repo-root $(call shell_quote,$(CURDIR)) \
 		--no-install-missing --no-ensure-toolchain \
 		$(foreach proof,$(VERUS_PROOF_FILES),--proof-file $(call shell_quote,$(proof))) \
 		$(VERUS_FLAGS)

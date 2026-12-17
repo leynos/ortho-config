@@ -68,11 +68,14 @@ does not change. Kani installs into the active `CARGO_HOME`. Verus installs
 under the ignored `.verus/` directory.
 
 A Verus release only accepts the Z3 build it shipped with, so
-`make install-verus` installs the release bundle and the Make boundary points
-`VERUS_Z3_PATH` at `<repository>/.verus/<version>/verus/z3`. The shared
-package's standalone `z3 install` command pins a solver for other repositories;
-do not use it here, because Verus aborts when the solver version differs from
-its release. `VERUS_Z3_PATH` remains overridable for local experiments.
+`make install-verus` installs the release bundle, and the Make boundary sets no
+`VERUS_Z3_PATH`, so Verus uses the solver bundled at
+`<repository>/.verus/<version>/verus/z3`. The shared package's standalone
+`z3 install` command pins a solver for other repositories; do not use it here,
+because Verus aborts when the solver version differs from its release. The
+shared `verus run` also qualifies any `VERUS_Z3_PATH` against that pinned
+solver, so setting the variable, even to the bundled solver, is refused. Export
+it only for local experiments with a matching solver.
 
 A Verus release also embeds the exact Rust toolchain it was built with and
 refuses to run under any other. `make install-verus` therefore reads the
