@@ -1816,6 +1816,33 @@ Its findings, each backed by a passing test:
   F over the census argv sets. The agreement is what makes the *disagreements*
   meaningful: each failing gate is a real loss, not a modelling artefact.
 
+### `cargo-orthohelp`'s compile-time trybuild deadline under host load
+
+`make test` failed once at `83de335dc` in
+`cargo-orthohelp --test compile_time::must_use_compile_tests` with "trybuild
+child exceeded the 900 s command deadline". The failure was investigated rather
+than waived.
+
+- **It is not this change.** The target builds `cargo-orthohelp`'s own
+  `tests/ui` fences; it reads neither `ortho_config/tests/ui` nor any file this
+  branch edits, and adds no dependency.
+- **It is a nested-build deadline.** The child spawns a nested `cargo` that
+  builds `ortho_config` and `cargo-orthohelp` trybuild projects in
+  `target/tests/trybuild`. The two projects serialise on one
+  `.cargo-build-lock`, and the holder is a cold dependency build
+  (`serde_saphyr` was observed). The waiting cargo sits in
+  `locks_lock_inode_wait` throughout.
+- **The budget is already documented as marginal.** The test's own comment
+  records the child reaching 572.5 s and being killed at 600.2 s cold, which is
+  why the budget was raised to 900 s. Today's host exceeded that margin.
+- **The host was saturated.** Load average 23.25 on six cores, with 32
+  concurrent `cargo` processes and the admission pool at 4/4 held each time the
+  run was sampled.
+
+Classification: infrastructure, load-bound, not a verdict on the change. The
+same target passes on `main` under normal load; it must be re-run at this head
+when the host is quieter before `make test` can be called green.
+
 ### EP-M1 tolerance breach
 
 The prototype reached 816 lines against the 650-line limit. Two compaction
