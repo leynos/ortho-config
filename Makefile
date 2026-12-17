@@ -171,7 +171,7 @@ POWERSHELL ?= pwsh
 
 # The shared package has a separate Python 3.14 requirement. Keep its isolated
 # interpreter and repository-local uv state out of the existing script tools.
-PROVER_TOOLS_SOURCE ?= 592558f7183b554fc749696246984c5d7300d029
+PROVER_TOOLS_SOURCE ?= 74b3faf341f0f95199730e199d9f914e4fc1a125
 PROVER_TOOLS = $(UV_ENV) $(UV) tool run --python 3.14 --from \
 	'git+https://github.com/leynos/rust-prover-tools@$(PROVER_TOOLS_SOURCE)' \
 	prover-tools
