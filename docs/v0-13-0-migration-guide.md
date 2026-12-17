@@ -3,16 +3,21 @@
 ## Who should read this
 
 Read this guide before upgrading an application or library from OrthoConfig
-v0.12.0 to v0.13.0. Most applications need no code changes. Library consumers
-that build `cargo_orthohelp::policy` findings themselves must read section 1,
-because `PolicyResult` is now `#[non_exhaustive]`.
+v0.12.0 to v0.13.0. Most applications need no code changes. Two groups must
+read further:
+
+- Library consumers that build `cargo_orthohelp::policy` findings themselves
+  must read section 1, because `PolicyResult` is now `#[non_exhaustive]`.
+- Any derive carrying a struct-level `cargo_subcommand` or `cargo_bin` key must
+  read section 2, because those previously ignored keys are now rejected.
 
 ## Impact at a glance
 
-| Priority     | Area                        | What to do                                                      |
-| ------------ | --------------------------- | --------------------------------------------------------------- |
-| **Required** | Dependency versions         | Update every OrthoConfig crate requirement to v0.13.0 together. |
-| **Required** | `PolicyResult` construction | Read section 1 if you build policy findings yourself.           |
+| Priority     | Area                             | What to do                                                              |
+| ------------ | -------------------------------- | ----------------------------------------------------------------------- |
+| **Required** | Dependency versions              | Update every OrthoConfig crate requirement to v0.13.0 together.         |
+| **Required** | `PolicyResult` construction      | Read section 1 if you build policy findings yourself.                   |
+| **Required** | Retired Cargo wrapper attributes | Read section 2 if a derive carries `cargo_subcommand` or `cargo_bin`.   |
 
 _Table 1: Application-facing work when moving from v0.12.0 to v0.13.0._
 
@@ -63,3 +68,36 @@ Applications that read the skill-manifest validator's messages see one further
 change: advice for a global `--columns`, `--terminal-width`, `--lang`, or
 `--language` now names `--width <columns>` or `--locale <locale>`. No finding
 appears or disappears, so no exception needs adding.
+
+## 2. Remove the retired Cargo wrapper attributes
+
+Design §4.17 once floated `#[ortho_config(cargo_subcommand = "…", cargo_bin =
+"…")]` as a candidate syntax for generating a Cargo external-subcommand
+wrapper. Roadmap item 8.3.3 evaluated it and rejected it, recording the decision
+in [ADR-0038](adrs/adr-0038-reject-cargo-subcommand-wrapper-attribute.md).
+
+The keys never generated anything: unknown struct-level keys are discarded for
+forward compatibility, so the syntax compiled and did nothing until Cargo
+dispatch failed at run time. They are now rejected so the failure moves to the
+build:
+
+```plaintext
+error: unsupported attribute `cargo_subcommand`: OrthoConfig does not support
+Cargo subcommand wrapper attributes; wrap the parser with
+`ortho_config::cargo::external_subcommand`, or use the derive template in the
+user's guide
+```
+
+The rejection applies to struct-level keys on `OrthoConfig` and
+`RequiredConfigSchema`. The subcommand derives already rejected them. Every
+other unknown struct-level key is still discarded, so no other attribute needs
+changing.
+
+To migrate, delete the two keys and keep one of the supported routes:
+
+- the helper, `ortho_config::cargo::external_subcommand`; or
+- the derive template in
+  [Cargo external-subcommand entry points](users-guide.md#cargo-external-subcommand-entry-points).
+
+If the intent was only to set a documented binary name, use the existing
+struct-level `bin_name` key instead of `cargo_bin`.

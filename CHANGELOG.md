@@ -40,6 +40,22 @@ All notable changes to this project will be documented in this file.
   - [Design §5.1](docs/cli-localization-design.md#51-localeresolver-trait)
   - [ADR-0034](docs/adrs/adr-0034-locale-resolution-for-command-line-applications.md)
 
+### Changed (derive attributes)
+
+- **Breaking:** Struct-level `cargo_subcommand` and `cargo_bin` are rejected.
+  Design §4.17 once floated `#[ortho_config(cargo_subcommand = "…", cargo_bin =
+  "…")]` as a candidate syntax for generating a Cargo external-subcommand
+  wrapper. Roadmap item 8.3.3 evaluated it and rejected it (ADR-0038): it does
+  not remove enough boilerplate across enough tools, and it cannot reproduce
+  both the consumers' and the documented template's `bin_name` spellings. The
+  keys were publicized first, and they previously compiled and did nothing, so
+  they now produce a targeted diagnostic naming
+  `ortho_config::cargo::external_subcommand` and the user's guide instead. Every
+  other unknown struct-level key is still discarded. See:
+  - [Cargo external-subcommand entry points](docs/users-guide.md#cargo-external-subcommand-entry-points)
+  - [v0.13.0 migration guide](docs/v0-13-0-migration-guide.md)
+  - [ADR-0038](docs/adrs/adr-0038-reject-cargo-subcommand-wrapper-attribute.md)
+
 ### Changed (clap error behaviour)
 
 - **Translated errors keep the detail `clap` supplies.** A value parser's

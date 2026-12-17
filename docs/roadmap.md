@@ -481,21 +481,24 @@ from carrying a bespoke pattern that other crates copy by hand. See
   - [x] Success: users can adapt the documented template without reading
     Cargo's external-subcommand reference or `cargo-orthohelp` internals.
 
-- [ ] 8.3.3. Evaluate an optional macro attribute for Cargo subcommand
+- [x] 8.3.3. Evaluate an optional macro attribute for Cargo subcommand
   wrappers.
   - Requires 8.3.2.
   - See design.md §4.17 and
     adrs/adr-0004-cargo-external-subcommand-entry-point.md.
-  - [ ] Prototype the candidate `cargo_subcommand` and `cargo_bin` attribute
+  - [x] Prototype the candidate `cargo_subcommand` and `cargo_bin` attribute
     syntax from `docs/design.md` §4.17.
-  - [ ] Decide whether the macro should generate a companion wrapper parser,
+  - [x] Decide whether the macro should generate a companion wrapper parser,
     a helper function, or only metadata consumed by documentation tooling.
-  - [ ] Reject the attribute unless it removes real repeated boilerplate
+  - [x] Reject the attribute unless it removes real repeated boilerplate
     across multiple OrthoConfig-powered Cargo tools without hiding the Cargo
     dispatch contract.
-  - [ ] Success: the design records either a narrow accepted macro surface or
+  - [x] Success: the design records either a narrow accepted macro surface or
     a clear reason to keep the helper and documentation as the only supported
     abstraction.
+  - Outcome: rejected. The helper and the templates remain the only supported
+    routes, and the two keys are now a targeted compile error. See
+    [ADR-0038](adrs/adr-0038-reject-cargo-subcommand-wrapper-attribute.md).
 
 - [ ] 8.3.4. Add regression fixtures for Cargo-dispatched binaries.
   - Requires 8.3.1.
@@ -509,6 +512,21 @@ from carrying a bespoke pattern that other crates copy by hand. See
     tools.
   - [ ] Success: tests fail if a Cargo subcommand binary accepts direct flat
     invocation but rejects Cargo's injected subcommand argument.
+
+- [ ] 8.3.5. Add a Cargo-entry `DocMetadata` helper when a second tool needs it.
+  - Requires 8.3.3.
+  - See [ADR-0038](adrs/adr-0038-reject-cargo-subcommand-wrapper-attribute.md).
+  - Start when a second OrthoConfig-powered Cargo tool builds wrapper
+    `DocMetadata` by hand. Today only `cargo-theorem` does.
+  - [ ] Add one generic library function, such as
+    `ortho_config::cargo::entry_doc_metadata::<E>`, that mounts a wrapper
+    enum's subcommand metadata under the installed binary name.
+  - [ ] Replace `cargo-theorem`'s `command_metadata()` patch and the second
+    tool's equivalent with that call.
+  - [ ] Keep agent context naming the `cargo-<name>` → `<name>` command path.
+  - [ ] Success: both tools derive their wrapper metadata instead of patching
+    it by hand, and the rendered command path is unchanged.
+
 
 ## 9. Add compounding primitives
 

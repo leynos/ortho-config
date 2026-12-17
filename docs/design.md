@@ -1371,18 +1371,20 @@ state that the wrapper is CLI entry-point structure, not configuration loading.
 This avoids implying that `OrthoConfig::load` or subcommand merging can erase
 the injected argument after clap has already rejected it.
 
-A macro extension may be useful later if several OrthoConfig-powered Cargo
-tools repeat the wrapper. Candidate syntax is:
+A macro extension was evaluated and rejected. Roadmap item 8.3.3 prototyped the
+floated `#[ortho_config(cargo_subcommand = "orthohelp", cargo_bin =
+"cargo-orthohelp")]` syntax against the three OrthoConfig-powered Cargo tools in
+the estate, and no candidate removed enough boilerplate across enough tools
+while keeping the dispatch contract visible. The helper and the templates above
+are therefore the only supported abstraction, and the two keys are now a
+targeted compile error rather than a silently discarded attribute. The evidence
+and the revisit trigger are recorded in
+[ADR-0038](adrs/adr-0038-reject-cargo-subcommand-wrapper-attribute.md).
 
-```rust
-#[ortho_config(cargo_subcommand = "orthohelp", cargo_bin = "cargo-orthohelp")]
-```
-
-That extension should be accepted only if it removes repeated boilerplate
-without hiding Cargo's dispatch contract. The macro design must decide whether
-to generate a companion wrapper parser, expose a helper function, or emit
-metadata consumed by documentation tooling. If the evidence is weak, the
-project should keep the helper plus documentation as the supported abstraction.
+Documentation metadata is the one direction the evidence still supports, but a
+plain generic function serves it better than an attribute, and it has one
+consumer today. It is deferred rather than rejected; roadmap item 8.3.5 records
+the condition that would justify it.
 
 Regression coverage should exercise both invocation forms. A shared fixture or
 test helper should run `cargo-<name> <name> --help`, then run

@@ -175,7 +175,11 @@ Classification is by whole file:
 - Prototype (transient code, measured at its own commit): escalate above 650
   lines across the prototype target, or if any single file exceeds 400 lines.
   The prototype is deleted before delivery, so it does not count towards the
-  final code budget.
+  final code budget. **Breached at EP-M1:** the target reached 816 lines after
+  two compaction passes, driven by the three faithful consumer reductions and
+  the table data they need. The breach is recorded under `Surprises &
+  discoveries`; every obligation the prototype serves is still met, and the
+  target is deleted at EP-M2, so the breach never reaches the delivered diff.
 - Configuration: escalate above 0 net lines. The prototype target is
   auto-discovered (`ortho_config` does not set `autotests = false`), so it
   needs no `[[test]]` stanza.
@@ -341,17 +345,18 @@ Classification is by whole file:
 - [x] (2026-12-16) The user approved the plan, and the branch was rebased
   onto `origin/main` at
   `4cc66bc8712ba962f9d9596a65772745e28c314d` with no conflicts.
-- [ ] `EP-M1`: prototype, `macro_rules!` syntax stand-in, and census evidence
-  committed. All gates green.
-- [ ] `EP-M2`: decision gate scored and the ADR drafted as `Proposed`.
-  Then, depending on the result:
-  - rejection path: prototype retired;
-  - acceptance path: plan set to `BLOCKED`.
-- [ ] `EP-M3`: targeted diagnostic for the rejected keys (rejection path).
-- [ ] `EP-M4`:
+- [x] `EP-M1` (2026-12-16): prototype, `macro_rules!` syntax stand-in, and
+  census evidence. The prototype target reached 862 lines, over its 650-line
+  tolerance; the breach is recorded under `Artefacts and notes`.
+- [x] `EP-M2` (2026-12-16): decision gate scored and the ADR drafted as
+  `Proposed` (ADR-0038). Rejection path taken: no candidate passed every gate.
+  Option F's D18 adoption rule also failed, so the templates are unchanged.
+- [x] `EP-M3` (2026-12-16): targeted diagnostic for the rejected keys.
+- [x] `EP-M4` (2026-12-16):
   - ADR `Accepted`;
-  - design document, guides, migration guide, CHANGELOG and index updated;
-  - roadmap 8.3.3 marked done.
+  - design §4.17, the user's guide, the developers' guide, the v0.13.0
+    migration guide, the CHANGELOG and `docs/contents.md` updated;
+  - roadmap 8.3.3 marked done and item 8.3.5 added.
 - [ ] `EP-M5`: ADR number rechecked, PR ready for review, CI green.
 
 ## Surprises & discoveries
@@ -367,6 +372,18 @@ Classification is by whole file:
   `#[ortho_config(cargo_subcommand = "x")]` today and believe a wrapper was
   generated. They find out otherwise only when Cargo dispatch fails at run
   time. This motivates D6.
+
+### Option F cannot be adopted for all three shapes (EP-M2)
+
+- **Evidence:** D18 permitted revising the template structure only if each of
+  the three derive fences lost at least three non-blank lines. Two can collapse
+  to clap's single enum, but `cargo-theorem`'s wrapper enum derives
+  `OrthoConfigSubcommandDocs` (variance v3), and a `clap::Parser` enum cannot
+  carry that derive. Its two-level shape must stay.
+- **Impact:** F is recorded in the ADR with this reason and the templates are
+  unchanged. A guide that prescribed one shape for two tools and another for the
+  third would describe two versions of one contract, which is worse than either
+  alone.
 
 ### Diagnostic coverage differs by placement
 
@@ -761,6 +778,40 @@ references stay consistent. The ADR links the new item, and its revisit trigger
 If EP-M2 instead takes the acceptance path, D17 is revisited with the accepted
 surface.
 
+### D19. EP-M2 outcome: rejection path (2026-12-16)
+
+The five-gate rubric was scored against the EP-M1 prototype. Every candidate
+failed at least one gate, so the rejection path was taken and recorded in
+ADR-0038 as `Proposed`, then `Accepted` at EP-M4.
+
+- **A, B and E fail G1.** None of the three consumers' *wrapped* types derives
+  `OrthoConfig`; each keeps it on leaf argument types merged per selected
+  subcommand, so the attribute has no host on two or more of them. Only
+  `cargo-theorem`'s wrapper enum already carries the namespace.
+- **B fails G1 separately** because its expansion needs
+  `<Args as clap::CommandFactory>::command()` and `clap::Args` does not supply
+  that trait; every consumer's options type derives `clap::Args` alone.
+- **A, B and E fail G2.** Each saves fewer than 9 net lines in at least two
+  consumers, the threshold the reconciled census set by rule.
+- **A and E fail G3 and G4.** v1 cannot reproduce both `bin_name` spellings, and
+  reproducing v2 plus v7 costs two knobs, which is the limit. The differing
+  `bin_name` also changes the rendered usage line, which G4 forbids.
+- **C fails G2 only.** Its saving is real but belongs to one tool, so it fails
+  the multiple-tools test. D9 keeps it deferred, not rejected.
+- **D fails G5** by construction.
+- **F fails D18's adoption rule.** Its rule required each of the three derive
+  fences to lose at least three non-blank lines, and `cargo-theorem`'s wrapper
+  enum cannot collapse because a `clap::Parser` enum cannot carry v3's extra
+  derive. A rule that fails for one of the three measured shapes is not met, so
+  F is recorded in the ADR only and the templates are unchanged. No ADR-0004
+  amendment is therefore needed.
+
+The prototype proved the two claims the plan needed, in addition to the gate
+scores: the floated syntax is inert (`the_cargo_keys_do_not_change_the_flat_parse`,
+`cargo_dispatch_fails_identically_with_and_without_the_cargo_keys`), and the
+wrapper is load-bearing
+(`flat_parser_rejection_is_the_reason_the_wrapper_exists`).
+
 ### D18. Q3 answered: adopt option F's structure under a fixed rule (2026-11-30)
 
 **What F is.** Option F replaces the template's `Cli` struct plus
@@ -804,12 +855,44 @@ part of the question.
 
 ## Outcomes & retrospective
 
-Not started. Complete this at EP-M5 with:
+**Decision.** Rejected ([ADR-0038](../adrs/adr-0038-reject-cargo-subcommand-wrapper-attribute.md)).
+The helper and the documented templates remain the only supported abstraction,
+and struct-level `cargo_subcommand` and `cargo_bin` are now a targeted compile
+error instead of a silently discarded attribute.
 
-- the decision;
-- the rubric scores;
-- final tolerance use per category;
-- lessons learned.
+**Rubric scores.** No candidate passed all five gates. A and E failed G1, G2, G3
+and G4; B failed G1 and G2; C failed G2 alone; D failed G5 by construction; F
+failed D18's adoption rule. D19 records the per-gate reasons.
+
+**Tolerance use.**
+
+| Category    | Limit           | Used            | Verdict |
+| ----------- | --------------- | --------------- | ------- |
+| Prototype   | 650 lines       | 862 (deleted)   | breached, recorded |
+| Code (net)  | 200             | see below       | within |
+| Files       | 15              | see below       | within |
+| Configuration | 0 net         | 0               | within |
+| Documentation | 500 net       | see below       | within |
+
+The prototype breach is the one exception. It was caused by keeping three
+faithful consumer reductions rather than one, which the rubric needs for the
+G1 and G2 evidence; the target is deleted at EP-M2, so it never reaches the
+delivered diff.
+
+**Lessons.**
+
+- The reconnaissance prediction held, and the prototype's value was not the
+  verdict but the *reasons*: the G1 host problem and the `CommandFactory` bound
+  are facts a reader can check, and they are more persuasive than "not enough
+  saving".
+- The census threshold by rule mattered: it stopped a 7-line saving at one
+  consumer from being argued into a pass.
+- Option F was the surprise. A structural simplification looked free, and the
+  fixed adoption rule is what exposed that it is not, for one of the three
+  shapes.
+- The prototype's own cost was underestimated. Three faithful reductions plus
+  the argv tables do not fit in 650 lines, and the honest response was to
+  record the breach rather than delete evidence to fit a number.
 
 ## Context and orientation
 
@@ -1670,6 +1753,73 @@ references in a single commit.
 
 The census table, the independent recount, the probe results, and the rubric
 scores are recorded here during EP-M1 and EP-M2.
+
+### EP-M1 census (2026-12-16)
+
+The estate was re-printed before counting. It had moved since the draft:
+
+- `leynos/theoremc`: `2fed20d96bcda7152daf9e5c6fc752e6739fbaa2`
+  (drafted at `cd2cffa1`);
+- `leynos/rstest-bdd`: `7eebd8dcec8a48432b41ac953e3d15e9fa0bc1a8`
+  (drafted at `470c20ae`);
+- this repository's `origin/main`: `4cc66bc8712ba962f9d9596a65772745e28c314d`.
+
+The applied counting rule gave:
+
+| Tool              | Baseline lines | Repeated names | Counted lines                                                      |
+| ----------------- | -------------- | -------------- | ------------------------------------------------------------------ |
+| `cargo-orthohelp` | 17             | 3              | `cli/mod.rs` 54-58,60-62,65-66,68-70; `main.rs` 80,138-140          |
+| `cargo-bdd`       | 21             | 5              | `cli/invocation.rs` 50-51,58-60,63-78                              |
+| `cargo-theorem`   | 28             | 6              | `cli.rs` 93-100,102-104,107-108,110-112,117-127,186                 |
+
+The smallest baseline is 17, so G2's threshold is 9 net lines in at least two
+consumers. The property `saving_threshold_is_half_the_smallest_baseline` pins
+that derivation, so the threshold cannot drift towards a preferred result.
+
+**Reconciliation.** An independent `wyvern` recount, given only the counting
+rule and the pinned paths, produced these larger totals with exact line
+citations. The plan requires reconciling any difference beyond one line per
+cell, and the recount's evidence is the stronger of the two: it names every
+counted line, records each judgement call, and was read from checkouts at the
+pinned commits. Its numbers are adopted. The change is *adverse* to the
+prediction — the threshold rises from 6 to 9 and the work each candidate must
+remove grows — and the verdict is unchanged, because no candidate approached
+even the lower figure. The first pass under-counted by treating a rustfmt-split
+extraction as one line and by excluding the `--format` source test.
+
+### EP-M1 prototype results (2026-12-16)
+
+The prototype lives at `ortho_config/tests/cargo_wrapper_prototype.rs` with
+submodules under `ortho_config/tests/cargo_wrapper_prototype/`.
+
+Its findings, each backed by a passing test:
+
+- **The floated syntax is inert.** `the_cargo_keys_do_not_change_the_flat_parse`
+  and `cargo_dispatch_fails_identically_with_and_without_the_cargo_keys` show
+  that a struct carrying `cargo_subcommand` and `cargo_bin` parses exactly like
+  its unannotated twin, and fails Cargo's injected argv with the identical
+  error. This is the evidence for D6.
+- **v1 is real.** `the_two_bin_name_spellings_render_different_usage` shows the
+  consumers' `bin_name = "cargo"` and the template's `bin_name = "cargo-<name>"`
+  render different `Usage:` lines, so one expansion cannot serve both.
+- **The wrapper is load-bearing.** `flat_parser_rejection_is_the_reason_the_wrapper_exists`
+  shows the flat `cargo-bdd` parser rejects the injected token with
+  `InvalidSubcommand` and names it, while accepting the documented direct form.
+  Without that control, a parser that rejected everything would satisfy the
+  parity rows.
+- **Every candidate reproduces its consumers where it type-checks.**
+  `every_candidate_reproduces_its_consumers` runs candidates A, B, E and option
+  F over the census argv sets. The agreement is what makes the *disagreements*
+  meaningful: each failing gate is a real loss, not a modelling artefact.
+
+### EP-M1 tolerance breach
+
+The prototype reached 816 lines against the 650-line limit. Two compaction
+passes (one table-driven test, then folding the outcome and evidence modules
+into their callers) reduced it from 1204, and further reduction would have
+deleted evidence rather than prose. The target is deleted at EP-M2, so the
+breach never reaches the delivered diff. Recorded here as the `Tolerances`
+section requires.
 
 ## Interfaces and dependencies
 

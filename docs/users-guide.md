@@ -1070,6 +1070,14 @@ arguments. Do not call `OrthoConfig::load()` after parsing to discard Cargo's
 injected token; that reparses the same process arguments and does not remove
 the required subcommand.
 
+No derive attribute generates this wrapper. Earlier design text floated
+`#[ortho_config(cargo_subcommand = "…", cargo_bin = "…")]` as a candidate
+syntax; roadmap item 8.3.3 evaluated it and rejected it (ADR-0038). A
+struct-level `cargo_subcommand` or `cargo_bin` key is now a compile error on
+`OrthoConfig` and `RequiredConfigSchema`, and the derive already rejected them
+on the subcommand enums. The helper and the templates in this section are the
+supported routes. Remove the keys and keep the wrapper above.
+
 The example installs a `tracing` subscriber before parsing so the debug event
 at the dispatch boundary is visible without `RUST_LOG`. Cargo normally passes
 its environment to the external binary; the documentation test runner clears
