@@ -163,7 +163,10 @@ PYTEST_FLAGS ?= --doctest-modules scripts/bump_version.py scripts/discard_build_
 	scripts/release_archive.py scripts/release_archive_naming.py \
 	scripts/verify_child_cargo_reader_equivalence.py \
 	scripts/verify_release_archives.py scripts/verify_windows_complexity_gate.py \
-	scripts/whitaker_windows_target.py scripts/tests -q
+	scripts/whitaker_channel_model.py scripts/whitaker_windows_target.py \
+	scripts/windows_complexity_host.py scripts/windows_complexity_probe.py \
+	scripts/windows_gate_support.py \
+	scripts/tests -q
 # Pinned rather than tracking the default branch: the publish step depends
 # on the pre-flight skip (leynos/lading#261), and `lading bump` now validates
 # every write target before it mutates anything (leynos/lading#409, merged as

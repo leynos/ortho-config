@@ -28,8 +28,9 @@ if str(SCRIPT_DIRECTORY) not in sys.path:
 
 # The script directory is not a package, so these imports follow the path
 # insertion above; E402 is expected here and nowhere else.
-import verify_windows_complexity_gate as verifier  # noqa: E402
-import whitaker_windows_target as target_helper  # noqa: E402
+import whitaker_channel_model as channel_model  # noqa: E402
+import windows_complexity_probe as probe_module  # noqa: E402
+import windows_gate_support as gate_support  # noqa: E402
 
 #: A word that neither starts nor ends with a quote and holds no whitespace.
 #: The flag spellings are excluded because a target triple never contains
@@ -50,8 +51,8 @@ HOST = st.from_regex(r"[a-z0-9_]+-[a-z0-9_]+-[a-z0-9_]+", fullmatch=True)
 
 @pytest.mark.parametrize(
     "unquote",
-    [target_helper.unquote, verifier.unquote],
-    ids=["target-helper", "verifier"],
+    [gate_support.unquote],
+    ids=["shared-support"],
 )
 @given(PLAIN_WORD)
 def test_a_plain_word_survives_unchanged(unquote: typ.Callable[[str], str], word: str) -> None:
@@ -65,8 +66,8 @@ def test_a_plain_word_survives_unchanged(unquote: typ.Callable[[str], str], word
 
 @pytest.mark.parametrize(
     "unquote",
-    [target_helper.unquote, verifier.unquote],
-    ids=["target-helper", "verifier"],
+    [gate_support.unquote],
+    ids=["shared-support"],
 )
 @given(PLAIN_WORD)
 def test_one_quoted_pair_is_removed(unquote: typ.Callable[[str], str], word: str) -> None:
@@ -87,7 +88,7 @@ def test_a_single_launcher_token_is_its_own_argv(word: str) -> None:
     Splitting is not a rewrite: a bare name stays a bare name, so `PATH` still
     resolves it.
     """
-    assert target_helper.split_launcher(word) == [word], word
+    assert gate_support.split_launcher(word) == [word], word
 
 
 @given(CHANNEL, HOST)
@@ -100,14 +101,14 @@ def test_a_host_qualified_identity_names_its_channel(
     that the unqualified channel exists.
     """
     identity = f"{channel}-{host}"
-    found = target_helper.resolve_toolchains(channel, [identity])
+    found = channel_model.resolve_toolchains(channel, [identity])
     assert found == [identity], f"{channel!r} did not resolve to {identity!r}: {found}"
     # A competing channel must not be a prefix of the identity, or the
     # identity legitimately names it and this half of the property would be
     # asserting the opposite of the rule. HOST always starts with a digit, so
     # a suffix that also starts with a digit cannot prefix the host.
     competing = f"{channel}-0competing"
-    matched = target_helper.resolve_toolchains(competing, [identity])
+    matched = channel_model.resolve_toolchains(competing, [identity])
     assert matched == [], (
         f"{identity!r} must not stand as proof of {competing!r}: {matched}"
     )
@@ -120,7 +121,7 @@ def test_candidate_channels_is_the_sorted_union(first: str, second: str) -> None
     Provisioning is driven by this list, so a channel dropped here is a
     channel left without the target's standard library.
     """
-    candidates = target_helper.candidate_channels(first, [second])
+    candidates = channel_model.candidate_channels(first, [second])
     assert set(candidates) == {first, second}, candidates
     assert candidates == sorted(candidates), "the report order must be stable"
     assert len(candidates) == len(set(candidates)), "no channel may be listed twice"
@@ -135,7 +136,7 @@ def test_a_missing_configured_channel_does_not_erase_the_staged_one(
     The configured channel is absent in exactly the interrupted-upgrade state
     the staged suites exist to survive.
     """
-    retained = target_helper.candidate_channels(None, [channel])
+    retained = channel_model.candidate_channels(None, [channel])
     assert retained == [channel], (
         f"an absent configured channel dropped the staged {channel!r}: {retained}"
     )
@@ -148,7 +149,7 @@ def test_the_gate_command_names_its_target_and_manifest(word: str) -> None:
     A command that lost `--target` would score the host surface, and the
     self-test's whole point is the Windows one.
     """
-    command = verifier.gate_command(whitaker="whitaker", target=word, over_limit=False)
+    command = probe_module.gate_command(whitaker="whitaker", target=word, over_limit=False)
     assert command[:2] == ["whitaker", "--all"], command
     assert "--manifest-path" in command, command
     assert command.index("--target") + 1 < len(command), command
@@ -162,7 +163,7 @@ def test_the_over_limit_direction_enables_exactly_one_feature(word: str) -> None
 
     Anything else would compare two different builds rather than two functions.
     """
-    default = verifier.gate_command(whitaker="whitaker", target=word, over_limit=False)
-    over = verifier.gate_command(whitaker="whitaker", target=word, over_limit=True)
+    default = probe_module.gate_command(whitaker="whitaker", target=word, over_limit=False)
+    over = probe_module.gate_command(whitaker="whitaker", target=word, over_limit=True)
     assert over[: len(default)] == default, "the over-limit launch extends the default one"
     assert over[len(default) :] == ["--features", "over_limit"], over[len(default) :]

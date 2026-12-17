@@ -310,6 +310,7 @@ def test_the_gate_named_among_other_arguments_is_found() -> None:
         f"set +e\nmake {LINT_TARGET}",
         f"set +e\nmake {LINT_TARGET}\nset -e",
         f"set +o pipefail\nmake {LINT_TARGET} | tee out",
+        f"echo 'C:\\\\'\nmake {LINT_TARGET} || true",
     ],
     ids=[
         "or-true",
@@ -319,6 +320,7 @@ def test_the_gate_named_among_other_arguments_is_found() -> None:
         "set-plus-e",
         "set-plus-e-the-gate",
         "pipefail-off",
+        "backslash-in-single-quotes",
     ],
 )
 def test_a_failure_masking_invocation_is_rejected(script: str) -> None:

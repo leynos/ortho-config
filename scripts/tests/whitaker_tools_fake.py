@@ -18,7 +18,7 @@ import json
 import subprocess
 import typing as typ
 
-from whitaker_windows_target import ToolchainLookupError
+from whitaker_channel_model import ToolchainLookupError
 
 #: The channel the fake installer stages, and the one its dry run names.
 STAGED_CHANNEL = "nightly-staged"

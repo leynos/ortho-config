@@ -8,17 +8,19 @@ be skipped rather than downloaded. None of that is visible from a successful
 real run, because a real run only exercises the state the machine happens to
 be in.
 
-The tools below are faked at the module's single process boundary. The fake
-answers the four queries the helper makes and records the installs it asks
-for, so a test can assert both what was decided and what was written.
+The toolchain world is faked at the helper's process boundary and injected
+through the ``runner`` and ``which`` parameters. The real process boundary
+has its own tests, which run small Python children so a launch failure, a
+non-zero exit and a deadline are all observed rather than assumed.
 """
 
 from __future__ import annotations
 
-import json
 import pathlib
+import shutil
 import subprocess
 import sys
+import time
 import typing as typ
 
 import pytest
@@ -37,33 +39,71 @@ from whitaker_tools_fake import (  # noqa: E402
     TARGET,
     FakeTools,
 )
-from whitaker_windows_target import (  # noqa: E402
-    ToolchainLookupError,
-    check,
-    configured_channel,
+from whitaker_channel_model import ToolchainLookupError, ToolchainRequest  # noqa: E402
+from whitaker_installer import (  # noqa: E402
+    PathLookup,
     default_installer,
-    install,
     installer_beside,
-    survey,
+    launcher_program,
 )
+from whitaker_survey import survey  # noqa: E402
+from whitaker_toolchain import configured_channel, run_command  # noqa: E402
+from whitaker_windows_target import Seams, check, install  # noqa: E402
 
-@pytest.fixture()
-def tools(monkeypatch: pytest.MonkeyPatch) -> FakeTools:
-    """Replace the helper's process boundary with a fake world.
+
+def _no_lookup(word: str) -> str | None:
+    """Report no command as resolvable; an explicit installer makes it unused.
 
     Parameters
     ----------
-    monkeypatch : pytest.MonkeyPatch
-        Pytest's scoped attribute patcher.
+    word : str
+        The command word, unused.
+
+    Returns
+    -------
+    None
+        Always, so the lookup resolves nothing.
+    """
+    return None
+
+
+def _seams(runner: typ.Callable[..., object]) -> Seams:
+    """Return the command seams with *runner* and the unused PATH lookup.
+
+    Parameters
+    ----------
+    runner : callable
+        The process runner to inject.
+
+    Returns
+    -------
+    Seams
+        The seams for a test that names its installer explicitly.
+    """
+    return Seams(runner=runner, which=_no_lookup)
+
+
+def _request() -> ToolchainRequest:
+    """Return a request naming an explicit installer.
+
+    Returns
+    -------
+    ToolchainRequest
+        The request the provisioning command should run.
+    """
+    return ToolchainRequest(installer="installer")
+
+
+@pytest.fixture()
+def tools() -> FakeTools:
+    """Return a fake toolchain world the test may edit.
 
     Returns
     -------
     FakeTools
-        The fake world the test may edit.
+        The fake world the test injects as the process runner.
     """
-    fake = FakeTools()
-    monkeypatch.setattr("whitaker_windows_target._run", fake)
-    return fake
+    return FakeTools()
 
 
 def test_survey_reports_a_staged_channel_with_no_toolchain(tools: FakeTools) -> None:
@@ -74,10 +114,14 @@ def test_survey_reports_a_staged_channel_with_no_toolchain(tools: FakeTools) -> 
     instead of failing the whole gate.
     """
     tools.installed = [STAGED_IDENTITY]
-    satisfied, missing, absent = survey("installer", TARGET)
-    assert absent == [CONFIGURED_CHANNEL], f"the absent channel is {absent}"
-    assert missing == [STAGED_IDENTITY], f"the missing identity is {missing}"
-    assert satisfied == [], f"nothing should be satisfied: {satisfied}"
+    result = survey("installer", TARGET, runner=tools)
+    assert result.absent == (CONFIGURED_CHANNEL,), (
+        f"the absent channel is {result.absent}"
+    )
+    assert result.missing == (STAGED_IDENTITY,), (
+        f"the missing identity is {result.missing}"
+    )
+    assert result.satisfied == (), f"nothing should be satisfied: {result.satisfied}"
 
 
 def test_survey_covers_the_staged_and_configured_channels(tools: FakeTools) -> None:
@@ -87,10 +131,10 @@ def test_survey_covers_the_staged_and_configured_channels(tools: FakeTools) -> N
     without the standard library; provisioning only the staged ones would
     leave a first install unprovisioned.
     """
-    _, missing, absent = survey("installer", TARGET)
-    assert absent == [], "both identities are installed in this world"
-    assert set(missing) == {STAGED_IDENTITY, CONFIGURED_IDENTITY}, (
-        f"both channels must be surveyed: {missing}"
+    result = survey("installer", TARGET, runner=tools)
+    assert result.absent == (), "both identities are installed in this world"
+    assert set(result.missing) == {STAGED_IDENTITY, CONFIGURED_IDENTITY}, (
+        f"both channels must be surveyed: {result.missing}"
     )
 
 
@@ -99,26 +143,44 @@ def test_survey_continues_when_the_dry_run_fails(tools: FakeTools) -> None:
 
     The installer verifies its configured toolchain before printing anything,
     so a failed dry run is exactly the interrupted-upgrade state the staged
-    channels exist to survive.
+    channels exist to survive. The reason it failed stays visible on the
+    result rather than being collapsed into an absent channel.
     """
     tools.dry_run_fails = True
-    _, missing, _ = survey("installer", TARGET)
-    assert missing == [STAGED_IDENTITY], (
-        f"the staged channel must still be surveyed: {missing}"
+    result = survey("installer", TARGET, runner=tools)
+    assert result.missing == (STAGED_IDENTITY,), (
+        f"the staged channel must still be surveyed: {result.missing}"
+    )
+    assert result.configured.channel is None, "no configured channel was named"
+    assert result.configured.reason is not None, (
+        "a failed dry run must carry its reason"
     )
 
 
-def test_configured_channel_is_none_when_the_dry_run_fails(tools: FakeTools) -> None:
-    """The configured channel is optional, not an error, when it cannot be read."""
+def test_configured_channel_reports_the_failure_reason(tools: FakeTools) -> None:
+    """The configured channel result explains a failed dry run to its caller."""
     tools.dry_run_fails = True
-    assert configured_channel("installer") is None
+    result = configured_channel("installer", runner=tools)
+    assert result.channel is None, "a failed dry run names no channel"
+    assert result.reason == "the installer dry run exited 1: toolchain not installed", (
+        f"the failure reason must be reported: {result.reason}"
+    )
+
+
+def test_configured_channel_reads_a_successful_dry_run() -> None:
+    """A successful dry run yields the channel with no failure reason."""
+    result = configured_channel("installer", runner=FakeTools())
+    assert result.channel == CONFIGURED_CHANNEL, (
+        f"the configured channel is {result.channel}"
+    )
+    assert result.reason is None, f"no reason is expected: {result.reason}"
 
 
 def test_survey_raises_when_no_candidate_has_a_toolchain(tools: FakeTools) -> None:
     """With nothing installed there is nothing to provision, and that is an error."""
     tools.installed = []
     with pytest.raises(ToolchainLookupError):
-        survey("installer", TARGET)
+        survey("installer", TARGET, runner=tools)
 
 
 def test_install_adds_only_the_missing_identity(tools: FakeTools) -> None:
@@ -128,7 +190,8 @@ def test_install_adds_only_the_missing_identity(tools: FakeTools) -> None:
     add` would be wasted work on every run.
     """
     tools.targets[STAGED_IDENTITY] = {TARGET}
-    assert install(installer="installer") == 0, "install must succeed"
+    status = install(_request(), _seams(tools))
+    assert status == 0, "install must succeed"
     assert tools.installs == [("add", CONFIGURED_IDENTITY, TARGET)], (
         f"unexpected installs: {tools.installs}"
     )
@@ -142,7 +205,8 @@ def test_install_is_idempotent_when_both_identities_have_the_target(
         STAGED_IDENTITY: {TARGET},
         CONFIGURED_IDENTITY: {TARGET},
     }
-    assert install(installer="installer") == 0
+    status = install(_request(), _seams(tools))
+    assert status == 0
     assert tools.installs == [], f"nothing should be installed: {tools.installs}"
 
 
@@ -154,7 +218,8 @@ def test_check_names_the_missing_target_and_toolchain(
     A bare non-zero exit would read as a lint failure; the message is what
     turns it into a prerequisite.
     """
-    assert check(installer="installer") == 1, "a missing target must fail the check"
+    status = check(_request(), _seams(tools))
+    assert status == 1, "a missing target must fail the check"
     printed = capsys.readouterr().out
     assert TARGET in printed and CONFIGURED_IDENTITY in printed, printed
     assert "make install-whitaker-windows-target" in printed, printed
@@ -168,16 +233,12 @@ def test_check_succeeds_when_every_identity_has_the_target(
         STAGED_IDENTITY: {TARGET},
         CONFIGURED_IDENTITY: {TARGET},
     }
-    assert check(installer="installer") == 0
+    status = check(_request(), _seams(tools))
+    assert status == 0
 
 
 class _RefusingTools(FakeTools):
-    """A world whose every command fails to launch.
-
-    Subclassing the fake and overriding the call keeps the seam the helper
-    already uses: the module binds whatever callable it is given, so a test
-    supplies a callable rather than rewriting the module attribute.
-    """
+    """A world whose every command fails to launch."""
 
     def __call__(
         self, argv: list[str], *, deadline: int, check: bool = True
@@ -187,11 +248,11 @@ class _RefusingTools(FakeTools):
 
 
 def test_a_launch_failure_is_reported_not_raised(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A missing installer yields a message and a status, not a traceback."""
-    monkeypatch.setattr("whitaker_windows_target._run", _RefusingTools())
-    assert check(installer="installer") == 1, "a launch failure must fail the check"
+    status = check(_request(), _seams(_RefusingTools()))
+    assert status == 1, "a launch failure must fail the check"
     printed = capsys.readouterr().out
     assert "could not run installer" in printed, printed
 
@@ -201,17 +262,19 @@ def test_install_reports_a_failed_add_and_stops(
 ) -> None:
     """A failed `rustup target add` is reported, and the run stops non-zero.
 
-    The helper must not print "installed" for a target that was not, nor keep
-    going to the next toolchain as though nothing happened. The fake answers
-    the add non-zero through `_checked`, which raises where the real boundary
-    would.
+    The helper must not print a success line for a target that was not
+    installed, nor keep going to the next toolchain as though nothing
+    happened. The fake answers the add non-zero through `_checked`, which
+    raises where the real boundary would.
     """
     tools.targets[STAGED_IDENTITY] = {TARGET}
     tools.add_target_fails = True
-    assert install(installer="installer") == 1, "a failed add must fail the run"
+    status = install(_request(), _seams(tools))
+    assert status == 1, "a failed add must fail the run"
     printed = capsys.readouterr().out
-    assert CONFIGURED_IDENTITY in printed, printed
-    assert "installed for" not in printed or "is installed" not in printed, (
+    assert f"not installed for {CONFIGURED_IDENTITY}" in printed, printed
+    success_line = f"whitaker windows target: {TARGET} installed for {CONFIGURED_IDENTITY}"
+    assert success_line not in printed, (
         f"a failed install must not claim success: {printed}"
     )
 
@@ -228,8 +291,8 @@ def test_the_installer_is_the_one_beside_the_launcher(tmp_path: pathlib.Path) ->
     for path in (launcher, installer):
         path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         path.chmod(0o755)
-    assert installer_beside(str(launcher)) == installer
-    assert default_installer(str(launcher)) == str(installer)
+    assert installer_beside(str(launcher), which=shutil.which) == installer
+    assert default_installer(str(launcher), which=shutil.which) == str(installer)
 
 
 def test_the_installer_falls_back_to_path(tmp_path: pathlib.Path) -> None:
@@ -237,5 +300,61 @@ def test_the_installer_falls_back_to_path(tmp_path: pathlib.Path) -> None:
     launcher = tmp_path / "whitaker"
     launcher.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     launcher.chmod(0o755)
-    assert installer_beside(str(launcher)) is None
-    assert default_installer(str(launcher)) == "whitaker-installer"
+    assert installer_beside(str(launcher), which=shutil.which) is None
+    assert default_installer(str(launcher), which=shutil.which) == "whitaker-installer"
+
+
+def _lookup_only(*names: str) -> PathLookup:
+    """Return a ``which`` double that resolves only *names*.
+
+    Parameters
+    ----------
+    *names : str
+        The command words the lookup resolves to themselves.
+
+    Returns
+    -------
+    callable
+        A lookup returning the word when it is in *names*, else ``None``.
+    """
+    return lambda word: word if word in names else None
+
+
+def test_launcher_program_uses_a_later_resolving_word() -> None:
+    """`env <path>` resolves the path, not the `env` wrapper.
+
+    The launcher may carry arguments, and only the wrapped executable has an
+    installer staged beside it.
+    """
+    which = _lookup_only("env", "/opt/suite/bin/whitaker")
+    program = launcher_program("env /opt/suite/bin/whitaker", which=which)
+    assert program == pathlib.Path("/opt/suite/bin/whitaker"), program
+
+
+def test_missing_executable_is_a_lookup_error() -> None:
+    """The real process boundary turns a launch failure into a lookup error."""
+    with pytest.raises(ToolchainLookupError, match="failed"):
+        run_command(["/nonexistent/whitaker-for-testing"], deadline=5)
+
+
+def test_non_zero_exit_honours_the_check_flag() -> None:
+    """`check=True` raises; `check=False` returns the failing process.
+
+    Both directions are asserted, because returning the process is what the
+    dry-run query relies on to report why it failed.
+    """
+    argv = [sys.executable, "-c", "import sys; sys.exit(3)"]
+    with pytest.raises(ToolchainLookupError, match="failed"):
+        run_command(argv, deadline=30, check=True)
+    completed = run_command(argv, deadline=30, check=False)
+    assert completed.returncode == 3, f"the exit status is {completed.returncode}"
+
+
+def test_a_command_past_its_deadline_is_a_lookup_error() -> None:
+    """A hung command fails at the deadline, and the test itself stays bounded."""
+    argv = [sys.executable, "-c", "import time; time.sleep(30)"]
+    started = time.monotonic()
+    with pytest.raises(ToolchainLookupError, match="failed"):
+        run_command(argv, deadline=1)
+    elapsed = time.monotonic() - started
+    assert elapsed < 15, f"the deadline did not bound the command: {elapsed:.1f}s"

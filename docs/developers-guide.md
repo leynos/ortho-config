@@ -4939,26 +4939,47 @@ Two helper scripts implement the provisioning and the self-test, and both carry
 their own runtime:
 
 - `scripts/whitaker_windows_target.py` resolves the suite's toolchain and adds
-  the target's `rust-std` to it. Its `check` and `install` verbs are the
+  the target's `rust-std` to it. Its `check` and `install` commands are the
   `make check-whitaker-windows-target` and
   `make install-whitaker-windows-target` targets.
 - `scripts/verify_windows_complexity_gate.py` runs the probe in both directions
   and is the `make check-windows-complexity-gate` target.
 
-Each starts with a `uv` script block, so its Python version and its `cyclopts`
-dependency travel with the file; the Makefile invokes them through
-`uv run --script` so that block is honoured. The block's floor is
-`cyclopts>=4`, the first release that applies a command's return value as the
-exit status, and each entry point still reads `raise SystemExit(app())`: a
-command that returns `1` after reporting a failure must fail the Make step, and
-on the 2.9 floor they once declared the bare call exited `0` while printing the
-failure. `scripts/tests/test_helper_cli_exit_status.py` launches both CLIs and
-reads their entry points, so a reverted call or a lowered floor fails there
-rather than in a green gate. Beyond `uv`, they need only what the gate itself
-needs: `rustup`, and the `whitaker-installer` staged beside the selected
-`WHITAKER` launcher or on `PATH`. The provisioning script writes only into the
-toolchains it extends. The verifier builds the probe in place, so Cargo's
-artefacts land in the crate's own `target/` directory unless the caller has set
+Both scripts are thin command layers over focused modules, so each file stays
+below the 400-line guideline and every ambient dependency is an explicit
+parameter:
+
+- `scripts/windows_gate_support.py` owns the launcher splitting and unquoting
+  both scripts share.
+- `scripts/whitaker_channel_model.py` holds the pure channel model: parsers,
+  candidate-set arithmetic, identity resolution, and the typed survey and
+  install results.
+- `scripts/whitaker_installer.py` resolves the installer staged beside the
+  selected launcher and takes the `PATH` lookup as a parameter.
+- `scripts/whitaker_toolchain.py` owns the bounded process queries, taking the
+  runner as a parameter; `scripts/whitaker_survey.py` turns those answers into a
+  `SurveyResult` through a pure accumulator.
+- `scripts/windows_complexity_probe.py` owns the probe's command, policy,
+  process control and cleanup, and `scripts/windows_complexity_host.py` binds
+  those seams to the running host; `verify_windows_complexity_gate.py` reads
+  `dylint.toml` at its boundary and passes the text and probe into `verify`.
+
+Each script starts with a `uv` script block, so its Python version and its
+`cyclopts` dependency travel with the file; the Makefile invokes them through
+`uv run --script` so that block is honoured. Because the sibling modules are
+imported, each script puts its own directory on `sys.path` first, which is how
+`uv run --script` finds them. The block's floor is `cyclopts>=4`, the first
+release that applies a command's return value as the exit status, and each
+entry point still reads `raise SystemExit(app())`: a command that returns `1`
+after reporting a failure must fail the Make step, and on the 2.9 floor they
+once declared the bare call exited `0` while printing the failure.
+`scripts/tests/test_helper_cli_exit_status.py` launches both CLIs and reads
+their entry points, so a reverted call or a lowered floor fails there rather
+than in a green gate. Beyond `uv`, they need only what the gate itself needs:
+`rustup`, and the `whitaker-installer` staged beside the selected `WHITAKER`
+launcher or on `PATH`. The provisioning script writes only into the toolchains
+it extends. The verifier builds the probe in place, so Cargo's artefacts land
+in the crate's own `target/` directory unless the caller has set
 `CARGO_TARGET_DIR`, which the verifier inherits and Cargo honours. Git ignores
 the default directory, and CI discards it with the other build trees; a caller
 who redirects the output owns the directory it names.

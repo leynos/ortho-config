@@ -212,3 +212,17 @@ records the fixture's deliberate non-membership.
   `tests/workflow_contracts/cargo_binstall_provisioning_test.py` holds the rule
   in both directions. The shared-actions fix (PR #758) remains the durable
   correction for jobs that do need the tool.
+- 2026-12-17: CodeRabbit's review of `702dcb24` raised five inline findings and
+  two failing pre-merge checks. All were accepted. The shell-form reader now
+  treats backslashes literally inside single quotes; the probe compile test
+  checks Cargo availability in a fixture, documents its `make test` lane, and
+  no longer runs Cargo at import; the cleanup escalation test is restricted to
+  hosts defining `SIGKILL`; the failed-add assertion is conjunctive; and the
+  verifier gained real-POSIX tests for `terminate_group`, `_group_alive` and
+  `_signal_group`, plus real-`run_command` tests for launch failure, non-zero
+  exit and the deadline. The two pre-merge refactors split the helpers into
+  focused modules under `scripts/` (shared launcher support, pure channel
+  model, installer lookup, bounded queries, survey accumulator, probe process
+  control), made process, PATH, environment, clock and configuration seams
+  explicit parameters, and replaced the `None`-on-failure configured channel
+  with a typed result carrying its failure reason.

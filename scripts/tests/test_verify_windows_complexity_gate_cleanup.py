@@ -1,23 +1,28 @@
 """Direct tests for the verifier's cleanup and launch-failure internals.
 
-The launch module's tests observe `run_gate` through a replaced boundary,
-which proves the command and the policy but not the cleanup that runs when a
-probe misbehaves. These tests call the helpers themselves: `terminate_group`
+The launch module's tests observe `run_gate` through a supplied process
+control, which proves the command and the policy but not the cleanup that runs
+when a probe misbehaves. These tests call the helpers themselves: `terminate_group`
 must escalate from SIGTERM to SIGKILL only while the group is alive, `drain`
 must bound its retry and kill a process whose pipes stay open, and `run_gate`
 must stop the group and drain it on both a timeout and a `KeyboardInterrupt`,
 and report an unstartable launcher as `GateVerificationError`.
 
-The signals, the clock and the process are all doubles, so no real signal
-reaches this machine and no test waits on a wall clock.
+The signal, liveness and clock seams are supplied through
+:class:`ProcessControl`, so no test waits on a wall clock. POSIX hosts also get
+tests that drive the real `terminate_group`, `_group_alive` and `_signal_group`
+against a real sleeping child, because a seam that is only ever replaced proves
+nothing about the implementation behind it.
 """
 
 from __future__ import annotations
 
+import os
 import pathlib
 import signal
 import subprocess
 import sys
+import time
 import typing as typ
 
 import pytest
@@ -28,7 +33,11 @@ if str(SCRIPT_DIRECTORY) not in sys.path:
 
 # The script directory is not a package, so the import follows the path
 # insertion above; E402 is expected here and nowhere else.
-import verify_windows_complexity_gate as verifier  # noqa: E402
+import windows_complexity_probe as probe_module  # noqa: E402
+
+#: On POSIX hosts the real-process tests can drive real signals and groups;
+#: elsewhere they skip rather than assume a signal model the host lacks.
+IS_POSIX: typ.Final[bool] = os.name != "nt"
 
 
 class _Process:
@@ -39,37 +48,49 @@ class _Process:
         self.killed = 0
         self.pid = 4321
 
+    def poll(self) -> int | None:
+        """Report that the process is still running."""
+        return None
+
     def kill(self) -> None:
         """Record one `kill` call."""
         self.killed += 1
 
 
+def _unused_popen(
+    *args: object, **kwargs: object
+) -> subprocess.Popen[str]:
+    """Fail if a test's control reaches the unneeded `popen` seam."""
+    raise AssertionError("this control must not start a process")
+
+
 def _signals(
-    monkeypatch: pytest.MonkeyPatch, *, alive_for: int
-) -> list[int]:
-    """Replace the group signal helpers and return the recorded signals.
+    *, alive_for: int
+) -> tuple[list[int], probe_module.ProcessControl]:
+    """Return recorded signals and a control whose group reports alive.
 
     The group reports alive for the first *alive_for* polls, then gone, so a
-    test can drive either side of the grace period without sleeping.
+    test can drive either side of the grace period without sleeping. The clock
+    advances by one poll interval on every read.
 
     Parameters
     ----------
-    monkeypatch : pytest.MonkeyPatch
-        The pytest patch handle.
     alive_for : int
         How many liveness checks answer "alive" before the group is gone.
 
     Returns
     -------
-    list of int
-        The signals sent, in order, appended as `terminate_group` sends them.
+    tuple of list and ProcessControl
+        The signals sent, in order, appended as `terminate_group` sends them,
+        and the control that drives it.
     """
     sent: list[int] = []
     remaining = {"polls": alive_for}
     clock = {"now": 0.0}
-    monkeypatch.setattr(
-        verifier, "_signal_group", lambda group, number: sent.append(number)
-    )
+
+    def signal_group(group: int, number: int) -> None:
+        """Record one signal."""
+        sent.append(number)
 
     def alive(group: int) -> bool:
         """Report the group alive while the poll budget remains."""
@@ -80,44 +101,48 @@ def _signals(
 
     def monotonic() -> float:
         """Advance the clock by one poll interval on every read."""
-        clock["now"] += verifier.GROUP_POLL_SECONDS
+        clock["now"] += 0.5
         return clock["now"]
 
-    monkeypatch.setattr(verifier, "_group_alive", alive)
-    monkeypatch.setattr(verifier.time, "monotonic", monotonic)
-    monkeypatch.setattr(verifier.time, "sleep", lambda seconds: None)
-    return sent
+    control = probe_module.ProcessControl(
+        popen=typ.cast("typ.Any", _unused_popen),
+        signal_group=signal_group,
+        group_alive=alive,
+        monotonic=monotonic,
+        sleep=lambda seconds: None,
+        grace_seconds=30.0,
+        poll_seconds=0.5,
+    )
+    return sent, control
 
 
-def test_terminate_group_escalates_while_the_group_lives(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+@pytest.mark.skipif(
+    not hasattr(signal, "SIGKILL"), reason="SIGKILL is Unix-only"
+)
+def test_terminate_group_escalates_while_the_group_lives() -> None:
     """SIGTERM first, then SIGKILL once the grace period passes still alive."""
-    sent = _signals(monkeypatch, alive_for=10_000)
-    verifier.terminate_group(_Process(), 99)  # type: ignore[arg-type]
+    sent, control = _signals(alive_for=10_000)
+    probe_module.terminate_group(_Process(), 99, control=control)  # type: ignore[arg-type]
     assert sent[0] == signal.SIGTERM, f"the first signal must be SIGTERM: {sent}"
     assert sent[-1] == signal.SIGKILL, f"a live group must be killed: {sent}"
 
 
-def test_terminate_group_stops_at_sigterm_when_the_group_exits(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_terminate_group_stops_at_sigterm_when_the_group_exits() -> None:
     """A cooperative group is not killed: SIGTERM alone ends it."""
-    sent = _signals(monkeypatch, alive_for=0)
-    verifier.terminate_group(_Process(), 99)  # type: ignore[arg-type]
+    sent, control = _signals(alive_for=0)
+    probe_module.terminate_group(_Process(), 99, control=control)  # type: ignore[arg-type]
     assert sent == [signal.SIGTERM], f"only SIGTERM may be sent: {sent}"
 
 
 def test_terminate_group_kills_a_bare_process_when_there_is_no_group() -> None:
     """On a host without process groups, the launcher itself is killed."""
     process = _Process()
-    verifier.terminate_group(process, None)  # type: ignore[arg-type]
+    _, control = _signals(alive_for=0)
+    probe_module.terminate_group(process, None, control=control)  # type: ignore[arg-type]
     assert process.killed == 1, "a group-less probe must be killed directly"
 
 
-def test_drain_kills_a_process_whose_pipes_stay_open(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_drain_kills_a_process_whose_pipes_stay_open() -> None:
     """The first timeout kills the process; the second returns.
 
     A descendant may hold the pipe open after the leader is gone, and an
@@ -143,76 +168,162 @@ def test_drain_kills_a_process_whose_pipes_stay_open(
             self.killed += 1
 
     process = Stubborn()
-    verifier.drain(process)  # type: ignore[arg-type]
+    _, control = _signals(alive_for=0)
+    probe_module.drain(process, control=control)  # type: ignore[arg-type]
     assert attempts["count"] == 2, f"drain must retry once: {attempts}"
     assert process.killed == 1, "the first timeout must kill the process"
 
 
-def test_run_gate_stops_the_group_on_interrupt(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Ctrl+C must stop the group and drain it, then propagate."""
-    cleaned: list[str] = []
+def test_run_gate_stops_the_group_on_interrupt() -> None:
+    """Ctrl+C must stop the group and drain it, then propagate.
+
+    The probe raises `KeyboardInterrupt` from its first `communicate` and
+    succeeds on the drain call. The control records the group signal, so the
+    test observes the real cleanup path rather than a replaced cleanup.
+    """
+    sent: list[int] = []
+    calls = {"communicate": 0}
 
     class Interrupted:
-        """A probe whose `communicate` raises `KeyboardInterrupt`."""
+        """A probe interrupted on its first communicate, then reaped."""
 
         returncode = -2
         pid = 1234
 
         def communicate(self, timeout: int | None = None) -> tuple[str, str]:
-            """Raise the interrupt the user's terminal delivers."""
-            raise KeyboardInterrupt
+            """Raise the interrupt once, then return empty streams."""
+            calls["communicate"] += 1
+            if calls["communicate"] == 1:
+                raise KeyboardInterrupt
+            return ("", "")
 
-    def fake_popen(*args: object, **kwargs: object) -> Interrupted:
-        """Return the interrupted probe."""
-        return Interrupted()
+        def poll(self) -> int | None:
+            """Report the probe still present for the liveness poll."""
+            return None
 
-    stub = typ.cast(
-        "typ.Any",
-        type(
-            "subprocess",
-            (),
-            {
-                "Popen": staticmethod(fake_popen),
-                "PIPE": subprocess.PIPE,
-                "TimeoutExpired": subprocess.TimeoutExpired,
-                "CompletedProcess": subprocess.CompletedProcess,
-            },
-        ),
+        def kill(self) -> None:
+            """Do nothing; the control records cleanup through the signal."""
+
+    control = probe_module.ProcessControl(
+        popen=typ.cast("typ.Any", lambda *args, **kwargs: Interrupted()),
+        signal_group=lambda group, number: sent.append(number),
+        group_alive=lambda group: False,
+        monotonic=lambda: 0.0,
+        sleep=lambda seconds: None,
     )
-    monkeypatch.setattr(verifier, "subprocess", stub)
-    monkeypatch.setattr(
-        verifier, "terminate_group", lambda p, g: cleaned.append("terminate")
-    )
-    monkeypatch.setattr(verifier, "drain", lambda p: cleaned.append("drain"))
     with pytest.raises(KeyboardInterrupt):
-        verifier.run_gate(whitaker="whitaker", target="t", over_limit=False)
-    assert cleaned == ["terminate", "drain"], f"the group must be cleaned: {cleaned}"
+        probe_module.run_gate(
+            probe_module.ProbeRequest(whitaker="whitaker", target="t", over_limit=False),
+            environment={},
+            control=control,
+        )
+    assert calls["communicate"] == 2, (
+        f"the interrupted probe must be drained: {calls}"
+    )
+    if IS_POSIX:
+        assert sent == [signal.SIGTERM], f"the group must be stopped: {sent}"
 
 
-def test_run_gate_reports_an_unstartable_launcher(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_run_gate_reports_an_unstartable_launcher() -> None:
     """A launcher that cannot be started is a gate failure, not a traceback."""
 
     def refuse(*args: object, **kwargs: object) -> typ.Never:
         """Raise the `OSError` a missing executable produces."""
         raise FileNotFoundError("no such launcher")
 
-    stub = typ.cast(
-        "typ.Any",
-        type(
-            "subprocess",
-            (),
-            {
-                "Popen": staticmethod(refuse),
-                "PIPE": subprocess.PIPE,
-                "TimeoutExpired": subprocess.TimeoutExpired,
-                "CompletedProcess": subprocess.CompletedProcess,
-            },
-        ),
+    control = probe_module.ProcessControl(
+        popen=typ.cast("typ.Any", refuse),
+        signal_group=lambda group, number: None,
+        group_alive=lambda group: False,
     )
-    monkeypatch.setattr(verifier, "subprocess", stub)
-    with pytest.raises(verifier.GateVerificationError, match="could not run"):
-        verifier.run_gate(whitaker="whitaker", target="t", over_limit=False)
+    with pytest.raises(probe_module.GateVerificationError, match="could not run"):
+        probe_module.run_gate(
+            probe_module.ProbeRequest(whitaker="whitaker", target="t", over_limit=False),
+            environment={},
+            control=control,
+        )
+
+
+@pytest.mark.skipif(not IS_POSIX, reason="process groups are POSIX-only")
+def test_terminate_group_stops_a_real_sleeping_child() -> None:
+    """The real signal, liveness and timing code stops a real process group.
+
+    Every other test here replaces the signal seams, so this one drives the
+    implementation behind them: a real child leading its own session is
+    signalled, reaped, and the group is checked until the kernel reports it
+    gone.
+    """
+    child = subprocess.Popen(["sleep", "60"], start_new_session=True)
+    try:
+        probe_module.terminate_group(child, child.pid, control=_real_control())
+        reaped = child.wait(timeout=10)
+        assert reaped is not None, "the child must have exited"
+        _wait_until_group_gone(child.pid)
+    finally:
+        _force_kill(child)
+
+
+@pytest.mark.skipif(not IS_POSIX, reason="process groups are POSIX-only")
+def test_signal_helpers_ignore_a_missing_group() -> None:
+    """`_signal_group` and `_group_alive` handle a group that does not exist.
+
+    A process group id that was never created raises `ProcessLookupError` from
+    the kernel; `_signal_group` must ignore it and `_group_alive` must report
+    the group as gone rather than propagate the exception.
+    """
+    missing = 2_000_000_000
+    probe_module._signal_group(missing, signal.SIGTERM)
+    assert probe_module._group_alive(missing) is False, (
+        "a nonexistent group must not be reported alive"
+    )
+
+
+def _real_control() -> probe_module.ProcessControl:
+    """Return the real host control seams for one bounded termination."""
+    return probe_module.ProcessControl(
+        popen=subprocess.Popen,
+        signal_group=probe_module._signal_group,
+        group_alive=probe_module._group_alive,
+        monotonic=time.monotonic,
+        sleep=time.sleep,
+        grace_seconds=5.0,
+        poll_seconds=0.05,
+    )
+
+
+def _wait_until_group_gone(group: int, timeout: float = 10.0) -> None:
+    """Wait until *group* reports gone, bounded by *timeout*.
+
+    Parameters
+    ----------
+    group : int
+        The process group to poll.
+    timeout : float
+        Seconds to keep polling before failing.
+
+    Raises
+    ------
+    AssertionError
+        If the group is still alive at the deadline.
+    """
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not probe_module._group_alive(group):
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"process group {group} was still alive after {timeout}s")
+
+
+def _force_kill(child: subprocess.Popen[bytes]) -> None:
+    """Kill *child*'s group if the test failed before the polite stop worked.
+
+    Parameters
+    ----------
+    child : subprocess.Popen
+        The real child this test started.
+    """
+    try:
+        os.killpg(child.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    child.wait(timeout=10)

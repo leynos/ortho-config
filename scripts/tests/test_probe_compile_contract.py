@@ -14,13 +14,14 @@ statements themselves are `#[cfg(windows)]`, so they compile away here, but
 their syntax and, for the in-limit case, the crate's own documentation
 requirement (`#![deny(missing_docs)]`) are still checked.
 
-Run via `make test-workflow-contracts` when a Rust toolchain is available, or
-`make test`'s Rust workspace suite as part of `scripts/tests`.
+Run via `make test`, which collects `scripts/tests`; the full doctest and test
+lane is `make test`.
 """
 
 from __future__ import annotations
 
 import pathlib
+import shutil
 import subprocess
 import typing as typ
 
@@ -32,11 +33,30 @@ PROBE: typ.Final[pathlib.Path] = (
 )
 
 
-def _cargo(*arguments: str) -> subprocess.CompletedProcess[str]:
-    """Run `cargo` in the probe crate and return the finished process.
+@pytest.fixture(scope="module")
+def cargo() -> str:
+    """Return the cargo executable name, skipping when it is unavailable.
+
+    The check lives in a fixture rather than at import time so collection
+    cannot fail before the skip applies. Failures from an available cargo are
+    left visible: the fixture only skips when no executable resolves.
+    """
+    executable = shutil.which("cargo")
+    if executable is None:
+        pytest.skip("cargo is not available in this environment")
+    assert executable is not None, "cargo was resolved above"
+    return executable
+
+
+def _cargo(
+    executable: str, *arguments: str
+) -> subprocess.CompletedProcess[str]:
+    """Run *executable* in the probe crate and return the finished process.
 
     Parameters
     ----------
+    executable : str
+        The resolved cargo path.
     *arguments : str
         The subcommand and its options.
 
@@ -46,7 +66,7 @@ def _cargo(*arguments: str) -> subprocess.CompletedProcess[str]:
         The finished process, with both streams captured.
     """
     return subprocess.run(
-        ["cargo", *arguments],
+        [executable, *arguments],
         cwd=PROBE,
         capture_output=True,
         text=True,
@@ -54,7 +74,7 @@ def _cargo(*arguments: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_the_probe_compiles_with_its_default_features() -> None:
+def test_the_probe_compiles_with_its_default_features(cargo: str) -> None:
     """The in-limit example compiles for the host as a plain crate.
 
     The crate roots every item on `cfg(windows)`, so a host build compiles the
@@ -62,13 +82,13 @@ def test_the_probe_compiles_with_its_default_features() -> None:
     `#![deny(missing_docs)]` crate, or a broken `Cargo.toml` is a compile
     error on every host, not only the Windows one.
     """
-    completed = _cargo("check", "--quiet", "--offline")
+    completed = _cargo(cargo, "check", "--quiet", "--offline")
     assert completed.returncode == 0, (
         f"the probe did not compile: {completed.stderr}{completed.stdout}"
     )
 
 
-def test_the_over_limit_feature_is_a_distinct_compilation() -> None:
+def test_the_over_limit_feature_is_a_distinct_compilation(cargo: str) -> None:
     """The feature is real, so the over-limit build is a different crate.
 
     The gate relies on `--features over_limit` selecting a second compilation
@@ -78,7 +98,9 @@ def test_the_over_limit_feature_is_a_distinct_compilation() -> None:
     """
     manifest = (PROBE / "Cargo.toml").read_text(encoding="utf-8")
     assert "over_limit = []" in manifest, manifest
-    enabled = _cargo("check", "--quiet", "--offline", "--features", "over_limit")
+    enabled = _cargo(
+        cargo, "check", "--quiet", "--offline", "--features", "over_limit"
+    )
     # Both builds succeed on a host: the over-limit code is `cfg(windows)` and
     # compiles away. This asserts it *is* gated, not that it fails — the
     # failure is the Windows-target lint's, which the verifier drives.
@@ -87,17 +109,7 @@ def test_the_over_limit_feature_is_a_distinct_compilation() -> None:
     )
 
 
-@pytest.mark.skipif(
-    subprocess.run(
-        ["cargo", "metadata", "--no-deps", "--format-version", "1"],
-        cwd=PROBE,
-        capture_output=True,
-        check=False,
-    ).returncode
-    != 0,
-    reason="cargo is not available in this environment",
-)
-def test_the_probe_is_outside_the_workspace() -> None:
+def test_the_probe_is_outside_the_workspace(cargo: str) -> None:
     """The standalone `[workspace]` is what keeps `--all-features` honest.
 
     Without it the probe would join the parent workspace, and every

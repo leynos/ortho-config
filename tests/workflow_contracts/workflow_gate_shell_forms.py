@@ -19,8 +19,9 @@ runs the make command: a ``|| true`` on an earlier, unrelated line does not
 mask the gate, and a later ``set -e`` re-arms a previous ``set +e``.
 
 Quoted spans and comments never run, so a ``|| true`` inside either is not a
-fallback. Quoted spans are removed with escapes honoured, so an escaped quote
-inside a double-quoted string does not end it early.
+fallback. Escapes are honoured inside double quotes, so an escaped quote there
+does not end the span early; inside single quotes a backslash is literal, as
+bash treats it.
 
 Run via ``make test-workflow-contracts``.
 """
@@ -157,7 +158,13 @@ def starts_comment(script: str, index: int) -> bool:
 
 
 def _skip(script: str, start: int, terminator: str) -> int:
-    """Return the index just past *terminator*, honouring backslash escapes.
+    """Return the index just past *terminator*.
+
+    A backslash escapes a closing quote only inside double quotes. Bash treats
+    a backslash inside ordinary single quotes as a literal character, so
+    ``'C:\\'`` ends at that quote; treating the backslash as an escape would
+    swallow the rest of the script, including a following Make command.
+    Comments and single-quoted spans therefore have no escape handling.
 
     Parameters
     ----------
@@ -172,10 +179,17 @@ def _skip(script: str, start: int, terminator: str) -> int:
     -------
     int
         The index just past the terminator, or the text's end.
+
+    Examples
+    --------
+    >>> _skip("'C:\\\\' rest", 0, "'")
+    5
+    >>> _skip('"a \\\\" b" rest', 0, '"')
+    8
     """
     index = start + 1
     while index < len(script):
-        if terminator != "\n" and script[index] == "\\":
+        if terminator == '"' and script[index] == "\\":
             index += 2
             continue
         if script[index] == terminator:
@@ -218,6 +232,8 @@ def masks_failure(script: str, target: str) -> bool:
     False
     >>> masks_failure('echo "a \\\\" || true"\\nmake lint', "lint")
     False
+    >>> masks_failure("echo 'C:\\\\'\\nmake lint || true", "lint")
+    True
     """
     code = unquoted(script)
     pattern = re.compile(GATE_COMMAND.format(target=re.escape(target)))
