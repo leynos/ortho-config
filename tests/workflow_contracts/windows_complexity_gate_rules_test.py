@@ -310,6 +310,10 @@ def test_the_gate_named_among_other_arguments_is_found() -> None:
         f"set +e\nmake {LINT_TARGET}",
         f"set +e\nmake {LINT_TARGET}\nset -e",
         f"set +o pipefail\nmake {LINT_TARGET} | tee out",
+        f"set -o pipefail\nset +o pipefail\nmake {LINT_TARGET} | tee out",
+        f"make {LINT_TARGET} | tee out",
+        f"make {LINT_TARGET} | tee out\n",
+        f"make {LINT_TARGET} && echo ok || true",
         f"echo 'C:\\\\'\nmake {LINT_TARGET} || true",
     ],
     ids=[
@@ -320,6 +324,10 @@ def test_the_gate_named_among_other_arguments_is_found() -> None:
         "set-plus-e",
         "set-plus-e-the-gate",
         "pipefail-off",
+        "pipefail-restored-then-off",
+        "bare-pipe-default-shell",
+        "bare-pipe-trailing-newline",
+        "fallback-after-chain",
         "backslash-in-single-quotes",
     ],
 )
@@ -329,8 +337,9 @@ def test_a_failure_masking_invocation_is_rejected(script: str) -> None:
     Any `||` fallback attached to the make command runs a command whose status
     becomes the command's, so `|| true`, `|| :`, `|| echo` and `|| exit 0` all
     report success. `set +e` in effect at the command makes its status
-    ignorable, even with a later `set -e`. A pipeline only masks when
-    `pipefail` has been turned off, which is the last case.
+    ignorable, even with a later `set -e`. A pipeline masks when `pipefail` is
+    off, which includes GitHub's default Linux shell `bash -e {0}` and a
+    script that turns `pipefail` back off after enabling it.
     """
     steps = [
         {**step, "run": script}
@@ -348,27 +357,29 @@ def test_a_failure_masking_invocation_is_rejected(script: str) -> None:
     [
         f"set -o pipefail\nmake {LINT_TARGET} | tee out",
         f"set -euxo pipefail\nmake {LINT_TARGET} | tee out",
-        f"make {LINT_TARGET} | tee out",
-        f"make {LINT_TARGET} | tee out\n",
+        f"set +o pipefail\nset -o pipefail\nmake {LINT_TARGET} | tee out",
         f"echo 'never || true'\nmake {LINT_TARGET}",
         f"echo ok || true\nmake {LINT_TARGET}",
+        f"echo ok || true && make {LINT_TARGET}",
+        f"make {LINT_TARGET} && (echo ok || true)",
         f'make {LINT_TARGET}  # not || true',
     ],
     ids=[
         "pipefail",
         "combined-pipefail",
-        "bare-pipe-default-shell",
-        "bare-pipe-trailing-newline",
+        "pipefail-restored",
         "quoted-text",
         "fallback-on-another-command",
+        "fallback-earlier-command-same-line",
+        "fallback-in-later-subshell",
         "comment",
     ],
 )
 def test_a_status_preserving_step_is_a_gate(script: str) -> None:
-    """`pipefail`, the default shell, and scoping keep the recipe's status.
+    """Explicit `pipefail` and scoping keep the recipe's status.
 
-    GitHub's default shell runs `-eo pipefail`, so a bare `| tee` reports the
-    pipeline's first failure. A `|| true` on another command does not attach
+    Enabling `pipefail` in the script protects a pipeline, and restoring it
+    after turning it off wins. A `|| true` on another command does not attach
     to the make command, so it cannot mask the gate's status, and a `|| true`
     inside a quoted string or a comment never runs. None of these masks.
     """

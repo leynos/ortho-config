@@ -103,11 +103,10 @@ def test_a_host_qualified_identity_names_its_channel(
     identity = f"{channel}-{host}"
     found = channel_model.resolve_toolchains(channel, [identity])
     assert found == [identity], f"{channel!r} did not resolve to {identity!r}: {found}"
-    # A competing channel must not be a prefix of the identity, or the
-    # identity legitimately names it and this half of the property would be
-    # asserting the opposite of the rule. HOST always starts with a digit, so
-    # a suffix that also starts with a digit cannot prefix the host.
-    competing = f"{channel}-0competing"
+    # A competing channel needs a disjoint prefix: `channel` is fixed-width
+    # `nightly-YYYY-MM-DD`, so appending `x` yields a name that can never be a
+    # prefix of `f"{channel}-{host}"`, whatever `host` is.
+    competing = f"{channel}x"
     matched = channel_model.resolve_toolchains(competing, [identity])
     assert matched == [], (
         f"{identity!r} must not stand as proof of {competing!r}: {matched}"

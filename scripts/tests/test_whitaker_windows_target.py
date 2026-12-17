@@ -151,7 +151,9 @@ def test_survey_continues_when_the_dry_run_fails(tools: FakeTools) -> None:
     assert result.missing == (STAGED_IDENTITY,), (
         f"the staged channel must still be surveyed: {result.missing}"
     )
-    assert result.configured.channel is None, "no configured channel was named"
+    assert result.configured.channel is None, (
+        f"a failed dry run named {result.configured.channel!r}"
+    )
     assert result.configured.reason is not None, (
         "a failed dry run must carry its reason"
     )
@@ -206,7 +208,7 @@ def test_install_is_idempotent_when_both_identities_have_the_target(
         CONFIGURED_IDENTITY: {TARGET},
     }
     status = install(_request(), _seams(tools))
-    assert status == 0
+    assert status == 0, "install must succeed when both identities have the target"
     assert tools.installs == [], f"nothing should be installed: {tools.installs}"
 
 
@@ -234,7 +236,7 @@ def test_check_succeeds_when_every_identity_has_the_target(
         CONFIGURED_IDENTITY: {TARGET},
     }
     status = check(_request(), _seams(tools))
-    assert status == 0
+    assert status == 0, "a provisioned world must pass the check"
 
 
 class _RefusingTools(FakeTools):
@@ -291,8 +293,12 @@ def test_the_installer_is_the_one_beside_the_launcher(tmp_path: pathlib.Path) ->
     for path in (launcher, installer):
         path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         path.chmod(0o755)
-    assert installer_beside(str(launcher), which=shutil.which) == installer
-    assert default_installer(str(launcher), which=shutil.which) == str(installer)
+    assert installer_beside(str(launcher), which=shutil.which) == installer, (
+        "the installer beside the launcher must be selected"
+    )
+    assert default_installer(str(launcher), which=shutil.which) == str(installer), (
+        "the default installer must be the one beside the launcher"
+    )
 
 
 def test_the_installer_falls_back_to_path(tmp_path: pathlib.Path) -> None:
@@ -300,8 +306,12 @@ def test_the_installer_falls_back_to_path(tmp_path: pathlib.Path) -> None:
     launcher = tmp_path / "whitaker"
     launcher.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     launcher.chmod(0o755)
-    assert installer_beside(str(launcher), which=shutil.which) is None
-    assert default_installer(str(launcher), which=shutil.which) == "whitaker-installer"
+    assert installer_beside(str(launcher), which=shutil.which) is None, (
+        "no installer is staged beside this launcher"
+    )
+    assert default_installer(str(launcher), which=shutil.which) == "whitaker-installer", (
+        "without a sibling installer the PATH name must be used"
+    )
 
 
 def _lookup_only(*names: str) -> PathLookup:

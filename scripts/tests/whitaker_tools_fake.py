@@ -29,7 +29,9 @@ CONFIGURED_IDENTITY = f"{CONFIGURED_CHANNEL}-x86_64-unknown-linux-gnu"
 TARGET = "x86_64-pc-windows-msvc"
 
 
-def completed(returncode: int = 0, stdout: str = "", stderr: str = ""):
+def completed(
+    returncode: int = 0, stdout: str = "", stderr: str = ""
+) -> subprocess.CompletedProcess[str]:
     """Return a finished-process record shaped like the helper's boundary.
 
     Parameters
@@ -136,7 +138,7 @@ class FakeTools:
                 return handler
         raise AssertionError(f"unexpected command: {argv} (key {key})")
 
-    def _dry_run(self, argv: list[str]):
+    def _dry_run(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
         """Answer the installer's dry run, honouring the failure switch.
 
         Parameters
@@ -153,7 +155,7 @@ class FakeTools:
             return completed(1, stderr="toolchain not installed")
         return completed(0, stderr=f"Toolchain: {self.configured}\n")
 
-    def _staged(self, argv: list[str]):
+    def _staged(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
         """Answer the installer's staged-suite listing.
 
         Parameters
@@ -169,7 +171,7 @@ class FakeTools:
         body = json.dumps({"toolchains": [{"channel": c} for c in self.staged]})
         return completed(0, stdout=body)
 
-    def _toolchains(self, argv: list[str]):
+    def _toolchains(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
         """Answer the installed-toolchain listing.
 
         Parameters
@@ -184,7 +186,7 @@ class FakeTools:
         """
         return completed(0, stdout="\n".join(self.installed) + "\n")
 
-    def _installed_targets(self, argv: list[str]):
+    def _installed_targets(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
         """Answer the target listing for one toolchain.
 
         Parameters
@@ -199,7 +201,7 @@ class FakeTools:
         """
         return completed(0, stdout="\n".join(self.targets[argv[5]]))
 
-    def _add_target(self, argv: list[str]):
+    def _add_target(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
         """Record one target install and apply it to the fake world.
 
         A world with ``add_target_fails`` answers the install non-zero, as a

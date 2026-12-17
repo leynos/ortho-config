@@ -19,7 +19,12 @@ from __future__ import annotations
 import re
 import typing as typ
 
-from workflow_legs import is_linux, runs_on_linux, step_runs_on
+from workflow_gate_conditions import (
+    is_failure_tolerant as _is_failure_tolerant,
+    step_execution_evidence,
+)
+from workflow_gate_make import _first_running
+from workflow_legs import is_linux, runs_on_linux
 
 #: A ``matrix.<key>`` reference inside a ``runs-on`` expression.
 MATRIX_REFERENCE: typ.Final[re.Pattern[str]] = re.compile(r"matrix\.([A-Za-z_][\w-]*)")
@@ -156,7 +161,7 @@ def _runs(
     Returns
     -------
     bool
-        Whether the step runs on that leg.
+        Whether the step is proved to run on that leg.
 
     Examples
     --------
@@ -164,12 +169,14 @@ def _runs(
     True
     >>> _runs({"run": "make lint", "if": False}, {"platform": "linux"})
     False
+    >>> _runs({"run": "make lint", "if": "${{ 1 == 0 }}"}, {"platform": "linux"})
+    False
     >>> _runs({"run": "make lint", "if": "${{ matrix.platform == 'windows' }}"}, {"platform": "linux"})
     False
     >>> _runs({"run": "make lint", "if": "${{ matrix.platform == 'windows' }}"}, {"platform": "windows"})
     True
     """
-    return not is_disabled(step) and step_runs_on(step, cell)
+    return step_execution_evidence(step, cell)
 
 
 def _runner_alternatives(label: str) -> list[str]:
@@ -369,127 +376,3 @@ def _selects_runner(runs_on: str, key: str) -> bool:
             continue
         return True
     return False
-
-
-def _make_invocation(target: str) -> str:
-    """Return a pattern matching a Make command that runs *target*.
-
-    The target may follow options or variable assignments, which is why the
-    command is matched as a whole rather than as `make <target>`. `_` is a
-    word character, so `\\b` alone would let `lint-whitaker-windows-extra`
-    match the shorter name; the lookarounds require a real separator on both
-    sides. The flags that only print or query are excluded, because none of
-    them runs the recipe: `-n` and `--dry-run` print it, `-q` only asks, and
-    `-p`/`--print-data-base` dump the database.
-
-    Parameters
-    ----------
-    target : str
-        The Make target that must run.
-
-    Returns
-    -------
-    str
-        A pattern for `re.compile`.
-
-    Examples
-    --------
-    >>> bool(re.search(_make_invocation("lint"), "make lint"))
-    True
-    >>> bool(re.search(_make_invocation("lint"), "make -n lint"))
-    False
-    >>> bool(re.search(_make_invocation("lint"), "make --dry-run lint"))
-    False
-    >>> bool(re.search(_make_invocation("lint"), "make -j8 lint"))
-    True
-    """
-    dry_run = r"(?![^\n;&|]*?(?<![\w-])(?:-\w*n|--dry-run|-q|--question|-p|--print-data-base)(?![\w-]))"
-    return (
-        rf"(?<![\w-])make\b{dry_run}[^\n;&|]*?{re.escape(target)}(?![\w-])"
-    )
-
-
-def _first_running(
-    steps: typ.Sequence[dict[str, object]], target: str, cell: dict[str, str]
-) -> int | None:
-    """Return the index of the first step running *target* on one leg.
-
-    Parameters
-    ----------
-    steps : sequence of dict
-        The job's steps, in declaration order, which is the order GitHub runs
-        them in.
-    target : str
-        The Make target the step must invoke.
-    cell : dict
-        The matrix values of the leg being judged.
-
-    Returns
-    -------
-    int or None
-        The step's index, or ``None`` when no step runs that target there.
-
-    Examples
-    --------
-    >>> steps = [{"run": "make check"}, {"run": "make lint"}]
-    >>> _first_running(steps, "lint", {})
-    1
-    >>> _first_running(steps, "install-whitaker-windows-target", {}) is None
-    True
-    >>> guarded = [{"run": "make lint", "if": "${{ matrix.platform == 'windows' }}"}]
-    >>> _first_running(guarded, "lint", {"platform": "linux"}) is None
-    True
-
-    The target must appear as a whole word, so a longer target that merely
-    starts with its name is not accepted. `make lint-whitaker-windows-extra`
-    is a different recipe, and reading it as the gate would pass a job whose
-    actual gate never ran. A dry run is not execution either: `make -n`
-    prints the recipes, so it cannot prove the lint ran.
-
-    >>> _first_running([{"run": "make lint-whitaker-windows-extra"}], "lint-whitaker-windows", {}) is None
-    True
-    >>> _first_running([{"run": "make -n lint-whitaker-windows"}], "lint-whitaker-windows", {}) is None
-    True
-    >>> _first_running([{"run": "BUILD_STANDARD=0 make lint-whitaker-windows"}], "lint-whitaker-windows", {})
-    0
-    """
-    pattern = re.compile(_make_invocation(target))
-    for index, step in enumerate(steps):
-        if pattern.search(str(step.get("run", ""))) and _runs(step, cell):
-            return index
-    return None
-
-
-def _is_failure_tolerant(entry: dict[str, object]) -> bool:
-    """Report whether a job or step lets a failure pass.
-
-    `continue-on-error` may be a boolean or an expression; any value that is
-    not a definite false is treated as tolerance, because the safe reading
-    for a contract that demands an enforcing gate is that an unreadable
-    setting might excuse the failure.
-
-    Parameters
-    ----------
-    entry : dict
-        A parsed workflow job or step.
-
-    Returns
-    -------
-    bool
-        Whether the entry can swallow a failure.
-
-    Examples
-    --------
-    >>> _is_failure_tolerant({"run": "make lint"})
-    False
-    >>> _is_failure_tolerant({"run": "make lint", "continue-on-error": True})
-    True
-    >>> _is_failure_tolerant({"run": "make lint", "continue-on-error": False})
-    False
-    >>> _is_failure_tolerant({"continue-on-error": "${{ matrix.advisory }}"})
-    True
-    """
-    setting = entry.get("continue-on-error")
-    if setting is None:
-        return False
-    return setting is not False

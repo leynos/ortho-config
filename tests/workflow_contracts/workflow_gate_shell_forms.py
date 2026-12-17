@@ -12,11 +12,13 @@ and each hides a failure of *that command*:
 - a pipeline from the make command while ``pipefail`` is off, because the pipe
   reports the last stage's status.
 
-GitHub's default bash shell is ``bash --noprofile --norc -eo pipefail {0}``,
-so ``pipefail`` is on unless the script turns it off with ``set +o pipefail``;
-a bare pipeline is therefore not masking. The check is scoped to the line that
-runs the make command: a ``|| true`` on an earlier, unrelated line does not
-mask the gate, and a later ``set -e`` re-arms a previous ``set +e``.
+GitHub runs an unspecified Linux shell as ``bash -e {0}`` without
+``pipefail``, while an explicit ``shell: bash`` enables it. The caller passes
+that effective policy, and a ``set -o pipefail`` or ``set +o pipefail`` in the
+script overrides it in order, so a later restore is honoured. The check is
+scoped to the make command's own AND-OR list: a ``|| true`` on an earlier,
+unrelated command does not mask the gate, and a later ``set -e`` re-arms a
+previous ``set +e``.
 
 Quoted spans and comments never run, so a ``|| true`` inside either is not a
 fallback. Escapes are honoured inside double quotes, so an escaped quote there
@@ -31,26 +33,8 @@ from __future__ import annotations
 import re
 import typing as typ
 
-#: A `||` fallback, which is only masking when it attaches to the make
-#: command. `||=` is an assignment, not a fallback.
-FALLBACK: typ.Final[re.Pattern[str]] = re.compile(r"\|\|(?!=)")
-
-#: A pipe that is a pipeline separator rather than part of `||` or a
-#: redirection such as `>&`.
-PIPE: typ.Final[re.Pattern[str]] = re.compile(r"(?<![|&>])\|(?![|=])")
-
-#: A `set` invocation that turns errexit off, such as `set +e` or `set +eu`.
-ERREXIT_OFF: typ.Final[re.Pattern[str]] = re.compile(r"(?<![\w-])set\s+\+\w*e(?![\w-])")
-
-#: A `set` invocation that turns errexit back on.
-ERREXIT_ON: typ.Final[re.Pattern[str]] = re.compile(
-    r"(?<![\w-])set\s+-[\w-]*e(?![\w-])|(?<![\w-])set\s+-o\s+errexit(?![\w-])"
-)
-
-#: A `set` invocation that turns the default `pipefail` off.
-PIPEFAIL_OFF: typ.Final[re.Pattern[str]] = re.compile(
-    r"(?<![\w-])set\s+\+o\s+pipefail(?![\w-])"
-)
+from workflow_gate_operators import gate_operators
+from workflow_gate_shell_state import shell_states
 
 #: The gate's own make command. The target may follow options or variable
 #: assignments, so it is matched as a whole word anywhere up to the next
@@ -198,7 +182,9 @@ def _skip(script: str, start: int, terminator: str) -> int:
     return len(script)
 
 
-def masks_failure(script: str, target: str) -> bool:
+def masks_failure(
+    script: str, target: str, *, pipefail_default: bool = False
+) -> bool:
     """Report whether *script* hides a failure of the make *target* command.
 
     Parameters
@@ -207,6 +193,8 @@ def masks_failure(script: str, target: str) -> bool:
         The step's ``run`` text.
     target : str
         The Make target whose failure must reach the step.
+    pipefail_default : bool
+        Whether the effective shell starts with ``pipefail`` enabled.
 
     Returns
     -------
@@ -221,10 +209,20 @@ def masks_failure(script: str, target: str) -> bool:
     >>> masks_failure("make lint || echo failed", "lint")
     True
     >>> masks_failure("make lint | tee out", "lint")
+    True
+    >>> masks_failure("make lint | tee out", "lint", pipefail_default=True)
     False
     >>> masks_failure("set +o pipefail\\nmake lint | tee out", "lint")
     True
+    >>> masks_failure("set +o pipefail\\nset -o pipefail\\nmake lint | tee out", "lint")
+    False
     >>> masks_failure("echo ok || true\\nmake lint", "lint")
+    False
+    >>> masks_failure("echo ok || true && make lint", "lint")
+    False
+    >>> masks_failure("make lint && echo ok || true", "lint")
+    True
+    >>> masks_failure("make lint && (echo ok || true)", "lint")
     False
     >>> masks_failure("set +e\\nmake lint", "lint")
     True
@@ -237,98 +235,14 @@ def masks_failure(script: str, target: str) -> bool:
     """
     code = unquoted(script)
     pattern = re.compile(GATE_COMMAND.format(target=re.escape(target)))
-    match = pattern.search(code)
-    if match is None:
-        return False
-    gate_line = _command_line(code, match.start(), match.end())
-    if FALLBACK.search(gate_line):
-        return True
-    before = code[: match.start()]
-    if _errexit_off(before):
-        return True
-    return bool(PIPE.search(gate_line)) and _pipefail_off(before)
-
-
-def _command_line(code: str, start: int, end: int) -> str:
-    """Return the text of the command that spans *start* to *end*.
-
-    Parameters
-    ----------
-    code : str
-        The unquoted script.
-    start : int
-        Where the make command begins.
-    end : int
-        Where the match ends.
-
-    Returns
-    -------
-    str
-        From the preceding `;`/newline to the next one.
-    """
-    line_start = max(code.rfind("\n", 0, start), code.rfind(";", 0, start)) + 1
-    line_end = min(
-        index for index in (code.find("\n", end), code.find(";", end), len(code)) if index >= 0
-    )
-    return code[line_start:line_end]
-
-
-def _option_state(lines: typ.Iterable[str], pattern: re.Pattern[str]) -> bool:
-    """Report whether *pattern* matches the last relevant line.
-
-    Parameters
-    ----------
-    lines : iterable of str
-        The lines before the gate command, in order.
-    pattern : Pattern
-        The pattern to look for.
-
-    Returns
-    -------
-    bool
-        Whether the last matching line is the most recent one.
-    """
-    state = False
-    for line in lines:
-        if pattern.search(line):
-            state = True
-    return state
-
-
-def _errexit_off(before: str) -> bool:
-    """Report whether errexit is off when *before* ends.
-
-    Parameters
-    ----------
-    before : str
-        The script text before the gate command.
-
-    Returns
-    -------
-    bool
-        Whether a `set +e` is in effect, net of any later `set -e`.
-    """
-    state = False
-    for match in re.finditer(r"(?<![\w-])set\s+[-+][\w-]*", before):
-        line = match.group()
-        if ERREXIT_OFF.search(line):
-            state = True
-        elif ERREXIT_ON.search(line):
-            state = False
-    return state
-
-
-def _pipefail_off(before: str) -> bool:
-    """Report whether the default `pipefail` is off when *before* ends.
-
-    Parameters
-    ----------
-    before : str
-        The script text before the gate command.
-
-    Returns
-    -------
-    bool
-        Whether a `set +o pipefail` appears before the gate command.
-    """
-    return bool(PIPEFAIL_OFF.search(before))
+    for match in pattern.finditer(code):
+        fallback, pipe = gate_operators(code, match.start(), match.end())
+        if fallback:
+            return True
+        before = code[: match.start()]
+        errexit, pipefail = shell_states(before, pipefail=pipefail_default)
+        if not errexit:
+            return True
+        if pipe and not pipefail:
+            return True
+    return False

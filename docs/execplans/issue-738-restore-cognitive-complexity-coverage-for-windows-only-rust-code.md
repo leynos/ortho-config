@@ -226,3 +226,13 @@ records the fixture's deliberate non-membership.
   control), made process, PATH, environment, clock and configuration seams
   explicit parameters, and replaced the `None`-on-failure configured channel
   with a typed result carrying its failure reason.
+- 2026-12-17 (review follow-up): CodeRabbit's earlier unresolved contract
+  threads were rechecked. GitHub's unspecified Linux shell `bash -e {0}` is now
+  distinguished from explicit `shell: bash` for `pipefail`, a later
+  `set -o pipefail` restores protection, fallback detection is scoped to the
+  gate command's list, self-test steps must propagate failure, Make dry-run
+  aliases (`--just-print`, `--recon`) are rejected while `-p` counts as
+  execution, quoted or printed Make text no longer counts, constant conditions
+  follow GitHub's case-insensitive loose equality, runner seams replace the
+  remaining monkeypatches, and the fake and property tests pin corrected types
+  and a disjoint competing channel.

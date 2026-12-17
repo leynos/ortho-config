@@ -16,7 +16,6 @@ Run via ``make test-workflow-contracts``.
 
 from __future__ import annotations
 
-import re
 import typing as typ
 
 from windows_complexity_gate import (
@@ -26,7 +25,9 @@ from windows_complexity_gate import (
     _runs,
     _step_dicts,
 )
+from workflow_gate_conditions import is_execution_evidence
 from workflow_gate_shell_forms import masks_failure
+from workflow_gate_shell_state import shell_has_pipefail
 from workflow_legs import legs
 
 
@@ -40,6 +41,7 @@ SELF_TEST_TARGET: typ.Final[str] = "check-windows-complexity-gate"
 #: The name of the step that installs the suite itself. It is a `uses` step,
 #: so `_first_running` cannot find it: that searches `run` text.
 INSTALL_STEP: typ.Final[str] = "Install Whitaker"
+
 
 def gate_violations(job_id: str, job: dict[str, object]) -> list[str]:
     """Return every way *job* fails to enforce the Windows complexity gate.
@@ -82,7 +84,6 @@ def gate_violations(job_id: str, job: dict[str, object]) -> list[str]:
     steps = _step_dicts(job)
     found: list[str] = []
     for leg in legs("workflows", job_id, job):
-        where = leg.cell or "its only leg"
         gate = _first_running(steps, LINT_TARGET, leg.cell)
         if gate is None:
             continue
@@ -93,74 +94,24 @@ def gate_violations(job_id: str, job: dict[str, object]) -> list[str]:
             )
         if _is_failure_tolerant(steps[gate]):
             found.append(f"{job_id} marks `make {LINT_TARGET}` continue-on-error")
-        if not _propagates_failure(str(steps[gate].get("run", "")), LINT_TARGET):
+        if not _propagates_failure(
+            str(steps[gate].get("run", "")),
+            LINT_TARGET,
+            pipefail=shell_has_pipefail(steps[gate], job),
+        ):
             found.append(
                 f"{job_id} runs `make {LINT_TARGET}` in a form that masks its "
                 "failure, so the gate cannot block a merge"
             )
-        found.extend(_provisioning_violations(job_id, steps, leg.cell, where))
+        found.extend(_provisioning_violations(job_id, job, steps, leg.cell))
         if not _leg_is_linux(leg):
             found.append(f"{job_id} runs the pass on a leg that can land off Linux")
     return found
 
 
-#: A job condition that is a comparison of two constants, such as
-#: `${{ 1 == 2 }}`. GitHub evaluates it before the job starts, so a false one
-#: skips the job and a skipped job reports success while running nothing.
-CONSTANT_COMPARISON: typ.Final[re.Pattern[str]] = re.compile(
-    r"^\s*(?:-?\d+|true|false|null|'[^']*'|\"[^\"]*\")\s*(?:==|!=)\s*"
-    r"(?:-?\d+|true|false|null|'[^']*'|\"[^\"]*\")\s*$",
-    re.IGNORECASE,
-)
-
-
-def is_execution_evidence(entry: typ.Mapping[str, object]) -> bool:
-    """Report whether a job's condition proves it can run.
-
-    `is_disabled` answers whether a condition is one of the spellings known
-    to be false. That is not the same as proving the job runs: a condition of
-    two constants the reader does not evaluate, such as `${{ 1 == 2 }}`, is
-    skipped by GitHub but is not in that set. A contract that needs an
-    executing gate must not read "not known to be disabled" as "proved to
-    run", so a constant comparison must be true, and any other condition it
-    cannot evaluate is not evidence.
-
-    Parameters
-    ----------
-    entry : Mapping
-        A parsed workflow job or step.
-
-    Returns
-    -------
-    bool
-        Whether the entry has no condition, or a condition this reader can
-        show is true.
-
-    Examples
-    --------
-    >>> is_execution_evidence({})
-    True
-    >>> is_execution_evidence({"if": "${{ 1 == 2 }}"})
-    False
-    >>> is_execution_evidence({"if": "${{ 1 == 1 }}"})
-    True
-    >>> is_execution_evidence({"if": "${{ matrix.platform == 'linux' }}"})
-    False
-    """
-    condition = entry.get("if")
-    if condition is None or isinstance(condition, bool):
-        return condition is None or condition
-    text = str(condition).strip()
-    if text.startswith("${{") and text.endswith("}}"):
-        text = text[3:-2].strip()
-    if not CONSTANT_COMPARISON.match(text):
-        return False
-    left, operator, right = re.split(r"\s*(==|!=)\s*", text, maxsplit=1)
-    same = left.strip().strip("'\"") == right.strip().strip("'\"")
-    return same if operator == "==" else not same
-
-
-def _propagates_failure(script: str, target: str) -> bool:
+def _propagates_failure(
+    script: str, target: str, *, pipefail: bool = False
+) -> bool:
     """Report whether a step's script lets *target*'s failure reach the job.
 
     Parameters
@@ -169,6 +120,8 @@ def _propagates_failure(script: str, target: str) -> bool:
         The step's ``run`` text.
     target : str
         The Make target whose status must propagate.
+    pipefail : bool
+        Whether the effective shell starts with ``pipefail`` enabled.
 
     Returns
     -------
@@ -186,13 +139,15 @@ def _propagates_failure(script: str, target: str) -> bool:
     >>> _propagates_failure("set +e\\nmake lint", "lint")
     False
     >>> _propagates_failure("make lint | tee out", "lint")
+    False
+    >>> _propagates_failure("make lint | tee out", "lint", pipefail=True)
     True
-    >>> _propagates_failure("set +o pipefail\\nmake lint | tee out", "lint")
+    >>> _propagates_failure("set +o pipefail\\nmake lint | tee out", "lint", pipefail=True)
     False
     >>> _propagates_failure("make lint || echo failed", "lint")
     False
     """
-    return not masks_failure(script, target)
+    return not masks_failure(script, target, pipefail_default=pipefail)
 
 
 def _install_step(
@@ -220,11 +175,40 @@ def _install_step(
 
 def _provisioning_violations(
     job_id: str,
+    job: dict[str, object],
     steps: typ.Sequence[dict[str, object]],
     cell: dict[str, str],
-    where: str,
 ) -> list[str]:
     """Return the provisioning and self-test violations for one leg.
+
+    Parameters
+    ----------
+    job_id : str
+        The job's key, used to name it in a violation.
+    job : dict
+        The parsed job, for its effective shell defaults.
+    steps : sequence of dict
+        The job's steps in declaration order.
+    cell : dict
+        The matrix values of the leg being judged.
+
+    Returns
+    -------
+    list of str
+        One sentence per violation.
+    """
+    return [
+        *_install_violations(job_id, steps, cell),
+        *_self_test_violations(job_id, job, steps, cell),
+    ]
+
+
+def _install_violations(
+    job_id: str,
+    steps: typ.Sequence[dict[str, object]],
+    cell: dict[str, str],
+) -> list[str]:
+    """Return violations for the suite install and target provisioning steps.
 
     Parameters
     ----------
@@ -234,16 +218,15 @@ def _provisioning_violations(
         The job's steps in declaration order.
     cell : dict
         The matrix values of the leg being judged.
-    where : str
-        The leg's name, for the message.
 
     Returns
     -------
     list of str
-        One sentence per violation.
+        One sentence per missing or late provisioning step.
     """
-    found: list[str] = []
+    where = cell or "its only leg"
     gate = _first_running(steps, LINT_TARGET, cell)
+    found: list[str] = []
     installer = _install_step(steps, cell)
     if installer is None:
         found.append(
@@ -256,18 +239,58 @@ def _provisioning_violations(
         )
     install = _first_running(steps, INSTALL_TARGET, cell)
     if install is None:
-        found.append(f"{job_id} runs the pass on {where} without `make {INSTALL_TARGET}`")
+        found.append(
+            f"{job_id} runs the pass on {where} without `make {INSTALL_TARGET}`"
+        )
     elif install > gate:
         found.append(
             f"{job_id} provisions the target after the pass on {where}; "
             "a later step cannot provision an earlier one"
         )
+    return found
+
+
+def _self_test_violations(
+    job_id: str,
+    job: dict[str, object],
+    steps: typ.Sequence[dict[str, object]],
+    cell: dict[str, str],
+) -> list[str]:
+    """Return violations for the step proving the gate can still fail.
+
+    Parameters
+    ----------
+    job_id : str
+        The job's key, used to name it in a violation.
+    job : dict
+        The parsed job, for its effective shell defaults.
+    steps : sequence of dict
+        The job's steps in declaration order.
+    cell : dict
+        The matrix values of the leg being judged.
+
+    Returns
+    -------
+    list of str
+        One sentence per missing, tolerant, or masked self-test.
+    """
+    where = cell or "its only leg"
     self_test = _first_running(steps, SELF_TEST_TARGET, cell)
     if self_test is None:
-        found.append(f"{job_id} runs the pass on {where} without `make {SELF_TEST_TARGET}`")
-    elif _is_failure_tolerant(steps[self_test]):
-        found.append(f"{job_id} marks `make {SELF_TEST_TARGET}` continue-on-error")
-    return found
+        return [f"{job_id} runs the pass on {where} without `make {SELF_TEST_TARGET}`"]
+    step = steps[self_test]
+    if _is_failure_tolerant(step):
+        return [f"{job_id} marks `make {SELF_TEST_TARGET}` continue-on-error"]
+    if not _propagates_failure(
+        str(step.get("run", "")),
+        SELF_TEST_TARGET,
+        pipefail=shell_has_pipefail(step, job),
+    ):
+        return [
+            f"{job_id} runs `make {SELF_TEST_TARGET}` in a form that masks its "
+            "failure, so the gate cannot block a merge"
+        ]
+    return []
 
 
 def enforces_the_gate(job_id: str, job: dict[str, object]) -> bool:
