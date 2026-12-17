@@ -77,18 +77,12 @@ fn cargo_bin_names_bin_name_and_not_the_other_key() -> Result<()> {
     Ok(())
 }
 
-/// Any other unknown key is still discarded, including near misses.
-///
-/// The generator mixes in names that share a prefix, a suffix or a case with the
-/// rejected keys, so prefix matching, substring matching and case folding each
-/// fail the property rather than passing it.
-/// Spellings that share a prefix, a suffix or a case with the rejected keys.
-///
-/// These are the inputs a prefix match, a substring match or a case fold would
-/// wrongly reject, so they are named here and pinned deterministically. The
-/// generator mixes them in too, but a property alone would eventually sample
-/// one and no more, which is not the guarantee the obligation needs.
 /// Every near miss is still discarded.
+///
+/// These are the spellings a prefix match, a substring match or a case fold
+/// would wrongly reject, so they are pinned deterministically. The property
+/// below generates spellings from the same family too, but a prefix, substring
+/// or case-folding mistake would fail both the property and these cases.
 #[rstest]
 #[case::prefix("cargo")]
 #[case::plural_sibling("cargo_bins")]

@@ -175,12 +175,12 @@ Classification is by whole file:
 - Prototype (transient code, measured at its own commit): escalate above 650
   lines across the prototype target, or if any single file exceeds 400 lines.
   The prototype is deleted before delivery, so it does not count towards the
-  final code budget. **Breached at EP-M1:** the target reached 816 lines after
-  two compaction passes, driven by the three faithful consumer reductions and
-  the table data they need. The breach is recorded under
-  `Surprises & discoveries`; every obligation the prototype serves is still
-  met, and the target is deleted at EP-M2, so the breach never reaches the
-  delivered diff.
+  final code budget. **Breached at EP-M1:** the target reached 1045 lines
+  across its four files at its only commit, with `shapes.rs` alone at 482
+  lines, driven by the three faithful consumer reductions and the table data
+  they need. The breach is recorded under `Surprises & discoveries`; every
+  obligation the prototype serves is still met, and the target is deleted at
+  EP-M2, so the breach never reaches the delivered diff.
 - Configuration: escalate above 0 net lines. The prototype target is
   auto-discovered (`ortho_config` does not set `autotests = false`), so it
   needs no `[[test]]` stanza.
@@ -347,8 +347,9 @@ Classification is by whole file:
   onto `origin/main` at `4cc66bc8712ba962f9d9596a65772745e28c314d` with no
   conflicts.
 - [x] `EP-M1` (2026-12-16): prototype, `macro_rules!` syntax stand-in, and
-  census evidence. The prototype target reached 862 lines, over its 650-line
-  tolerance; the breach is recorded under `Artefacts and notes`.
+  census evidence. The prototype target reached 1045 lines (largest file 482),
+  over both its 650-line target and 400-line file tolerances; the breach is
+  recorded under `Artefacts and notes`.
 - [x] `EP-M2` (2026-12-16): decision gate scored and the ADR drafted as
   `Proposed` (ADR-0038). Rejection path taken: no candidate passed every gate.
   Option F's D18 adoption rule also failed, so the templates are unchanged.
@@ -869,13 +870,13 @@ F failed D18's adoption rule. D19 records the per-gate reasons.
 
 **Tolerance use.**
 
-| Category      | Limit     | Used          | Verdict            |
-| ------------- | --------- | ------------- | ------------------ |
-| Prototype     | 650 lines | 862 (deleted) | breached, recorded |
-| Code (net)    | 200       | see below     | within             |
-| Files         | 15        | see below     | within             |
-| Configuration | 0 net     | 0             | within             |
-| Documentation | 500 net   | see below     | within             |
+| Category      | Limit     | Used           | Verdict            |
+| ------------- | --------- | -------------- | ------------------ |
+| Prototype     | 650 lines | 1045 (deleted) | breached, recorded |
+| Code (net)    | 200       | see below      | within             |
+| Files         | 15        | see below      | within             |
+| Configuration | 0 net     | 0              | within             |
+| Documentation | 500 net   | see below      | within             |
 
 The prototype breach is the one exception. It was caused by keeping three
 faithful consumer reductions rather than one, which the rubric needs for the G1
@@ -1856,14 +1857,34 @@ before the run and recreated by a concurrent session building the same tree, as
 the marker's own recovery text anticipates. Across the whole run there were
 **zero assertion failures**: every failure was a deadline or the marker.
 
+**Warm retry: green.** After the stale marker was cleared and the nested build
+targets were warm, `make test` was re-run at `7a7d9c01d` and completed with
+**153 `test result: ok` targets and 0 `FAILED`**, ending with
+`115 passed, 22 skipped` in the pytest stage. So the timed bodies pass when the
+host lets them finish inside their budgets, and the earlier failures were
+load-bound as classified.
+
+### Bringing the branch up to date before delivery
+
+`origin/main` advanced by two commits (`4af0ca1ff`, `38202145c`) after the
+rebase, touching the CI workflow, the `Makefile` (Mermaid CLI removal, prover
+tooling repin) and three documents.
+`git merge-tree --write-tree HEAD origin/main` was clean and the file-list
+convention check showed only this branch's deliberate additions (`adr-0038` and
+the ExecPlan), so the branch merged `origin/main` rather than rebasing.
+`make check-fmt` (144 files unchanged) and `make markdownlint` (0 issues,
+spelling clean) pass on the merged tree.
+
 ### EP-M1 tolerance breach
 
-The prototype reached 816 lines against the 650-line limit. Two compaction
-passes (one table-driven test, then folding the outcome and evidence modules
-into their callers) reduced it from 1204, and further reduction would have
-deleted evidence rather than prose. The target is deleted at EP-M2, so the
-breach never reaches the delivered diff. Recorded here as the `Tolerances`
-section requires.
+The prototype reached 1045 lines across its four files, and its largest file
+(`shapes.rs`) reached 482, against the 650-line target limit and the 400-line
+per-file limit. Compaction passes during drafting (one table-driven test, then
+folding the outcome and evidence modules into their callers) had reduced it
+from 1204; the committed measurement at its only commit, `633001cb6`, is the
+figure recorded here. Further reduction would have deleted evidence rather than
+prose. The target is deleted at EP-M2, so the breach never reaches the
+delivered diff. Recorded here as the `Tolerances` section requires.
 
 ## Interfaces and dependencies
 
@@ -1964,9 +1985,23 @@ use the existing `rstest`, `proptest` and `anyhow`.
   - EP-M4 completed the documentation and marked the ADR `Accepted`.
 
   Deviations recorded rather than silently taken:
-  - The prototype breached its 650-line tolerance at 862 lines. The breach is
-    recorded under `Artefacts and notes`; the target was deleted at EP-M2, so
-    it never reaches the delivered diff.
+  - The prototype breached both its 650-line target tolerance and its
+    400-line per-file tolerance: 1045 lines across four files at its only
+    commit, with `shapes.rs` at 482. The breach is recorded under
+    `Artefacts and notes`; the target was deleted at EP-M2, so it never reaches
+    the delivered diff.
   - Option F's D18 adoption rule failed for `cargo-theorem`, whose wrapper enum
     cannot become a `clap::Parser` enum because of variance v3. The templates
     are therefore unchanged and no ADR-0004 amendment is needed.
+- 2026-12-17, revision 5. Delivery preparation.
+
+  - `origin/main` advanced to `38202145c`; the clean merge was taken rather
+    than a rebase, and `make check-fmt` and `make markdownlint` pass on the
+    merged tree.
+  - `make test` re-ran warm at `7a7d9c01d` and passed: 153 test targets ok,
+    zero failures, pytest 115 passed and 22 skipped.
+  - The ADR number was rechecked at EP-M5: `main` still ends at ADR-0036 and
+    open PR #798 still holds 0037, so 0038 is free.
+  - The prototype line count was corrected to the committed measurement (1045
+    lines across four files, largest 482); the 862 in the deletion commit
+    message was a drafting count.
