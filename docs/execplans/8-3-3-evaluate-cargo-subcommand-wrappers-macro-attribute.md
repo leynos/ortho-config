@@ -1828,10 +1828,11 @@ than waived.
   branch edits, and adds no dependency.
 - **It is a nested-build deadline.** The child spawns a nested `cargo` that
   builds `ortho_config` and `cargo-orthohelp` trybuild projects in
-  `target/tests/trybuild`. The two projects serialise on one
-  `.cargo-build-lock`, and the holder is a cold dependency build
-  (`serde_saphyr` was observed). The waiting cargo sits in
-  `locks_lock_inode_wait` throughout.
+  `target/tests/trybuild`. Both projects take the same `.cargo-build-lock`, so
+  the second waits for the first; the holder was a cold dependency build
+  (`serde_saphyr` was observed), and the waiting cargo stayed in
+  `locks_lock_inode_wait`. A concurrent session building the same tree in this
+  worktree, which the shared lock cannot exclude, lengthens the wait further.
 - **The budget is already documented as marginal.** The test's own comment
   records the child reaching 572.5 s and being killed at 600.2 s cold, which is
   why the budget was raised to 900 s. Today's host exceeded that margin.
