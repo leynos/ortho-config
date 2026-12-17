@@ -249,16 +249,22 @@ def test_terminate_group_stops_a_real_sleeping_child() -> None:
     """The real signal, liveness and timing code stops a real process group.
 
     Every other test here replaces the signal seams, so this one drives the
-    implementation behind them: a real child leading its own session is
-    signalled, reaped, and the group is checked until the kernel reports it
-    gone.
+    implementation behind them: a real child leading its own session is shown
+    alive, signalled, reaped, and the kernel is polled directly until the
+    group is gone rather than trusting `_group_alive` alone.
     """
     child = subprocess.Popen(["sleep", "60"], start_new_session=True)
     try:
+        assert probe_module._group_alive(child.pid) is True, (
+            "a live session leader must be reported alive"
+        )
         probe_module.terminate_group(child, child.pid, control=_real_control())
         reaped = child.wait(timeout=10)
         assert reaped is not None, "the child must have exited"
         _wait_until_group_gone(child.pid)
+        assert probe_module._group_alive(child.pid) is False, (
+            "the group must report gone after termination"
+        )
     finally:
         _force_kill(child)
 
@@ -292,7 +298,10 @@ def _real_control() -> probe_module.ProcessControl:
 
 
 def _wait_until_group_gone(group: int, timeout: float = 10.0) -> None:
-    """Wait until *group* reports gone, bounded by *timeout*.
+    """Wait until the kernel reports *group* gone, bounded by *timeout*.
+
+    This probes with `os.killpg` directly rather than `_group_alive`, so a
+    broken liveness helper cannot hide a surviving process group.
 
     Parameters
     ----------
@@ -308,7 +317,9 @@ def _wait_until_group_gone(group: int, timeout: float = 10.0) -> None:
     """
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if not probe_module._group_alive(group):
+        try:
+            os.killpg(group, 0)
+        except ProcessLookupError:
             return
         time.sleep(0.05)
     raise AssertionError(f"process group {group} was still alive after {timeout}s")

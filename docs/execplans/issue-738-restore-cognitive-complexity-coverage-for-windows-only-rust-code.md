@@ -241,3 +241,9 @@ records the fixture's deliberate non-membership.
   conditions module just above the mean-complexity threshold. The `set` option
   replay was split into small helpers, and GitHub literal equality moved to
   `workflow_gate_equality.py`; `cs delta 4cc66bc8` is clean.
+- 2026-12-17 (pre-merge follow-up): The cleanup test now checks a real live
+  group with `_group_alive` and polls `os.killpg` directly for its
+  disappearance. Failed-add coverage uses two missing identities and asserts no
+  later install is attempted; a failed target query is reported through the
+  CLI. The no-candidate survey error now keeps the configured dry-run failure
+  reason, with the staged-channel fallback still covered.

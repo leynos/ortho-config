@@ -65,6 +65,8 @@ class FakeTools:
     dry_run_fails : bool
         Whether the installer's dry run exits non-zero, as it does when its
         configured toolchain is not installed.
+    target_query_fails : bool
+        Whether ``rustup target list --installed`` exits non-zero.
     installs : list
         Every ``("add", identity, target)`` the helper asked for.
     """
@@ -76,6 +78,7 @@ class FakeTools:
         self.installed = [STAGED_IDENTITY, CONFIGURED_IDENTITY]
         self.targets = {STAGED_IDENTITY: set(), CONFIGURED_IDENTITY: set()}
         self.dry_run_fails = False
+        self.target_query_fails = False
         self.add_target_fails = False
         self.installs: list[tuple[str, str, str]] = []
 
@@ -189,6 +192,9 @@ class FakeTools:
     def _installed_targets(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
         """Answer the target listing for one toolchain.
 
+        A world with ``target_query_fails`` reports the query failure the
+        helper's real boundary would turn into a lookup error.
+
         Parameters
         ----------
         argv : list of str
@@ -197,8 +203,10 @@ class FakeTools:
         Returns
         -------
         subprocess.CompletedProcess
-            The triples that identity has.
+            The triples that identity has, or a failure.
         """
+        if self.target_query_fails:
+            return completed(1, stderr="error: target query failed")
         return completed(0, stdout="\n".join(self.targets[argv[5]]))
 
     def _add_target(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
@@ -254,5 +262,6 @@ class FakeTools:
             When the answer is a failure and *check* is set.
         """
         if check and result.returncode != 0:
-            raise ToolchainLookupError(f"{result.returncode} failed: called process")
+            detail = result.stderr.strip() or "called process"
+            raise ToolchainLookupError(f"{result.returncode} failed: {detail}")
         return result

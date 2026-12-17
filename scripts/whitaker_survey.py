@@ -184,6 +184,30 @@ def _classify(
     return report
 
 
+def _no_candidate_message(
+    report: ToolchainReport, configured: ConfiguredChannel
+) -> str:
+    """Describe why no candidate toolchain could be surveyed.
+
+    Parameters
+    ----------
+    report : ToolchainReport
+        The empty report whose absent channels are named.
+    configured : ConfiguredChannel
+        The installer's configured channel reading, including any failure.
+
+    Returns
+    -------
+    str
+        The absent channels, plus the dry-run failure when one was recorded.
+    """
+    absent = ", ".join(report.absent or ["none reported"])
+    message = f"no candidate Whitaker toolchain is installed: {absent}"
+    if configured.reason is not None:
+        message += f"; configured channel unavailable: {configured.reason}"
+    return message
+
+
 def survey(installer: str, target: str, *, runner: Runner) -> SurveyResult:
     """Report which installed toolchains have, need, or cannot take the target.
 
@@ -215,10 +239,7 @@ def survey(installer: str, target: str, *, runner: Runner) -> SurveyResult:
         channels, identities, _targets_by_identity(identities, runner=runner), target
     )
     if not report.satisfied and not report.missing:
-        raise ToolchainLookupError(
-            "no candidate Whitaker toolchain is installed: "
-            + ", ".join(report.absent or ["none reported"])
-        )
+        raise ToolchainLookupError(_no_candidate_message(report, configured))
     return SurveyResult(
         satisfied=tuple(report.satisfied),
         missing=tuple(report.missing),
