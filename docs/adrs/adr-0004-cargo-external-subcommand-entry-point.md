@@ -4,6 +4,9 @@
 
 Accepted
 
+Amended by [ADR-0038](adr-0038-reject-cargo-subcommand-wrapper-attribute.md)
+(2026-12-17).
+
 ## Date
 
 2026-05-21
@@ -72,3 +75,15 @@ Cargo's injected token; their usage strings differ:
 
 The [user's guide](../users-guide.md#derive-based-template) documents both
 templates.
+
+## Amendments
+
+### 2026-12-17 — Single-enum derive template
+
+[ADR-0038](adr-0038-reject-cargo-subcommand-wrapper-attribute.md) records the
+adoption of clap's single-enum form for the derive template. The published
+template is now one `#[derive(clap::Parser)]` enum with a `Demo(DemoArgs)`
+variant, unpacked by an irrefutable `let Cli::Demo(args) = …;`. Wrapping the
+`Args` struct in a `#[command(subcommand)]` enum variant, as the original
+decision describes, remains an equivalent spelling. The rendered usage strings
+in the 2026-11-11 clarification are unchanged.

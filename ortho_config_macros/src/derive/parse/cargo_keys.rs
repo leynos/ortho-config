@@ -37,11 +37,13 @@ pub(super) fn rejected_cargo_key_error(meta: &ParseNestedMeta<'_>) -> Option<syn
         ),
         _ => return None,
     };
-    Some(syn::Error::new_spanned(
-        &meta.path,
-        format!(
-            "unsupported attribute `{key}`: OrthoConfig does not support Cargo \
-             subcommand wrapper attributes; {remedy}"
+    let message = format!(
+        concat!(
+            "unsupported attribute `{key}`: OrthoConfig does not support Cargo ",
+            "subcommand wrapper attributes; {remedy}",
         ),
-    ))
+        key = key,
+        remedy = remedy,
+    );
+    Some(syn::Error::new_spanned(&meta.path, message))
 }

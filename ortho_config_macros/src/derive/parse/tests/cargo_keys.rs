@@ -16,8 +16,7 @@ use syn::{Attribute, DeriveInput, parse_quote};
 /// even though the body only splices it.
 #[expect(
     clippy::needless_pass_by_value,
-    reason = "`syn::parse_quote!` interpolates the stream by value; a reference \
-              has no `ToTokens` implementation to splice"
+    reason = "`syn::parse_quote!` interpolates the stream by value"
 )]
 fn attribute(tokens: proc_macro2::TokenStream) -> Attribute {
     syn::parse_quote!(#[ortho_config(#tokens)])
@@ -121,12 +120,12 @@ proptest! {
     }
 }
 
-/// The rejected keys keep the rest of the struct's metadata readable.
+/// A rejected key after an earlier valid key still reports its own error.
 ///
-/// A rejection that also discarded `prefix` would break a derive that only
-/// needed to change one key, so the ordering is pinned.
+/// The parser visits keys in order, so an earlier `prefix` must not hide the
+/// retired key behind a later syntax complaint.
 #[test]
-fn rejection_does_not_discard_earlier_keys() {
+fn rejection_after_an_earlier_key_names_the_cargo_key() {
     let attrs = [attribute(parse_quote!(
         prefix = "CFG_",
         cargo_subcommand = "demo"

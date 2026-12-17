@@ -5,7 +5,7 @@
 Accepted. No derive attribute generates the Cargo external-subcommand wrapper.
 The helper and the documented templates remain the only supported routes, and
 struct-level `cargo_subcommand` and `cargo_bin` are now a targeted compile
-error.
+error. Option F revises the documented template to clap's single-enum form.
 
 ## Date
 
@@ -18,13 +18,15 @@ executing it with the subcommand name injected as the second argument. A `clap`
 parser that models only `cargo-<name> [OPTIONS]` rejects that token before any
 application code runs. This is the *Cargo dispatch contract*.
 
-OrthoConfig supports the contract two ways today:
+OrthoConfig supports the contract two ways:
 
-- [`ortho_config::cargo::external_subcommand`](../src/cargo/mod.rs) wraps a
-  hand-built `clap::Command` in a synthetic `cargo` parent (roadmap 8.3.1).
+- [`ortho_config::cargo::external_subcommand`](../../ortho_config/src/cargo/mod.rs)
+  wraps a hand-built `clap::Command` in a synthetic `cargo` parent (roadmap
+  8.3.1).
 - The user's guide publishes a derive template: a `#[derive(clap::Parser)]`
-  struct with `#[command(name = "cargo", bin_name = "cargo-<name>")]` holding a
-  single-variant `#[derive(clap::Subcommand)]` enum (roadmap 8.3.2).
+  enum with `#[command(name = "cargo", bin_name = "cargo-<name>")]` whose
+  single variant wraps the options struct (roadmap 8.3.2, revised to clap's
+  single-enum form by option F).
 
 Design §4.17 also floated a third option that has never been built: a derive
 attribute that would make the macro write the wrapper.
@@ -86,7 +88,7 @@ expansion as option A, different declaration site.
 
 Not a macro at all. clap's cookbook writes the whole wrapper as one
 `#[derive(Parser)]` enum. If the templates can shrink for free, the boilerplate
-the attribute would remove is smaller than it looks.
+the attribute would remove is smaller than it looks. Adopted; see below.
 
 ### Option G: keep the helper and the templates unchanged
 
@@ -95,11 +97,11 @@ attribute.
 
 ## Decision outcome
 
-**Rejected.** No candidate passed every rubric gate, so the helper and the
-documented templates remain the supported abstraction, and the two floated keys
-become a targeted compile error. Options A, B, D and E are rejected; C is
-deferred; F is recorded but not adopted, because its fixed adoption rule does
-not hold for `cargo-theorem`'s shape.
+**Rejected.** No macro candidate passed every rubric gate, so the helper and
+the documented templates remain the supported abstraction, and the two floated
+keys become a targeted compile error. Options A, B, D and E are rejected; C is
+deferred; F is adopted under D18's rule, which holds on the three documented
+derive fences.
 
 The rubric was fixed before the prototype ran (ExecPlan decisions D2 and D11):
 
@@ -187,15 +189,16 @@ The failures have specific causes rather than a general verdict.
 - **C passes G1, G3, G4 and G5** but fails G2: its saving is real but belongs
   to one tool, so it fails the "multiple tools" test however large the saving
   is.
-- **F's adoption rule fails on `cargo-theorem`.** D18 permitted revising the
-  documented template structure only if each of the three derive fences lost at
-  least three non-blank lines. `cargo-orthohelp` and `cargo-bdd` can collapse
-  to one enum, but `cargo-theorem`'s wrapper enum carries an extra derive
-  (`OrthoConfigSubcommandDocs`, variance v3) that a `clap::Parser` enum cannot
-  carry, so its two-level shape must stay. A rule that fails for one of the
-  three measured shapes is not met, so F is recorded here and the templates are
-  unchanged. Adopting it for two tools and not the third would make the guide
-  prescribe two shapes for one contract.
+- **F meets D18's adoption rule on the three named fences.** D18 named the
+  fences `readme-cargo-derive-subcommand`, `guide-cargo-derive-subcommand` and
+  `guide-cargo-derive-merge`, not the three consumer tools; the prototype
+  carried no template table, so the rows were measured directly against clap
+  4.6 at EP-M5. The fences lose 9, 9 and 8 non-blank lines (threshold 3), every
+  parse, help and version row is `Same` including byte-equal usage and error
+  kinds, the merge pattern works through `Cli::command().get_matches()` and
+  `subcommand_matches("demo")`, and `name = "cargo"` plus the `Demo` variant
+  keep the injected token visible (G4). F is therefore adopted and the
+  templates, design §4.17 and ADR-0004 are updated.
 
 ### Evidence and verification
 
@@ -216,19 +219,19 @@ The failures have specific causes rather than a general verdict.
 
 ### Consequences
 
-- The helper and the documented templates stay the only supported routes.
+- The helper and the documented templates stay the only supported routes; the
+  templates now use clap's single-enum form.
 - Struct-level `cargo_subcommand` and `cargo_bin` become a targeted compile
   error on `OrthoConfig` and `RequiredConfigSchema`, because design §4.17
-  publicized the syntax and it currently compiles and does nothing. Every other
+  publicized the syntax and it previously compiled and did nothing. Every other
   unknown struct-level key stays silently discarded, so forward compatibility
   is unchanged.
 - The error is a source-level breaking change for a crate that already wrote
   the syntax. A search on 2026-11-28 found no attribute-form use in the estate,
   and the crates are pre-1.0, so no compatibility shim is warranted.
-- Option F is recorded but not adopted: its D18 rule required each of the three
-  derive fences to shrink by at least three lines, and `cargo-theorem`'s extra
-  wrapper derive prevents that, so the templates stay as they are. No
-  user-visible spelling changes and no migration entry is needed for F.
+- Option F is adopted: the three documented derive fences now use clap's
+  single-enum form, and design §4.17 and ADR-0004 record the spelling. Rendered
+  usage strings are unchanged, so no migration-guide entry is needed.
 - A generic `entry_doc_metadata` function is *deferred*, not rejected. It has
   one consumer today, so it fails the same multiple-tools test; roadmap item
   8.3.5 records the start condition.

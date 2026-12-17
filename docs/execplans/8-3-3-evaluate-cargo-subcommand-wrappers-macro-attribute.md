@@ -6,7 +6,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 be kept up to date as work proceeds.
 
 Status: APPROVED (design review applied; Q1–Q3 answered "yes" on 2026-11-30;
-approved by the user on 2026-12-16; implementation in progress)
+approved by the user on 2026-12-16; implemented on the rejection path per
+ADR-0038 with EP-M1 to EP-M4 complete; EP-M5 delivery in progress)
 
 Branch: `8-3-3-evaluate-cargo-subcommand-wrappers-macro-attribute`
 
@@ -48,8 +49,9 @@ helper and documentation as the only supported abstraction".
 
 When the work is complete, a maintainer reading `docs/design.md` §4.17 finds a
 decision rather than an open candidate. A downstream author who types the
-floated syntax gets a compiler error naming the supported alternative. Today
-that syntax compiles and silently does nothing (see `Surprises & discoveries`).
+floated syntax gets a compiler error naming the supported alternative. Before
+this change, that syntax compiled and silently did nothing (see
+`Surprises & discoveries`).
 
 On the rejection path, nothing changes at run time: no configuration precedence
 and no existing API. The new compile error is a source-level change, released
@@ -351,15 +353,18 @@ Classification is by whole file:
   over both its 650-line target and 400-line file tolerances; the breach is
   recorded under `Artefacts and notes`.
 - [x] `EP-M2` (2026-12-16): decision gate scored and the ADR drafted as
-  `Proposed` (ADR-0038). Rejection path taken: no candidate passed every gate.
-  Option F's D18 adoption rule also failed, so the templates are unchanged.
+  `Proposed` (ADR-0038). Rejection path taken: no macro candidate passed every
+  gate. Option F was initially recorded as failing D18's rule; EP-M5 measured
+  the three named fences and adopted it.
 - [x] `EP-M3` (2026-12-16): targeted diagnostic for the rejected keys.
 - [x] `EP-M4` (2026-12-16):
   - ADR `Accepted`;
   - design §4.17, the user's guide, the developers' guide, the v0.13.0
     migration guide, the CHANGELOG and `docs/contents.md` updated;
   - roadmap 8.3.3 marked done and item 8.3.5 added.
-- [ ] `EP-M5`: ADR number rechecked, PR ready for review, CI green.
+- [ ] `EP-M5`: ADR number rechecked (0038 is free: `main` ends at 0036 and open
+  PR #798 holds 0037), PR ready for review, review findings being repaired, CI
+  to be rerun.
 
 ## Surprises & discoveries
 
@@ -375,17 +380,23 @@ Classification is by whole file:
   generated. They find out otherwise only when Cargo dispatch fails at run
   time. This motivates D6.
 
-### Option F cannot be adopted for all three shapes (EP-M2)
+### Option F is adopted once the D18 fences are measured (EP-M5 correction)
 
-- **Evidence:** D18 permitted revising the template structure only if each of
-  the three derive fences lost at least three non-blank lines. Two can collapse
-  to clap's single enum, but `cargo-theorem`'s wrapper enum derives
-  `OrthoConfigSubcommandDocs` (variance v3), and a `clap::Parser` enum cannot
-  carry that derive. Its two-level shape must stay.
-- **Impact:** F is recorded in the ADR with this reason and the templates are
-  unchanged. A guide that prescribed one shape for two tools and another for
-  the third would describe two versions of one contract, which is worse than
-  either alone.
+- **Evidence:** D18's adoption rule names three derive fences —
+  `readme-cargo-derive-subcommand`, `guide-cargo-derive-subcommand` and
+  `guide-cargo-derive-merge` — not the three consumer tools. EP-M2 recorded
+  that F failed because `cargo-theorem`'s wrapper enum derives
+  `OrthoConfigSubcommandDocs`, but that shape lies outside the named fences and
+  the deleted prototype carried no template table. Measured at EP-M5 against
+  clap 4.6: the three fences lose 9, 9 and 8 non-blank lines (threshold 3);
+  every parse, help and version row agrees, including byte-equal usage and
+  error kinds; the merge pattern works through `Cli::command().get_matches()`
+  and `subcommand_matches("demo")`; and `name = "cargo"` with the `Demo`
+  variant keeps the injected token visible.
+- **Impact:** F's rule holds, so the three fences and their prose, design
+  §4.17 and ADR-0004 are rewritten to the single-enum form, and ADR-0038
+  records the measurement. `cargo-theorem`'s two-level spelling stays valid
+  clap and no migration-guide entry is added.
 
 ### Diagnostic coverage differs by placement
 
@@ -801,12 +812,12 @@ ADR-0038 as `Proposed`, then `Accepted` at EP-M4.
 - **C fails G2 only.** Its saving is real but belongs to one tool, so it fails
   the multiple-tools test. D9 keeps it deferred, not rejected.
 - **D fails G5** by construction.
-- **F fails D18's adoption rule.** Its rule required each of the three derive
-  fences to lose at least three non-blank lines, and `cargo-theorem`'s wrapper
-  enum cannot collapse because a `clap::Parser` enum cannot carry v3's extra
-  derive. A rule that fails for one of the three measured shapes is not met, so
-  F is recorded in the ADR only and the templates are unchanged. No ADR-0004
-  amendment is therefore needed.
+- **F holds D18's adoption rule.** D18 names the three derive fences; measured
+  at EP-M5, each loses at least three non-blank lines (9, 9 and 8), every
+  parse, help and version row is Same including byte-equal usage, the merge
+  pattern works, and G4 holds. F is adopted and the templates are rewritten;
+  `cargo-theorem`'s two-level shape is not one of the named fences and is
+  unchanged.
 
 The prototype proved the two claims the plan needed, in addition to the gate
 scores: the floated syntax is inert
@@ -856,17 +867,25 @@ part of the question.
 
 **If the rule fails:** record F and F2 in the ADR only.
 
+**Outcome (EP-M5).** All four hold: measured against clap 4.6, the three fences
+lose 9, 9 and 8 non-blank lines, every parse, help and version row agrees
+including byte-equal usage and error kinds, the merge pattern works, and G4
+holds. F is adopted; the three fences and their prose, design §4.17 and
+ADR-0004 are rewritten, and ADR-0038 records the measurement.
+
 ## Outcomes & retrospective
 
 **Decision.** Rejected
 ([ADR-0038](../adrs/adr-0038-reject-cargo-subcommand-wrapper-attribute.md)).
 The helper and the documented templates remain the only supported abstraction,
-and struct-level `cargo_subcommand` and `cargo_bin` are now a targeted compile
-error instead of a silently discarded attribute.
+with the templates in clap's single-enum form (option F), and struct-level
+`cargo_subcommand` and `cargo_bin` are now a targeted compile error instead of
+a silently discarded attribute.
 
-**Rubric scores.** No candidate passed all five gates. A and E failed G1, G2,
-G3 and G4; B failed G1 and G2; C failed G2 alone; D failed G5 by construction;
-F failed D18's adoption rule. D19 records the per-gate reasons.
+**Rubric scores.** No macro candidate (A–E) passed all five gates. A and E
+failed G1, G2, G3 and G4; B failed G1 and G2; C failed G2 alone; D failed G5 by
+construction. Option F is not a macro: it holds all four D18 conditions and is
+adopted. D19 records the per-gate reasons.
 
 **Tolerance use.**
 
@@ -891,9 +910,11 @@ delivered diff.
   saving".
 - The census threshold by rule mattered: it stopped a 7-line saving at one
   consumer from being argued into a pass.
-- Option F was the surprise. A structural simplification looked free, and the
-  fixed adoption rule is what exposed that it is not, for one of the three
-  shapes.
+- Option F was the surprise twice: it looked free, then the fixed rule was
+  misread as naming the three consumer tools rather than the three derive
+  fences. Measuring the named fences at EP-M5 showed the rule holds, so the
+  templates were rewritten rather than left with a rationale the rule did not
+  support.
 - The prototype's own cost was underestimated. Three faithful reductions plus
   the argv tables do not fit in 650 lines, and the honest response was to
   record the breach rather than delete evidence to fit a number.
@@ -2005,3 +2026,19 @@ use the existing `rstest`, `proptest` and `anyhow`.
   - The prototype line count was corrected to the committed measurement (1045
     lines across four files, largest 482); the 862 in the deletion commit
     message was a drafting count.
+- 2026-12-17, revision 6. Review repairs.
+
+  - D18's adoption rule was measured against the three derive fences it names
+    (9, 9 and 8 non-blank lines saved; parse, help, version and error rows
+    byte-equal; merge pattern and G4 hold), so option F is adopted and the
+    README, users-guide, design §4.17 and ADR-0004 are updated to the
+    single-enum form. ADR-0038 records the correction.
+  - Codex's unknown-key generator finding was fixed in `e613fdb13` (generated
+    names use the `unknown_key_` prefix) and CodeRabbit confirmed it.
+  - CodeRabbit's review findings were applied: ADR-0038's helper link now
+    resolves, the ExecPlan status and introduction are current, `cargo_keys.rs`
+    uses `concat!()` with explicit format arguments, and the CHANGELOG describes
+    the two diagnostics separately.
+  - The pre-merge check's follow-ups were taken: a `cargo_bin` compile-fail
+    fixture pins its own remedy, and the ordered-rejection unit test is renamed
+    to state what it asserts.

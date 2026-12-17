@@ -1342,13 +1342,7 @@ required shape cleanly:
 ```rust
 #[derive(clap::Parser)]
 #[command(name = "cargo", bin_name = "cargo-mytool")]
-struct Cli {
-    #[command(subcommand)]
-    command: CargoSubcommand,
-}
-
-#[derive(clap::Subcommand)]
-enum CargoSubcommand {
+enum Cli {
     Mytool(MyToolArgs),
 }
 
