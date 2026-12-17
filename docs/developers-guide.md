@@ -5375,7 +5375,7 @@ dated nightly other than the pin (estate rule RT-027).
 ### Dependabot keeps the pin fresh
 
 `.github/dependabot.yml` carries a `rust-toolchain` entry on `/`. It runs
-weekly on Thursday at 09:00 UTC, sits in the catch-all `minor-and-patch` group
+weekly on Thursday at 05:10 UTC, sits in the catch-all `minor-and-patch` group
 (patterns `*`, update types `minor` and `patch`), uses the `dependencies` and
 `rust-toolchain` labels, and has no cooldown. The reasoning is:
 
@@ -5383,9 +5383,9 @@ weekly on Thursday at 09:00 UTC, sits in the catch-all `minor-and-patch` group
   weekly (RT-024), and a pinned dated nightly no older than 56 days (RT-023).
 - The estate moves nightly pins only to Thursday-dated nightlies, so the
   toolchain caches hold one nightly per week. A Thursday nightly is published
-  by about 01:15 UTC, so 09:00 UTC leaves hours of margin. The Dependabot-shape
-  rule (DB-005) asks for daily entries, and the `rust-toolchain` entry is the
-  deliberate exception.
+  by about 01:15 UTC, so a start at 02:00 UTC or later leaves hours of margin.
+  The Dependabot-shape rule (DB-005) asks for daily entries, and the
+  `rust-toolchain` entry is the deliberate exception.
 - A weekly interval makes a cooldown redundant, and a nightly's age is its
   date, so a cooldown would spend part of the 56-day window before the bump
   pull request opened. Merge a bump only when its date is a Thursday and CI is
