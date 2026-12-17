@@ -109,9 +109,12 @@ than reporting success.
 
 Verus enforces an exact Z3 version. The shared package's standalone
 `z3 install` pins 4.16.0, which the pinned Verus 0.2026.01.30.44ebdee rejects
-with "expected z3 version 4.12.5, found 4.16.0". The Make boundary therefore
-sets `VERUS_Z3_PATH` to the release's bundled solver and installs no separate
-Z3. `VERUS_Z3_PATH` remains overridable.
+with "expected z3 version 4.12.5, found 4.16.0". The shared tool's `verus run`
+likewise qualifies any `VERUS_Z3_PATH` against 4.16.0, so naming even the
+release's own solver is refused. The Make boundary therefore sets no
+`VERUS_Z3_PATH` and installs no separate Z3, and Verus uses the solver bundled
+with its release. A caller can still export `VERUS_Z3_PATH` for local
+experiments, and the shared tool then qualifies it.
 
 Verus likewise embeds the Rust toolchain it was built with and refuses to run
 under any other; the pinned release requires 1.93.0, while the repository

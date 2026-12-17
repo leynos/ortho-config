@@ -25,16 +25,10 @@ from prover_tools_fakes import (
     run_make,
 )
 
-PROVER_TOOLS_SOURCE = "592558f7183b554fc749696246984c5d7300d029"
+PROVER_TOOLS_SOURCE = "74b3faf341f0f95199730e199d9f914e4fc1a125"
 VERUS_DIGEST = (
     "0f693297869f8804c08c1726c8b4e80cacb97741f66380ffdf5f5885dabec376"
 )
-VERUS_VERSION = (
-    REPOSITORY_ROOT / "tools/verus/VERSION"
-).read_text(encoding="utf-8").strip()
-#: Verus refuses a solver other than the one its release shipped with, so the
-#: Make boundary points at the bundled Z3 rather than a separately installed one.
-VERUS_BUNDLED_Z3 = f"{REPOSITORY_ROOT}/.verus/{VERUS_VERSION}/verus/z3"
 
 
 def test_pinned_versions_and_shared_tool_revision_are_declared() -> None:
@@ -191,7 +185,11 @@ def test_verus_forwards_explicit_proof_files_in_order(tmp_path: Path) -> None:
     assert arguments.count("--proof-file") == 2, (
         "a cleared inventory must leave the caller's proof files exactly as given"
     )
-    assert read_records(capture)[0]["verus_z3_path"] == VERUS_BUNDLED_Z3
+    assert read_records(capture)[0]["verus_z3_path"] is None, (
+        "Verus refuses any solver but the one its release shipped with, so the "
+        "Make boundary must not name one; the shared tool then leaves Verus on "
+        "its bundled Z3"
+    )
 
 
 def test_verus_verifies_the_registered_inventory_before_any_extra_flag(

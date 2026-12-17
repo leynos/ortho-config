@@ -1465,13 +1465,14 @@ package source is vendored, and ordinary `make all`, `make test`, and
 `make lint` runs never install or execute a prover.
 
 Verus accepts only the Z3 build its release shipped with, so
-`make install-verus` installs the release bundle and `VERUS_Z3_PATH` names the
-solver inside it rather than a separately downloaded Z3. Kani harnesses are
-bounded by their unwind depth; a Verus proof may reason about a model that is
-not refined against runtime code. Both limits are stated wherever the evidence
-is reported. An empty production inventory fails with `FORMAL-EMPTY` instead of
-reporting a successful run, and the fixture lane asserts both acceptance and
-rejection so that a runner that verifies nothing cannot pass. See
+`make install-verus` installs the release bundle, and the Make boundary sets no
+`VERUS_Z3_PATH`, so Verus uses the solver inside the bundle rather than a
+separately downloaded Z3. Kani harnesses are bounded by their unwind depth; a
+Verus proof may reason about a model that is not refined against runtime code.
+Both limits are stated wherever the evidence is reported. An empty production
+inventory fails with `FORMAL-EMPTY` instead of reporting a successful run, and
+the fixture lane asserts both acceptance and rejection so that a runner that
+verifies nothing cannot pass. See
 [ADR-0017](adrs/adr-0017-consumer-side-prover-tooling.md).
 
 The first registered production proof is `verus/profile_redaction.rs`, which
