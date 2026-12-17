@@ -4368,10 +4368,10 @@ for an application that builds one by hand and bypasses the derive.
 **Where a rejection lives.** A key the project has publicly rejected is
 diagnosed inside the feature module that owns it, while every other unknown key
 stays discarded. Three precedents establish the convention: `behavior`
-(`doc_attrs.rs`), `localized_default` (`localization.rs`), and the retired Cargo
-wrapper keys (`cargo_keys.rs`). A general unknown-key registry is deliberately
-absent, because rejecting everything would break forward compatibility for
-future keys.
+(`doc_attrs.rs`), `localized_default` (`localization.rs`), and the retired
+Cargo wrapper keys (`cargo_keys.rs`). A general unknown-key registry is
+deliberately absent, because rejecting everything would break forward
+compatibility for future keys.
 
 Each refusal above has two tests, and they are not duplicates of one another.
 The unit tests in

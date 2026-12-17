@@ -177,9 +177,10 @@ Classification is by whole file:
   The prototype is deleted before delivery, so it does not count towards the
   final code budget. **Breached at EP-M1:** the target reached 816 lines after
   two compaction passes, driven by the three faithful consumer reductions and
-  the table data they need. The breach is recorded under `Surprises &
-  discoveries`; every obligation the prototype serves is still met, and the
-  target is deleted at EP-M2, so the breach never reaches the delivered diff.
+  the table data they need. The breach is recorded under
+  `Surprises & discoveries`; every obligation the prototype serves is still
+  met, and the target is deleted at EP-M2, so the breach never reaches the
+  delivered diff.
 - Configuration: escalate above 0 net lines. The prototype target is
   auto-discovered (`ortho_config` does not set `autotests = false`), so it
   needs no `[[test]]` stanza.
@@ -343,8 +344,8 @@ Classification is by whole file:
   `bacb1a1067089f21f4748f3493134627ab2d0132`, and moved anchors were refreshed.
 - [x] (2026-12-16) Moved the rejection-path migration to v0.13.0 (D14).
 - [x] (2026-12-16) The user approved the plan, and the branch was rebased
-  onto `origin/main` at
-  `4cc66bc8712ba962f9d9596a65772745e28c314d` with no conflicts.
+  onto `origin/main` at `4cc66bc8712ba962f9d9596a65772745e28c314d` with no
+  conflicts.
 - [x] `EP-M1` (2026-12-16): prototype, `macro_rules!` syntax stand-in, and
   census evidence. The prototype target reached 862 lines, over its 650-line
   tolerance; the breach is recorded under `Artefacts and notes`.
@@ -381,9 +382,9 @@ Classification is by whole file:
   `OrthoConfigSubcommandDocs` (variance v3), and a `clap::Parser` enum cannot
   carry that derive. Its two-level shape must stay.
 - **Impact:** F is recorded in the ADR with this reason and the templates are
-  unchanged. A guide that prescribed one shape for two tools and another for the
-  third would describe two versions of one contract, which is worse than either
-  alone.
+  unchanged. A guide that prescribed one shape for two tools and another for
+  the third would describe two versions of one contract, which is worse than
+  either alone.
 
 ### Diagnostic coverage differs by placement
 
@@ -807,7 +808,8 @@ ADR-0038 as `Proposed`, then `Accepted` at EP-M4.
   amendment is therefore needed.
 
 The prototype proved the two claims the plan needed, in addition to the gate
-scores: the floated syntax is inert (`the_cargo_keys_do_not_change_the_flat_parse`,
+scores: the floated syntax is inert
+(`the_cargo_keys_do_not_change_the_flat_parse`,
 `cargo_dispatch_fails_identically_with_and_without_the_cargo_keys`), and the
 wrapper is load-bearing
 (`flat_parser_rejection_is_the_reason_the_wrapper_exists`).
@@ -855,28 +857,29 @@ part of the question.
 
 ## Outcomes & retrospective
 
-**Decision.** Rejected ([ADR-0038](../adrs/adr-0038-reject-cargo-subcommand-wrapper-attribute.md)).
+**Decision.** Rejected
+([ADR-0038](../adrs/adr-0038-reject-cargo-subcommand-wrapper-attribute.md)).
 The helper and the documented templates remain the only supported abstraction,
 and struct-level `cargo_subcommand` and `cargo_bin` are now a targeted compile
 error instead of a silently discarded attribute.
 
-**Rubric scores.** No candidate passed all five gates. A and E failed G1, G2, G3
-and G4; B failed G1 and G2; C failed G2 alone; D failed G5 by construction; F
-failed D18's adoption rule. D19 records the per-gate reasons.
+**Rubric scores.** No candidate passed all five gates. A and E failed G1, G2,
+G3 and G4; B failed G1 and G2; C failed G2 alone; D failed G5 by construction;
+F failed D18's adoption rule. D19 records the per-gate reasons.
 
 **Tolerance use.**
 
-| Category    | Limit           | Used            | Verdict |
-| ----------- | --------------- | --------------- | ------- |
-| Prototype   | 650 lines       | 862 (deleted)   | breached, recorded |
-| Code (net)  | 200             | see below       | within |
-| Files       | 15              | see below       | within |
-| Configuration | 0 net         | 0               | within |
-| Documentation | 500 net       | see below       | within |
+| Category      | Limit     | Used          | Verdict            |
+| ------------- | --------- | ------------- | ------------------ |
+| Prototype     | 650 lines | 862 (deleted) | breached, recorded |
+| Code (net)    | 200       | see below     | within             |
+| Files         | 15        | see below     | within             |
+| Configuration | 0 net     | 0             | within             |
+| Documentation | 500 net   | see below     | within             |
 
 The prototype breach is the one exception. It was caused by keeping three
-faithful consumer reductions rather than one, which the rubric needs for the
-G1 and G2 evidence; the target is deleted at EP-M2, so it never reaches the
+faithful consumer reductions rather than one, which the rubric needs for the G1
+and G2 evidence; the target is deleted at EP-M2, so it never reaches the
 delivered diff.
 
 **Lessons.**
@@ -1766,11 +1769,11 @@ The estate was re-printed before counting. It had moved since the draft:
 
 The applied counting rule gave:
 
-| Tool              | Baseline lines | Repeated names | Counted lines                                                      |
-| ----------------- | -------------- | -------------- | ------------------------------------------------------------------ |
-| `cargo-orthohelp` | 17             | 3              | `cli/mod.rs` 54-58,60-62,65-66,68-70; `main.rs` 80,138-140          |
-| `cargo-bdd`       | 21             | 5              | `cli/invocation.rs` 50-51,58-60,63-78                              |
-| `cargo-theorem`   | 28             | 6              | `cli.rs` 93-100,102-104,107-108,110-112,117-127,186                 |
+| Tool              | Baseline lines | Repeated names | Counted lines                                              |
+| ----------------- | -------------- | -------------- | ---------------------------------------------------------- |
+| `cargo-orthohelp` | 17             | 3              | `cli/mod.rs` 54-58,60-62,65-66,68-70; `main.rs` 80,138-140 |
+| `cargo-bdd`       | 21             | 5              | `cli/invocation.rs` 50-51,58-60,63-78                      |
+| `cargo-theorem`   | 28             | 6              | `cli.rs` 93-100,102-104,107-108,110-112,117-127,186        |
 
 The smallest baseline is 17, so G2's threshold is 9 net lines in at least two
 consumers. The property `saving_threshold_is_half_the_smallest_baseline` pins
@@ -1800,13 +1803,14 @@ Its findings, each backed by a passing test:
   its unannotated twin, and fails Cargo's injected argv with the identical
   error. This is the evidence for D6.
 - **v1 is real.** `the_two_bin_name_spellings_render_different_usage` shows the
-  consumers' `bin_name = "cargo"` and the template's `bin_name = "cargo-<name>"`
-  render different `Usage:` lines, so one expansion cannot serve both.
-- **The wrapper is load-bearing.** `flat_parser_rejection_is_the_reason_the_wrapper_exists`
-  shows the flat `cargo-bdd` parser rejects the injected token with
-  `InvalidSubcommand` and names it, while accepting the documented direct form.
-  Without that control, a parser that rejected everything would satisfy the
-  parity rows.
+  consumers' `bin_name = "cargo"` and the template's
+  `bin_name = "cargo-<name>"` render different `Usage:` lines, so one expansion
+  cannot serve both.
+- **The wrapper is load-bearing.**
+  `flat_parser_rejection_is_the_reason_the_wrapper_exists` shows the flat
+  `cargo-bdd` parser rejects the injected token with `InvalidSubcommand` and
+  names it, while accepting the documented direct form. Without that control, a
+  parser that rejected everything would satisfy the parity rows.
 - **Every candidate reproduces its consumers where it type-checks.**
   `every_candidate_reproduces_its_consumers` runs candidates A, B, E and option
   F over the census argv sets. The agreement is what makes the *disagreements*

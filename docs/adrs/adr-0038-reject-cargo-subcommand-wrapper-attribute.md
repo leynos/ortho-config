@@ -2,11 +2,14 @@
 
 ## Status
 
-Proposed.
+Accepted. No derive attribute generates the Cargo external-subcommand wrapper.
+The helper and the documented templates remain the only supported routes, and
+struct-level `cargo_subcommand` and `cargo_bin` are now a targeted compile
+error.
 
 ## Date
 
-2026-12-16.
+2026-12-16, accepted 2026-12-17.
 
 ## Context and problem statement
 
@@ -118,24 +121,24 @@ The rubric was fixed before the prototype ran (ExecPlan decisions D2 and D11):
 The census covers every Cargo tool owned by `leynos` that depends on
 `ortho_config`, pinned to printed commits.
 
-| Tool              | Pinned revision                           | Baseline lines | Repeated names |
-| ----------------- | ----------------------------------------- | -------------- | -------------- |
-| `cargo-orthohelp` | this repository, `origin/main`            | 17             | 3              |
-| `cargo-bdd`       | `leynos/rstest-bdd` `7eebd8dcec8a48432b`   | 21             | 5              |
-| `cargo-theorem`   | `leynos/theoremc` `2fed20d96bcda7152daf`   | 28             | 6              |
+| Tool              | Pinned revision                          | Baseline lines | Repeated names |
+| ----------------- | ---------------------------------------- | -------------- | -------------- |
+| `cargo-orthohelp` | this repository, `origin/main`           | 17             | 3              |
+| `cargo-bdd`       | `leynos/rstest-bdd` `7eebd8dcec8a48432b` | 21             | 5              |
+| `cargo-theorem`   | `leynos/theoremc` `2fed20d96bcda7152daf` | 28             | 6              |
 
-_Table 1: Baseline wrapper lines per consumer, counted as non-blank,
-non-comment lines that exist only for the Cargo entry shape._
+*Table 1: Baseline wrapper lines per consumer, counted as non-blank,
+non-comment lines that exist only for the Cargo entry shape.*
 
 The smallest baseline is 17 lines, so G2's threshold is 9 net lines saved in at
 least two consumers.
 
 The counts come from an independent recount that cited every counted line and
-recorded each judgement call; it exceeded a first pass by more than one line per
-tool, so the cheaper-looking first pass was discarded. The revision made the bar
-*harder*, not easier, and the outcome did not move. The counted lines and the
-counting rule are reproduced in the EP-M1 prototype's `tables::evidence` module
-and in the ExecPlan.
+recorded each judgement call; it exceeded a first pass by more than one line
+per tool, so the cheaper-looking first pass was discarded. The revision made
+the bar *harder*, not easier, and the outcome did not move. The counted lines
+and the counting rule are reproduced in the EP-M1 prototype's
+`tables::evidence` module and in the ExecPlan.
 
 Two tools use `bin_name = "cargo"`; the documented template uses
 `bin_name = "cargo-<name>"`. That difference is variance v1, and it is why a
@@ -155,7 +158,7 @@ Cargo's injected form, help, version, and the flat direct form.
 | E         | Fails         | Fails     | Fails       | Fails       | Passes      |
 | F         | Passes        | N/A       | Passes      | Passes      | Passes      |
 
-_Table 2: Candidate scores against the five rubric gates._
+*Table 2: Candidate scores against the five rubric gates.*
 
 The failures have specific causes rather than a general verdict.
 
@@ -186,8 +189,8 @@ The failures have specific causes rather than a general verdict.
   is.
 - **F's adoption rule fails on `cargo-theorem`.** D18 permitted revising the
   documented template structure only if each of the three derive fences lost at
-  least three non-blank lines. `cargo-orthohelp` and `cargo-bdd` can collapse to
-  one enum, but `cargo-theorem`'s wrapper enum carries an extra derive
+  least three non-blank lines. `cargo-orthohelp` and `cargo-bdd` can collapse
+  to one enum, but `cargo-theorem`'s wrapper enum carries an extra derive
   (`OrthoConfigSubcommandDocs`, variance v3) that a `clap::Parser` enum cannot
   carry, so its two-level shape must stay. A rule that fails for one of the
   three measured shapes is not met, so F is recorded here and the templates are

@@ -13,11 +13,11 @@ read further:
 
 ## Impact at a glance
 
-| Priority     | Area                             | What to do                                                              |
-| ------------ | -------------------------------- | ----------------------------------------------------------------------- |
-| **Required** | Dependency versions              | Update every OrthoConfig crate requirement to v0.13.0 together.         |
-| **Required** | `PolicyResult` construction      | Read section 1 if you build policy findings yourself.                   |
-| **Required** | Retired Cargo wrapper attributes | Read section 2 if a derive carries `cargo_subcommand` or `cargo_bin`.   |
+| Priority     | Area                             | What to do                                                            |
+| ------------ | -------------------------------- | --------------------------------------------------------------------- |
+| **Required** | Dependency versions              | Update every OrthoConfig crate requirement to v0.13.0 together.       |
+| **Required** | `PolicyResult` construction      | Read section 1 if you build policy findings yourself.                 |
+| **Required** | Retired Cargo wrapper attributes | Read section 2 if a derive carries `cargo_subcommand` or `cargo_bin`. |
 
 _Table 1: Application-facing work when moving from v0.12.0 to v0.13.0._
 
@@ -71,10 +71,11 @@ appears or disappears, so no exception needs adding.
 
 ## 2. Remove the retired Cargo wrapper attributes
 
-Design §4.17 once floated `#[ortho_config(cargo_subcommand = "…", cargo_bin =
-"…")]` as a candidate syntax for generating a Cargo external-subcommand
-wrapper. Roadmap item 8.3.3 evaluated it and rejected it, recording the decision
-in [ADR-0038](adrs/adr-0038-reject-cargo-subcommand-wrapper-attribute.md).
+Design §4.17 once floated
+`#[ortho_config(cargo_subcommand = "…", cargo_bin = "…")]` as a candidate
+syntax for generating a Cargo external-subcommand wrapper. Roadmap item 8.3.3
+evaluated it and rejected it, recording the decision in
+[ADR-0038](adrs/adr-0038-reject-cargo-subcommand-wrapper-attribute.md).
 
 The keys never generated anything: unknown struct-level keys are discarded for
 forward compatibility, so the syntax compiled and did nothing until Cargo

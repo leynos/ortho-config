@@ -527,7 +527,6 @@ from carrying a bespoke pattern that other crates copy by hand. See
   - [ ] Success: both tools derive their wrapper metadata instead of patching
     it by hand, and the rendered command path is unchanged.
 
-
 ## 9. Add compounding primitives
 
 This phase adds optional helpers and metadata for repeated agent workflows. It
