@@ -1912,3 +1912,21 @@ use the existing `rstest`, `proptest` and `anyhow`.
 - 2026-12-16, revision 3. v0.12.0 shipped before the diagnostic. The original
   Q1 target was v0.12.0. D14 now targets v0.13.0 and requires a release check
   before EP-M3 so EP-M4 updates the correct guide. Approval remains pending.
+- 2026-12-17, revision 4. Implementation delivered on the rejection path.
+
+  Milestones:
+  - EP-M1 ran the prototype and the census; an independent recount adopted
+    the stricter baselines (17/21/28, threshold 9).
+  - EP-M2 scored every candidate and drafted the ADR at the next free number,
+    **0038**: `main` holds up to 0036 and open PR #798 claims 0037.
+  - EP-M3 added the diagnostic, its table, property, near-miss cases and
+    trybuild fixture.
+  - EP-M4 completed the documentation and marked the ADR `Accepted`.
+
+  Deviations recorded rather than silently taken:
+  - The prototype breached its 650-line tolerance at 862 lines. The breach is
+    recorded under `Artefacts and notes`; the target was deleted at EP-M2, so
+    it never reaches the delivered diff.
+  - Option F's D18 adoption rule failed for `cargo-theorem`, whose wrapper enum
+    cannot become a `clap::Parser` enum because of variance v3. The templates
+    are therefore unchanged and no ADR-0004 amendment is needed.
