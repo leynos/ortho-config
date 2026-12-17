@@ -248,8 +248,8 @@ records the fixture's deliberate non-membership.
   CLI. The no-candidate survey error now keeps the configured dry-run failure
   reason, with the staged-channel fallback still covered.
 - 2026-12-17 (thread follow-up): `workflow_gate_make` and the shell-form
-  reader now require whitespace before the target, so `make other-...` and
-  `make GATE=...` do not match. GitHub numeric coercion accepts exponent forms
-  such as `1e0`, `github.*` values that flow to a `runs-on` result are rejected
-  while boolean uses remain allowed, and the failed-add test also rejects the
-  `is installed for` success line.
+  reader now require whitespace around a complete target argument, so
+  `make other-...`, `make GATE=...`, and suffixed forms do not match. GitHub
+  numeric coercion accepts exponent forms such as `1e0`, `github.*` values that
+  flow to a `runs-on` result are rejected while boolean uses remain allowed,
+  and the failed-add test also rejects the `is installed for` success line.

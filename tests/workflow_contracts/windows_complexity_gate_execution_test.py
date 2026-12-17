@@ -272,8 +272,15 @@ def test_an_unresolved_step_condition_is_not_execution() -> None:
     [
         f"make other-{LINT_TARGET}",
         f"make GATE={LINT_TARGET}",
+        f"make {LINT_TARGET}.extra",
+        f"make {LINT_TARGET}=1",
     ],
-    ids=["longer-target", "variable-assignment"],
+    ids=[
+        "longer-target",
+        "variable-assignment",
+        "dotted-suffix",
+        "assigned-suffix",
+    ],
 )
 def test_a_target_that_is_not_the_make_argument_is_not_execution(script: str) -> None:
     """A longer target or a variable value does not name the gate recipe."""
