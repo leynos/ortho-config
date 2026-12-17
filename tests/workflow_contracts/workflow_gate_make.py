@@ -54,6 +54,10 @@ def _make_invocation(target: str) -> str:
     True
     >>> bool(re.search(_make_invocation("lint"), "echo make lint"))
     False
+    >>> bool(re.search(_make_invocation("lint"), "make other-lint"))
+    False
+    >>> bool(re.search(_make_invocation("lint"), "make GATE=lint"))
+    False
     """
     dry_run = (
         r"(?![^\n;&|]*?(?<![\w-])"
@@ -63,7 +67,7 @@ def _make_invocation(target: str) -> str:
     assignment = r"(?:[A-Za-z_][A-Za-z0-9_]*=(?:\S*|'[^']*'|\"[^\"]*\")\s+)*"
     return (
         rf"(?:^|[\n;&|])\s*{assignment}make\b{dry_run}"
-        rf"[^\n;&|]*?{re.escape(target)}(?![\w-])"
+        rf"[^\n;&|]*?\s{re.escape(target)}(?![\w-])"
     )
 
 

@@ -24,6 +24,7 @@ from workflow_gate_conditions import (
     step_execution_evidence,
 )
 from workflow_gate_make import _first_running
+from workflow_gate_runs_on import selects_github_value
 from workflow_legs import is_linux, runs_on_linux
 
 #: A ``matrix.<key>`` reference inside a ``runs-on`` expression.
@@ -31,9 +32,9 @@ MATRIX_REFERENCE: typ.Final[re.Pattern[str]] = re.compile(r"matrix\.([A-Za-z_][\
 
 #: A context this reader cannot resolve to runner labels. A `runs-on` that
 #: names one can select any runner, so no literal it falls back to proves
-#: where the leg lands. `github.*` and `matrix.*` are excluded because the
-#: first is event data the job cannot change the runner with, and the second
-#: is what `MATRIX_REFERENCE` enumerates.
+#: where the leg lands. `matrix.*` is excluded because `MATRIX_REFERENCE`
+#: enumerates it; `github.*` values that become the result are rejected by
+#: `selects_github_value`, while boolean uses of them are allowed.
 UNRESOLVED_IDENTIFIER: typ.Final[re.Pattern[str]] = re.compile(
     r"\b(?:inputs|needs|env|runner|steps|vars|secrets)\."
 )
@@ -303,20 +304,39 @@ def _leg_is_linux(leg: object) -> bool:
     >>> open_ended = {"runs-on": "${{ inputs.runner || 'ubuntu-latest' }}"}
     >>> _leg_is_linux(Leg("ci.yml", "gate", {"runner": "ubuntu-latest"}, open_ended))
     False
+    >>> from_event = {
+    ...     "runs-on": "${{ github.event.pull_request.title || 'ubuntu-latest' }}"
+    ... }
+    >>> _leg_is_linux(Leg("ci.yml", "gate", {"runner": "ubuntu-latest"}, from_event))
+    False
     """
     runs_on = str(leg.job.get("runs-on", ""))
-    if "${{" in runs_on:
-        if UNRESOLVED_IDENTIFIER.search(runs_on):
-            return False
-        keys = MATRIX_REFERENCE.findall(runs_on)
-        alternatives = _runner_alternatives(runs_on)
-        if not keys and not alternatives:
-            return False
-        matrix_arms = [
-            leg.cell[key] for key in keys if key in leg.cell and _selects_runner(runs_on, key)
-        ]
-        return all(is_linux(label) for label in [*matrix_arms, *alternatives])
-    return runs_on_linux(leg)
+    if "${{" not in runs_on:
+        return runs_on_linux(leg)
+    return _expression_leg_is_linux(runs_on, leg.cell)
+
+
+def _expression_leg_is_linux(runs_on: str, cell: typ.Mapping[str, str]) -> bool:
+    """Report whether an expression's candidate runners are all Linux."""
+    if _has_unresolved_runner(runs_on):
+        return False
+    keys = MATRIX_REFERENCE.findall(runs_on)
+    alternatives = _runner_alternatives(runs_on)
+    if not keys and not alternatives:
+        return False
+    matrix_arms = [
+        cell[key]
+        for key in keys
+        if key in cell and _selects_runner(runs_on, key)
+    ]
+    return all(is_linux(label) for label in [*matrix_arms, *alternatives])
+
+
+def _has_unresolved_runner(runs_on: str) -> bool:
+    """Report whether *runs_on* names a value that can choose any runner."""
+    return bool(
+        UNRESOLVED_IDENTIFIER.search(runs_on) or selects_github_value(runs_on)
+    )
 
 
 def _selects_runner(runs_on: str, key: str) -> bool:

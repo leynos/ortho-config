@@ -230,6 +230,7 @@ def test_text_that_merely_names_make_is_not_execution(script: str) -> None:
         ("${{ '1' == 1 }}", True),
         ("${{ 'abc' == 0 }}", False),
         ("${{ null == 0 }}", True),
+        ("${{ '1e0' != 1 }}", False),
         ("${{ always() }}", False),
     ],
     ids=[
@@ -242,6 +243,7 @@ def test_text_that_merely_names_make_is_not_execution(script: str) -> None:
         "string-number",
         "non-numeric-string",
         "null-zero",
+        "exponent-string",
         "unsupported-call",
     ],
 )
@@ -262,4 +264,23 @@ def test_an_unresolved_step_condition_is_not_execution() -> None:
     )
     assert not enforces_the_gate("gate", job), (
         "an unresolved step condition must not count as execution evidence"
+    )
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        f"make other-{LINT_TARGET}",
+        f"make GATE={LINT_TARGET}",
+    ],
+    ids=["longer-target", "variable-assignment"],
+)
+def test_a_target_that_is_not_the_make_argument_is_not_execution(script: str) -> None:
+    """A longer target or a variable value does not name the gate recipe."""
+    steps: list[dict[str, object]] = [{"run": script}]
+    assert _first_running(steps, LINT_TARGET, {}) is None, (
+        f"{script!r} must not count as executing the gate"
+    )
+    assert not enforces_the_gate("gate", _with_step(LINT_TARGET, script)), (
+        f"{script!r} must not make the job a gate"
     )

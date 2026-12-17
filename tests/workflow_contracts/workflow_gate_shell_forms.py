@@ -36,10 +36,10 @@ import typing as typ
 from workflow_gate_operators import gate_operators
 from workflow_gate_shell_state import shell_states
 
-#: The gate's own make command. The target may follow options or variable
-#: assignments, so it is matched as a whole word anywhere up to the next
-#: command separator.
-GATE_COMMAND: typ.Final[str] = r"(?<![\w-])make\b[^\n;&]*?{target}(?![\w-])"
+#: The gate's own make command. The target must be a complete whitespace-
+#: separated target argument after any options, so a variable assignment such
+#: as `GATE=lint` or a longer target such as `other-lint` does not match.
+GATE_COMMAND: typ.Final[str] = r"(?<![\w-])make\b[^\n;&]*?\s{target}(?![\w-])"
 
 
 def unquoted(script: str) -> str:

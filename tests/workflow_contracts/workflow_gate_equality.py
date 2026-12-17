@@ -15,8 +15,10 @@ from __future__ import annotations
 import re
 import typing as typ
 
-#: A strict decimal number, as GitHub parses strings when coercing.
-_NUMBER: typ.Final[re.Pattern[str]] = re.compile(r"^-?\d+(?:\.\d+)?$")
+#: A strict JSON numeric string, as GitHub parses when coercing.
+_NUMBER: typ.Final[re.Pattern[str]] = re.compile(
+    r"^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$"
+)
 
 
 def literal_equal(left: str, right: str) -> bool:
@@ -46,6 +48,10 @@ def literal_equal(left: str, right: str) -> bool:
     True
     >>> literal_equal("'abc'", "0")
     False
+    >>> literal_equal("'1e0'", "1")
+    True
+    >>> literal_equal("'1E+2'", "100")
+    True
     """
     return _github_equal(_operand(left), _operand(right))
 

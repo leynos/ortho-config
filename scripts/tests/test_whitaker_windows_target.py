@@ -279,6 +279,10 @@ def test_install_reports_a_failed_add_and_stops(
     assert success_line not in printed, (
         f"a failed install must not claim success: {printed}"
     )
+    installed_line = f"whitaker windows target: {TARGET} is installed for"
+    assert installed_line not in printed, (
+        f"a failed install must not claim the target is installed: {printed}"
+    )
 
 
 def test_the_installer_is_the_one_beside_the_launcher(tmp_path: pathlib.Path) -> None:
