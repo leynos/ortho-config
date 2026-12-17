@@ -99,19 +99,14 @@ fn near_misses_are_still_discarded(#[case] key: &str) -> Result<()> {
 
 proptest! {
     #[test]
-    fn other_unknown_keys_are_still_discarded(ident in "[a-zA-Z_][a-zA-Z0-9_]{0,24}") {
-        // A Rust keyword is not a valid nested path, so it never reaches the
-        // parser; skipping is honest about an unreachable input rather than
-        // asserting on it.
-        let Ok(path) = syn::parse_str::<syn::Ident>(&ident) else {
-            return Ok(());
-        };
-        // The two rejected keys are the one input the property must not assert
-        // on, so a sample that happens to spell one is skipped rather than
-        // weakening the assertion.
-        if ident == "cargo_subcommand" || ident == "cargo_bin" {
-            return Ok(());
-        }
+    fn other_unknown_keys_are_still_discarded(suffix in "[a-zA-Z0-9_]{0,20}") {
+        // The fixed prefix cannot spell a recognized attribute such as
+        // `prefix`, `profiles`, `link` or `note`, whose parsers rightly reject
+        // a string value; an unconstrained generator would sample those and
+        // fail the property on correct behaviour.
+        let ident = format!("unknown_key_{suffix}");
+        let path = syn::parse_str::<syn::Ident>(&ident)
+            .expect("the generated name is a valid identifier");
         let attr: Attribute = parse_quote!(#[ortho_config(#path = "ignored")]);
         // Assert on the error text rather than the `Result`, because
         // `StructAttrs` has no `Debug` implementation for an assertion to print.
