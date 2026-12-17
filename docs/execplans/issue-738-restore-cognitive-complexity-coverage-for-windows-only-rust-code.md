@@ -236,3 +236,8 @@ records the fixture's deliberate non-membership.
   follow GitHub's case-insensitive loose equality, runner seams replace the
   remaining monkeypatches, and the fake and property tests pin corrected types
   and a disjoint competing channel.
+- 2026-12-17 (CodeScene follow-up): The hosted CodeScene check found
+  `shell_states` above the complex-method and nesting thresholds, and the
+  conditions module just above the mean-complexity threshold. The `set` option
+  replay was split into small helpers, and GitHub literal equality moved to
+  `workflow_gate_equality.py`; `cs delta 4cc66bc8` is clean.

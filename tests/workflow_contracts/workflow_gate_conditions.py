@@ -15,6 +15,8 @@ from __future__ import annotations
 import re
 import typing as typ
 
+from workflow_gate_equality import literal_equal
+
 #: One literal operand of a GitHub expression.
 _LITERAL = r"(?:-?\d+(?:\.\d+)?|true|false|null|'[^']*'|\"[^\"]*\")"
 
@@ -30,9 +32,6 @@ _MATRIX_CLAUSE: typ.Final[re.Pattern[str]] = re.compile(
 
 #: A bare boolean true literal standing alone as a condition.
 _TRUE_LITERAL: typ.Final[re.Pattern[str]] = re.compile(r"^\s*true\s*$", re.IGNORECASE)
-
-#: A strict decimal number, as GitHub parses strings when coercing.
-_NUMBER: typ.Final[re.Pattern[str]] = re.compile(r"^-?\d+(?:\.\d+)?$")
 
 
 def _condition_text(condition: object) -> str:
@@ -159,54 +158,8 @@ def _constant_truth(text: str) -> bool:
     if match is None:
         return False
     left, operator, right = match.groups()
-    equal = _github_equal(_operand(left), _operand(right))
+    equal = literal_equal(left, right)
     return equal if operator == "==" else not equal
-
-
-def _operand(token: str) -> tuple[str, object]:
-    """Parse one literal operand into its GitHub type and value."""
-    if token[0] in "'\"":
-        return ("string", token[1:-1])
-    lowered = token.lower()
-    if lowered == "null":
-        return ("null", None)
-    if lowered in {"true", "false"}:
-        return ("boolean", lowered == "true")
-    return ("number", float(token))
-
-
-def _github_equal(
-    left: tuple[str, object], right: tuple[str, object]
-) -> bool:
-    """Compare two operands using GitHub's case-insensitive loose equality."""
-    if left[0] == right[0] == "string":
-        return str(left[1]).casefold() == str(right[1]).casefold()
-    if left[0] == right[0] == "boolean":
-        return left[1] == right[1]
-    if left[0] == right[0] == "null":
-        return True
-    if left[0] == right[0] == "number":
-        return left[1] == right[1]
-    first = _as_number(left)
-    second = _as_number(right)
-    return first is not None and second is not None and first == second
-
-
-def _as_number(operand: tuple[str, object]) -> float | None:
-    """Coerce one operand to a number, or return None for non-numeric text."""
-    kind, value = operand
-    if kind == "number":
-        return typ.cast(float, value)
-    if kind == "boolean":
-        return 1.0 if value else 0.0
-    if kind == "null":
-        return 0.0
-    text = str(value).strip()
-    if text == "":
-        return 0.0
-    if _NUMBER.match(text):
-        return float(text)
-    return None
 
 
 def is_failure_tolerant(entry: dict[str, object]) -> bool:

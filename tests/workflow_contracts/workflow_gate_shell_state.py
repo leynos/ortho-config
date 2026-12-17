@@ -10,6 +10,7 @@ Run via ``make test-workflow-contracts``.
 
 from __future__ import annotations
 
+import itertools
 import re
 import typing as typ
 
@@ -102,29 +103,51 @@ def shell_states(before: str, *, pipefail: bool) -> tuple[bool, bool]:
     >>> shell_states("set +o pipefail\\n", pipefail=True)
     (True, False)
     """
-    errexit = True
-    for match in SET_COMMAND.finditer(before):
-        words = match.group(1).split()
-        index = 0
-        while index < len(words):
-            token = words[index]
-            if not SET_OPTION.fullmatch(token):
-                index += 1
-                continue
-            sign_on = token[0] != "+"
-            reads_name = False
-            for letter in token[1:]:
-                if letter == "e":
-                    errexit = sign_on
-                elif letter == "o":
-                    reads_name = True
-            if reads_name and index + 1 < len(words):
-                name = words[index + 1]
-                if name == "errexit":
-                    errexit = sign_on
-                elif name == "pipefail":
-                    pipefail = sign_on
-                index += 2
-                continue
+    options = itertools.chain.from_iterable(
+        _options(match.group(1).split()) for match in SET_COMMAND.finditer(before)
+    )
+    state = (True, pipefail)
+    for token, name in options:
+        state = _apply(state, token, name)
+    return state
+
+
+def _options(words: list[str]) -> typ.Iterator[tuple[str, str | None]]:
+    """Yield each ``set`` option token and the option name that follows it.
+
+    Examples
+    --------
+    >>> list(_options(["set", "-euo", "pipefail", "x"]))
+    [('-euo', 'pipefail')]
+    """
+    index = 0
+    while index < len(words):
+        token = words[index]
+        if SET_OPTION.fullmatch(token) is None:
             index += 1
+            continue
+        name = _option_name(words, index, token)
+        yield token, name
+        index += 2 if name is not None else 1
+
+
+def _option_name(
+    words: list[str], index: int, token: str
+) -> str | None:
+    """Return the option name consumed by *token*, if it takes one."""
+    if "o" in token[1:] and index + 1 < len(words):
+        return words[index + 1]
+    return None
+
+
+def _apply(
+    state: tuple[bool, bool], token: str, name: str | None
+) -> tuple[bool, bool]:
+    """Apply one ``-x``/``+x`` token and optional named option to *state*."""
+    errexit, pipefail = state
+    sign_on = token[0] != "+"
+    if "e" in token[1:] or name == "errexit":
+        errexit = sign_on
+    if name == "pipefail":
+        pipefail = sign_on
     return errexit, pipefail
