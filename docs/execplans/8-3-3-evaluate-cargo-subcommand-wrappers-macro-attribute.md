@@ -368,17 +368,17 @@ Classification is by whole file:
 
 ## Surprises & discoveries
 
-### The floated syntax compiles today and does nothing
+### The floated syntax once compiled and did nothing
 
 - **Evidence:** `parse_struct_attrs` sends unrecognized struct-level keys to
   `discard_unknown` (`ortho_config_macros/src/derive/parse/struct_attrs.rs`,
   lines 365-373 and 43-52). The unit test
   `parse/tests/ortho_attrs_unknown_keys.rs:9-19` asserts that
   `unknown = "ignored"` is accepted.
-- **Impact:** someone who reads design §4.17 can write
-  `#[ortho_config(cargo_subcommand = "x")]` today and believe a wrapper was
-  generated. They find out otherwise only when Cargo dispatch fails at run
-  time. This motivates D6.
+- **Impact:** before this change, someone who read design §4.17 could write
+  `#[ortho_config(cargo_subcommand = "x")]` and believe a wrapper was
+  generated. They found out otherwise only when Cargo dispatch failed at run
+  time. This motivated D6.
 
 ### Option F is adopted once the D18 fences are measured (EP-M5 correction)
 
@@ -388,7 +388,7 @@ Classification is by whole file:
   that F failed because `cargo-theorem`'s wrapper enum derives
   `OrthoConfigSubcommandDocs`, but that shape lies outside the named fences and
   the deleted prototype carried no template table. Measured at EP-M5 against
-  clap 4.6: the three fences lose 9, 9 and 8 non-blank lines (threshold 3);
+  clap 4.6: the three fences lose 9, 9 and 9 non-blank lines (threshold 3);
   every parse, help and version row agrees, including byte-equal usage and
   error kinds; the merge pattern works through `Cli::command().get_matches()`
   and `subcommand_matches("demo")`; and `name = "cargo"` with the `Demo`
@@ -813,7 +813,7 @@ ADR-0038 as `Proposed`, then `Accepted` at EP-M4.
   the multiple-tools test. D9 keeps it deferred, not rejected.
 - **D fails G5** by construction.
 - **F holds D18's adoption rule.** D18 names the three derive fences; measured
-  at EP-M5, each loses at least three non-blank lines (9, 9 and 8), every
+  at EP-M5, each loses at least three non-blank lines (9, 9 and 9), every
   parse, help and version row is Same including byte-equal usage, the merge
   pattern works, and G4 holds. F is adopted and the templates are rewritten;
   `cargo-theorem`'s two-level shape is not one of the named fences and is
@@ -868,7 +868,7 @@ part of the question.
 **If the rule fails:** record F and F2 in the ADR only.
 
 **Outcome (EP-M5).** All four hold: measured against clap 4.6, the three fences
-lose 9, 9 and 8 non-blank lines, every parse, help and version row agrees
+lose 9, 9 and 9 non-blank lines, every parse, help and version row agrees
 including byte-equal usage and error kinds, the merge pattern works, and G4
 holds. F is adopted; the three fences and their prose, design §4.17 and
 ADR-0004 are rewritten, and ADR-0038 records the measurement.
@@ -2029,7 +2029,7 @@ use the existing `rstest`, `proptest` and `anyhow`.
 - 2026-12-17, revision 6. Review repairs.
 
   - D18's adoption rule was measured against the three derive fences it names
-    (9, 9 and 8 non-blank lines saved; parse, help, version and error rows
+    (9, 9 and 9 non-blank lines saved; parse, help, version and error rows
     byte-equal; merge pattern and G4 hold), so option F is adopted and the
     README, users-guide, design §4.17 and ADR-0004 are updated to the
     single-enum form. ADR-0038 records the correction.
@@ -2042,3 +2042,10 @@ use the existing `rstest`, `proptest` and `anyhow`.
   - The pre-merge check's follow-ups were taken: a `cargo_bin` compile-fail
     fixture pins its own remedy, and the ordered-rejection unit test is renamed
     to state what it asserts.
+- 2026-12-17, revision 7. Follow-up review repairs.
+
+  - CodeRabbit recounted the merge fence and found 9 lines saved (46 to 37),
+    not 8; the counts in ADR-0038 and this plan are corrected to 9, 9 and 9.
+    The adoption decision is unchanged.
+  - The `Surprises & discoveries` heading and impact for the inert attribute
+    now use past tense, matching the shipped diagnostic.

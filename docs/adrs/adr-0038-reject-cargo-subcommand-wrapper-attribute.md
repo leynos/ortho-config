@@ -193,7 +193,7 @@ The failures have specific causes rather than a general verdict.
   fences `readme-cargo-derive-subcommand`, `guide-cargo-derive-subcommand` and
   `guide-cargo-derive-merge`, not the three consumer tools; the prototype
   carried no template table, so the rows were measured directly against clap
-  4.6 at EP-M5. The fences lose 9, 9 and 8 non-blank lines (threshold 3), every
+  4.6 at EP-M5. The fences lose 9, 9 and 9 non-blank lines (threshold 3), every
   parse, help and version row is `Same` including byte-equal usage and error
   kinds, the merge pattern works through `Cli::command().get_matches()` and
   `subcommand_matches("demo")`, and `name = "cargo"` plus the `Demo` variant
