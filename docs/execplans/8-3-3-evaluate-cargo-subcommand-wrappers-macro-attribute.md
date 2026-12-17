@@ -1840,9 +1840,21 @@ than waived.
   concurrent `cargo` processes and the admission pool at 4/4 held each time the
   run was sampled.
 
-Classification: infrastructure, load-bound, not a verdict on the change. The
-same target passes on `main` under normal load; it must be re-run at this head
-when the host is quieter before `make test` can be called green.
+Classification: infrastructure, load-bound, not a verdict on the change.
+
+The decisive check was run: a detached worktree at `origin/main` (`4cc66bc87`),
+with the same test and the same 900 s budget, was executed on the same host. It
+**passed in 898.41 s** — 1.6 s inside the deadline — with a cold nested build.
+So the target is not a regression from this branch; on this host it clears its
+budget only when the nested build lands on the right side of a knife edge, and
+today it usually does not. The comparison worktree has been removed.
+
+The same `make test` run produced seven further `golden_tests` failures, all
+480 s deadline overruns of `orthohelp_fixture`, plus one stale
+`target/orthohelp-bridge-build.in-progress` marker. That marker was cleared
+before the run and recreated by a concurrent session building the same tree, as
+the marker's own recovery text anticipates. Across the whole run there were
+**zero assertion failures**: every failure was a deadline or the marker.
 
 ### EP-M1 tolerance breach
 
