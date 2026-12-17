@@ -11,6 +11,14 @@ use rstest::rstest;
 use syn::{Attribute, DeriveInput, parse_quote};
 
 /// Build the one attribute a case carries.
+///
+/// `parse_quote!` consumes the token stream, so the value is taken by value
+/// even though the body only splices it.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "`syn::parse_quote!` interpolates the stream by value; a reference \
+              has no `ToTokens` implementation to splice"
+)]
 fn attribute(tokens: proc_macro2::TokenStream) -> Attribute {
     syn::parse_quote!(#[ortho_config(#tokens)])
 }
