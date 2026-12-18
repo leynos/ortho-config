@@ -382,7 +382,8 @@ Classification is by whole file:
   confirmation and merge pending. Historical milestone gates were run over the
   combined delivery and repair commits rather than separate milestone commits,
   with a reconstructed prototype-present gate run recorded in
-  `Artefacts and notes` (the separate-milestone deviation remains recorded).
+  `Artefacts and notes`; D20 records the separate-milestone deviation as
+  accepted for delivery.
 
 ## Surprises & discoveries
 
@@ -984,6 +985,24 @@ lose 9, 9 and 9 non-blank lines, every parse, help and version row agrees
 including byte-equal usage and error kinds, the merge pattern works, and G4
 holds. F is adopted; the three fences and their prose, design §4.17 and
 ADR-0004 are rewritten, and ADR-0038 records the measurement.
+
+### D20. Milestone-gate deviation disposition (2026-12-18)
+
+**Disposition: accepted for this delivery.** EP-M1 to EP-M4 landed together in
+`633001cb6`, and the prototype was retired in `d3b6cb7c7`; the historical
+commits therefore did not receive separate per-milestone gate runs, and the
+combined commit preceded the formatting, lint and spelling repairs. Rewriting
+reviewed history would invalidate the assessment and review record and could
+not retroactively make the pre-repair commits pass.
+
+**Compensating evidence.** The delivered tree passes all four gates, and the
+reconstructed prototype-present tree recorded under `Artefacts and notes`
+passes all four gates, including full `make test` with 154 passing targets. The
+delivered diff excludes the prototype, so no code carrying the historical lint
+failures is delivered.
+
+**Scope.** This accepts a process deviation only; no behavioural, design,
+safety, documentation or test requirement is waived.
 
 ## Outcomes & retrospective
 
@@ -2377,9 +2396,9 @@ The worktree was removed afterwards and the prototype remains deleted from the
 delivered tree; the reconstruction is gate evidence only, not product code. The
 final repair tree carries the passing four-gate evidence for the
 prototype-absent delivery state (check-fmt, markdownlint, lint and test
-recorded above). Thus the missing prototype-present passing gates are supplied;
-the deviation that the milestones were not separate commits remains recorded
-rather than silently reclassified as compliant.
+recorded above). Thus the missing prototype-present passing gates are supplied,
+and D20 records the separate-milestone deviation as explicitly accepted for
+this delivery.
 
 ### E4 missing-`clap::Parser` compile-error evidence (2026-12-18)
 
@@ -2602,3 +2621,9 @@ use the existing `rstest`, `proptest` and `anyhow`.
     ok` targets including `cargo_wrapper_prototype` 10 passed, 0 failed; pytest
     115 passed, 22 skipped). The ADR-0038 addition raises documentation to 490
     (files 19 and code 394 unchanged).
+- 2026-12-18, revision 11. R9 disposition.
+  - D20 explicitly accepts the per-milestone gate deviation for this delivery,
+    grounded in the reconstructed prototype-present and delivered-tree gate
+    evidence; the reconstructed paragraph and EP-M5 progress reference it.
+  - No code or ADR change; tolerance counts remain files 19, code 394,
+    configuration 0 and documentation 490.
