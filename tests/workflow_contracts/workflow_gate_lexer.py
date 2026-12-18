@@ -141,19 +141,55 @@ def _unexecuted_piece(script: str, index: int) -> tuple[str, int] | None:
     """
     character = script[index]
     if character == "\\":
-        match = _CONTINUATION.match(script, index)
-        if match is not None:
-            return "", match.end()
-        if index + 1 < len(script):
-            return script[index : index + 2], index + 2
+        return _escaped(script, index)
     if character in "'\"":
         return "_", _skip(script, index, character)
     if character == "#" and starts_comment(script, index):
-        end = _skip(script, index, "\n")
-        if end > index and script[end - 1] == "\n":
-            return "\n", end
-        return " ", end
+        return _comment(script, index)
     return None
+
+
+def _escaped(script: str, index: int) -> tuple[str, int] | None:
+    r"""Return the replacement for a backslash at *index*, or ``None``.
+
+    A backslash-newline continuation is removed. Any other backslash and the
+    character it escapes are kept as a pair, so an escaped quote is not seen
+    as a delimiter. A trailing backslash has nothing to keep.
+
+    Examples
+    --------
+    >>> _escaped("a\\\nb", 1)
+    ('', 3)
+    >>> _escaped("a\\\"b", 1)
+    ('\\"', 3)
+    >>> _escaped("a\\", 1) is None
+    True
+    """
+    match = _CONTINUATION.match(script, index)
+    if match is not None:
+        return "", match.end()
+    if index + 1 < len(script):
+        return script[index : index + 2], index + 2
+    return None
+
+
+def _comment(script: str, index: int) -> tuple[str, int]:
+    r"""Return the replacement for a comment starting at *index* and its end.
+
+    The terminating newline is kept so the next line begins a command; a
+    comment that runs to the end of the text is replaced by a space.
+
+    Examples
+    --------
+    >>> _comment("a # note\nb", 2)
+    ('\n', 9)
+    >>> _comment("a # note", 2)
+    (' ', 8)
+    """
+    end = _skip(script, index, "\n")
+    if end > index and script[end - 1] == "\n":
+        return "\n", end
+    return " ", end
 
 
 def starts_comment(script: str, index: int) -> bool:
