@@ -327,10 +327,17 @@ rows: the Cargo-injected parse of `--package d` succeeds and the inner
 `--version` renders `cargo 1.2.3`; subcommand `--version` renders
 `cargo-orthohelp 1.2.3`; root `--help` renders `Usage: cargo <COMMAND>`; and
 subcommand `--help` renders `Usage: cargo orthohelp [OPTIONS]`. All five were
-equal between the two templates. The merge pattern
-(`CliF::command().get_matches_from`, `CliF::from_arg_matches`, destructuring
-`CliF::Demo`, and `subcommand_matches("demo").get_flag("verbose")`) also
-passed. The complete row tables and command are recorded in ExecPlan 8.3.3 under
+equal between the two templates. A supplementary scratch probe
+(`template_f_value_probe.rs`) then compared the **parsed values** of the
+successful rows, not just `ok`: both demo rows yield equal `DemoArgs` values
+(`verbose: true` for `--verbose`, `false` without it), the `package = "d"` row
+yields equal `Opts { package: Some("d") }`, each `from_arg_matches` equals
+`try_parse_from`, the `verbose` flag and `package` argument match the typed
+values, and root help and usage render byte-identically; it passed both tests.
+The merge pattern (`CliF::command().get_matches_from`,
+`CliF::from_arg_matches`, destructuring `CliF::Demo`, and
+`subcommand_matches("demo").get_flag("verbose")`) also passed. The complete row
+tables, parsed-value assertions and command are recorded in ExecPlan 8.3.3 under
 `Artefacts and notes`.
 
 ### Evidence and verification

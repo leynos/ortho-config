@@ -376,12 +376,13 @@ Classification is by whole file:
     guide, the v0.13.0 migration guide, the CHANGELOG and `docs/contents.md`
     updated; roadmap 8.3.3 marked done and item 8.3.5 added.
 - [ ] `EP-M5`: ADR number rechecked (0038 is free: `main` ends at 0036 and open
-  PR #798 holds 0037); PR ready for review; R7 and R8 assessment repairs
+  PR #798 holds 0037); PR ready for review; R7, R8 and R9 assessment repairs
   applied and local gates green (`make check-fmt`, `make markdownlint`,
   `make typecheck`, `make lint`, full `make test`); final CI, assessment
   confirmation and merge pending. Historical milestone gates were run over the
-  combined delivery and repair commits rather than separate milestone commits
-  (deviation recorded in `Artefacts and notes`).
+  combined delivery and repair commits rather than separate milestone commits,
+  with a reconstructed prototype-present gate run recorded in
+  `Artefacts and notes` (the separate-milestone deviation remains recorded).
 
 ## Surprises & discoveries
 
@@ -1013,20 +1014,21 @@ repair commit.
 | Code (net)    | 230 (with F) | 394            | **breached, escalated** |
 | Files         | 18 (with F)  | 19             | **breached, escalated** |
 | Configuration | 0 net        | 0              | within                  |
-| Documentation | 560 net (F)  | 483            | within                  |
+| Documentation | 560 net (F)  | 490            | within                  |
 
 Two breaches are recorded rather than hidden. The R7 assessment required the
 raw-identifier regression cases, the bare `cargo_bin` case, the broad
 unknown-key property with its near-miss mix and deterministic case counts, and
 the prototype-evidence and rubric repairs; the R8 assessment required the
-missing raw list case. Together they raised the net code count from 261 to 394
-(a 133-line increase) and documentation from 348 to 483; the file count was
-already 19 at the previous assessment head and remained 19. No evidence was
-deleted to fit a number. Both breaches are escalated to the user in the
-follow-up assessment comment. The earlier prototype breach stands: it was
-caused by keeping three faithful consumer reductions rather than one, which the
-rubric needs for the G1 and G2 evidence; the target is deleted at EP-M2, so it
-never reaches the delivered diff.
+missing raw list case, while the R9 value-comparison evidence added the ADR
+paragraph. Together they raised the net code count from 261 to 394 (a 133-line
+increase) and documentation from 348 to 490; the file count was already 19 at
+the previous assessment head and remained 19. No evidence was deleted to fit a
+number. Both breaches are escalated to the user in the follow-up assessment
+comment. The earlier prototype breach stands: it was caused by keeping three
+faithful consumer reductions rather than one, which the rubric needs for the G1
+and G2 evidence; the target is deleted at EP-M2, so it never reaches the
+delivered diff.
 
 **Lessons.**
 
@@ -2097,6 +2099,41 @@ compared equal:
 | `["cargo-orthohelp", "--help"]`                      | `DisplayHelp`: `Usage: cargo <COMMAND>` with `orthohelp` command and `-V`               |
 | `["cargo-orthohelp", "orthohelp", "--help"]`         | `DisplayHelp`: `Usage: cargo orthohelp [OPTIONS]` with `--package` and `-V`             |
 
+A supplementary scratch probe (`template_f_value_probe.rs`, archived in the
+review sidecar, not committed) compared the **parsed values** of the successful
+rows, because reducing a successful outcome to `ok` proves only acceptance, not
+equal values. Run in a detached worktree at `0160644ed` with the delivery
+worktree's `CARGO_TARGET_DIR`:
+
+```bash
+RUSTFLAGS='-D warnings -Zthreads=8 --check-cfg=cfg(ortho_config_dev_fast) -Clink-arg=-fuse-ld=mold' \
+  cargo test -p ortho_config --test template_f_value_probe -- --nocapture
+```
+
+It passed (`2 passed; 0 failed`), asserting:
+
+- `demo_successful_parse_values_agree`: for
+  `["cargo-demo", "demo", "--verbose"]` and `["cargo-demo", "demo"]`, both
+  forms parse to their typed values
+  `CliF::Demo(DemoArgs { verbose: true/false })` and
+  `CliS { command: CargoSubcommand::Demo(DemoArgs { verbose: true/false }) }`;
+  the inner `DemoArgs` compare equal; each `from_arg_matches` from
+  `get_matches_from` equals its `try_parse_from` value; and
+  `subcommand_matches("demo").get_flag("verbose")` is `Some(true/false)` in
+  both.
+- `orthohelp_successful_parse_values_agree`: for
+  `["cargo-orthohelp", "orthohelp", "--package", "d"]`, both forms parse to
+  typed values wrapping `Opts { package: Some("d") }`, the inner `Opts` compare
+  equal, both `from_arg_matches` values equal their typed values,
+  `subcommand_matches("orthohelp").get_one::<String>("package")` is `Some("d")`
+  in both, and root `render_help()` and `render_usage()` are byte-identical.
+
+The scratch root types carry an identical explicit
+`about = "Option F parity probe"` attribute because clap otherwise derives each
+root's `about` from its Rust doc comment; the first run exposed that
+difference, which is a scratch-type artefact rather than a template difference.
+Log: `/tmp/template-f-value-probe-ortho-config-8-3-3.out`.
+
 The merge pattern also passed:
 `CliF::command().get_matches_from(["cargo-demo", "demo", "--verbose"])`,
 `CliF::from_arg_matches`, and destructuring `CliF::Demo(args)` yielded
@@ -2177,11 +2214,11 @@ delivered diff. Recorded here as the `Tolerances` section requires.
 
 ### Delivery tolerance breaches (2026-12-18)
 
-Applying the plan's counting rule at the final R8 repair tree against merge base
+Applying the plan's counting rule at the final R9 repair tree against merge base
 `38202145cc88eb4a876fa96affdb563f8ad6a80b` gives:
 
 ```plaintext
-files=19 code=394 config=0 docs=483
+files=19 code=394 config=0 docs=490
 ```
 
 Against option F's limits (18 files, 230 net code lines, 0 configuration lines,
@@ -2191,8 +2228,10 @@ over the pre-repair count of 261 is 133 lines, from the raw-identifier and
 bare-key regression cases, the broad unknown-identifier property with near-miss
 mix and deterministic counts, the prototype and rubric evidence repairs the R7
 assessment required, and the raw-list regression case added for the R8
-assessment. No evidence was deleted to fit a limit, so both breaches are
-escalated rather than hidden. The separate prototype-size breach above stands.
+assessment; the R9 repair added only the ADR-0038 value-comparison paragraph,
+leaving the code counts unchanged. No evidence was deleted to fit a limit, so
+both breaches are escalated rather than hidden. The separate prototype-size
+breach above stands.
 
 ### Final full `make test` on the R7 repair tree (2026-12-18)
 
@@ -2298,8 +2337,49 @@ sequence:
 This records the deviation from per-milestone gates: the milestones landed in
 one commit, so the gate runs above cover the combined delivery and its repair
 commits rather than separate EP-M1 to EP-M4 commits. No pass is claimed for a
-commit where no gate ran; the final delivery and R7/R8 trees carry the passing
+commit where no gate ran; the final delivery and repair trees carry the passing
 gate results recorded here.
+
+**Reconstructed prototype-present gate evidence (2026-12-18).** The historical
+combined commit `633001cb6` preceded the gate repairs and could not pass the
+four gates as committed: its prototype files carried nine rustfmt diffs, two
+spellings the spelling gate rejects, four Clippy diagnostics, and six Whitaker
+diagnostics (module length and missing inner docs), in addition to the later
+fixes to the rest of the tree. To supply the missing passing gate evidence for
+the prototype-present state without rewriting reviewed history, the combined
+delivery state was reconstructed in a detached worktree at `0160644ed` (the R8
+repair tree; only ExecPlan and ADR prose changed afterwards) with the four
+prototype files restored from `633001cb6` and minimal gate-compliance edits:
+`cargo fmt`; two comment spellings corrected to `handwritten`;
+`const fn Outcome::parsed`; elided the `'a` lifetime in `stand_in.rs`'s
+`cargo_matches`; `const fn bin_name`; a scoped
+`#[expect(clippy::unreachable, …)]` on the placeholder
+`TheoremArgs::get_doc_metadata`; inner `//!` docs on the `orthohelp`, `bdd`,
+`theorem` and `evidence` modules; and those modules moved into
+`shapes/orthohelp.rs`, `shapes/bdd.rs`, `shapes/theorem.rs` and
+`tables/evidence.rs` so every module is within Whitaker's 400-line limit
+(`shapes.rs` 487 to 124, `tables.rs` 445 to 264; the new files are 81, 162, 123
+and 182 lines). The reconstructed test logic is unchanged.
+
+All four gates then passed sequentially on that worktree:
+
+- `make check-fmt`: exit 0, `144 files left unchanged`
+  (`/tmp/proto-gate-check-fmt-2.out`);
+- `make markdownlint`: exit 0, 0 Markdown issues and a clean spellcheck
+  (`/tmp/proto-gate-markdownlint-2.out`);
+- `make lint`: exit 0, cargo doc, Clippy, Whitaker and docstring coverage 100%
+  (1163/1163) (`/tmp/proto-gate-lint-3.out`);
+- `make test`: exit 0 in 2622 s, 154 `test result: ok` targets (the 153
+  delivered targets plus `cargo_wrapper_prototype` with 10 passed), 0 `FAILED`,
+  and pytest 115 passed, 22 skipped (`/tmp/proto-gate-test.out`).
+
+The worktree was removed afterwards and the prototype remains deleted from the
+delivered tree; the reconstruction is gate evidence only, not product code. The
+final repair tree carries the passing four-gate evidence for the
+prototype-absent delivery state (check-fmt, markdownlint, lint and test
+recorded above). Thus the missing prototype-present passing gates are supplied;
+the deviation that the milestones were not separate commits remains recorded
+rather than silently reclassified as compliant.
 
 ### E4 missing-`clap::Parser` compile-error evidence (2026-12-18)
 
@@ -2510,3 +2590,15 @@ use the existing `rstest`, `proptest` and `anyhow`.
   - Full `make test` on the R8 repair tree passes (exit 0 in 1097 s): 153
     passing test targets, 0 failed, `cargo_keys` 23 passed, and pytest 115
     passed, 22 skipped; recorded under `Artefacts and notes`.
+- 2026-12-18, revision 10. R9 assessment repairs.
+  - Recorded the supplementary `template_f_value_probe.rs` comparison of parsed
+    values for the successful option F rows (both demo rows, the orthohelp
+    package row, `from_arg_matches`, flags and package values, and byte-equal
+    root help and usage; 2 passed) in `Artefacts and notes` and ADR-0038.
+  - Recorded reconstructed prototype-present gate evidence: a detached worktree
+    at `0160644ed` with the prototype files restored from `633001cb6` and
+    minimal fmt, spelling, Clippy and Whitaker edits passed `make check-fmt`,
+    `make markdownlint`, `make lint` and full `make test` (154 `test result:
+    ok` targets including `cargo_wrapper_prototype` 10 passed, 0 failed; pytest
+    115 passed, 22 skipped). The ADR-0038 addition raises documentation to 490
+    (files 19 and code 394 unchanged).
