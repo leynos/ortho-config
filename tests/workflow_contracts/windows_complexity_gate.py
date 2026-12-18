@@ -309,11 +309,10 @@ def _expression_leg_is_linux(runs_on: str, cell: typ.Mapping[str, str]) -> bool:
     """Report whether an expression's candidate runners are all Linux."""
     if _has_unresolved_runner(runs_on):
         return False
-    alternatives = _runner_alternatives(runs_on)
     matrix_arms = _matrix_arms(runs_on, cell)
-    if not alternatives and matrix_arms is None:
+    if matrix_arms is None:
         return False
-    labels = [*alternatives, *(matrix_arms or ())]
+    labels = [*_runner_alternatives(runs_on), *matrix_arms]
     return all(is_linux(label) for label in labels)
 
 
