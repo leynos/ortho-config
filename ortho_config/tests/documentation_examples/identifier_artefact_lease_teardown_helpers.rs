@@ -315,6 +315,55 @@ fn deadline_probe_helper() -> Result<()> {
     Ok(())
 }
 
+/// Acquire the announced private-target lease, recording the wait.
+///
+/// The first refused attempt records `waiting`, so the parent drops the
+/// fixture only after the contender is queued. A successful acquisition sooner
+/// than that is an error because the test would not have exercised contention.
+fn acquire_private_lease(
+    scratch: &Dir,
+    target: &Path,
+    deadline: Instant,
+) -> Result<(lease::TargetLease, Duration)> {
+    let mut started = None;
+    loop {
+        match lease::acquire(target, Instant::now()) {
+            Ok(acquired) => {
+                let started = started.context(concat!(
+                    "the contender acquired the private lease without ",
+                    "observing it held",
+                ))?;
+                return Ok((acquired, started.elapsed()));
+            }
+            Err(error) if is_lease_busy(&error) => {
+                wait_while_private_lease_busy(scratch, deadline, &mut started, &error)?;
+            }
+            Err(error) => return Err(error).context("acquire the private target lease"),
+        }
+    }
+}
+
+/// Announce the first refused attempt, then wait or report the expired budget.
+fn wait_while_private_lease_busy(
+    scratch: &Dir,
+    deadline: Instant,
+    started: &mut Option<Instant>,
+    error: &anyhow::Error,
+) -> Result<()> {
+    if started.is_none() {
+        *started = Some(Instant::now());
+        scratch
+            .write("waiting", b"waiting")
+            .context("announce the private lease wait")?;
+    }
+    ensure!(
+        Instant::now() < deadline,
+        "the private target lease stayed held through the helper envelope: {error:#}",
+    );
+    std::thread::sleep(POLL_INTERVAL);
+    Ok(())
+}
+
 /// Wait for the announced private target, then report the writer state.
 ///
 /// Ignored so an ordinary run never starts it; the drop regression selects it
@@ -328,33 +377,7 @@ fn private_lease_contender() -> Result<()> {
     let scratch = required_scratch()?;
     let deadline = scenario::deadline().min(Instant::now() + HELPER_WORK_BOUND);
     let target = announced_target(&scratch)?;
-    let mut started = Instant::now();
-    let mut first_attempt = true;
-    let _lease = loop {
-        match lease::acquire(&target, Instant::now()) {
-            Ok(acquired) => break acquired,
-            Err(error) if is_lease_busy(&error) => {
-                if first_attempt {
-                    started = Instant::now();
-                    scratch
-                        .write("waiting", b"waiting")
-                        .context("announce the private lease wait")?;
-                    first_attempt = false;
-                }
-                ensure!(
-                    Instant::now() < deadline,
-                    "the private target lease stayed held through the helper envelope: {error:#}",
-                );
-                std::thread::sleep(POLL_INTERVAL);
-            }
-            Err(error) => return Err(error).context("acquire the private target lease"),
-        }
-    };
-    ensure!(
-        !first_attempt,
-        "the contender acquired the private lease without observing it held",
-    );
-    let lease_wait = started.elapsed();
+    let (_lease, lease_wait) = acquire_private_lease(&scratch, &target, deadline)?;
     let writer_alive_at_acquire = read_writer_liveness(&scratch)?;
     publish_report(
         &scratch,
