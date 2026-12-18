@@ -2996,7 +2996,11 @@ wrappers are provided by `ortho_config_test_helpers`, not by that dependency.
 On Windows, `ortho_config_test_helpers` enables
 `Win32_System_Diagnostics_Debug` for `GetThreadContext` and
 `Win32_System_SystemServices` for the thread suspend-count constants the
-suspension tests use.
+suspension tests use. The Windows Job Object probe writes its heartbeat files
+with `std::fs` because `cap-std` is a Unix-only dependency of
+`ortho_config_test_helpers`. The heartbeat module is therefore listed under
+`no_std_fs_operations` in `dylint.toml`; it touches only the temporary
+directory its parent created for that probe.
 
 The runner's own failure branches are tested against real children, and the
 deadline cases assert the child's fate rather than only the message: a runner

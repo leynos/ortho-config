@@ -325,7 +325,7 @@ fn acquire_private_lease(
     target: &Path,
     deadline: Instant,
 ) -> Result<(lease::TargetLease, Duration)> {
-    let mut started = None;
+    let mut started: Option<Instant> = None;
     loop {
         match lease::acquire(target, Instant::now()) {
             Ok(acquired) => {
