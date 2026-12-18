@@ -46,14 +46,15 @@ All notable changes to this project will be documented in this file.
   Design §4.17 once floated
   `#[ortho_config(cargo_subcommand = "…", cargo_bin = "…")]` as a candidate
   syntax for generating a Cargo external-subcommand wrapper. Roadmap item 8.3.3
-  evaluated it and rejected it (ADR-0038): it does not remove enough
-  boilerplate across enough tools, and it cannot reproduce both the consumers'
-  and the documented template's `bin_name` spellings. The keys were publicized
-  first, and they previously compiled and did nothing, so they now produce a
-  targeted diagnostic: `cargo_subcommand` names
-  `ortho_config::cargo::external_subcommand` and the derive template in the
-  user's guide, while `cargo_bin` names `bin_name` and the same helper. Every
-  other unknown struct-level key is still discarded. See:
+  evaluated it and rejected it (ADR-0038): candidates A and E met the nine-line
+  savings threshold in two tools but failed the legal-host, variance and
+  rendered-usage gates, while B and C fell below the savings threshold; no
+  single expansion can render both the consumers' and the documented template's
+  `bin_name` spellings. The keys were publicized first, and they previously
+  compiled and did nothing, so they now produce a targeted diagnostic:
+  `cargo_subcommand` names `ortho_config::cargo::external_subcommand` and the
+  derive template in the user's guide, while `cargo_bin` names `bin_name` and
+  the same helper. Every other unknown struct-level key is still discarded. See:
   - [Cargo external-subcommand entry points](docs/users-guide.md#cargo-external-subcommand-entry-points)
   - [v0.13.0 migration guide](docs/v0-13-0-migration-guide.md)
   - [ADR-0038](docs/adrs/adr-0038-reject-cargo-subcommand-wrapper-attribute.md)

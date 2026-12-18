@@ -89,6 +89,7 @@ fn unknown_key_attribute(key: &str) -> Result<Attribute, TestCaseError> {
 #[case::bin_list(parse_quote!(cargo_bin("cargo-demo")), "cargo_bin")]
 #[case::bin_bare(parse_quote!(cargo_bin), "cargo_bin")]
 #[case::raw_subcommand_value(parse_quote!(r#cargo_subcommand = "demo"), "cargo_subcommand")]
+#[case::raw_subcommand_list(parse_quote!(r#cargo_subcommand("demo")), "cargo_subcommand")]
 #[case::raw_subcommand_bare(parse_quote!(r#cargo_subcommand), "cargo_subcommand")]
 #[case::raw_bin_value(parse_quote!(r#cargo_bin = "cargo-demo"), "cargo_bin")]
 #[case::raw_bin_list(parse_quote!(r#cargo_bin("cargo-demo")), "cargo_bin")]

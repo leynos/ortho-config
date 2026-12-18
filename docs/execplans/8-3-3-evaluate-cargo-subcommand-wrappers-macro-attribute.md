@@ -5,9 +5,11 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: APPROVED (design review applied; Q1–Q3 answered "yes" on 2026-11-30;
-approved by the user on 2026-12-16; implemented on the rejection path per
-ADR-0038 with EP-M1 to EP-M4 complete; EP-M5 delivery in progress)
+Status: IN PROGRESS
+
+Design review applied; Q1–Q3 answered "yes" on 2026-11-30; approved by the user
+on 2026-12-16; implemented on the rejection path per ADR-0038 with EP-M1 to
+EP-M4 complete; EP-M5 delivery in progress.
 
 Branch: `8-3-3-evaluate-cargo-subcommand-wrappers-macro-attribute`
 
@@ -367,14 +369,19 @@ Classification is by whole file:
     three named fences and adopted it.
   - `EP-M3`: targeted diagnostic for the rejected keys, landed in
     `633001cb6` alongside the prototype and ADR rather than in its own commit.
+    Historical red evidence was not retained; the failing `rstest` cases and
+    trybuild "succeeded" message were reproduced on the pre-diagnostic base
+    `f17860870` on 2026-12-18 (`Artefacts and notes`).
   - `EP-M4`: ADR `Accepted`; design §4.17, the user's guide, the developers'
     guide, the v0.13.0 migration guide, the CHANGELOG and `docs/contents.md`
     updated; roadmap 8.3.3 marked done and item 8.3.5 added.
 - [ ] `EP-M5`: ADR number rechecked (0038 is free: `main` ends at 0036 and open
-  PR #798 holds 0037); PR ready for review; R7 assessment repairs applied and
-  local gates green (`make check-fmt`, `make markdownlint`, `make typecheck`,
-  `make lint`, full `make test`); final CI, assessment confirmation and merge
-  pending.
+  PR #798 holds 0037); PR ready for review; R7 and R8 assessment repairs
+  applied and local gates green (`make check-fmt`, `make markdownlint`,
+  `make typecheck`, `make lint`, full `make test`); final CI, assessment
+  confirmation and merge pending. Historical milestone gates were run over the
+  combined delivery and repair commits rather than separate milestone commits
+  (deviation recorded in `Artefacts and notes`).
 
 ## Surprises & discoveries
 
@@ -1003,21 +1010,23 @@ repair commit.
 | Category      | Limit        | Used           | Verdict                 |
 | ------------- | ------------ | -------------- | ----------------------- |
 | Prototype     | 650 lines    | 1045 (deleted) | breached, recorded      |
-| Code (net)    | 230 (with F) | 393            | **breached, escalated** |
+| Code (net)    | 230 (with F) | 394            | **breached, escalated** |
 | Files         | 18 (with F)  | 19             | **breached, escalated** |
 | Configuration | 0 net        | 0              | within                  |
-| Documentation | 560 net (F)  | 481            | within                  |
+| Documentation | 560 net (F)  | 483            | within                  |
 
 Two breaches are recorded rather than hidden. The R7 assessment required the
 raw-identifier regression cases, the bare `cargo_bin` case, the broad
 unknown-key property with its near-miss mix and deterministic case counts, and
-the prototype-evidence and rubric repairs; those additions raised the net code
-count from 261 to 393 (a 132-line increase) and the file count from 18 to 19.
-No evidence was deleted to fit a number. Both breaches are escalated to the
-user in the follow-up assessment comment. The earlier prototype breach stands:
-it was caused by keeping three faithful consumer reductions rather than one,
-which the rubric needs for the G1 and G2 evidence; the target is deleted at
-EP-M2, so it never reaches the delivered diff.
+the prototype-evidence and rubric repairs; the R8 assessment required the
+missing raw list case. Together they raised the net code count from 261 to 394
+(a 133-line increase) and documentation from 348 to 483; the file count was
+already 19 at the previous assessment head and remained 19. No evidence was
+deleted to fit a number. Both breaches are escalated to the user in the
+follow-up assessment comment. The earlier prototype breach stands: it was
+caused by keeping three faithful consumer reductions rather than one, which the
+rubric needs for the G1 and G2 evidence; the target is deleted at EP-M2, so it
+never reaches the delivered diff.
 
 **Lessons.**
 
@@ -1582,13 +1591,14 @@ make markdownlint   # also runs the spelling gate
 
 `make nixie` runs only if a Mermaid diagram is added. None is planned.
 
-Expected excerpt from the EP-M3 green run (names as of the R7 repair):
+Expected excerpt from the EP-M3 green run (names as of revision 9):
 
 ```plaintext
 test derive::parse::tests::cargo_keys::rejected_keys_produce_a_targeted_error::case_01_name_value ... ok
 test derive::parse::tests::cargo_keys::rejected_keys_produce_a_targeted_error::case_06_bin_bare ... ok
 test derive::parse::tests::cargo_keys::rejected_keys_produce_a_targeted_error::case_07_raw_subcommand_value ... ok
-test derive::parse::tests::cargo_keys::rejected_keys_produce_a_targeted_error::case_09_raw_bin_value ... ok
+test derive::parse::tests::cargo_keys::rejected_keys_produce_a_targeted_error::case_08_raw_subcommand_list ... ok
+test derive::parse::tests::cargo_keys::rejected_keys_produce_a_targeted_error::case_10_raw_bin_value ... ok
 test derive::parse::tests::cargo_keys::other_unknown_keys_are_still_discarded ... ok
 test derive::parse::tests::cargo_keys::near_miss_property_mix_is_classified ... ok
 test tests/ui/cargo_subcommand_attribute_rejected.rs ... ok
@@ -1723,7 +1733,11 @@ candidates A and B is recorded and judged.
 
 **Method.** The usage rows in the tables, review of the reduction source, and a
 recorded compile error from a deliberately broken stand-in use (recorded but
-not committed).
+not committed). The broken stand-in use was reproduced on 2026-12-18 against
+`633001cb6`'s stand-in; the `E0277` trait-bound errors are recorded under
+`Artefacts and notes`, confirming candidates A and B fail with ordinary
+`CommandFactory`/`Args`/`FromArgMatches` errors when the host lacks
+`clap::Parser`.
 
 #### E5 (G5, ADR-0004 conformance)
 
@@ -1753,7 +1767,11 @@ alternative.
 trybuild case and its `.stderr`.
 
 **Non-vacuity.** Red transcripts show the cases failing and the trybuild
-"succeeded" message. The EP-M1 probe's decisive row shows the harm today.
+"succeeded" message. The historical transcript was not retained; the red state
+was reproduced on the pre-diagnostic base `f17860870` on 2026-12-18 (13
+`rstest` rejection cases failed, trybuild reported "succeeded") and recorded
+under `Artefacts and notes`. The EP-M1 probe's decisive row shows the harm
+today.
 
 **Wrong implementations rejected.** Reporting `cargo_subcommand` for a
 `cargo_bin` input fails the key-naming assertion; matching `Ident::to_string()`
@@ -2159,22 +2177,22 @@ delivered diff. Recorded here as the `Tolerances` section requires.
 
 ### Delivery tolerance breaches (2026-12-18)
 
-Applying the plan's counting rule at the final R7 repair tree against merge base
+Applying the plan's counting rule at the final R8 repair tree against merge base
 `38202145cc88eb4a876fa96affdb563f8ad6a80b` gives:
 
 ```plaintext
-files=19 code=393 config=0 docs=481
+files=19 code=394 config=0 docs=483
 ```
 
 Against option F's limits (18 files, 230 net code lines, 0 configuration lines,
-560 net documentation lines), **files (19 > 18) and net code (393 > 230) are
+560 net documentation lines), **files (19 > 18) and net code (394 > 230) are
 breached**; configuration and documentation are within. The net code increase
-over the pre-repair count of 261 is 131 lines, from the raw-identifier and
+over the pre-repair count of 261 is 133 lines, from the raw-identifier and
 bare-key regression cases, the broad unknown-identifier property with near-miss
-mix and deterministic counts, and the prototype and rubric evidence repairs the
-R7 assessment required. No evidence was deleted to fit a limit, so both
-breaches are escalated rather than hidden. The separate prototype-size breach
-above stands.
+mix and deterministic counts, the prototype and rubric evidence repairs the R7
+assessment required, and the raw-list regression case added for the R8
+assessment. No evidence was deleted to fit a limit, so both breaches are
+escalated rather than hidden. The separate prototype-size breach above stands.
 
 ### Final full `make test` on the R7 repair tree (2026-12-18)
 
@@ -2198,7 +2216,114 @@ prose changed afterwards), under the same base `38202145c`:
   documentation harness (`cargo_derive` 6 passed) and the macro-crate
   `cargo_keys` suite (22 passed); pytest reported **115 passed, 22 skipped** in
   2.36 s. The log is
+  `/tmp/test-ortho-config-8-3-3-evaluate-cargo-subcommand-wrappers-macro-attribute.out`
+  (later overwritten by the R8 run below).
+
+### Final full `make test` on the R8 repair tree (2026-12-18)
+
+Run over the R8 repair tree (uncommitted when started; only this ExecPlan's
+prose changed afterwards), under the same base `38202145c`:
+
+- `make test` completed with exit 0 in 1097 s: `test-warmup` passed, the
+  workspace `cargo test --all-targets --all-features --no-fail-fast` reported
+  **153 `test result: ok` targets and 0 `FAILED`**, including the macro-crate
+  `cargo_keys` suite (**23 passed**, with
+  `rejected_keys_produce_a_targeted_error::case_08_raw_subcommand_list`), and
+  pytest reported **115 passed, 22 skipped** in 1.35 s. Log:
   `/tmp/test-ortho-config-8-3-3-evaluate-cargo-subcommand-wrappers-macro-attribute.out`.
+
+### Historical EP-M3 red evidence reproduced (2026-12-18)
+
+The implementation commit `633001cb6` created
+`ortho_config_macros/src/derive/parse/cargo_keys.rs` before the tests were
+written, and its message did not summarize red transcripts; no historical
+`red-cargo-keys` or `red-compile-fail` log was retained. To record the EP-M3
+red state instead of asserting it, the current rejection tests were run against
+the pre-diagnostic base `f178608704dca333f25ad456194b3325cded02c1` in a
+detached worktree (`pr769-red-probe`, removed afterwards), sharing this
+worktree's `target` directory. The rejection table (`cargo_keys.rs`, including
+`case_08_raw_subcommand_list`) and the trybuild fixture
+`ortho_config/tests/ui/cargo_subcommand_attribute_rejected.rs` were copied in;
+the diagnostic module and its `struct_attrs.rs` call were absent, and the
+fixture had no `.stderr`.
+
+- `cargo test -p ortho_config_macros cargo_keys --no-fail-fast` failed:
+  `test result: FAILED. 8 passed; 15 failed; 0 ignored; 0 measured;`
+  `582 filtered out; finished in 0.03s`. All 13
+  `rejected_keys_produce_a_targeted_error` cases failed with
+  `the retired key must be rejected: ()`, as did
+  `cargo_bin_names_bin_name_and_not_the_other_key` and
+  `rejection_after_an_earlier_key_names_the_cargo_key`; the property, near-miss
+  and unaffected-struct cases passed. Log:
+  `/tmp/red-cargo-keys-ortho-config-8-3-3-evaluate-cargo-subcommand-wrappers-macro-attribute.out`.
+- `cargo test -p ortho_config --test compile_fail` failed with
+  `tests/ui/cargo_subcommand_attribute_rejected.rs ... error`,
+  `Expected test case to fail to compile, but it succeeded.`, and
+  `1 of 60 tests failed` (`test result: FAILED. 1 passed; 1 failed` in 185.86
+  s). Log:
+  `/tmp/red-compile-fail-ortho-config-8-3-3-evaluate-cargo-subcommand-wrappers-macro-attribute.out`.
+
+These are reproduced results on the pre-diagnostic base, not claimed as the
+original 2026-12-16 transcript.
+
+### Historical milestone gates and deviations (2026-12-18)
+
+EP-M1 to EP-M4 were delivered together in `633001cb6`, with the prototype
+removed in `d3b6cb7c7`, rather than as the separate gated milestone commits D15
+planned. The historical gate logs (`/tmp/GATE-ortho-config-8-3-3-*`) show the
+sequence:
+
+- `make check-fmt` at `d3b6cb7c7` exited 2: `6 files would be reformatted`
+  (Markdown only). `796c945bc` applied the formatting, and `make check-fmt`
+  later passed at `7257ffa52` (`144 files left unchanged`) and on the merged
+  tree (`GATE-...-check-fmt-merged.out`).
+- The first `make lint` at `d3b6cb7c7` did not complete (its log ends in a
+  build-limit wait). The relaunch at `95f3d5ff9` exited 2 on Clippy's
+  `this argument is passed by value` in the `cargo_keys` test helper; the scoped
+  `#[expect]` in `83de335dc` fixed it. At `83de335dc`, one `make lint` run was
+  killed by SIGTERM during Whitaker (`GATE-...-lint-infra-oom.out` records the
+  doc and Clippy stages passed and Whitaker killed); the relaunch
+  `GATE-...-lint-83de335d-2.out` exited 0 with docstring coverage 100%
+  (1163/1163).
+- `make test` at `95f3d5ff9` hit `compile_time` 18 passed, 1 failed at 900 s
+  and the log ended during `golden_tests`. At `83de335dc` and the retry at
+  `a475ccee8`, `test-warmup` also reported `golden_tests` 57-58 passed, 7-8
+  failed at 480 s, with zero assertion failures. The warm retry at `7a7d9c01d`
+  completed with 153 `test result: ok` targets, 0 `FAILED`, and pytest
+  `115 passed, 22 skipped` (`GATE-...-test-retry.out`).
+- `make markdownlint` at `7257ffa52` exited 2 on an `-ise` spelling in this
+  plan; `a475ccee8` fixed it, and `GATE-...-markdownlint-merged.out` reports 0
+  Markdown issues and a clean spellcheck on the merged tree.
+
+This records the deviation from per-milestone gates: the milestones landed in
+one commit, so the gate runs above cover the combined delivery and its repair
+commits rather than separate EP-M1 to EP-M4 commits. No pass is claimed for a
+commit where no gate ran; the final delivery and R7/R8 trees carry the passing
+gate results recorded here.
+
+### E4 missing-`clap::Parser` compile-error evidence (2026-12-18)
+
+The committed stand-in in `633001cb6` was used in a detached worktree
+(`pr769-e4-probe`, removed afterwards) to record the E4 broken-use error; the
+scratch integration test was not committed. With hosts lacking `clap::Parser`,
+`cargo test -p ortho_config --test e4_broken_stand_in --no-run` failed to
+compile with five `E0277` errors:
+
+- `the trait bound Host: CommandFactory is not satisfied` and
+  `the trait bound ArgsHost: CommandFactory is not satisfied` at
+  `stand_in.rs:110` (`<Self as clap::CommandFactory>::command()`), for
+  `helper_wrapper!` (candidate B) on a plain host and on a host deriving
+  `clap::Args` but not `Parser`.
+- `the trait bound Host: clap::Args is not satisfied` and two
+  `the trait bound Host: FromArgMatches is not satisfied` errors from
+  `parser_wrapper!` (candidate A) on the plain host.
+
+The errors are clap trait-bound diagnostics inside macro expansion and mention
+neither OrthoConfig nor the Cargo dispatch contract. That is the recorded E4
+error for candidates A and B: without `clap::Parser` the host fails with
+ordinary derive trait-bound errors, making B a host change and giving the
+adopter no macro-specific guidance. Log:
+`/tmp/e4-broken-stand-in-compile-ortho-config-8-3-3.out`.
 
 ## Interfaces and dependencies
 
@@ -2369,3 +2494,19 @@ use the existing `rstest`, `proptest` and `anyhow`.
     test targets, 0 failed, and pytest 115 passed, 22 skipped; the earlier
     `test-warmup` 480 s golden deadline failure under host load is recorded
     under `Artefacts and notes`.
+- 2026-12-18, revision 9. R8 ExecPlan assessment repairs.
+  - Added the raw list rejection case `r#cargo_subcommand("demo")`, bringing
+    the rejection table to 13 cases.
+  - Corrected the CHANGELOG rejection rationale (A and E meet the savings gate
+    in two tools but fail other gates; B and C fall below it) and updated the
+    `docs/contents.md` summary to state the evaluation outcome.
+  - Made the ExecPlan status a bare `IN PROGRESS` with its qualifiers below,
+    corrected the code-increase arithmetic (394 minus 261 is 133; the file
+    count was already 19) and recounted documentation at 483.
+  - Recorded reproduced EP-M3 red evidence against the pre-diagnostic base
+    `f17860870` (13 `rstest` cases failing; trybuild "succeeded"), the
+    historical milestone gate evidence and combined-milestone deviation, and
+    the E4 broken-stand-in compile errors for a missing `clap::Parser`.
+  - Full `make test` on the R8 repair tree passes (exit 0 in 1097 s): 153
+    passing test targets, 0 failed, `cargo_keys` 23 passed, and pytest 115
+    passed, 22 skipped; recorded under `Artefacts and notes`.
