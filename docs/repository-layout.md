@@ -76,6 +76,13 @@ Table 1 describes the repository paths that define the workspace shape.
 | `tools/mold/`               | The pinned `mold` linker release: `VERSION` names it and `SHA256SUMS` carries the digests that `make install-build-tools` verifies.                                                                                                                                                        |
 | `verus/`                    | Production Verus proofs. `VERUS_PROOF_FILES` in the `Makefile` registers the entry points a bare `make verus` verifies; a module that is not included from a registered file is not checked. Add an entry only with the inventory record the developers' guide requires.                   |
 
+One workspace-shaped directory is deliberately outside the workspace.
+`tests/fixtures/windows_complexity_probe/` is the probe crate the Windows
+complexity gate's self-test runs: its `over_limit` example must exceed the
+configured limit, so a workspace build with `--all-features` would compile it
+and fail. It declares its own `[workspace]` table and is driven by
+`make check-windows-complexity-gate`.
+
 ## Integration test inventory
 
 `ortho_config` carries plain `rstest` integration suites as distinct Cargo
