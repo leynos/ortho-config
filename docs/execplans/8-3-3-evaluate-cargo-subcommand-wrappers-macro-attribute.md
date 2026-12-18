@@ -348,23 +348,33 @@ Classification is by whole file:
 - [x] (2026-12-16) The user approved the plan, and the branch was rebased
   onto `origin/main` at `4cc66bc8712ba962f9d9596a65772745e28c314d` with no
   conflicts.
-- [x] `EP-M1` (2026-12-16): prototype, `macro_rules!` syntax stand-in, and
-  census evidence. The prototype target reached 1045 lines (largest file 482),
-  over both its 650-line target and 400-line file tolerances; the breach is
-  recorded under `Artefacts and notes`.
-- [x] `EP-M2` (2026-12-16): decision gate scored and the ADR drafted as
-  `Proposed` (ADR-0038). Rejection path taken: no macro candidate passed every
-  gate. Option F was initially recorded as failing D18's rule; EP-M5 measured
-  the three named fences and adopted it.
-- [x] `EP-M3` (2026-12-16): targeted diagnostic for the rejected keys.
-- [x] `EP-M4` (2026-12-16):
-  - ADR `Accepted`;
-  - design §4.17, the user's guide, the developers' guide, the v0.13.0
-    migration guide, the CHANGELOG and `docs/contents.md` updated;
-  - roadmap 8.3.3 marked done and item 8.3.5 added.
+- [x] `EP-M1`–`EP-M4` (2026-12-16): delivered together in commit
+  `633001cb60e76b966c10bc4784a15d47e7566739` ("Reject the retired Cargo wrapper
+  attribute keys"), with the prototype deleted in `d3b6cb7c7` ("Retire the
+  8.3.3 Cargo wrapper prototype") rather than in the separate commits D15 set
+  out.
+  - `EP-M1`: prototype, `macro_rules!` syntax stand-in, and census evidence.
+    The prototype target reached 1045 lines across four files (largest file
+    `shapes.rs` at 482), over both its 650-line target and 400-line per-file
+    tolerances; the breach is recorded under `Artefacts and notes`. The
+    committed prototype carried the unattributed control and a `cargo-bdd`
+    negative control; the attributed silent-key probe and the other two
+    negative controls were reproduced against the pre-diagnostic base
+    `f17860870` on 2026-12-18 (see `Artefacts and notes`).
+  - `EP-M2`: decision gate scored and the ADR drafted as `Proposed`
+    (ADR-0038). Rejection path taken: no macro candidate passed every gate.
+    Option F was initially recorded as failing D18's rule; EP-M5 measured the
+    three named fences and adopted it.
+  - `EP-M3`: targeted diagnostic for the rejected keys, landed in
+    `633001cb6` alongside the prototype and ADR rather than in its own commit.
+  - `EP-M4`: ADR `Accepted`; design §4.17, the user's guide, the developers'
+    guide, the v0.13.0 migration guide, the CHANGELOG and `docs/contents.md`
+    updated; roadmap 8.3.3 marked done and item 8.3.5 added.
 - [ ] `EP-M5`: ADR number rechecked (0038 is free: `main` ends at 0036 and open
-  PR #798 holds 0037), PR ready for review, review findings being repaired, CI
-  to be rerun.
+  PR #798 holds 0037); PR ready for review; R7 assessment repairs applied and
+  local gates green (`make check-fmt`, `make markdownlint`, `make typecheck`,
+  `make lint`, full `make test`); final CI, assessment confirmation and merge
+  pending.
 
 ## Surprises & discoveries
 
@@ -379,6 +389,34 @@ Classification is by whole file:
   `#[ortho_config(cargo_subcommand = "x")]` and believe a wrapper was
   generated. They found out otherwise only when Cargo dispatch failed at run
   time. This motivated D6.
+
+### The committed prototype lacked the attributed probe and two negative controls (R7 correction)
+
+- **Evidence:** commit `633001cb60e76b966c10bc4784a15d47e7566739` committed
+  the prototype together with the diagnostic. Its tests are
+  `candidate_a_retained_matches_agree_with_its_plain_reader`,
+  `candidate_b_generated_extraction_recovers_the_inner_matches`,
+  `every_candidate_matches_its_recorded_table`,
+  `the_two_bin_name_spellings_render_different_usage`,
+  `flat_parser_rejection_is_the_reason_the_wrapper_exists`,
+  `every_consumer_has_a_countable_baseline`,
+  `saving_threshold_is_half_the_smallest_baseline`,
+  `metadata_saving_has_one_consumer`,
+  `the_unattributed_control_parses_flat_and_rejects_the_injected_token` and
+  `the_ep_m1_attributed_subject_was_retired_by_ep_m3`. The plan named
+  `the_cargo_keys_do_not_change_the_flat_parse`,
+  `cargo_dispatch_fails_identically_with_and_without_the_cargo_keys` and
+  `every_candidate_reproduces_its_consumers`; none exists. The `WithKeys` draft
+  was removed by an edit before the prototype first compiled successfully, so
+  the EP-M1 transcript did not record an attributed compile or run either. The
+  committed comment claiming that EP-M1 measured such behaviour overstated the
+  record; the plan now says so, and the evidence was reproduced against the
+  pre-diagnostic base.
+- **Impact:** the reproduction against `f17860870` is recorded under
+  `Artefacts and notes`; the plan's test names and milestone record are
+  corrected. The rejection verdict is unchanged: the pre-diagnostic base shows
+  the keys are discarded, and the prototype's G1/G2/G4 failures do not depend
+  on the attributed probe.
 
 ### Option F is adopted once the D18 fences are measured (EP-M5 correction)
 
@@ -428,7 +466,10 @@ Classification is by whole file:
 - **Evidence:**
   - `cargo-orthohelp`'s `Args` derives only `ClapArgs` and `Clone`
     (`cargo-orthohelp/src/cli/mod.rs:73-74`).
-  - `cargo-bdd` wraps `Cli`, which derives only `Parser`.
+  - `cargo-bdd` wraps `Cli`, which derives only `Parser` (it supplies
+    `CommandFactory`, which is why candidate B type-checks there). Its leaf
+    `StepsConfig` and `SkippedConfig` derive both `OrthoConfig` and `Parser`,
+    but they cover one nested subcommand each rather than the root entry.
   - `cargo-theorem` wraps `TheoremArgs`, which derives only `Args` and
     implements `OrthoConfigDocs` by hand.
   - Each tool keeps `OrthoConfig` on leaf argument types merged per selected
@@ -797,20 +838,64 @@ The five-gate rubric was scored against the EP-M1 prototype. Every candidate
 failed at least one gate, so the rejection path was taken and recorded in
 ADR-0038 as `Proposed`, then `Accepted` at EP-M4.
 
-- **A, B and E fail G1.** None of the three consumers' *wrapped* types derives
-  `OrthoConfig`; each keeps it on leaf argument types merged per selected
-  subcommand, so the attribute has no host on two or more of them. Only
-  `cargo-theorem`'s wrapper enum already carries the namespace.
+- **A and B fail G1.** None of the three consumers' *wrapped* types derives
+  `OrthoConfig`: `cargo-orthohelp`'s `Args` derives `Debug`, `ClapArgs` and
+  `Clone`; `cargo-bdd`'s `Cli` derives `Parser`; `cargo-theorem`'s
+  `TheoremArgs` derives `Debug` and `Args`. Each keeps `OrthoConfig` on leaf
+  argument types merged per selected subcommand, so the attribute has no host
+  on two or more of them. `cargo-bdd`'s leaf `StepsConfig` and `SkippedConfig`
+  derive both `OrthoConfig` and `Parser`, but they are nested options for one
+  subcommand each, not the root `Cli`; wrapping either alone cannot reproduce
+  the `cargo-bdd bdd steps` tree. D11 requires a candidate's host to derive both
+  `OrthoConfig` and `clap::Parser`, and no consumer's wrapped type derives
+  both. Only `cargo-theorem`'s wrapper enum `CargoCommand` already carries an
+  `#[ortho_config]` namespace derive (`OrthoConfigSubcommandDocs`), which is
+  one consumer, not two.
+- **E fails G1** because `cargo_entry!` sits outside the `#[ortho_config]`
+  namespace the roadmap's test names. It needs no host type, but it cannot
+  satisfy the namespace requirement.
 - **B fails G1 separately** because its expansion needs
   `<Args as clap::CommandFactory>::command()` and `clap::Args` does not supply
-  that trait; every consumer's options type derives `clap::Args` alone.
-- **A, B and E fail G2.** Each saves fewer than 9 net lines in at least two
-  consumers, the threshold the reconciled census set by rule.
-- **A and E fail G3 and G4.** v1 cannot reproduce both `bin_name` spellings, and
-  reproducing v2 plus v7 costs two knobs, which is the limit. The differing
-  `bin_name` also changes the rendered usage line, which G4 forbids.
-- **C fails G2 only.** Its saving is real but belongs to one tool, so it fails
-  the multiple-tools test. D9 keeps it deferred, not rejected.
+  that trait. `cargo-bdd`'s `Cli` derives `Parser`, which supplies
+  `CommandFactory`, so B type-checks for that one consumer only; the prototype
+  exercises B there (`CANDIDATE_B` in `tables.rs`). `cargo-orthohelp`'s `Args`
+  and `cargo-theorem`'s `TheoremArgs` derive `clap::Args` alone, so B does not
+  resolve for them. The missing bound is a compile error, making B a host
+  change, not a wrapper removal.
+- **G2 passes for A and E and fails for B and C.** E2's counting rule gives
+  these net wrapper lines saved per consumer (detail in ADR-0038):
+
+  | Candidate | `cargo-orthohelp` (17) | `cargo-bdd` (21) | `cargo-theorem` (28) | Consumers at ≥9 | G2     |
+  | --------- | ---------------------- | ---------------- | -------------------- | --------------- | ------ |
+  | A         | 11                     | 4                | 13                   | 2               | Passes |
+  | B         | 0 (no host)            | 0                | 0 (no host)          | 0               | Fails  |
+  | C         | 0                      | 0                | 7                    | 0               | Fails  |
+  | E         | 11                     | 4                | 13                   | 2               | Passes |
+  | F         | not a macro            | —                | —                    | —               | N/A    |
+
+  The threshold is 9, half the smallest reconciled baseline. A and E remove the
+  `cargo-orthohelp` and `cargo-theorem` wrapper declarations and shorten the
+  `cargo-bdd` wrapper function; `cargo-bdd`'s 5-line dispatch detection
+  remains, and all three consumers retain the metadata patch. Their added lines
+  are the invocation plus the `root_version` knob in `cargo-orthohelp`, the
+  invocation plus the `root_version` and pass-through
+  `OrthoConfigSubcommandDocs` derive lines in `cargo-theorem`, and the
+  invocation plus 11-line replacement in `cargo-bdd`. B replaces 7 lines of
+  wrapper construction and extraction in `cargo-bdd` with 6 lines plus an
+  invocation, a net saving of zero; it does not compile for the other two. C
+  replaces the 8-line `command_metadata()` body with one generic call line, a
+  7-line saving in one tool. Repeated name strings do not make up any
+  shortfall. ADR-0038 Table 3 carries the derivations.
+- **A and E fail G3 and G4.** v1 cannot reproduce both `bin_name` spellings in
+  one expansion. A also loses v2 without a `root_version` knob; with that knob
+  for E, the remaining variance points (v7 `subcommand_required` and v3's
+  wrapper derive) would exceed the two-knob limit. The differing `bin_name`
+  also changes the rendered usage line, which G4 forbids.
+- **C fails G2 only.** Its metadata attribute can sit on the existing
+  `#[ortho_config]` types in `cargo-bdd` and `cargo-theorem`, satisfying G1,
+  but only `cargo-theorem` has a hand-built wrapper metadata patch to replace;
+  its 7-line saving in one consumer fails G2's two-consumer threshold. D9 keeps
+  it deferred, not rejected.
 - **D fails G5** by construction.
 - **F holds D18's adoption rule.** D18 names the three derive fences; measured
   at EP-M5, each loses at least three non-blank lines (9, 9 and 9), every
@@ -819,12 +904,30 @@ ADR-0038 as `Proposed`, then `Accepted` at EP-M4.
   `cargo-theorem`'s two-level shape is not one of the named fences and is
   unchanged.
 
-The prototype proved the two claims the plan needed, in addition to the gate
-scores: the floated syntax is inert
-(`the_cargo_keys_do_not_change_the_flat_parse`,
-`cargo_dispatch_fails_identically_with_and_without_the_cargo_keys`), and the
-wrapper is load-bearing
-(`flat_parser_rejection_is_the_reason_the_wrapper_exists`).
+The prototype and the diagnostic landed in one commit,
+`633001cb60e76b966c10bc4784a15d47e7566739`, rather than separate EP-M1 and
+EP-M3 commits. The committed prototype proved the load-bearing claim
+(`flat_parser_rejection_is_the_reason_the_wrapper_exists`), v1
+(`the_two_bin_name_spellings_render_different_usage`), the recorded parity
+tables (`every_candidate_matches_its_recorded_table`, with
+`candidate_a_retained_matches_agree_with_its_plain_reader` and
+`candidate_b_generated_extraction_recovers_the_inner_matches`) and the census
+(`every_consumer_has_a_countable_baseline`,
+`saving_threshold_is_half_the_smallest_baseline`,
+`metadata_saving_has_one_consumer`). For the inert syntax, it kept only the
+unattributed control
+(`the_unattributed_control_parses_flat_and_rejects_the_injected_token`,
+`the_ep_m1_attributed_subject_was_retired_by_ep_m3`) and a negative control for
+`cargo-bdd` alone.
+
+The attributed `WithKeys` draft and the `cargo-orthohelp` and `cargo-theorem`
+controls were edited out before the prototype's first passing compile, so the
+EP-M1 transcript did **not** record the attributed struct compiling or behaving
+like the control. They were reproduced against the pre-diagnostic base
+`f178608704dca333f25ad456194b3325cded02c1` on 2026-12-18 after the R7
+assessment; the commands and observed results are recorded under
+`Artefacts and notes`. EP-M3 retired the attributed struct from the committed
+prototype, and the prototype target was deleted in `d3b6cb7c7`.
 
 ### D18. Q3 answered: adopt option F's structure under a fixed rule (2026-11-30)
 
@@ -843,8 +946,9 @@ part of the question.
 
 **Adoption rule.** Adopt F in EP-M4 only if all four of these hold:
 
-1. Every parse, help and version row in the prototype's template table
-   is `Same` against the current template, including byte-equal usage.
+1. Every parse, help and version row in the template parity table (measured
+   at EP-M5, because the deleted prototype carried no template table) is `Same`
+   against the current template, including byte-equal usage.
 2. The merge pattern still works through `Cli::command().get_matches()`
    and `subcommand_matches("demo")`.
 3. Each of the three derive fences loses at least three non-blank lines.
@@ -883,24 +987,37 @@ with the templates in clap's single-enum form (option F), and struct-level
 a silently discarded attribute.
 
 **Rubric scores.** No macro candidate (A–E) passed all five gates. A and E
-failed G1, G2, G3 and G4; B failed G1 and G2; C failed G2 alone; D failed G5 by
-construction. Option F is not a macro: it holds all four D18 conditions and is
-adopted. D19 records the per-gate reasons.
+failed G1, G3 and G4 (both pass G2); B failed G1 and G2; C failed G2 alone; D
+failed G5 by construction. Option F is not a macro: it holds all four D18
+conditions and is adopted. D19 records the per-gate reasons and the
+per-candidate, per-consumer G2 counts.
 
 **Tolerance use.**
 
-| Category      | Limit     | Used           | Verdict            |
-| ------------- | --------- | -------------- | ------------------ |
-| Prototype     | 650 lines | 1045 (deleted) | breached, recorded |
-| Code (net)    | 200       | see below      | within             |
-| Files         | 15        | see below      | within             |
-| Configuration | 0 net     | 0              | within             |
-| Documentation | 500 net   | see below      | within             |
+Option F is adopted, so the option F limits apply (files 18, code 230,
+documentation 560). The counts are the delivery-commit numbers measured with
+the plan's own `awk` recipe against the merge base `38202145c`; the exact
+values are recorded under `Artefacts and notes` and re-measured at the final
+repair commit.
 
-The prototype breach is the one exception. It was caused by keeping three
-faithful consumer reductions rather than one, which the rubric needs for the G1
-and G2 evidence; the target is deleted at EP-M2, so it never reaches the
-delivered diff.
+| Category      | Limit        | Used           | Verdict                 |
+| ------------- | ------------ | -------------- | ----------------------- |
+| Prototype     | 650 lines    | 1045 (deleted) | breached, recorded      |
+| Code (net)    | 230 (with F) | 393            | **breached, escalated** |
+| Files         | 18 (with F)  | 19             | **breached, escalated** |
+| Configuration | 0 net        | 0              | within                  |
+| Documentation | 560 net (F)  | 481            | within                  |
+
+Two breaches are recorded rather than hidden. The R7 assessment required the
+raw-identifier regression cases, the bare `cargo_bin` case, the broad
+unknown-key property with its near-miss mix and deterministic case counts, and
+the prototype-evidence and rubric repairs; those additions raised the net code
+count from 261 to 393 (a 132-line increase) and the file count from 18 to 19.
+No evidence was deleted to fit a number. Both breaches are escalated to the
+user in the follow-up assessment comment. The earlier prototype breach stands:
+it was caused by keeping three faithful consumer reductions rather than one,
+which the rubric needs for the G1 and G2 evidence; the target is deleted at
+EP-M2, so it never reaches the delivered diff.
 
 **Lessons.**
 
@@ -1149,8 +1266,9 @@ pass-through attributes.
 
 #### Consumer reductions
 
-`orthohelp.rs`, `bdd.rs` and `theorem.rs` are minimal but faithful copies of
-each tool's entry shape:
+The delivered prototype folds the three minimal but faithful copies of each
+tool's entry shape into one `shapes.rs` module (`orthohelp`, `bdd` and
+`theorem`) rather than separate `orthohelp.rs`, `bdd.rs` and `theorem.rs` files:
 
 - They keep every variance point (v1–v7) and drop business logic.
 - Each holds its baseline shape exactly as the consumer writes it today,
@@ -1160,10 +1278,11 @@ each tool's entry shape:
 
 #### Metadata
 
-`metadata.rs` holds candidate C. It hand-writes the `DocMetadata` the
-`cargo-theorem` reduction needs. It then measures how much of that the existing
-`#[ortho_config(bin_name = …)]` key already supplies, and how much a generic
-`entry_doc_metadata` function would remove (D9).
+Candidate C is measured, not expanded: its two constants
+(`THEOREM_METADATA_LINES = 8` and `GENERIC_CALL_LINES = 1`) and the census live
+in `tables.rs`'s `evidence` module rather than a separate `metadata.rs`. That
+module records the hand-built `DocMetadata` patch `cargo-theorem` writes and
+the one-line generic `entry_doc_metadata` call that would replace it (D9).
 
 #### Tables
 
@@ -1184,8 +1303,10 @@ outcome, `Same` or `Diverges(reason)`:
   `pretty_assertions::assert_eq!`.
 - `Diverges` asserts inequality and names the variance point.
 
-Every gate failure therefore cites a test that ran. Matchers come from
-`googletest`.
+Every gate failure therefore cites a test that ran. Assertions use
+`pretty_assertions::assert_eq!` and diagnostic `assert!` messages; the
+committed prototype imports neither `rstest` nor `googletest`, using plain
+`#[test]` functions instead.
 
 #### Negative control
 
@@ -1204,9 +1325,11 @@ the tables detect a missing wrapper.
 
 #### Probe
 
-`cargo_attribute_is_silently_ignored_today` declares two identical structs. One
-carries `#[ortho_config(cargo_subcommand = "demo", cargo_bin = "cargo-demo")]`;
-the other carries no Cargo keys. Each has a `port: u16` field.
+The committed prototype kept only the unattributed control; the attributed probe
+(`cargo_attribute_is_silently_ignored_today` in the pre-diagnostic
+reproduction) declares two identical structs. One carries
+`#[ortho_config(cargo_subcommand = "demo", cargo_bin = "cargo-demo")]`; the
+other carries no Cargo keys. Each has a `port: u16` field.
 
 Both load through `load_from_iter_with_env` with an injected `MapEnv` whose
 current directory does not exist, so no ambient file or environment can
@@ -1216,8 +1339,8 @@ interfere.
   `Ok(port == 7)`, with equal values.
 - **Decisive row:** the attributed struct, given
   `["cargo-demo", "demo", "--port", "7"]`, still fails. This is the silent
-  failure D6 addresses, observed directly. The expected error kind is taken
-  from the generated parser's shape and recorded.
+  failure D6 addresses, observed directly. The error kind, offending context
+  and rendered error are recorded under `Artefacts and notes`.
 
 #### Census and recount
 
@@ -1459,11 +1582,15 @@ make markdownlint   # also runs the spelling gate
 
 `make nixie` runs only if a Mermaid diagram is added. None is planned.
 
-Expected excerpt from the EP-M3 green run:
+Expected excerpt from the EP-M3 green run (names as of the R7 repair):
 
 ```plaintext
-test derive::parse::tests::cargo_keys::rejects_cargo_wrapper_keys::case_1_subcommand_value ... ok
+test derive::parse::tests::cargo_keys::rejected_keys_produce_a_targeted_error::case_01_name_value ... ok
+test derive::parse::tests::cargo_keys::rejected_keys_produce_a_targeted_error::case_06_bin_bare ... ok
+test derive::parse::tests::cargo_keys::rejected_keys_produce_a_targeted_error::case_07_raw_subcommand_value ... ok
+test derive::parse::tests::cargo_keys::rejected_keys_produce_a_targeted_error::case_09_raw_bin_value ... ok
 test derive::parse::tests::cargo_keys::other_unknown_keys_are_still_discarded ... ok
+test derive::parse::tests::cargo_keys::near_miss_property_mix_is_classified ... ok
 test tests/ui/cargo_subcommand_attribute_rejected.rs ... ok
 ```
 
@@ -1617,6 +1744,8 @@ alternative.
 - List form.
 - Bare form.
 - Alone or together.
+- Raw-identifier spellings (`r#cargo_subcommand`, `r#cargo_bin`), normalized
+  before matching so the diagnostic names the canonical key.
 
 **Scope.** Struct level, on `OrthoConfig` and `RequiredConfigSchema`.
 
@@ -1627,7 +1756,9 @@ trybuild case and its `.stderr`.
 "succeeded" message. The EP-M1 probe's decisive row shows the harm today.
 
 **Wrong implementations rejected.** Reporting `cargo_subcommand` for a
-`cargo_bin` input fails the key-naming assertion.
+`cargo_bin` input fails the key-naming assertion; matching `Ident::to_string()`
+without `unraw()` lets raw spellings fall through to `discard_unknown` and
+fails the raw-identifier cases.
 
 #### O2. Forward compatibility is preserved
 
@@ -1637,9 +1768,12 @@ trybuild case and its `.stderr`.
 
 - the existing `parse/tests/ortho_attrs_unknown_keys.rs` table, unchanged;
 - the near-miss property in `cargo_keys.rs`, whose generator mixes in
-  `cargo`, `cargo_bins`, `cargo_subcommands`, `my_cargo_bin` and `CARGO_BIN`;
-- recorded counts of how many generated cases were near misses, as
-  classification evidence.
+  `cargo`, `cargo_bins`, `cargo_subcommands`, `my_cargo_bin` and `CARGO_BIN`
+  with broad lowercase identifiers drawn from `[a-z_][a-z0-9_]{0,24}`, filtered
+  to exclude keywords and known struct-level keys;
+- recorded counts of how many generated cases were near misses, from the
+  deterministic run `near_miss_property_mix_is_classified`: **120 near-miss
+  cases and 136 ordinary cases of 256 total**.
 
 **Wrong implementations rejected.** Rejecting all unknown keys, prefix
 matching, substring matching and case folding each fail the property.
@@ -1808,35 +1942,151 @@ cell, and the recount's evidence is the stronger of the two: it names every
 counted line, records each judgement call, and was read from checkouts at the
 pinned commits. Its numbers are adopted. The change is *adverse* to the
 prediction — the threshold rises from 6 to 9 and the work each candidate must
-remove grows — and the verdict is unchanged, because no candidate approached
-even the lower figure. The first pass under-counted by treating a rustfmt-split
-extraction as one line and by excluding the `--format` source test.
+remove grows — and the verdict is unchanged: A and E clear the raised threshold
+in two consumers but still fail G1, G3 and G4, while B and C remain below it.
+The first pass under-counted by treating a rustfmt-split extraction as one line
+and by excluding the `--format` source test.
 
 ### EP-M1 prototype results (2026-12-16)
 
-The prototype lives at `ortho_config/tests/cargo_wrapper_prototype.rs` with
-submodules under `ortho_config/tests/cargo_wrapper_prototype/`.
+The committed prototype lived at
+`ortho_config/tests/cargo_wrapper_prototype.rs` with `stand_in.rs`, `shapes.rs`
+and `tables.rs` under `ortho_config/tests/cargo_wrapper_prototype/`, at commit
+`633001cb6` only.
 
-Its findings, each backed by a passing test:
+Its findings, each backed by a passing test that exists in that commit:
 
-- **The floated syntax is inert.** `the_cargo_keys_do_not_change_the_flat_parse`
-  and `cargo_dispatch_fails_identically_with_and_without_the_cargo_keys` show
-  that a struct carrying `cargo_subcommand` and `cargo_bin` parses exactly like
-  its unannotated twin, and fails Cargo's injected argv with the identical
-  error. This is the evidence for D6.
+- **The wrapper is load-bearing.** The committed
+  `flat_parser_rejection_is_the_reason_the_wrapper_exists` shows the flat
+  `cargo-bdd` parser rejects the injected token with `InvalidSubcommand` and
+  names it, while accepting the documented direct form.
 - **v1 is real.** `the_two_bin_name_spellings_render_different_usage` shows the
   consumers' `bin_name = "cargo"` and the template's
   `bin_name = "cargo-<name>"` render different `Usage:` lines, so one expansion
   cannot serve both.
-- **The wrapper is load-bearing.**
-  `flat_parser_rejection_is_the_reason_the_wrapper_exists` shows the flat
-  `cargo-bdd` parser rejects the injected token with `InvalidSubcommand` and
-  names it, while accepting the documented direct form. Without that control, a
-  parser that rejected everything would satisfy the parity rows.
-- **Every candidate reproduces its consumers where it type-checks.**
-  `every_candidate_reproduces_its_consumers` runs candidates A, B, E and option
-  F over the census argv sets. The agreement is what makes the *disagreements*
-  meaningful: each failing gate is a real loss, not a modelling artefact.
+- **Every recorded row matches or diverges as declared.**
+  `every_candidate_matches_its_recorded_table` runs candidates A, B, E and
+  option F over the census argv sets;
+  `candidate_a_retained_matches_agree_with_its_plain_reader` and
+  `candidate_b_generated_extraction_recovers_the_inner_matches` prove the
+  retained-matches and generated-extraction paths. The agreement is what makes
+  the *disagreements* meaningful: each failing gate is a real loss, not a
+  modelling artefact.
+- **The census is pinned.** `every_consumer_has_a_countable_baseline`,
+  `saving_threshold_is_half_the_smallest_baseline` and
+  `metadata_saving_has_one_consumer` pin the 17/21/28 baselines, threshold 9,
+  and candidate C's 7-line saving in one consumer.
+- **The unattributed control behaves as the probe recorded.**
+  `the_unattributed_control_parses_flat_and_rejects_the_injected_token` and
+  `the_ep_m1_attributed_subject_was_retired_by_ep_m3` cover the half of the
+  silent-key probe that remains writable after the diagnostic. The attributed
+  half and the missing per-reduction controls were not in the committed
+  prototype; they were reproduced against the pre-diagnostic base in the next
+  section.
+
+### Reproduced missing EP-M1 evidence (2026-12-18)
+
+The committed prototype lacked the attributed silent-key probe and the
+`cargo-orthohelp` and `cargo-theorem` flat-parser controls. They were
+reproduced against pre-diagnostic base
+`f178608704dca333f25ad456194b3325cded02c1` in a detached worktree
+(`pr769-epm1-probe`), with commit `633001cb6`'s prototype files copied in and
+two scratch test files added (not committed): `repro.rs`, and
+`template_f_probe.rs` for option F. The command was:
+
+```bash
+cd <detached worktree at f17860870>
+RUSTFLAGS='-D warnings -Zthreads=8 --check-cfg=cfg(ortho_config_dev_fast) -Clink-arg=-fuse-ld=mold' \
+  CARGO_TARGET_DIR=<delivery worktree>/target \
+  cargo test -p ortho_config --test cargo_wrapper_prototype --test template_f_probe -- --nocapture
+```
+
+Both test binaries passed: `cargo_wrapper_prototype` 12 passed, 0 failed;
+`template_f_probe` 3 passed, 0 failed. (A first attempt stopped at compile
+because the scratch file left an unused `VERSION` constant per `-D warnings`;
+removing the constant and rerunning produced the results below.)
+
+**Attributed silent-key probe** (`cargo_attribute_is_silently_ignored_today`):
+both `WithoutKeys` and `WithKeys` (carrying
+`#[ortho_config(prefix = "PROBE_",
+cargo_subcommand = "demo", cargo_bin = "cargo-demo")]`)
+parsed `["demo", "--port", "7"]` to `port = 7`. Given
+`["cargo-demo", "demo", "--port", "7"]`, both failed with the identical
+rendered aggregate `multiple configuration errors`, whose first error was
+`Failed to parse command-line arguments: error: unexpected argument 'demo'
+found`
+(`UnknownArgument`, offending context `"demo"`), followed by the missing
+`port` report. The test asserted equal kind/context and byte-identical
+`to_string()`; the printed `kind/context` values were identical for both
+structs.
+
+**Per-reduction negative controls**
+(`flat_parsers_reject_the_injected_token_for_each_reduction`):
+
+- `cargo-orthohelp` flat augmented parser, injected
+  `["cargo-orthohelp", "orthohelp", "--package", "d"]`:
+  `Failed { kind: "UnknownArgument", offending: Some("orthohelp") }`; direct
+  `["cargo-orthohelp", "--package", "d"]` parsed.
+- `cargo-bdd` flat parser, injected `["cargo-bdd", "bdd", "steps"]`:
+  `Failed { kind: "InvalidSubcommand", offending: Some("bdd") }`; direct
+  `["cargo-bdd", "steps"]` parsed.
+- `cargo-theorem` flat augmented parser, injected
+  `["cargo-theorem", "theorem", "context", "--json"]`:
+  `Failed { kind: "InvalidSubcommand", offending: Some("theorem") }`; direct
+  `["cargo-theorem", "context", "--json"]` parsed.
+
+### Option F template parity probe (2026-12-18)
+
+`template_f_probe.rs` (scratch, not committed) compared `CliF`, the single-enum
+template, with `CliS`, the struct-plus-subcommand template, on clap 4.6. Both
+carried `#[command(name = "cargo", bin_name = "cargo-demo")]`, with
+`DemoArgs { #[arg(long)] verbose: bool }`; `CliF` was
+`enum CliF { Demo(DemoArgs) }` and `CliS` had
+`#[command(subcommand)] command: CargoSubcommand` with
+`enum CargoSubcommand { Demo(DemoArgs) }`. For each argv, `outcome()` compared
+the full rendered result (kind plus the whole `clap::Error` display, or `ok`),
+asserted equal between `CliF::command()` and `CliS::command()`:
+
+| argv                                  | `CliF` and `CliS` result                                                                                    |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `["cargo-demo", "--version"]`         | `UnknownArgument`: unexpected argument `--version`; `Usage: cargo-demo <COMMAND>`                           |
+| `["cargo-demo", "demo", "--version"]` | `UnknownArgument`: unexpected argument `--version` with `--verbose` tip; `Usage: cargo-demo demo --verbose` |
+| `["cargo-demo", "help"]`              | `DisplayHelp`: `Usage: cargo-demo <COMMAND>` (full help body)                                               |
+| `["cargo-demo", "help", "demo"]`      | `DisplayHelp`: `Usage: cargo-demo demo [OPTIONS]` (full help body)                                          |
+| `["cargo-demo", "--help"]`            | `DisplayHelp`: same full root help as the `help` row                                                        |
+| `["cargo-demo", "demo", "--help"]`    | `DisplayHelp`: same full demo help as the `help demo` row                                                   |
+| `["cargo-demo", "demo", "--verbose"]` | ok                                                                                                          |
+| `["cargo-demo", "demo"]`              | ok                                                                                                          |
+| `["cargo-demo"]`                      | `DisplayHelpOnMissingArgumentOrSubcommand`: same full root help                                             |
+| `["cargo-demo", "other"]`             | `InvalidSubcommand`: unrecognized subcommand `other`; `Usage: cargo-demo <COMMAND>`                         |
+| `["cargo-demo", "--verbose"]`         | `UnknownArgument`: unexpected argument `--verbose`; `Usage: cargo-demo <COMMAND>`                           |
+| `["cargo-demo", "demo", "--bogus"]`   | `UnknownArgument`: unexpected argument `--bogus`; `Usage: cargo-demo demo [OPTIONS]`                        |
+
+*Table: option F parse, help and version rows; every F and S full rendered
+outcome compared equal.*
+
+The same probe reused `cargo-orthohelp`'s variance attrs:
+`#[command(name = "cargo", bin_name = "cargo", version = "1.2.3")]` on both
+forms, `#[command(name = "orthohelp", version = "1.2.3")]` on the variant or
+subcommand, and `Opts { #[arg(long)] package: Option<String> }`. All five rows
+compared equal:
+
+| argv                                                 | result                                                                                  |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `["cargo-orthohelp", "orthohelp", "--package", "d"]` | ok; inner `subcommand_matches("orthohelp").get_one::<String>("package")` is `Some("d")` |
+| `["cargo-orthohelp", "--version"]`                   | `DisplayVersion`: `cargo 1.2.3`                                                         |
+| `["cargo-orthohelp", "orthohelp", "--version"]`      | `DisplayVersion`: `cargo-orthohelp 1.2.3`                                               |
+| `["cargo-orthohelp", "--help"]`                      | `DisplayHelp`: `Usage: cargo <COMMAND>` with `orthohelp` command and `-V`               |
+| `["cargo-orthohelp", "orthohelp", "--help"]`         | `DisplayHelp`: `Usage: cargo orthohelp [OPTIONS]` with `--package` and `-V`             |
+
+The merge pattern also passed:
+`CliF::command().get_matches_from(["cargo-demo", "demo", "--verbose"])`,
+`CliF::from_arg_matches`, and destructuring `CliF::Demo(args)` yielded
+`args.verbose == true`, and
+`matches.subcommand_matches("demo").get_flag("verbose") == true`; the probe
+printed `merge_pattern: typed_verbose=true inner_verbose=true` and
+`package=Some("d")`. Because `outcome()` formatted the full error display, each
+help and version row was checked byte-for-byte, not just by first line.
 
 ### `cargo-orthohelp`'s compile-time trybuild deadline under host load
 
@@ -1907,6 +2157,49 @@ figure recorded here. Further reduction would have deleted evidence rather than
 prose. The target is deleted at EP-M2, so the breach never reaches the
 delivered diff. Recorded here as the `Tolerances` section requires.
 
+### Delivery tolerance breaches (2026-12-18)
+
+Applying the plan's counting rule at the final R7 repair tree against merge base
+`38202145cc88eb4a876fa96affdb563f8ad6a80b` gives:
+
+```plaintext
+files=19 code=393 config=0 docs=481
+```
+
+Against option F's limits (18 files, 230 net code lines, 0 configuration lines,
+560 net documentation lines), **files (19 > 18) and net code (393 > 230) are
+breached**; configuration and documentation are within. The net code increase
+over the pre-repair count of 261 is 131 lines, from the raw-identifier and
+bare-key regression cases, the broad unknown-identifier property with near-miss
+mix and deterministic counts, and the prototype and rubric evidence repairs the
+R7 assessment required. No evidence was deleted to fit a limit, so both
+breaches are escalated rather than hidden. The separate prototype-size breach
+above stands.
+
+### Final full `make test` on the R7 repair tree (2026-12-18)
+
+Run over the R7 repair tree (uncommitted when started; only this ExecPlan's
+prose changed afterwards), under the same base `38202145c`:
+
+- The first attempt stopped in `test-warmup`:
+  `cargo-orthohelp --test golden_tests` reported 60 passed, 5 failed, all five
+  `agent_context` snapshot cases hitting `exceeded the 480s command deadline`
+  while host load was 12–20 and compile admission was 4/4 held with hundreds
+  waiting. This is the same load-bound failure classified above; there were
+  zero assertion failures.
+- The stale `target/orthohelp-bridge-build.in-progress` marker left by the
+  interrupted run named a dead pid and was removed. A warm
+  `cargo-orthohelp --test golden_tests` passed 65/65 in 25.85 s.
+- The rerun of `make test` then completed with exit 0: `test-warmup` passed
+  (including `golden_tests` 65 passed and
+  `cargo-orthohelp --test compile_time`); the workspace
+  `cargo test --all-targets --all-features --no-fail-fast` reported **153
+  `test result: ok` targets and 0 `FAILED`**, including the rewritten
+  documentation harness (`cargo_derive` 6 passed) and the macro-crate
+  `cargo_keys` suite (22 passed); pytest reported **115 passed, 22 skipped** in
+  2.36 s. The log is
+  `/tmp/test-ortho-config-8-3-3-evaluate-cargo-subcommand-wrappers-macro-attribute.out`.
+
 ## Interfaces and dependencies
 
 The rejection path adds no public interface. It adds one new crate-private item:
@@ -1919,8 +2212,9 @@ pub(super) fn rejected_cargo_key_error(meta: &syn::meta::ParseNestedMeta) -> Opt
 Its only permitted caller is the `_` arm of `parse_struct_attrs`. No dependency
 is added.
 
-The prototype uses only existing `ortho_config` dev-dependencies (`rstest`,
-`googletest` and `pretty_assertions`), plus `clap`. The new macro-crate tests
+The prototype uses only existing `ortho_config` dev-dependencies
+(`pretty_assertions`; `rstest` and `googletest` are available but were not
+imported by the committed prototype), plus `clap`. The new macro-crate tests
 use the existing `rstest`, `proptest` and `anyhow`.
 
 ## Revision note
@@ -2049,3 +2343,29 @@ use the existing `rstest`, `proptest` and `anyhow`.
     The adoption decision is unchanged.
   - The `Surprises & discoveries` heading and impact for the inert attribute
     now use past tense, matching the shipped diagnostic.
+- 2026-12-18, revision 8. R7 ExecPlan assessment repairs.
+  - Raw spellings `r#cargo_subcommand` and `r#cargo_bin` are normalized with
+    `IdentExt::unraw()` before matching, so they produce the targeted error;
+    the rejection table gains raw-identifier and bare `cargo_bin` cases.
+  - The property generates broad lowercase identifiers (excluding keywords and
+    known struct-level keys) mixed with the five near misses, replacing
+    revision 6's `unknown_key_` prefix generator, and
+    `near_miss_property_mix_is_classified` records the deterministic split
+    (120 near-miss, 136 ordinary, 256 total).
+  - The committed prototype's actual files and tests replace the plan's stale
+    names; the missing attributed probe and two per-reduction negative controls
+    are reproduced against the pre-diagnostic base `f17860870`, and the
+    milestone record says the prototype and diagnostic landed in one commit.
+  - ADR-0038 and D19 correct the false "`clap::Args` alone" claim for
+    `cargo-bdd`, record per-candidate, per-consumer G2 savings (A/E pass G2),
+    and add the pinned census commands and permalinked excerpts.
+  - The option F parse, help, version, merge and variance probe inputs and
+    results are recorded under `Artefacts and notes` (and summarized in
+    ADR-0038).
+  - Delivery tolerances are recounted and escalated: 19 files against 18 and
+    393 net code lines against 230 (documentation 481 within 560, configuration
+    0).
+  - Full `make test` on the repair tree completes with exit 0: 153 passing
+    test targets, 0 failed, and pytest 115 passed, 22 skipped; the earlier
+    `test-warmup` 480 s golden deadline failure under host load is recorded
+    under `Artefacts and notes`.

@@ -18,14 +18,20 @@
 //!
 //! [`parse_struct_attrs`]: super::struct_attrs::parse_struct_attrs
 
+use syn::ext::IdentExt;
 use syn::meta::ParseNestedMeta;
 
 /// Returns the rejection for a retired Cargo wrapper key, if `meta` names one.
 ///
 /// Returns `None` for every other key, so the caller can fall through to
 /// `discard_unknown`.
+///
+/// The key is compared in its unraw form: a writer can spell the retired key
+/// as `r#cargo_bin`, which `Ident::to_string` renders with the `r#` prefix.
+/// Normalizing keeps that spelling a targeted error rather than letting it fall
+/// through to `discard_unknown`, and the diagnostic names the canonical key.
 pub(super) fn rejected_cargo_key_error(meta: &ParseNestedMeta<'_>) -> Option<syn::Error> {
-    let key = meta.path.get_ident()?.to_string();
+    let key = meta.path.get_ident()?.unraw().to_string();
     let remedy = match key.as_str() {
         "cargo_subcommand" => concat!(
             "wrap the parser with `ortho_config::cargo::external_subcommand`, or ",

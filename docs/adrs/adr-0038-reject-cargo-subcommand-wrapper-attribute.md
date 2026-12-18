@@ -123,14 +123,51 @@ The rubric was fixed before the prototype ran (ExecPlan decisions D2 and D11):
 The census covers every Cargo tool owned by `leynos` that depends on
 `ortho_config`, pinned to printed commits.
 
-| Tool              | Pinned revision                          | Baseline lines | Repeated names |
-| ----------------- | ---------------------------------------- | -------------- | -------------- |
-| `cargo-orthohelp` | this repository, `origin/main`           | 17             | 3              |
-| `cargo-bdd`       | `leynos/rstest-bdd` `7eebd8dcec8a48432b` | 21             | 5              |
-| `cargo-theorem`   | `leynos/theoremc` `2fed20d96bcda7152daf` | 28             | 6              |
+| Tool              | Pinned revision                                                | Baseline lines | Repeated names |
+| ----------------- | -------------------------------------------------------------- | -------------- | -------------- |
+| `cargo-orthohelp` | `4cc66bc8712ba962f9d9596a65772745e28c314d` (this repository)   | 17             | 3              |
+| `cargo-bdd`       | `leynos/rstest-bdd` `7eebd8dcec8a48432b41ac953e3d15e9fa0bc1a8` | 21             | 5              |
+| `cargo-theorem`   | `leynos/theoremc` `2fed20d96bcda7152daf9e5c6fc752e6739fbaa2`   | 28             | 6              |
 
 *Table 1: Baseline wrapper lines per consumer, counted as non-blank,
 non-comment lines that exist only for the Cargo entry shape.*
+
+The census and the pins were produced with:
+
+```bash
+gh search code 'ortho_config' --owner leynos --filename Cargo.toml \
+  --json repository,path --limit 60
+git rev-parse origin/main
+BDD_REF=$(gh api repos/leynos/rstest-bdd/commits/HEAD --jq .sha)
+THEOREM_REF=$(gh api repos/leynos/theoremc/commits/HEAD --jq .sha)
+gh api "repos/leynos/rstest-bdd/contents/crates/cargo-bdd/src/cli/invocation.rs?ref=$BDD_REF" \
+  --jq .content | base64 -d | nl -ba
+gh api "repos/leynos/theoremc/contents/crates/cargo-theorem/src/cli.rs?ref=$THEOREM_REF" \
+  --jq .content | base64 -d | nl -ba
+git show 4cc66bc8712ba962f9d9596a65772745e28c314d:cargo-orthohelp/src/cli/mod.rs | nl -ba
+```
+
+The permalinked excerpts are:
+
+- `cargo-orthohelp`: [`cli/mod.rs`
+  L54-70](https://github.com/leynos/ortho-config/blob/4cc66bc8712ba962f9d9596a65772745e28c314d/cargo-orthohelp/src/cli/mod.rs#L54-L70)
+  declares `struct Cli` and `enum CargoSubcommand`;
+  [`main.rs` L80](https://github.com/leynos/ortho-config/blob/4cc66bc8712ba962f9d9596a65772745e28c314d/cargo-orthohelp/src/main.rs#L80)
+  extracts `.subcommand_matches("orthohelp")`;
+  [`main.rs` L138-140](https://github.com/leynos/ortho-config/blob/4cc66bc8712ba962f9d9596a65772745e28c314d/cargo-orthohelp/src/main.rs#L138-L140)
+  destructures `CargoSubcommand::Orthohelp(args)`.
+- `cargo-bdd`: [`cli/invocation.rs`
+  L50-78](https://github.com/leynos/rstest-bdd/blob/7eebd8dcec8a48432b41ac953e3d15e9fa0bc1a8/crates/cargo-bdd/src/cli/invocation.rs#L50-L78)
+  shows `is_cargo_dispatched`,
+  `external_subcommand("cargo-bdd", "bdd", Cli::command())` and
+  `.subcommand_matches("bdd")`;
+  [`cli.rs` L38-45](https://github.com/leynos/rstest-bdd/blob/7eebd8dcec8a48432b41ac953e3d15e9fa0bc1a8/crates/cargo-bdd/src/cli.rs#L38-L45)
+  derives `Parser` on `Cli`.
+- `cargo-theorem`: [`cli.rs`
+  L93-127](https://github.com/leynos/theoremc/blob/2fed20d96bcda7152daf9e5c6fc752e6739fbaa2/crates/cargo-theorem/src/cli.rs#L93-L127)
+  declares `CargoEntry`, `CargoCommand` and `command_metadata()`;
+  [`cli.rs` L186](https://github.com/leynos/theoremc/blob/2fed20d96bcda7152daf9e5c6fc752e6739fbaa2/crates/cargo-theorem/src/cli.rs#L186)
+  destructures `CargoCommand::Theorem(cli)`.
 
 The smallest baseline is 17 lines, so G2's threshold is 9 net lines saved in at
 least two consumers.
@@ -153,42 +190,102 @@ Cargo's injected form, help, version, and the flat direct form.
 
 | Candidate | G1 legal host | G2 saving | G3 variance | G4 contract | G5 boundary |
 | --------- | ------------- | --------- | ----------- | ----------- | ----------- |
-| A         | Fails         | Fails     | Fails       | Fails       | Passes      |
+| A         | Fails         | Passes    | Fails       | Fails       | Passes      |
 | B         | Fails         | Fails     | Passes      | Passes      | Passes      |
 | C         | Passes        | Fails     | Passes      | Passes      | Passes      |
 | D         | —             | —         | —           | —           | Fails       |
-| E         | Fails         | Fails     | Fails       | Fails       | Passes      |
+| E         | Fails         | Passes    | Fails       | Fails       | Passes      |
 | F         | Passes        | N/A       | Passes      | Passes      | Passes      |
 
 *Table 2: Candidate scores against the five rubric gates.*
 
 The failures have specific causes rather than a general verdict.
 
-- **G1 fails for A, B and E.** The generated parser wraps the *options* type,
-  and none of the three consumers' wrapped types derives `OrthoConfig`. Each
-  keeps `OrthoConfig` on leaf argument types merged per selected subcommand, so
-  the attribute would have no host on the type it needs to annotate. Only
-  `cargo-theorem`'s wrapper enum `CargoCommand` already carries the namespace,
+- **G1 fails for A and B.** The generated parser wraps the *options* type, and
+  none of the three consumers' wrapped types derives `OrthoConfig`: each keeps
+  `OrthoConfig` on leaf argument types merged per selected subcommand. The
+  prototype's host types are `cargo-orthohelp`'s `Args` (`Debug`, `ClapArgs`,
+  `Clone`), `cargo-bdd`'s `Cli` (`Parser`), and `cargo-theorem`'s `TheoremArgs`
+  (`Debug`, `Args`). Only `cargo-bdd`'s `Cli` supplies `CommandFactory` through
+  `clap::Parser`; it still lacks `OrthoConfig`, and D11 requires a candidate's
+  host to derive both `OrthoConfig` and `clap::Parser`. `cargo-bdd`'s leaf
+  `StepsConfig` and `SkippedConfig` do derive both `OrthoConfig` and `Parser`,
+  but they are nested options for one subcommand each, not the root `Cli` the
+  Cargo entry wraps; wrapping either alone cannot reproduce the
+  `cargo-bdd bdd steps` tree, so neither is a legal host. So no consumer has a
+  legal host. Only `cargo-theorem`'s wrapper enum `CargoCommand` already
+  carries an `#[ortho_config]` namespace derive (`OrthoConfigSubcommandDocs`),
   which is one consumer, not two.
+- **G1 also fails for E** because `cargo_entry!` sits outside the
+  `#[ortho_config]` namespace the roadmap's test names; it needs no host type,
+  but it cannot satisfy the namespace requirement.
 - **G1 fails for B separately** because its expansion calls
   `<Args as clap::CommandFactory>::command()`, and `clap::Args` does not
-  implement `CommandFactory`. Every consumer's options type derives
-  `clap::Args` alone, so B needs an extra derive on the options type — a host
-  change, not a wrapper removal.
-- **G2 fails for A, B and E.** The saving is below 9 net lines in at least two
-  consumers. Repeated name strings do not make up the difference: they are a
-  secondary metric that can explain a result but cannot pass the gate.
-- **G3 fails for A and E.** v1 cannot be reproduced for both spellings, and
-  reproducing v2 (`version` on both levels) and v7 (`subcommand_required`)
-  costs two knobs, which is the limit before the macro starts re-implementing
-  clap's attribute surface.
+  implement `CommandFactory`. `cargo-bdd`'s `Cli` derives `clap::Parser`, so it
+  supplies `CommandFactory` and B type-checks for that one consumer; the
+  prototype exercises B only there (`CANDIDATE_B` in `tables.rs`).
+  `cargo-orthohelp`'s `Args` and `cargo-theorem`'s `TheoremArgs` derive
+  `clap::Args` alone, so B does not resolve for them. One consumer cannot meet
+  G1's two-consumer threshold, and the missing `CommandFactory` bound is a
+  compile error — it makes B a host change, not a wrapper removal.
+- **G2 passes for A and E and fails for B and C.** The per-consumer counts use
+  E2's counting rule: non-blank, non-comment lines in the wrapper declarations,
+  variant destructuring, inner-matches extraction and its "lost token" error,
+  and wrapper metadata patching; the invocation and any knobs are added lines.
+
+  | Candidate | `cargo-orthohelp` (17) | `cargo-bdd` (21) | `cargo-theorem` (28) | Consumers at ≥9 | G2     |
+  | --------- | ---------------------- | ---------------- | -------------------- | --------------- | ------ |
+  | A         | 11                     | 4                | 13                   | 2               | Passes |
+  | B         | 0 (no host)            | 0                | 0 (no host)          | 0               | Fails  |
+  | C         | 0                      | 0                | 7                    | 0               | Fails  |
+  | E         | 11                     | 4                | 13                   | 2               | Passes |
+  | F         | not a macro            | —                | —                    | —               | N/A    |
+
+  *Table 3: Net wrapper lines saved per candidate and consumer. Each net is the
+  baseline counted lines removed, minus the invocation, its knobs and adoption
+  glue added; the derivations follow.*
+
+  - `cargo-orthohelp`: baseline 17 is 13 declaration lines (`Cli` and
+    `CargoSubcommand` in `cli/mod.rs` L54-70), one extraction line
+    (`main.rs` L80) and three destructuring lines (`main.rs` L138-140). A and
+    E remove the 13 declaration lines (the extraction and destructure keep
+    their shape) and add an invocation line plus one `root_version` knob line
+    to reproduce v2: net 11. B has no host. C has no metadata patch to
+    replace.
+  - `cargo-bdd`: baseline 21 is 5 dispatch-detection lines (`cli/invocation.rs`
+    L50-51, L58-60), which are orthogonal v4 and remain, and 16 lines for
+    `parse_cargo_dispatched` (L63-78). A and E replace those 16 lines with an
+    11-line wrapper parse and `into_parts` glue plus one invocation line: net
+    4. B replaces 7 lines of wrapper construction and extraction (L66-72) with
+    6 lines plus one invocation line: net 0. C has no metadata patch.
+  - `cargo-theorem`: baseline 28 is 11 declaration lines (`CargoEntry`,
+    L93-104), 5 lines (`CargoCommand`, L107-112), the 11-line
+    `command_metadata()` patch (L117-127) and one destructuring line (L186). A
+    and E remove the 16 wrapper declaration lines and add three lines: the
+    invocation, a `root_version` knob for v2, and a pass-through
+    `OrthoConfigSubcommandDocs` derive for v3: net 13. The metadata patch and
+    destructure stay. B does not type-check. C replaces the 8-line metadata
+    patch body with one generic call: net 7 (removed 8, added 1).
+
+  Repeated name strings do not make up any shortfall: they are a secondary
+  metric that can explain a result but cannot pass the gate.
+- **G3 fails for A and E.** v1 cannot be reproduced for both spellings in one
+  expansion. A's prototype also omits the optional `root_version` knob, which
+  is why its root-version row is `Diverges("v2")`; the strongest form of either
+  candidate takes that knob (counted in Table 3). Reproducing the remaining
+  variance points (v7 `subcommand_required` and v3's wrapper derive) would
+  exceed the two-knob limit before the macro starts re-implementing clap's
+  attribute surface.
 - **G4 fails for A and E** because the generated `bin_name` renders a usage
   line the consumer does not publish today. Option B passes G4 because it
   reuses the existing helper verbatim.
 - **G5 fails only for D**, by construction.
-- **C passes G1, G3, G4 and G5** but fails G2: its saving is real but belongs
-  to one tool, so it fails the "multiple tools" test however large the saving
-  is.
+- **C passes G1, G3, G4 and G5** but fails G2: its metadata attribute can sit
+  on the existing `#[ortho_config]` types in `cargo-bdd` and `cargo-theorem`,
+  so legal hosts exist in two consumers, but only `cargo-theorem` has a
+  hand-built wrapper metadata patch to replace. Its 7 net lines saved in one
+  consumer miss G2's threshold of 9 in at least two consumers. D9 keeps it
+  deferred, not rejected.
 - **F meets D18's adoption rule on the three named fences.** D18 named the
   fences `readme-cargo-derive-subcommand`, `guide-cargo-derive-subcommand` and
   `guide-cargo-derive-merge`, not the three consumer tools; the prototype
@@ -198,7 +295,43 @@ The failures have specific causes rather than a general verdict.
   kinds, the merge pattern works through `Cli::command().get_matches()` and
   `subcommand_matches("demo")`, and `name = "cargo"` plus the `Demo` variant
   keep the injected token visible (G4). F is therefore adopted and the
-  templates, design §4.17 and ADR-0004 are updated.
+  templates, design §4.17 and ADR-0004 are updated. The probe's inputs and
+  outputs are recorded below.
+
+### Evidence: option F template parity probe
+
+The deleted prototype carried no template table, so option F's parity was
+measured directly against clap 4.6 on 2026-12-18 in a scratch, uncommitted test
+on the pre-diagnostic base `f17860870` (the delivery branch's worktree target
+was used). It compared `CliF`, the single-enum template — an enum
+`#[command(name = "cargo", bin_name = "cargo-demo")]` whose one variant
+`Demo(DemoArgs)` wraps the options — with `CliS`, the
+struct-plus-`#[command(subcommand)]` template, over twelve argv rows:
+`--version`, `demo --version`, `help`, `help demo`, `--help`, `demo --help`,
+`demo --verbose`, `demo`, bare `cargo-demo`, `other`, `--verbose`, and
+`demo --bogus`. For every row the full rendered `clap::Error` display or `ok`
+was equal. Representative rows: `["cargo-demo", "demo", "--verbose"]` and
+`["cargo-demo", "demo"]` parse; `["cargo-demo", "--version"]` fails as
+`UnknownArgument` with `Usage: cargo-demo <COMMAND>`; `["cargo-demo", "help"]`
+and `["cargo-demo", "--help"]` render the same `Usage: cargo-demo <COMMAND>`
+help body; `["cargo-demo", "demo", "--help"]` renders
+`Usage: cargo-demo demo [OPTIONS]`; `["cargo-demo"]` fails as
+`DisplayHelpOnMissingArgumentOrSubcommand`; `["cargo-demo", "other"]` fails as
+`InvalidSubcommand`.
+
+A second probe applied `cargo-orthohelp`'s variance attributes
+(`name = "cargo"`, `bin_name = "cargo"`, `version = "1.2.3"` at root and
+`name = "orthohelp"`, `version = "1.2.3"` on the variant) and compared five
+rows: the Cargo-injected parse of `--package d` succeeds and the inner
+`subcommand_matches("orthohelp")` yields `package = Some("d")`; root
+`--version` renders `cargo 1.2.3`; subcommand `--version` renders
+`cargo-orthohelp 1.2.3`; root `--help` renders `Usage: cargo <COMMAND>`; and
+subcommand `--help` renders `Usage: cargo orthohelp [OPTIONS]`. All five were
+equal between the two templates. The merge pattern
+(`CliF::command().get_matches_from`, `CliF::from_arg_matches`, destructuring
+`CliF::Demo`, and `subcommand_matches("demo").get_flag("verbose")`) also
+passed. The complete row tables and command are recorded in ExecPlan 8.3.3 under
+`Artefacts and notes`.
 
 ### Evidence and verification
 
