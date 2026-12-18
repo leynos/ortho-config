@@ -155,6 +155,9 @@
   review the confirmed supervisor-tree teardown, its session and Job Object
   mechanisms, the parent-held lease, and the rejected alternatives for
   parent-death signalling.
+- [ADR-0038: Reject a Cargo subcommand wrapper attribute](adrs/adr-0038-reject-cargo-subcommand-wrapper-attribute.md):
+  review the estate census, the five-gate rubric, the rejection of the floated
+  `cargo_subcommand` syntax, and the revisit trigger for a metadata helper.
 - [Archived v0.8.0 roadmap](archive/v0-8-0-roadmap.md): review completed
   phases, steps, and tasks from the roadmap that preceded the active
   agent-native plan.
@@ -337,6 +340,10 @@
     plan and implementation record for the Cargo external-subcommand helper.
   - [Derive-friendly Cargo subcommand template](execplans/8-3-2-document-derive-friendly-cargo-subcommand-template.md):
     plan for roadmap item 8.3.2 and its approval-gated documentation examples.
+  - [Cargo subcommand wrapper attribute evaluation](execplans/8-3-3-evaluate-cargo-subcommand-wrappers-macro-attribute.md):
+    plan and evaluation record for roadmap item 8.3.3, which rejected a derive
+    attribute for Cargo external-subcommand wrappers (ADR-0038) and kept the
+    helper and documented templates.
   - [Address review findings on PR #509](execplans/harden-lint-subcommand-environment-replay-r2-20260923.md):
     plan and review record for the injected subcommand file-discovery sources
     and their documentation.
@@ -348,6 +355,10 @@
   - [Boundary deadline evidence](execplans/harden-boundary-deadline-evidence-20261113.md):
     historical record of the packaging-lease investigation and why the
     boundary preparation step superseded it.
+  - [Windows-only complexity coverage](execplans/issue-738-restore-cognitive-complexity-coverage-for-windows-only-rust-code.md):
+    plan for scoring `#[cfg(windows)]` code with Whitaker's macro-aware
+    cognitive-complexity lint at the Windows target, and for the self-test that
+    proves the gate can still fail.
 
 [adr-0008]: adrs/adr-0008-agent-native-policy-configuration.md
 [adr-0009]: adrs/adr-0009-linux-build-test-runner-placement.md

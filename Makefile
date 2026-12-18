@@ -1,4 +1,6 @@
 .PHONY: help all clean test test-warmup test-warmup-full boundary boundary-prepare build release lint lint-clippy lint-whitaker \
+	lint-whitaker-windows check-whitaker-windows-target \
+	install-whitaker-windows-target check-windows-complexity-gate \
 	docstring-coverage fmt check-fmt markdownlint spellcheck spelling nixie \
 	typecheck msrv-build python-test-deps publish-check powershell-wrapper-validate \
 	test-workflow-contracts test-bump-confinement \
@@ -150,13 +152,21 @@ TYPOS_CONFIG_BUILDER = $(UV_ENV) $(UV) tool run --python 3.14 --from \
 PUBLISH_CHECK_FLAGS ?=
 PYTHON_VENV ?= scripts/.venv
 UV ?= uv
+# The interpreter for the repository's own maintenance scripts, as distinct
+# from `PYTHON_VERSION`, which names the interpreter `uv` downloads for the
+# test suites. `python3` is what CI already runs them with.
+PYTHON ?= python3
 PYTHON_VERSION ?= 3.13
 PYTHON_DEPS_FILE ?= scripts/requirements-test.txt
 GIT ?= git
 PYTEST_FLAGS ?= --doctest-modules scripts/bump_version.py scripts/discard_build_trees.py \
 	scripts/release_archive.py scripts/release_archive_naming.py \
 	scripts/verify_child_cargo_reader_equivalence.py \
-	scripts/verify_release_archives.py scripts/tests -q
+	scripts/verify_release_archives.py scripts/verify_windows_complexity_gate.py \
+	scripts/whitaker_channel_model.py scripts/whitaker_windows_target.py \
+	scripts/windows_complexity_host.py scripts/windows_complexity_probe.py \
+	scripts/windows_gate_support.py \
+	scripts/tests -q
 # Pinned rather than tracking the default branch: the publish step depends
 # on the pre-flight skip (leynos/lading#261), and `lading bump` now validates
 # every write target before it mutates anything (leynos/lading#409, merged as
@@ -171,7 +181,7 @@ POWERSHELL ?= pwsh
 
 # The shared package has a separate Python 3.14 requirement. Keep its isolated
 # interpreter and repository-local uv state out of the existing script tools.
-PROVER_TOOLS_SOURCE ?= 592558f7183b554fc749696246984c5d7300d029
+PROVER_TOOLS_SOURCE ?= 74b3faf341f0f95199730e199d9f914e4fc1a125
 PROVER_TOOLS = $(UV_ENV) $(UV) tool run --python 3.14 --from \
 	'git+https://github.com/leynos/rust-prover-tools@$(PROVER_TOOLS_SOURCE)' \
 	prover-tools
@@ -196,10 +206,10 @@ VERUS_PROOF_FILES ?= verus/profile_redaction.rs
 VERUS_INSTALL_FLAGS ?=
 # A Verus release only accepts the Z3 build it shipped with: 0.2026.01.30
 # expects 4.12.5 and refuses to run against a newer solver. The shared package's
-# standalone `z3 install` pins 4.16.0 for other repositories, so use the
-# bundle's own solver instead of a separately downloaded one.
+# standalone `z3 install` pins 4.16.0 for other repositories, and its `verus
+# run` qualifies any `VERUS_Z3_PATH` against that pin. This Makefile therefore
+# sets no `VERUS_Z3_PATH`, so Verus uses the solver bundled with its release.
 VERUS_VERSION := $(strip $(shell cat tools/verus/VERSION 2>/dev/null))
-VERUS_Z3_PATH ?= $(CURDIR)/.verus/$(VERUS_VERSION)/verus/z3
 # Verus embeds the exact Rust toolchain it was built with and refuses to run
 # without it. The release names that toolchain in its own version.json, so read
 # it from there rather than duplicating a pin that could drift from the release.
@@ -429,8 +439,7 @@ verus: ## Run explicitly selected production Verus proof files
 # are treated as separate options, so passing only the first would still let a
 # proof run install a toolchain behind the caller's back. `make install-verus`
 # is the single installing step.
-	VERUS_Z3_PATH=$(call shell_quote,$(VERUS_Z3_PATH)) \
-		$(PROVER_TOOLS) verus run --repo-root $(call shell_quote,$(CURDIR)) \
+	$(PROVER_TOOLS) verus run --repo-root $(call shell_quote,$(CURDIR)) \
 		--no-install-missing --no-ensure-toolchain \
 		$(foreach proof,$(VERUS_PROOF_FILES),--proof-file $(call shell_quote,$(proof))) \
 		$(VERUS_FLAGS)
@@ -458,6 +467,55 @@ lint-clippy: check-build-tools ## Run rustdoc and Clippy with warnings denied
 # STRICT_RUSTFLAGS alone, not GATE_RUSTFLAGS.
 lint-whitaker: ## Run the Whitaker Dylint suite with warnings denied
 	RUSTFLAGS="$(STRICT_RUSTFLAGS)" $(WHITAKER) --all -- --all-targets --all-features
+
+# Whitaker lints inside the compiler, so the suite sees only the `cfg` surface
+# the compiler was asked to build. On the host that surface has no
+# `#[cfg(windows)]` item in it: the compiler removes those before any lint
+# runs, which is why the host pass alone left Windows-only code unscored after
+# Clippy's `cognitive_complexity` was retired (issue #738). Asking for the
+# Windows target keeps them, so the same suite, the same `dylint.toml`
+# threshold, and the same macro-aware scoring reach the code that runs on
+# Windows only. Cross-checking needs the target's `rust-std` and no linker,
+# because `cargo check` does not link.
+#
+# The assignment is `STRICT_RUSTFLAGS` alone for the same reason the host pass
+# uses it: Whitaker runs on its installer-managed toolchain, not this
+# repository's.
+WINDOWS_TARGET ?= x86_64-pc-windows-msvc
+
+lint-whitaker-windows: check-whitaker-windows-target ## Score the Windows-only cfg surface with Whitaker
+	RUSTFLAGS="$(STRICT_RUSTFLAGS)" $(WHITAKER) --all -- \
+		--all-targets --all-features --target $(WINDOWS_TARGET)
+
+# The suite's toolchain is the installer's, not this repository's, so the
+# target's `rust-std` has to be added to that toolchain rather than to the pin
+# in `rust-toolchain.toml`. Split into an install step and a check step for the
+# same reason `install-build-tools` and `check-build-tools` are split: a gate
+# reports a missing prerequisite instead of reaching the network on its own.
+#
+# `WHITAKER` is passed so the installer is the one staged beside that launcher,
+# which is the installation the pass above will use. Reading `PATH` instead
+# would survey whatever `whitaker-installer` resolves to, which a launcher
+# override need not share.
+install-whitaker-windows-target: ## Install the Windows rust-std for Whitaker's toolchain
+	$(UV) run --script scripts/whitaker_windows_target.py install \
+		--target $(WINDOWS_TARGET) --launcher $(call shell_quote,$(WHITAKER))
+
+check-whitaker-windows-target: ## Verify Whitaker's toolchain can build the Windows target
+	$(UV) run --script scripts/whitaker_windows_target.py check \
+		--target $(WINDOWS_TARGET) --launcher $(call shell_quote,$(WHITAKER))
+
+# The gate is only worth its runtime if it can still fail. This runs the same
+# command against a two-function fixture: the in-limit example must pass, and
+# the over-limit example, enabled by a Cargo feature, must be reported.
+#
+# `WHITAKER` is passed through so an override selects the same launcher here as
+# in the pass above; otherwise a caller who points the gate at another
+# installation would have the self-test validate whichever `whitaker` PATH
+# resolves, which may be a different one.
+check-windows-complexity-gate: check-whitaker-windows-target ## Prove the Windows complexity gate passes and fails as specified
+	$(UV) run --script scripts/verify_windows_complexity_gate.py \
+		--whitaker $(call shell_quote,$(WHITAKER)) --target $(WINDOWS_TARGET)
 
 # The inventory is discovered inside the recipe and handed over NUL-separated.
 # `$(shell ...)` splits on whitespace and has no way to quote a path, so a file
@@ -566,9 +624,7 @@ spellcheck: ## Enforce en-GB-oxendict (Oxford) spelling over Markdown prose
 spelling: spellcheck ## Alias for spellcheck
 
 nixie:
-	# CI currently requires --no-sandbox; remove once nixie supports
-	# environment variable control for this option
-	$(NIXIE) --no-sandbox
+	$(NIXIE) --renderer merman
 
 powershell-wrapper-validate: ## Validate PowerShell wrapper output (Windows only)
 ifeq ($(OS),Windows_NT)

@@ -68,11 +68,14 @@ does not change. Kani installs into the active `CARGO_HOME`. Verus installs
 under the ignored `.verus/` directory.
 
 A Verus release only accepts the Z3 build it shipped with, so
-`make install-verus` installs the release bundle and the Make boundary points
-`VERUS_Z3_PATH` at `<repository>/.verus/<version>/verus/z3`. The shared
-package's standalone `z3 install` command pins a solver for other repositories;
-do not use it here, because Verus aborts when the solver version differs from
-its release. `VERUS_Z3_PATH` remains overridable for local experiments.
+`make install-verus` installs the release bundle, and the Make boundary sets no
+`VERUS_Z3_PATH`, so Verus uses the solver bundled at
+`<repository>/.verus/<version>/verus/z3`. The shared package's standalone
+`z3 install` command pins a solver for other repositories; do not use it here,
+because Verus aborts when the solver version differs from its release. The
+shared `verus run` also qualifies any `VERUS_Z3_PATH` against that pinned
+solver, so setting the variable, even to the bundled solver, is refused. Export
+it only for local experiments with a matching solver.
 
 A Verus release also embeds the exact Rust toolchain it was built with and
 refuses to run under any other. `make install-verus` therefore reads the
@@ -693,6 +696,10 @@ in the same change:
 - Regression coverage for both `cargo <name> [OPTIONS]` and
   `cargo-<name> <name> [OPTIONS]` once the repository adds or revises those
   tests.
+- [ADR-0038](adrs/adr-0038-reject-cargo-subcommand-wrapper-attribute.md) if the
+  change bears on whether a macro should generate the wrapper. That decision
+  rejected the attribute and named the revisit trigger, so a change that meets
+  the trigger supersedes the ADR rather than amending it.
 
 ## Derive expansion ownership
 
@@ -701,6 +708,15 @@ and loader-token assembly shared by generated implementation paths. Proc-macro
 entry points and CLI field extraction metadata remain in `lib.rs`. Output
 generators consume the assembled bundle rather than independently rebuilding
 discovery settings or CLI key mappings.
+
+`ortho_config_macros/src/derive/parse/cargo_keys.rs` owns the rejection of the
+retired Cargo wrapper keys `cargo_subcommand` and `cargo_bin`. Its only
+permitted caller is the `_` arm of `parse_struct_attrs`, which tries it before
+`discard_unknown` so every other unknown struct-level key stays
+forward-compatible. The module's reuse policy is narrow: it owns only the keys
+ADR-0038 retires, and other rejected keys stay with their own key families
+(`behavior` in `doc_attrs.rs`, `localized_default` in `localization.rs`). A new
+rejection belongs in the module that owns the affected feature, not here.
 
 Derive-side file-discovery token assembly belongs to
 `ortho_config_macros/src/derive/load_impl/discovery.rs`. Legacy and configured
@@ -3348,6 +3364,16 @@ are satisfied by a discovery that returns nothing, so the sweep must find
 Three mutations are caught: a module dropped from the list, a named path
 misspelled, and a sweep narrowed to a suffix no file uses.
 
+`scripts/requirements-test.txt` pins `cyclopts>=4,<6` because the doctest lane
+imports the helper scripts whose `uv` script blocks declare `cyclopts`. The
+Windows gate's collected modules are named in `PYTEST_FLAGS`:
+`scripts/verify_windows_complexity_gate.py`,
+`scripts/whitaker_channel_model.py`, `scripts/whitaker_windows_target.py`,
+`scripts/windows_complexity_host.py`, `scripts/windows_complexity_probe.py` and
+`scripts/windows_gate_support.py`. The new `scripts/whitaker_installer.py` and
+`scripts/whitaker_toolchain.py` carry no doctest examples, and the sweep in
+`scripts/tests/test_doctest_collection.py` covers any module that gains one.
+
 ### Shared test-support helpers
 
 The shared test-support modules own the `ToAnyhow` trait, which converts an
@@ -3917,12 +3943,14 @@ Two rules keep this structure from decaying:
   into a branch ladder. Clippy's `cognitive_complexity` would count those
   branches, so it is not enabled: Whitaker's experimental
   `macro_aware_cognitive_complexity` gates complexity at 9 (`dylint.toml`),
-  skipping branching a macro generated. In this workspace the enabling crate is
-  `rstest-bdd`, a dev-dependency, so the ladder appears in every test build
-  even though the shipped libraries never enable it. A function that reports
-  two facts still delegates each to a small `fn log_<fact>` helper, as
-  `bridge/telemetry.rs` and the atomic-write helpers in `output/mod.rs` do;
-  their module docs record the reason.
+  skipping branching a macro generated. `make lint-whitaker-windows` applies
+  the same lint and limit to Windows-only code (see
+  [Windows-only code and the complexity gate](#windows-only-code-and-the-complexity-gate)).
+  In this workspace the enabling crate is `rstest-bdd`, a dev-dependency, so
+  the ladder appears in every test build even though the shipped libraries
+  never enable it. A function that reports two facts still delegates each to a
+  small `fn log_<fact>` helper, as `bridge/telemetry.rs` and the atomic-write
+  helpers in `output/mod.rs` do; their module docs record the reason.
 - **Split by size, not by taste.** The vocabulary, the entrypoints and their
   documentation together reach the 400-line module cap, which is why the
   emitters and the counters live in sibling modules. Moving code back would
@@ -4442,6 +4470,14 @@ for an application that builds one by hand and bypasses the derive.
 
 ### Testing these diagnostics
 
+**Where a rejection lives.** A key the project has publicly rejected is
+diagnosed inside the feature module that owns it, while every other unknown key
+stays discarded. Three precedents establish the convention: `behavior`
+(`doc_attrs.rs`), `localized_default` (`localization.rs`), and the retired
+Cargo wrapper keys (`cargo_keys.rs`). A general unknown-key registry is
+deliberately absent, because rejecting everything would break forward
+compatibility for future keys.
+
 Each refusal above has two tests, and they are not duplicates of one another.
 The unit tests in
 `ortho_config_macros/src/derive/parse/tests/discovery_validation.rs` call the
@@ -4950,9 +4986,11 @@ references (the one-SHA contract in `sccache_wiring_test.py`, which exempts
 `.github/actions/rust-build-release` and
 `.github/workflows/mutation-cargo.yml`; those two may sit at their own full
 commit hashes, and the Whitaker pin follows the rule for every non-exempt
-reference). The workflow contract `whitaker_install_test.py` asserts exactly one
-`Install Whitaker` step, using the action at a full commit hash, with no
-script of its own, on the Linux leg only.
+reference). The workflow contract `whitaker_install_test.py` asserts that every
+`Install Whitaker` step uses the action at a full commit hash, carries no
+script of its own, and can only land on a Linux runner. One such step runs on
+the `build-test` Linux leg, and a second runs in the Windows-target complexity
+job described below; both are Linux, because the Windows leg runs Clippy alone.
 
 Whitaker takes none of the
 [development build standard](#development-build-standard). `make lint-whitaker`
@@ -4961,6 +4999,137 @@ because Whitaker runs on the toolchain its installer manages rather than on
 this repository's pinned nightly, and `mold` is not a prerequisite it can rely
 on. `build_standard_routing_test.py` holds the assignment to exactly
 `-D warnings`.
+
+### Windows-only code and the complexity gate
+
+A Dylint lint runs inside a compiler driver, so the suite scores only the `cfg`
+surface that driver was asked to build. On the host, every `#[cfg(windows)]`
+item is removed before any lint sees it, and the Windows continuous-integration
+(CI) leg runs `make lint-clippy` alone. After PR #737 replaced Clippy's
+`cognitive_complexity` with Whitaker's macro-aware lint, Windows-only code such
+as `windows_normalized_key` therefore had no complexity gate at all
+([#738](https://github.com/leynos/ortho-config/issues/738)).
+
+`make lint-whitaker-windows` restores that coverage without a Windows Whitaker
+lane, which the issue records as not required. It runs the same suite at the
+same target Clippy's Windows leg builds, from a Linux runner. Its recipe is:
+
+```make
+RUSTFLAGS="$(STRICT_RUSTFLAGS)" $(WHITAKER) --all -- \
+	--all-targets --all-features --target $(WINDOWS_TARGET)
+```
+
+Three properties are deliberate:
+
+- **One threshold.** Both passes read `[macro_aware_cognitive_complexity]` in
+  `dylint.toml`, so the limit is 9 for Windows-only code too, and neither
+  recipe carries a `max_complexity` override. `WINDOWS_TARGET` defaults to
+  `x86_64-pc-windows-msvc`, the triple the Windows leg builds natively.
+- **One macro policy.** Branches a macro generated are not counted, in either
+  pass, because it is the same lint. The only difference from the host pass is
+  the target, which is what makes the two surfaces comparable at all.
+- **No Windows toolchain.** `cargo check` does not link, so the cross-check
+  needs the target's `rust-std` and nothing else: no MSVC linker, no SDK, no
+  Windows runner.
+
+The `rust-std` component belongs in Whitaker's own toolchain, which is the
+installer's rather than the pin in `rust-toolchain.toml`.
+`make install-whitaker-windows-target` adds it with `rustup` to every channel a
+suite could run on: the ones `whitaker-installer list --json` reports as
+staged, and the one `whitaker-installer install --dry-run` would build next.
+Both are needed. An upgrade can advance the configured channel without staging
+its suite, and the bootstrap record the lint run reads keeps naming the suite
+that survived, so provisioning only the configured channel would leave that
+suite without the component. Channels whose toolchain `rustup` does not already
+have are reported and skipped, because `rustup target add` installs a missing
+toolchain on demand. `make check-whitaker-windows-target` verifies the
+component and is a prerequisite of the gate, so a missing one is reported as
+missing rather than as a lint failure from inside Cargo. The split mirrors
+`install-build-tools` and `check-build-tools`: a gate does not reach the
+network on its own.
+
+A rolling suite can change what it scores, and the command can lose its target
+without any commit here failing, so the gate carries its own evidence.
+`make check-windows-complexity-gate` runs the same command over
+`tests/fixtures/windows_complexity_probe`, a standalone crate — deliberately
+outside the workspace, or `--all-features` would fail every build — whose every
+item is `#[cfg(windows)]`. Its default build carries only an in-limit example
+and must exit zero; its `over_limit` feature adds an example that scores above
+the limit and must be reported. Running that check at the host target instead
+makes the over-limit example vanish, which is the failure the probe exists to
+catch.
+
+The probe's compile-time contract is checked on the host by
+`scripts/tests/test_probe_compile_contract.py`: the crate must compile with
+default features and with `over_limit` enabled, keep `over_limit = []` in its
+manifest, and stay outside the parent workspace. A trybuild harness cannot
+replace that check: trybuild compiles for the host target, where every probe
+item is removed by `#[cfg(windows)]`, so the feature's binding cannot be made
+impossible on the host in a way that proves the Windows gate fails. The
+language-specific equivalent is the pair of host compile-contract tests and the
+cross-target `make check-windows-complexity-gate`; the reviewed decision is
+recorded in the ExecPlan for issue #738.
+
+Two helper scripts implement the provisioning and the self-test, and both carry
+their own runtime:
+
+- `scripts/whitaker_windows_target.py` resolves the suite's toolchain and adds
+  the target's `rust-std` to it. Its `check` and `install` commands are the
+  `make check-whitaker-windows-target` and
+  `make install-whitaker-windows-target` targets.
+- `scripts/verify_windows_complexity_gate.py` runs the probe in both directions
+  and is the `make check-windows-complexity-gate` target.
+
+Both scripts are thin command layers over focused modules, so each file stays
+below the 400-line guideline and every ambient dependency is an explicit
+parameter:
+
+- `scripts/windows_gate_support.py` owns the launcher splitting and unquoting
+  both scripts share.
+- `scripts/whitaker_channel_model.py` holds the pure channel model: parsers,
+  candidate-set arithmetic, identity resolution, and the typed survey and
+  install results.
+- `scripts/whitaker_installer.py` resolves the installer staged beside the
+  selected launcher and takes the `PATH` lookup as a parameter.
+- `scripts/whitaker_toolchain.py` owns the bounded process queries, taking the
+  runner as a parameter; `scripts/whitaker_survey.py` turns those answers into a
+  `SurveyResult` through a pure accumulator.
+- `scripts/windows_complexity_probe.py` owns the probe's command, policy,
+  process control and cleanup, and `scripts/windows_complexity_host.py` binds
+  those seams to the running host; `verify_windows_complexity_gate.py` reads
+  `dylint.toml` at its boundary and passes the text and probe into `verify`.
+
+The Makefile's `PYTHON ?= python3` variable is separate from `PYTHON_VERSION`:
+it selects the interpreter for the repository's maintenance scripts, which do
+not run through `uv`, while `PYTHON_VERSION` names the interpreter `uv`
+downloads for the test suites.
+
+Each script starts with a `uv` script block, so its Python version and its
+`cyclopts` dependency travel with the file; the Makefile invokes them through
+`uv run --script` so that block is honoured. Because the sibling modules are
+imported, each script puts its own directory on `sys.path` first, which is how
+`uv run --script` finds them. The block's floor is `cyclopts>=4`, the first
+release that applies a command's return value as the exit status, and each
+entry point still reads `raise SystemExit(app())`: a command that returns `1`
+after reporting a failure must fail the Make step, and on the 2.9 floor they
+once declared the bare call exited `0` while printing the failure.
+`scripts/tests/test_helper_cli_exit_status.py` launches both CLIs and reads
+their entry points, so a reverted call or a lowered floor fails there rather
+than in a green gate. Beyond `uv`, they need only what the gate itself needs:
+`rustup`, and the `whitaker-installer` staged beside the selected `WHITAKER`
+launcher or on `PATH`. The provisioning script writes only into the toolchains
+it extends. The verifier builds the probe in place, so Cargo's artefacts land
+in the crate's own `target/` directory unless the caller has set
+`CARGO_TARGET_DIR`, which the verifier inherits and Cargo honours. Git ignores
+the default directory, and CI discards it with the other build trees; a caller
+who redirects the output owns the directory it names.
+
+Both scripts call `subprocess` directly rather than `cuprum`. The scripting
+standards require `cuprum`, but the probe needs a wall-clock deadline and a
+process group that can be signalled as a unit, so that a launcher's compilers
+cannot outlive it and hold their build locks; `cuprum` at the version the
+standards pin offers neither. Each module records that beside the boundary and
+names the 0.2 beta that adds both.
 
 ### Responding to `bumpy_road_function` findings
 
@@ -5162,6 +5331,7 @@ they take.
 | `make build`                                         | The host's standard, restated; no `-D warnings`                              | Development          |
 | `make release`                                       | None: an empty assignment displaces the configuration                        | Production           |
 | `make lint-whitaker`                                 | `-D warnings` alone                                                          | Whitaker's toolchain |
+| `make lint-whitaker-windows`                         | `-D warnings` alone, at the Windows target                                   | Whitaker's toolchain |
 | `make msrv-build`                                    | `-D warnings` alone, on the stable MSRV compiler                             | MSRV                 |
 | `clippy-beta` lane                                   | `-D warnings` alone, with `BUILD_STANDARD=0` on `cargo +beta`                | Advisory beta        |
 | Coverage in CI                                       | `-D warnings` from the job; `cargo llvm-cov` appends `-Cinstrument-coverage` | Coverage             |
@@ -5178,7 +5348,8 @@ Notes on individual rows:
   `-D warnings` by design.
 - `make lint-whitaker` assigns `STRICT_RUSTFLAGS` (`-D warnings`) alone.
   Whitaker runs on its installer-managed toolchain and takes none of the
-  standard.
+  standard. `make lint-whitaker-windows` makes the same assignment for the same
+  reason; only its target differs.
 - `make msrv-build` runs on a stable compiler, which refuses the nightly-only
   flags, so it assigns `STRICT_RUSTFLAGS` alone to displace the configuration.
 - Releases are not a development route and are not built on a stable compiler:
@@ -5462,7 +5633,7 @@ dated nightly other than the pin (estate rule RT-027).
 ### Dependabot keeps the pin fresh
 
 `.github/dependabot.yml` carries a `rust-toolchain` entry on `/`. It runs
-weekly on Thursday at 09:00 UTC, sits in the catch-all `minor-and-patch` group
+weekly on Thursday at 05:10 UTC, sits in the catch-all `minor-and-patch` group
 (patterns `*`, update types `minor` and `patch`), uses the `dependencies` and
 `rust-toolchain` labels, and has no cooldown. The reasoning is:
 
@@ -5470,9 +5641,9 @@ weekly on Thursday at 09:00 UTC, sits in the catch-all `minor-and-patch` group
   weekly (RT-024), and a pinned dated nightly no older than 56 days (RT-023).
 - The estate moves nightly pins only to Thursday-dated nightlies, so the
   toolchain caches hold one nightly per week. A Thursday nightly is published
-  by about 01:15 UTC, so 09:00 UTC leaves hours of margin. The Dependabot-shape
-  rule (DB-005) asks for daily entries, and the `rust-toolchain` entry is the
-  deliberate exception.
+  by about 01:15 UTC, so a start at 02:00 UTC or later leaves hours of margin.
+  The Dependabot-shape rule (DB-005) asks for daily entries, and the
+  `rust-toolchain` entry is the deliberate exception.
 - A weekly interval makes a cooldown redundant, and a nightly's age is its
   date, so a cooldown would spend part of the 56-day window before the bump
   pull request opened. Merge a bump only when its date is a Thursday and CI is

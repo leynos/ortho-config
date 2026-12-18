@@ -969,9 +969,9 @@ configuration-loading pathway.
 ### Derive-based template
 
 Derive-based callers do not need the helper. The template below wraps the
-existing `clap::Args` options struct in a single-variant
-`#[command(subcommand)]` enum, as `cargo-orthohelp` does in
-`cargo-orthohelp/src/cli/mod.rs`.
+existing `clap::Args` options struct in a single `#[derive(clap::Parser)]`
+enum, clap's single-enum form. `cargo-orthohelp` uses the equivalent
+`#[command(subcommand)]` spelling in `cargo-orthohelp/src/cli/mod.rs`.
 
 Name the installed binary `cargo-demo`; the dependency recipe sets the package
 name, so Cargo builds that binary from `src/main.rs`:
@@ -1003,17 +1003,11 @@ to the existing options struct:
 
 <!-- tested-example: guide-cargo-derive-subcommand -->
 ```rust
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser};
 
 #[derive(Parser)]
 #[command(name = "cargo", bin_name = "cargo-demo")]
-struct Cli {
-    #[command(subcommand)]
-    command: CargoSubcommand,
-}
-
-#[derive(Subcommand)]
-enum CargoSubcommand {
+enum Cli {
     Demo(DemoArgs),
 }
 
@@ -1033,13 +1027,9 @@ fn main() {
         .with_writer(std::io::stderr)
         .init();
 
-    let cli = Cli::parse();
-    match cli.command {
-        CargoSubcommand::Demo(args) => {
-            tracing::debug!(verbose = args.verbose, "Cargo subcommand accepted");
-            // Hand `args` to the rest of the application.
-        }
-    }
+    let Cli::Demo(args) = Cli::parse();
+    tracing::debug!(verbose = args.verbose, "Cargo subcommand accepted");
+    // Hand `args` to the rest of the application.
 }
 ```
 
@@ -1058,10 +1048,9 @@ hand-built helper uses the Cargo dispatch spelling instead:
 `Usage: cargo <COMMAND>` and `Usage: cargo demo [OPTIONS]`. Both accept Cargo's
 injected token; only the usage spelling differs.
 
-Parsing produces
-`Cli { command: CargoSubcommand::Demo(DemoArgs { verbose }) }`. Match
-`Cli.command`, as the example does, and pass `DemoArgs` to the rest of the
-application.
+Parsing produces `Cli::Demo(DemoArgs { verbose })`. Unpack it with
+`let Cli::Demo(args) = Cli::parse();`, as the example does, and pass `DemoArgs`
+to the rest of the application.
 
 The wrapper is entry-point structure, not configuration loading. It does not
 change OrthoConfig's merge precedence: defaults, then files, then the optional
@@ -1069,6 +1058,14 @@ selected profile, then environment variables, then explicit command-line
 arguments. Do not call `OrthoConfig::load()` after parsing to discard Cargo's
 injected token; that reparses the same process arguments and does not remove
 the required subcommand.
+
+No derive attribute generates this wrapper. Earlier design text floated
+`#[ortho_config(cargo_subcommand = "…", cargo_bin = "…")]` as a candidate
+syntax; roadmap item 8.3.3 evaluated it and rejected it (ADR-0038). A
+struct-level `cargo_subcommand` or `cargo_bin` key is now a compile error on
+`OrthoConfig` and `RequiredConfigSchema`, and the derive already rejected them
+on the subcommand enums. The helper and the templates in this section are the
+supported routes. Remove the keys and keep the wrapper above.
 
 The example installs a `tracing` subscriber before parsing so the debug event
 at the dispatch boundary is visible without `RUST_LOG`. Cargo normally passes
@@ -1091,19 +1088,13 @@ adaptation keeps the same wrapper and adds the merge call:
 <!-- tested-example: guide-cargo-derive-merge -->
 ```rust
 use clap::error::ErrorKind;
-use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser};
 use ortho_config::{OrthoConfig, OrthoResult, SubcmdConfigMerge};
 use serde::{Deserialize, Serialize};
 
 #[derive(Parser)]
 #[command(name = "cargo", bin_name = "cargo-demo")]
-struct Cli {
-    #[command(subcommand)]
-    command: CargoSubcommand,
-}
-
-#[derive(Subcommand)]
-enum CargoSubcommand {
+enum Cli {
     Demo(DemoArgs),
 }
 
@@ -1127,18 +1118,14 @@ fn main() -> OrthoResult<()> {
         .init();
 
     let matches = Cli::command().get_matches();
-    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
-    match cli.command {
-        CargoSubcommand::Demo(args) => {
-            let inner = matches.subcommand_matches("demo").unwrap_or_else(|| {
-                Cli::command()
-                    .error(ErrorKind::MissingSubcommand, "demo is required")
-                    .exit()
-            });
-            let config = args.load_and_merge_with_matches(inner)?;
-            tracing::debug!(verbose = config.verbose, "Cargo subcommand merged");
-        }
-    }
+    let Cli::Demo(args) = Cli::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
+    let inner = matches.subcommand_matches("demo").unwrap_or_else(|| {
+        Cli::command()
+            .error(ErrorKind::MissingSubcommand, "demo is required")
+            .exit()
+    });
+    let config = args.load_and_merge_with_matches(inner)?;
+    tracing::debug!(verbose = config.verbose, "Cargo subcommand merged");
     Ok(())
 }
 ```
