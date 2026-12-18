@@ -3,10 +3,12 @@
 //! Each probe appends one byte per interval to the file named by its
 //! environment variable. A parent samples the file length and waits for it to
 //! grow, which proves the process was still running after an earlier sample.
-//! This is test-only Windows support; `cap-std` is a Unix-only dependency of
-//! this crate, so the heartbeat files use `std::fs` on paths the parent
-//! supplies under the system temporary directory.
+//! This is test-only Windows support. Paths are supplied by the parent under
+//! the system temporary directory, and every filesystem operation goes through
+//! a `cap_std` directory handle opened from that directory.
 
+use cap_std::ambient_authority;
+use cap_std::fs::{Dir, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -32,14 +34,20 @@ impl HeartbeatDirectory {
     /// Create a fresh heartbeat directory, retrying on a stale name clash.
     pub(super) fn new() -> io::Result<Self> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
+        let temp = std::env::temp_dir();
+        let root = Dir::open_ambient_dir(&temp, ambient_authority())?;
         for _ in 0..64 {
             let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!(
+            let name = format!(
                 "ortho-config-job-heartbeat-{}-{sequence}",
                 std::process::id(),
-            ));
-            match std::fs::create_dir(&path) {
-                Ok(()) => return Ok(Self { path }),
+            );
+            match root.create_dir(&name) {
+                Ok(()) => {
+                    return Ok(Self {
+                        path: temp.join(name),
+                    });
+                }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
             }
@@ -57,8 +65,31 @@ impl HeartbeatDirectory {
 
 impl Drop for HeartbeatDirectory {
     fn drop(&mut self) {
-        let _cleanup = std::fs::remove_dir_all(&self.path);
+        let Ok((parent, name)) = split_heartbeat_path(&self.path) else {
+            return;
+        };
+        let Ok(directory) = Dir::open_ambient_dir(parent, ambient_authority()) else {
+            return;
+        };
+        let _cleanup = directory.remove_dir_all(name);
     }
+}
+
+/// Split a heartbeat path into its parent directory and file name.
+fn split_heartbeat_path(path: &Path) -> io::Result<(&Path, &Path)> {
+    let parent = path.parent().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "a heartbeat path must name a directory and file",
+        )
+    })?;
+    let name = path.file_name().map(Path::new).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "a heartbeat path must name a file",
+        )
+    })?;
+    Ok((parent, name))
 }
 
 /// Append one byte to the file named by `variable` until the probe is killed.
@@ -72,20 +103,36 @@ pub(super) fn heartbeats(variable: &str) {
     };
     let deadline = Instant::now() + PROBE_LIFETIME;
     while Instant::now() < deadline {
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
-        {
-            let _write_result = file.write_all(b".");
-        }
+        append_beat(&path);
         std::thread::sleep(INTERVAL);
+    }
+}
+
+/// Append one heartbeat byte to `path`, ignoring a transient open failure.
+fn append_beat(path: &Path) {
+    let Ok((parent, name)) = split_heartbeat_path(path) else {
+        return;
+    };
+    let Ok(directory) = Dir::open_ambient_dir(parent, ambient_authority()) else {
+        return;
+    };
+    let mut options = OpenOptions::new();
+    options.create(true);
+    options.append(true);
+    if let Ok(mut file) = directory.open_with(name, &options) {
+        let _write_result = file.write_all(b".");
     }
 }
 
 /// The current length of a heartbeat file, or zero before it exists.
 pub(super) fn length(path: &Path) -> io::Result<u64> {
-    match std::fs::metadata(path) {
+    let (parent, name) = split_heartbeat_path(path)?;
+    let directory = match Dir::open_ambient_dir(parent, ambient_authority()) {
+        Ok(directory) => directory,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(error),
+    };
+    match directory.metadata(name) {
         Ok(metadata) => Ok(metadata.len()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(0),
         Err(error) => Err(error),

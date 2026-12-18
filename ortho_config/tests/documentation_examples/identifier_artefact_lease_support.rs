@@ -218,7 +218,7 @@ impl Helper {
     /// teardown that could not confirm completion keeps its evidence and is
     /// marked through the runner's cleanup-incomplete convention.
     pub(super) fn expire_and_teardown(&mut self, limit: Duration) -> Result<ExitStatus> {
-        if let Some(report) = self.confirmed_teardown.clone() {
+        if let Some(report) = self.confirmed_teardown.as_ref().map(duplicate_teardown) {
             return Err(
                 anyhow!("the second test process tree was already torn down")
                     .context(ConfirmedTeardown(report)),
@@ -260,7 +260,7 @@ impl Helper {
         match outcome {
             Ok(report) => {
                 self.teardown = TeardownState::Confirmed;
-                self.confirmed_teardown = Some(report.clone());
+                self.confirmed_teardown = Some(duplicate_teardown(&report));
                 Ok(report)
             }
             Err(error) => {
@@ -366,6 +366,26 @@ pub(super) fn is_wait_timeout(error: &anyhow::Error) -> bool {
     error
         .chain()
         .any(|cause| cause.downcast_ref::<WaitTimeout>().is_some())
+}
+
+/// A second copy of a teardown report for the stored confirmation.
+///
+/// `TreeTermination` is `Copy` on Windows, where it carries the job's active
+/// process count, and owns its group lists on Unix. A platform helper keeps
+/// each representation without a clone on the copy type.
+#[cfg(windows)]
+fn duplicate_teardown(report: &TreeTermination) -> TreeTermination {
+    *report
+}
+
+/// A second copy of a teardown report for the stored confirmation.
+///
+/// `TreeTermination` is `Copy` on Windows, where it carries the job's active
+/// process count, and owns its group lists on Unix. A platform helper keeps
+/// each representation without a clone on the copy type.
+#[cfg(not(windows))]
+fn duplicate_teardown(report: &TreeTermination) -> TreeTermination {
+    report.clone()
 }
 
 /// Say on standard error why a drop-time teardown could not be confirmed.
