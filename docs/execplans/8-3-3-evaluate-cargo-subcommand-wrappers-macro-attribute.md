@@ -1033,21 +1033,22 @@ repair commit.
 | Code (net)    | 230 (with F) | 394            | **breached, escalated** |
 | Files         | 18 (with F)  | 19             | **breached, escalated** |
 | Configuration | 0 net        | 0              | within                  |
-| Documentation | 560 net (F)  | 490            | within                  |
+| Documentation | 560 net (F)  | 494            | within                  |
 
 Two breaches are recorded rather than hidden. The R7 assessment required the
 raw-identifier regression cases, the bare `cargo_bin` case, the broad
 unknown-key property with its near-miss mix and deterministic case counts, and
 the prototype-evidence and rubric repairs; the R8 assessment required the
-missing raw list case, while the R9 value-comparison evidence added the ADR
-paragraph. Together they raised the net code count from 261 to 394 (a 133-line
-increase) and documentation from 348 to 490; the file count was already 19 at
-the previous assessment head and remained 19. No evidence was deleted to fit a
-number. Both breaches are escalated to the user in the follow-up assessment
-comment. The earlier prototype breach stands: it was caused by keeping three
-faithful consumer reductions rather than one, which the rubric needs for the G1
-and G2 evidence; the target is deleted at EP-M2, so it never reaches the
-delivered diff.
+missing raw list case; the R9 value-comparison evidence added the ADR paragraph
+and the R10 Developer Documentation repair updated design §8. Together they
+raised the net code count from 261 to 394 (a 133-line increase) and
+documentation from 348 to 494; the file count was already 19 at the previous
+assessment head and remained 19. No evidence was deleted to fit a number. Both
+breaches are escalated to the user in the follow-up assessment comment. The
+earlier prototype breach stands: it was caused by keeping three faithful
+consumer reductions rather than one, which the rubric needs for the G1 and G2
+evidence; the target is deleted at EP-M2, so it never reaches the delivered
+diff.
 
 **Lessons.**
 
@@ -2233,11 +2234,11 @@ delivered diff. Recorded here as the `Tolerances` section requires.
 
 ### Delivery tolerance breaches (2026-12-18)
 
-Applying the plan's counting rule at the final R9 repair tree against merge base
-`38202145cc88eb4a876fa96affdb563f8ad6a80b` gives:
+Applying the plan's counting rule at the final R10 repair tree against merge
+base `38202145cc88eb4a876fa96affdb563f8ad6a80b` gives:
 
 ```plaintext
-files=19 code=394 config=0 docs=490
+files=19 code=394 config=0 docs=494
 ```
 
 Against option F's limits (18 files, 230 net code lines, 0 configuration lines,
@@ -2247,10 +2248,10 @@ over the pre-repair count of 261 is 133 lines, from the raw-identifier and
 bare-key regression cases, the broad unknown-identifier property with near-miss
 mix and deterministic counts, the prototype and rubric evidence repairs the R7
 assessment required, and the raw-list regression case added for the R8
-assessment; the R9 repair added only the ADR-0038 value-comparison paragraph,
-leaving the code counts unchanged. No evidence was deleted to fit a limit, so
-both breaches are escalated rather than hidden. The separate prototype-size
-breach above stands.
+assessment; the R9 repair added the ADR-0038 value-comparison paragraph, and
+the R10 repair updated design §8, leaving the code counts unchanged. No
+evidence was deleted to fit a limit, so both breaches are escalated rather than
+hidden. The separate prototype-size breach above stands.
 
 ### Final full `make test` on the R7 repair tree (2026-12-18)
 
@@ -2367,11 +2368,11 @@ diagnostics (module length and missing inner docs), in addition to the later
 fixes to the rest of the tree. To supply the missing passing gate evidence for
 the prototype-present state without rewriting reviewed history, the combined
 delivery state was reconstructed in a detached worktree at `0160644ed` (the R8
-repair tree; only ExecPlan and ADR prose changed afterwards) with the four
-prototype files restored from `633001cb6` and minimal gate-compliance edits:
-`cargo fmt`; two comment spellings corrected to `handwritten`;
-`const fn Outcome::parsed`; elided the `'a` lifetime in `stand_in.rs`'s
-`cargo_matches`; `const fn bin_name`; a scoped
+repair tree; its code is unchanged in R9/R10, with only documentation prose
+changed afterwards) with the four prototype files restored from `633001cb6` and
+minimal gate-compliance edits: `cargo fmt`; two comment spellings corrected to
+`handwritten`; `const fn Outcome::parsed`; elided the `'a` lifetime in
+`stand_in.rs`'s `cargo_matches`; `const fn bin_name`; a scoped
 `#[expect(clippy::unreachable, …)]` on the placeholder
 `TheoremArgs::get_doc_metadata`; inner `//!` docs on the `orthohelp`, `bdd`,
 `theorem` and `evidence` modules; and those modules moved into
@@ -2627,3 +2628,11 @@ use the existing `rstest`, `proptest` and `anyhow`.
     evidence; the reconstructed paragraph and EP-M5 progress reference it.
   - No code or ADR change; tolerance counts remain files 19, code 394,
     configuration 0 and documentation 490.
+- 2026-12-18, revision 12. R10 Developer Documentation repair.
+  - Updated `docs/design.md` §8 "Cargo external-subcommand ergonomics" so it
+    matches §4.17: item 8.3.1 shipped the helper, item 8.3.2 documented the
+    derive template, and item 8.3.3 evaluated and rejected the macro attribute
+    (ADR-0038), with regression fixtures (8.3.4) and the metadata helper
+    (8.3.5) as the remaining future work.
+  - Documentation recount rises to 494; files 19, code 394 and configuration 0
+    are unchanged.

@@ -1600,9 +1600,13 @@ flags on top of the derive macro while keeping the application logic explicit.
   [roadmap.md](roadmap.md).
 - **Cargo external-subcommand ergonomics:** roadmap item 8.3.1 shipped the
   `ortho_config::cargo::external_subcommand` helper for hand-built clap
-  commands. The documented derive template, optional macro investigation, and
-  regression fixture for Cargo-dispatched binaries remain future work. This
-  work belongs at the CLI entry-point boundary rather than in
+  commands, and item 8.3.2 documented the derive template. Item 8.3.3 evaluated
+  and rejected the optional macro attribute
+  ([ADR-0038](adrs/adr-0038-reject-cargo-subcommand-wrapper-attribute.md));
+  the retired attribute keys are now a targeted compile error. Regression
+  fixtures for Cargo-dispatched binaries (roadmap 8.3.4) and the deferred
+  Cargo-entry documentation-metadata helper (roadmap 8.3.5) remain future work.
+  This work belongs at the CLI entry-point boundary rather than in
   `OrthoConfig::load`; see [roadmap.md](roadmap.md) §8.3.
 - **Consumer application alignment:** Weaver and Netsuke requirements should be
   pushed left into OrthoConfig when they describe reusable command contracts,
