@@ -17,9 +17,9 @@ from windows_complexity_probe import (
     ProcessControl,
     Probe,
     ProbeRequest,
-    _group_alive,
-    _signal_group,
+    group_alive,
     run_gate,
+    signal_group,
 )
 
 
@@ -29,12 +29,15 @@ def host_process_control() -> ProcessControl:
     Returns
     -------
     ProcessControl
-        The host-bound signal, liveness and clock seams.
+        The host-bound signal, liveness, clock and platform seams.
     """
+    platform = os.name
     return ProcessControl(
         popen=subprocess.Popen,
-        signal_group=_signal_group,
-        group_alive=_group_alive,
+        signal_group=signal_group,
+        group_alive=group_alive,
+        uses_process_groups=platform != "nt",
+        platform=platform,
     )
 
 

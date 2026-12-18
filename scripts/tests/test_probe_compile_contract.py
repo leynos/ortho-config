@@ -23,6 +23,7 @@ from __future__ import annotations
 import pathlib
 import shutil
 import subprocess
+import tomllib
 import typing as typ
 
 import pytest
@@ -109,14 +110,14 @@ def test_the_over_limit_feature_is_a_distinct_compilation(cargo: str) -> None:
     )
 
 
-def test_the_probe_is_outside_the_workspace(cargo: str) -> None:
+def test_the_probe_is_outside_the_workspace() -> None:
     """The standalone `[workspace]` is what keeps `--all-features` honest.
 
     Without it the probe would join the parent workspace, and every
     `--all-features` build of the workspace would compile the over-limit
     example and fail.
     """
-    manifest = (PROBE / "Cargo.toml").read_text(encoding="utf-8")
-    assert "\n[workspace]\n" in manifest, (
-        "the probe must stay out of the workspace: " + manifest
+    manifest = tomllib.loads((PROBE / "Cargo.toml").read_text(encoding="utf-8"))
+    assert "workspace" in manifest, (
+        f"the probe must declare its own [workspace]: {manifest}"
     )

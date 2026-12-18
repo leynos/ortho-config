@@ -12,7 +12,6 @@ Run via ``make test`` and the doctest lane ``make test-workflow-contracts``
 
 from __future__ import annotations
 
-import os
 import shlex
 
 
@@ -50,18 +49,24 @@ def unquote(word: str) -> str:
     return word[1:-1]
 
 
-def split_launcher(launcher: str) -> list[str]:
+def split_launcher(launcher: str, *, platform: str) -> list[str]:
     """Return the argv for a launcher command, without running a shell.
 
     `WHITAKER` may name one executable or a command with arguments, such as
     `env whitaker`, so the first word is what names the directory to search.
-    Splitting is POSIX on POSIX and keeps backslashes on Windows, where the
-    enclosing quotes are then removed by `unquote`.
+    On POSIX the tokens are what ``shlex`` produced: quotes delimit words and
+    are removed, while a quoted character that is not delimiter syntax stays
+    literal. On Windows the non-POSIX split keeps the backslashes a path
+    needs, and `unquote` then removes the enclosing quotes that `which`
+    cannot resolve.
 
     Parameters
     ----------
     launcher : str
         The launcher as the caller configured it.
+    platform : str
+        The host platform name, as ``os.name`` reports it; ``"nt"`` selects
+        the Windows parsing path.
 
     Returns
     -------
@@ -70,9 +75,15 @@ def split_launcher(launcher: str) -> list[str]:
 
     Examples
     --------
-    >>> split_launcher("whitaker")
+    >>> split_launcher("whitaker", platform="posix")
     ['whitaker']
-    >>> split_launcher("env whitaker")
+    >>> split_launcher("env whitaker", platform="posix")
     ['env', 'whitaker']
+    >>> split_launcher("bash -c '\\"whitaker\\" \\"$@\\"' --", platform="posix")
+    ['bash', '-c', '"whitaker" "$@"', '--']
+    >>> split_launcher('"C:\\\\Program Files\\\\Whitaker\\\\whitaker.exe"', platform="nt")
+    ['C:\\\\Program Files\\\\Whitaker\\\\whitaker.exe']
     """
-    return [unquote(word) for word in shlex.split(launcher, posix=os.name != "nt")]
+    if platform != "nt":
+        return shlex.split(launcher, posix=True)
+    return [unquote(word) for word in shlex.split(launcher, posix=False)]

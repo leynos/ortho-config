@@ -22,8 +22,32 @@ DEFAULT_INSTALLER: typ.Final[str] = "whitaker-installer"
 #: Resolves a command word against ``PATH``.
 PathLookup = typ.Callable[[str], str | None]
 
+#: Reports whether a candidate path is an executable file.
+ExecutableCheck = typ.Callable[[pathlib.Path], bool]
 
-def launcher_program(launcher: str, *, which: PathLookup) -> pathlib.Path | None:
+
+def is_executable(path: pathlib.Path) -> bool:
+    """Report whether *path* is a file this host can execute.
+
+    This is the host predicate the provisioning CLI binds; tests inject a
+    fake so the installer lookup needs no real files.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        The candidate installer path.
+
+    Returns
+    -------
+    bool
+        Whether the path is an executable file.
+    """
+    return path.is_file() and os.access(path, os.X_OK)
+
+
+def launcher_program(
+    launcher: str, *, which: PathLookup, platform: str
+) -> pathlib.Path | None:
     """Return the executable a launcher command runs, as an absolute path.
 
     A launcher may carry arguments: `env /opt/suite/bin/whitaker` wraps the
@@ -40,13 +64,15 @@ def launcher_program(launcher: str, *, which: PathLookup) -> pathlib.Path | None
         The launcher as the caller configured it.
     which : callable
         The ``PATH`` lookup to resolve each word with.
+    platform : str
+        The host platform name, as ``os.name`` reports it.
 
     Returns
     -------
     pathlib.Path or None
         The absolute path of the program, or ``None`` when nothing resolves.
     """
-    for word in reversed(split_launcher(launcher)):
+    for word in reversed(split_launcher(launcher, platform=platform)):
         resolved = which(word)
         if resolved:
             # Absolute, but not resolved through symlinks: the wrapper finds
@@ -57,7 +83,7 @@ def launcher_program(launcher: str, *, which: PathLookup) -> pathlib.Path | None
 
 
 def installer_beside(
-    launcher: str, *, which: PathLookup
+    launcher: str, *, which: PathLookup, platform: str, is_executable: ExecutableCheck
 ) -> pathlib.Path | None:
     """Return the installer staged beside *launcher*, when one is there.
 
@@ -72,23 +98,30 @@ def installer_beside(
         The launcher as the caller configured it.
     which : callable
         The ``PATH`` lookup to resolve the launcher with.
+    platform : str
+        The host platform name, as ``os.name`` reports it; ``"nt"`` adds the
+        Windows executable suffix.
+    is_executable : callable
+        The predicate that decides whether a candidate path is runnable.
 
     Returns
     -------
     pathlib.Path or None
         The installer beside the launcher, or ``None`` when there is none.
     """
-    program = launcher_program(launcher, which=which)
+    program = launcher_program(launcher, which=which, platform=platform)
     if program is None:
         return None
-    suffix = ".exe" if os.name == "nt" else ""
+    suffix = ".exe" if platform == "nt" else ""
     candidate = program.with_name(f"{DEFAULT_INSTALLER}{suffix}")
-    if candidate.is_file() and os.access(candidate, os.X_OK):
+    if is_executable(candidate):
         return candidate
     return None
 
 
-def default_installer(launcher: str, *, which: PathLookup) -> str:
+def default_installer(
+    launcher: str, *, which: PathLookup, platform: str, is_executable: ExecutableCheck
+) -> str:
     """Return the installer to query for *launcher*.
 
     Parameters
@@ -97,6 +130,10 @@ def default_installer(launcher: str, *, which: PathLookup) -> str:
         The launcher as the caller configured it.
     which : callable
         The ``PATH`` lookup to resolve the launcher with.
+    platform : str
+        The host platform name, as ``os.name`` reports it.
+    is_executable : callable
+        The predicate that decides whether a candidate path is runnable.
 
     Returns
     -------
@@ -104,5 +141,7 @@ def default_installer(launcher: str, *, which: PathLookup) -> str:
         The installer beside the launcher when there is one, and the bare name
         otherwise, which `PATH` then resolves.
     """
-    beside = installer_beside(launcher, which=which)
+    beside = installer_beside(
+        launcher, which=which, platform=platform, is_executable=is_executable
+    )
     return str(beside) if beside else DEFAULT_INSTALLER

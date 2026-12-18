@@ -3258,6 +3258,16 @@ are satisfied by a discovery that returns nothing, so the sweep must find
 Three mutations are caught: a module dropped from the list, a named path
 misspelled, and a sweep narrowed to a suffix no file uses.
 
+`scripts/requirements-test.txt` pins `cyclopts>=4,<6` because the doctest lane
+imports the helper scripts whose `uv` script blocks declare `cyclopts`. The
+Windows gate's collected modules are named in `PYTEST_FLAGS`:
+`scripts/verify_windows_complexity_gate.py`,
+`scripts/whitaker_channel_model.py`, `scripts/whitaker_windows_target.py`,
+`scripts/windows_complexity_host.py`, `scripts/windows_complexity_probe.py` and
+`scripts/windows_gate_support.py`. The new `scripts/whitaker_installer.py` and
+`scripts/whitaker_toolchain.py` carry no doctest examples, and the sweep in
+`scripts/tests/test_doctest_collection.py` covers any module that gains one.
+
 ### Shared test-support helpers
 
 The shared test-support modules own the `ToAnyhow` trait, which converts an
@@ -4935,6 +4945,17 @@ the limit and must be reported. Running that check at the host target instead
 makes the over-limit example vanish, which is the failure the probe exists to
 catch.
 
+The probe's compile-time contract is checked on the host by
+`scripts/tests/test_probe_compile_contract.py`: the crate must compile with
+default features and with `over_limit` enabled, keep `over_limit = []` in its
+manifest, and stay outside the parent workspace. A trybuild harness cannot
+replace that check: trybuild compiles for the host target, where every probe
+item is removed by `#[cfg(windows)]`, so the feature's binding cannot be made
+impossible on the host in a way that proves the Windows gate fails. The
+language-specific equivalent is the pair of host compile-contract tests and the
+cross-target `make check-windows-complexity-gate`; the reviewed decision is
+recorded in the ExecPlan for issue #738.
+
 Two helper scripts implement the provisioning and the self-test, and both carry
 their own runtime:
 
@@ -4963,6 +4984,11 @@ parameter:
   process control and cleanup, and `scripts/windows_complexity_host.py` binds
   those seams to the running host; `verify_windows_complexity_gate.py` reads
   `dylint.toml` at its boundary and passes the text and probe into `verify`.
+
+The Makefile's `PYTHON ?= python3` variable is separate from `PYTHON_VERSION`:
+it selects the interpreter for the repository's maintenance scripts, which do
+not run through `uv`, while `PYTHON_VERSION` names the interpreter `uv`
+downloads for the test suites.
 
 Each script starts with a `uv` script block, so its Python version and its
 `cyclopts` dependency travel with the file; the Makefile invokes them through
@@ -5285,18 +5311,6 @@ notice-only no-op on Windows, so no platform guard exists or is allowed. It
 sets no linker flag; `.cargo/config.toml` does. The Windows leg installs
 nothing because the action does nothing there, and `clippy-beta`, `msrv`,
 packaging and release do not call the installer.
-
-The action also installs `cargo-binstall` unless a caller disables it, so every
-job that calls the action without running `cargo binstall` passes
-`install-binstall: 'false'`. The tool serves only a job that invokes it: the
-release workflow's `verify-published-assets` job is the one job that does, and
-it keeps the action's default. The install is not free. Its installer requires
-`unzip`, and the `windows-2025-vs2026` image build released on 7 December 2026
-provides none on the bash `PATH` (the build before it did), so run
-48810091543's two Windows jobs failed inside `Setup Rust` before any repository
-code ran. `tests/workflow_contracts/cargo_binstall_provisioning_test.py` holds
-every `setup-rust` step to the rule in both directions: a job that runs
-`cargo binstall` must not disable the install, and a job that does not must.
 
 ### The Windows coverage command line
 

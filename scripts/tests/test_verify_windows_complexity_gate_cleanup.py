@@ -10,7 +10,7 @@ and report an unstartable launcher as `GateVerificationError`.
 
 The signal, liveness and clock seams are supplied through
 :class:`ProcessControl`, so no test waits on a wall clock. POSIX hosts also get
-tests that drive the real `terminate_group`, `_group_alive` and `_signal_group`
+tests that drive the real `terminate_group`, `group_alive` and `signal_group`
 against a real sleeping child, because a seam that is only ever replaced proves
 nothing about the implementation behind it.
 """
@@ -251,18 +251,18 @@ def test_terminate_group_stops_a_real_sleeping_child() -> None:
     Every other test here replaces the signal seams, so this one drives the
     implementation behind them: a real child leading its own session is shown
     alive, signalled, reaped, and the kernel is polled directly until the
-    group is gone rather than trusting `_group_alive` alone.
+    group is gone rather than trusting `group_alive` alone.
     """
     child = subprocess.Popen(["sleep", "60"], start_new_session=True)
     try:
-        assert probe_module._group_alive(child.pid) is True, (
+        assert probe_module.group_alive(child.pid) is True, (
             "a live session leader must be reported alive"
         )
         probe_module.terminate_group(child, child.pid, control=_real_control())
         reaped = child.wait(timeout=10)
         assert reaped is not None, "the child must have exited"
         _wait_until_group_gone(child.pid)
-        assert probe_module._group_alive(child.pid) is False, (
+        assert probe_module.group_alive(child.pid) is False, (
             "the group must report gone after termination"
         )
     finally:
@@ -271,15 +271,15 @@ def test_terminate_group_stops_a_real_sleeping_child() -> None:
 
 @pytest.mark.skipif(not IS_POSIX, reason="process groups are POSIX-only")
 def test_signal_helpers_ignore_a_missing_group() -> None:
-    """`_signal_group` and `_group_alive` handle a group that does not exist.
+    """`signal_group` and `group_alive` handle a group that does not exist.
 
     A process group id that was never created raises `ProcessLookupError` from
-    the kernel; `_signal_group` must ignore it and `_group_alive` must report
+    the kernel; `signal_group` must ignore it and `group_alive` must report
     the group as gone rather than propagate the exception.
     """
     missing = 2_000_000_000
-    probe_module._signal_group(missing, signal.SIGTERM)
-    assert probe_module._group_alive(missing) is False, (
+    probe_module.signal_group(missing, signal.SIGTERM)
+    assert probe_module.group_alive(missing) is False, (
         "a nonexistent group must not be reported alive"
     )
 
@@ -288,8 +288,8 @@ def _real_control() -> probe_module.ProcessControl:
     """Return the real host control seams for one bounded termination."""
     return probe_module.ProcessControl(
         popen=subprocess.Popen,
-        signal_group=probe_module._signal_group,
-        group_alive=probe_module._group_alive,
+        signal_group=probe_module.signal_group,
+        group_alive=probe_module.group_alive,
         monotonic=time.monotonic,
         sleep=time.sleep,
         grace_seconds=5.0,
@@ -300,7 +300,7 @@ def _real_control() -> probe_module.ProcessControl:
 def _wait_until_group_gone(group: int, timeout: float = 10.0) -> None:
     """Wait until the kernel reports *group* gone, bounded by *timeout*.
 
-    This probes with `os.killpg` directly rather than `_group_alive`, so a
+    This probes with `os.killpg` directly rather than `group_alive`, so a
     broken liveness helper cannot hide a surviving process group.
 
     Parameters

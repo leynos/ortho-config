@@ -27,7 +27,7 @@ from windows_complexity_gate import (
 )
 from workflow_gate_conditions import is_execution_evidence
 from workflow_gate_shell_forms import masks_failure
-from workflow_gate_shell_state import shell_has_pipefail
+from workflow_gate_shell_state import shell_policy
 from workflow_legs import legs
 
 
@@ -94,10 +94,12 @@ def gate_violations(job_id: str, job: dict[str, object]) -> list[str]:
             )
         if _is_failure_tolerant(steps[gate]):
             found.append(f"{job_id} marks `make {LINT_TARGET}` continue-on-error")
+        policy = shell_policy(steps[gate], job)
         if not _propagates_failure(
             str(steps[gate].get("run", "")),
             LINT_TARGET,
-            pipefail=shell_has_pipefail(steps[gate], job),
+            errexit=policy.errexit,
+            pipefail=policy.pipefail,
         ):
             found.append(
                 f"{job_id} runs `make {LINT_TARGET}` in a form that masks its "
@@ -110,7 +112,11 @@ def gate_violations(job_id: str, job: dict[str, object]) -> list[str]:
 
 
 def _propagates_failure(
-    script: str, target: str, *, pipefail: bool = False
+    script: str,
+    target: str,
+    *,
+    errexit: bool = True,
+    pipefail: bool = False,
 ) -> bool:
     """Report whether a step's script lets *target*'s failure reach the job.
 
@@ -120,6 +126,8 @@ def _propagates_failure(
         The step's ``run`` text.
     target : str
         The Make target whose status must propagate.
+    errexit : bool
+        Whether the effective shell starts with ``errexit`` enabled.
     pipefail : bool
         Whether the effective shell starts with ``pipefail`` enabled.
 
@@ -147,7 +155,12 @@ def _propagates_failure(
     >>> _propagates_failure("make lint || echo failed", "lint")
     False
     """
-    return not masks_failure(script, target, pipefail_default=pipefail)
+    return not masks_failure(
+        script,
+        target,
+        errexit_default=errexit,
+        pipefail_default=pipefail,
+    )
 
 
 def _install_step(
@@ -281,10 +294,12 @@ def _self_test_violations(
     step = steps[self_test]
     if _is_failure_tolerant(step):
         return [f"{job_id} marks `make {SELF_TEST_TARGET}` continue-on-error"]
+    policy = shell_policy(step, job)
     if not _propagates_failure(
         str(step.get("run", "")),
         SELF_TEST_TARGET,
-        pipefail=shell_has_pipefail(step, job),
+        errexit=policy.errexit,
+        pipefail=policy.pipefail,
     ):
         return [
             f"{job_id} runs `make {SELF_TEST_TARGET}` in a form that masks its "

@@ -16,6 +16,7 @@ non-zero exit and a deadline are all observed rather than assumed.
 
 from __future__ import annotations
 
+import os
 import pathlib
 import shutil
 import subprocess
@@ -44,6 +45,7 @@ from whitaker_installer import (  # noqa: E402
     PathLookup,
     default_installer,
     installer_beside,
+    is_executable as host_executable,
     launcher_program,
 )
 from whitaker_survey import survey  # noqa: E402
@@ -68,7 +70,7 @@ def _no_lookup(word: str) -> str | None:
 
 
 def _seams(runner: typ.Callable[..., object]) -> Seams:
-    """Return the command seams with *runner* and the unused PATH lookup.
+    """Return the command seams with *runner* and unused lookup seams.
 
     Parameters
     ----------
@@ -80,7 +82,12 @@ def _seams(runner: typ.Callable[..., object]) -> Seams:
     Seams
         The seams for a test that names its installer explicitly.
     """
-    return Seams(runner=runner, which=_no_lookup)
+    return Seams(
+        runner=runner,
+        which=_no_lookup,
+        platform="posix",
+        is_executable=lambda path: False,
+    )
 
 
 def _request() -> ToolchainRequest:
@@ -297,12 +304,12 @@ def test_the_installer_is_the_one_beside_the_launcher(tmp_path: pathlib.Path) ->
     for path in (launcher, installer):
         path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         path.chmod(0o755)
-    assert installer_beside(str(launcher), which=shutil.which) == installer, (
-        "the installer beside the launcher must be selected"
-    )
-    assert default_installer(str(launcher), which=shutil.which) == str(installer), (
-        "the default installer must be the one beside the launcher"
-    )
+    assert installer_beside(
+        str(launcher), which=shutil.which, platform=os.name, is_executable=host_executable
+    ) == installer, "the installer beside the launcher must be selected"
+    assert default_installer(
+        str(launcher), which=shutil.which, platform=os.name, is_executable=host_executable
+    ) == str(installer), "the default installer must be the one beside the launcher"
 
 
 def test_the_installer_falls_back_to_path(tmp_path: pathlib.Path) -> None:
@@ -310,12 +317,12 @@ def test_the_installer_falls_back_to_path(tmp_path: pathlib.Path) -> None:
     launcher = tmp_path / "whitaker"
     launcher.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     launcher.chmod(0o755)
-    assert installer_beside(str(launcher), which=shutil.which) is None, (
-        "no installer is staged beside this launcher"
-    )
-    assert default_installer(str(launcher), which=shutil.which) == "whitaker-installer", (
-        "without a sibling installer the PATH name must be used"
-    )
+    assert installer_beside(
+        str(launcher), which=shutil.which, platform=os.name, is_executable=host_executable
+    ) is None, "no installer is staged beside this launcher"
+    assert default_installer(
+        str(launcher), which=shutil.which, platform=os.name, is_executable=host_executable
+    ) == "whitaker-installer", "without a sibling installer the PATH name must be used"
 
 
 def _lookup_only(*names: str) -> PathLookup:
@@ -341,7 +348,9 @@ def test_launcher_program_uses_a_later_resolving_word() -> None:
     installer staged beside it.
     """
     which = _lookup_only("env", "/opt/suite/bin/whitaker")
-    program = launcher_program("env /opt/suite/bin/whitaker", which=which)
+    program = launcher_program(
+        "env /opt/suite/bin/whitaker", which=which, platform="posix"
+    )
     assert program == pathlib.Path("/opt/suite/bin/whitaker"), program
 
 

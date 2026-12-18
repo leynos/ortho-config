@@ -88,7 +88,14 @@ def test_a_single_launcher_token_is_its_own_argv(word: str) -> None:
     Splitting is not a rewrite: a bare name stays a bare name, so `PATH` still
     resolves it.
     """
-    assert gate_support.split_launcher(word) == [word], word
+    assert gate_support.split_launcher(word, platform="posix") == [word], word
+
+
+def test_a_posix_wrapped_launcher_keeps_literal_quotes() -> None:
+    """A script argument passed to ``bash -c`` keeps its own double quotes."""
+    launcher = """bash -c '"whitaker" "$@"' --"""
+    tokens = gate_support.split_launcher(launcher, platform="posix")
+    assert tokens == ["bash", "-c", '"whitaker" "$@"', "--"], tokens
 
 
 @given(CHANNEL, HOST)
@@ -148,7 +155,9 @@ def test_the_gate_command_names_its_target_and_manifest(word: str) -> None:
     A command that lost `--target` would score the host surface, and the
     self-test's whole point is the Windows one.
     """
-    command = probe_module.gate_command(whitaker="whitaker", target=word, over_limit=False)
+    command = probe_module.gate_command(
+        whitaker="whitaker", target=word, over_limit=False, platform="posix"
+    )
     assert command[:2] == ["whitaker", "--all"], command
     assert "--manifest-path" in command, command
     assert command.index("--target") + 1 < len(command), command
@@ -162,7 +171,11 @@ def test_the_over_limit_direction_enables_exactly_one_feature(word: str) -> None
 
     Anything else would compare two different builds rather than two functions.
     """
-    default = probe_module.gate_command(whitaker="whitaker", target=word, over_limit=False)
-    over = probe_module.gate_command(whitaker="whitaker", target=word, over_limit=True)
+    default = probe_module.gate_command(
+        whitaker="whitaker", target=word, over_limit=False, platform="posix"
+    )
+    over = probe_module.gate_command(
+        whitaker="whitaker", target=word, over_limit=True, platform="posix"
+    )
     assert over[: len(default)] == default, "the over-limit launch extends the default one"
     assert over[len(default) :] == ["--features", "over_limit"], over[len(default) :]

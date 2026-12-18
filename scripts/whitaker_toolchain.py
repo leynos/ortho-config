@@ -55,7 +55,9 @@ def run_command(
     Raises
     ------
     ToolchainLookupError
-        If the command cannot be run or outlives its deadline.
+        If the command cannot be run, fails under ``check=True``, or outlives
+        its deadline. A checked failure includes the command's captured
+        diagnostic; an unchecked one is returned for the caller to inspect.
     """
     # `subprocess` rather than `cuprum`, which the scripting standards
     # otherwise require: every call here is bounded by a deadline, and
@@ -70,6 +72,12 @@ def run_command(
             text=True,
             timeout=deadline,
         )
+    except subprocess.CalledProcessError as error:
+        detail = (error.stderr or error.stdout or "").strip()
+        message = f"{argv[0]} failed with exit status {error.returncode}"
+        if detail:
+            message = f"{message}: {detail}"
+        raise ToolchainLookupError(message) from error
     except (OSError, subprocess.SubprocessError) as error:
         raise ToolchainLookupError(f"{argv[0]} failed: {error}") from error
 

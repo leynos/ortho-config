@@ -80,6 +80,12 @@ class ProcessControl:
         How long the group has to exit after the polite signal.
     poll_seconds : float
         How often the group is tested during the grace period.
+    uses_process_groups : bool
+        Whether the host has POSIX process groups that can be signalled as a
+        unit. ``False`` means only the launcher process itself is stopped.
+    platform : str
+        The host platform name, as ``os.name`` reports it, used to parse the
+        launcher the way that host's shell would.
     """
 
     popen: typ.Callable[..., subprocess.Popen[str]]
@@ -89,9 +95,13 @@ class ProcessControl:
     sleep: typ.Callable[[float], None] = time.sleep
     grace_seconds: float = TERMINATION_GRACE_SECONDS
     poll_seconds: float = GROUP_POLL_SECONDS
+    uses_process_groups: bool = True
+    platform: str = "posix"
 
 
-def gate_command(*, whitaker: str, target: str, over_limit: bool) -> list[str]:
+def gate_command(
+    *, whitaker: str, target: str, over_limit: bool, platform: str = "posix"
+) -> list[str]:
     """Return the `whitaker` arguments that score the probe crate.
 
     Parameters
@@ -102,6 +112,8 @@ def gate_command(*, whitaker: str, target: str, over_limit: bool) -> list[str]:
         The target triple to check at.
     over_limit : bool
         Whether to enable the probe's over-limit example.
+    platform : str
+        The host platform name, as ``os.name`` reports it.
 
     Returns
     -------
@@ -117,9 +129,15 @@ def gate_command(*, whitaker: str, target: str, over_limit: bool) -> list[str]:
     ['env', 'whitaker', '--all']
     >>> "--features" in gate_command(whitaker="w", target="t", over_limit=True)
     True
+    >>> gate_command(
+    ...     whitaker="bash -c '\\"whitaker\\" \\"$@\\"' --",
+    ...     target="t",
+    ...     over_limit=False,
+    ... )[:3]
+    ['bash', '-c', '"whitaker" "$@"']
     """
     command = [
-        *split_launcher(whitaker),
+        *split_launcher(whitaker, platform=platform),
         "--all",
         "--manifest-path",
         str(PROBE_DIRECTORY / "Cargo.toml"),
@@ -163,7 +181,7 @@ def gate_environment(environment: typ.Mapping[str, str]) -> dict[str, str]:
     return derived
 
 
-def _signal_group(group: int, number: int) -> None:
+def signal_group(group: int, number: int) -> None:
     """Send *number* to *group*, ignoring a group that has already gone.
 
     Parameters
@@ -179,7 +197,7 @@ def _signal_group(group: int, number: int) -> None:
         return
 
 
-def _group_alive(group: int) -> bool:
+def group_alive(group: int) -> bool:
     """Report whether any member of *group* is still running.
 
     Signal zero tests for existence without changing anything, and it covers
@@ -338,6 +356,7 @@ def run_gate(
         whitaker=request.whitaker,
         target=request.target,
         over_limit=request.over_limit,
+        platform=control.platform,
     )
     try:
         process = control.popen(  # noqa: S603 - a fixed argv, no shell.
@@ -353,7 +372,7 @@ def run_gate(
     # `start_new_session` makes the launcher the leader of its own group, so
     # its pid is the group id. Keeping it means the group can still be
     # signalled after the launcher itself has exited.
-    group = None if os.name == "nt" else process.pid
+    group = process.pid if control.uses_process_groups else None
     try:
         stdout, stderr = process.communicate(timeout=INVOCATION_DEADLINE_SECONDS)
     except subprocess.TimeoutExpired as expired:

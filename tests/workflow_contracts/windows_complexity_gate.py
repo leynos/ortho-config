@@ -146,7 +146,7 @@ def _runs(
 ) -> bool:
     """Report whether *step* runs on the leg with matrix *cell*.
 
-    `is_disabled` recognises only constant conditions. A condition that tests
+    `is_disabled` recognizes only constant conditions. A condition that tests
     the matrix, such as `matrix.platform == 'windows'`, excludes the step from
     some legs and keeps it on others, and which is which depends on the job's
     matrix. Evaluating it per leg is what stops a gate job from counting an
@@ -296,19 +296,8 @@ def _leg_is_linux(leg: object) -> bool:
     >>> _leg_is_linux(Leg("ci.yml", "gate", {"runner": "ubuntu-latest"}, fallback))
     False
 
-    An expression naming an identifier this reader cannot enumerate can select
-    any runner, and the literal it falls back to is not proof of where the leg
-    lands: `inputs.runner || 'ubuntu-latest'` chooses the input whenever it is
-    set. Such an expression is not Linux-only, whatever literals it names.
-
-    >>> open_ended = {"runs-on": "${{ inputs.runner || 'ubuntu-latest' }}"}
-    >>> _leg_is_linux(Leg("ci.yml", "gate", {"runner": "ubuntu-latest"}, open_ended))
-    False
-    >>> from_event = {
-    ...     "runs-on": "${{ github.event.pull_request.title || 'ubuntu-latest' }}"
-    ... }
-    >>> _leg_is_linux(Leg("ci.yml", "gate", {"runner": "ubuntu-latest"}, from_event))
-    False
+    An expression naming an identifier this reader cannot enumerate can
+    select any runner and is never Linux-only, whatever literals it names.
     """
     runs_on = str(leg.job.get("runs-on", ""))
     if "${{" not in runs_on:
@@ -320,16 +309,27 @@ def _expression_leg_is_linux(runs_on: str, cell: typ.Mapping[str, str]) -> bool:
     """Report whether an expression's candidate runners are all Linux."""
     if _has_unresolved_runner(runs_on):
         return False
-    keys = MATRIX_REFERENCE.findall(runs_on)
     alternatives = _runner_alternatives(runs_on)
-    if not keys and not alternatives:
+    matrix_arms = _matrix_arms(runs_on, cell)
+    if not alternatives and matrix_arms is None:
         return False
-    matrix_arms = [
-        cell[key]
-        for key in keys
-        if key in cell and _selects_runner(runs_on, key)
-    ]
-    return all(is_linux(label) for label in [*matrix_arms, *alternatives])
+    labels = [*alternatives, *(matrix_arms or ())]
+    return all(is_linux(label) for label in labels)
+
+
+def _matrix_arms(runs_on: str, cell: typ.Mapping[str, str]) -> list[str] | None:
+    """Return selected runner values, or ``None`` when a key is unproven.
+
+    An expression with no matrix reference returns an empty list; a selected
+    key the cell lacks returns ``None`` so the caller rejects the leg.
+    """
+    keys = MATRIX_REFERENCE.findall(runs_on)
+    if not keys:
+        return []
+    selected = [key for key in keys if _selects_runner(runs_on, key)]
+    if any(key not in cell for key in selected):
+        return None
+    return [cell[key] for key in selected]
 
 
 def _has_unresolved_runner(runs_on: str) -> bool:
@@ -346,7 +346,7 @@ def _selects_runner(runs_on: str, key: str) -> bool:
     `matrix.platform == 'linux' && matrix.runner`, `platform` decides which
     runner string is chosen, and its value (`linux`) is a label no runner
     answers to. Counting it would read a Linux-only job as selecting `linux`,
-    a label `is_linux` may not recognise, and is simply not a runner at all.
+    a label `is_linux` may not recognize, and is simply not a runner at all.
     A key the expression selects, or names in a non-comparison position such
     as `|| matrix.runner`, stays a runner.
 

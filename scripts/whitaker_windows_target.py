@@ -40,6 +40,7 @@ Run via ``make install-whitaker-windows-target`` or
 
 from __future__ import annotations
 
+import os
 import shutil
 import typing as typ
 from dataclasses import dataclass
@@ -53,7 +54,12 @@ from whitaker_channel_model import (
     ToolchainLookupError,
     ToolchainRequest,
 )
-from whitaker_installer import PathLookup, default_installer
+from whitaker_installer import (
+    ExecutableCheck,
+    PathLookup,
+    default_installer,
+    is_executable as default_is_executable,
+)
 from whitaker_report import (
     CommandReport,
     emit,
@@ -67,7 +73,7 @@ from whitaker_toolchain import Runner, run_command
 
 @dataclass(frozen=True)
 class Seams:
-    """The process and PATH lookups a provisioning command runs through.
+    """The process, filesystem and platform lookups a provisioning command uses.
 
     Attributes
     ----------
@@ -75,10 +81,17 @@ class Seams:
         The process runner to invoke the installer and ``rustup`` through.
     which : callable
         The ``PATH`` lookup to resolve the launcher with.
+    platform : str
+        The host platform name, as ``os.name`` reports it.
+    is_executable : callable
+        The predicate that decides whether a candidate installer path is
+        runnable.
     """
 
     runner: Runner
     which: PathLookup
+    platform: str
+    is_executable: ExecutableCheck
 
 
 def _survey_for(
@@ -91,14 +104,19 @@ def _survey_for(
     request : ToolchainRequest
         The target, launcher and optional explicit installer.
     seams : Seams
-        The process and PATH lookups to survey through.
+        The process, filesystem and platform seams to survey through.
 
     Returns
     -------
     SurveyResult or CommandReport
         The survey, or the failure report when the toolchains cannot be read.
     """
-    installer = request.installer or default_installer(request.launcher, which=seams.which)
+    installer = request.installer or default_installer(
+        request.launcher,
+        which=seams.which,
+        platform=seams.platform,
+        is_executable=seams.is_executable,
+    )
     try:
         return survey(installer, request.target, runner=seams.runner)
     except ToolchainLookupError as error:
@@ -153,14 +171,20 @@ def install(request: ToolchainRequest, seams: Seams) -> int:
 
 
 def _host_seams() -> Seams:
-    """Return the process and PATH lookups of the machine running the CLI.
+    """Return the process, filesystem and platform seams of the running host.
 
     Returns
     -------
     Seams
-        The host's process runner and ``PATH`` lookup.
+        The host's process runner, ``PATH`` lookup, platform name and
+        executable predicate.
     """
-    return Seams(runner=run_command, which=shutil.which)
+    return Seams(
+        runner=run_command,
+        which=shutil.which,
+        platform=os.name,
+        is_executable=default_is_executable,
+    )
 
 
 def _request(

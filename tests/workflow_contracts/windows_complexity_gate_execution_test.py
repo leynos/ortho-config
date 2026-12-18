@@ -71,10 +71,18 @@ def _with_step(
         (None, True),
         ("bash", False),
         ("bash -e {0}", True),
+        ("bash -e +o pipefail {0}", True),
         ("bash --noprofile --norc -eo pipefail {0}", False),
         ("bash -euo pipefail {0}", False),
     ],
-    ids=["default", "bash", "custom-no-pipefail", "explicit-pipefail", "combined"],
+    ids=[
+        "default",
+        "bash",
+        "custom-no-pipefail",
+        "custom-disabled-pipefail",
+        "explicit-pipefail",
+        "combined",
+    ],
 )
 def test_a_pipeline_depends_on_the_effective_shell(shell: str | None, masks: bool) -> None:
     """A pipeline masks unless the effective shell enables `pipefail`.
@@ -170,10 +178,11 @@ def test_a_masked_self_test_is_rejected() -> None:
         f"make --recon {LINT_TARGET}",
         f"make --dry-run {LINT_TARGET}",
         f"make -n {LINT_TARGET}",
+        f"make -kn {LINT_TARGET}",
         f"make --question {LINT_TARGET}",
         f"make --touch {LINT_TARGET}",
     ],
-    ids=["just-print", "recon", "dry-run", "short-n", "question", "touch"],
+    ids=["just-print", "recon", "dry-run", "short-n", "short-kn", "question", "touch"],
 )
 def test_a_non_executing_make_option_is_not_the_gate(script: str) -> None:
     """A Make option that prints, queries, or touches runs no recipe."""
@@ -183,6 +192,57 @@ def test_a_non_executing_make_option_is_not_the_gate(script: str) -> None:
     )
     assert not enforces_the_gate("gate", _with_step(LINT_TARGET, script)), (
         f"{script!r} must not make the job a gate"
+    )
+
+
+def test_a_dry_run_assignment_value_still_counts_as_execution() -> None:
+    """A value beginning with a flag is an assignment, not a dry-run option."""
+    script = f"make {LINT_TARGET} RUSTFLAGS=-Dwarnings"
+    steps: list[dict[str, object]] = [{"run": script}]
+    assert _first_running(steps, LINT_TARGET, {}) == 0, (
+        f"{script!r} must count as executing the gate"
+    )
+    assert enforces_the_gate("gate", _with_step(LINT_TARGET, script)), (
+        f"{script!r} must enforce the gate"
+    )
+
+
+def test_a_command_split_over_a_continuation_counts_as_execution() -> None:
+    """A backslash continuation joins the target onto the Make command."""
+    script = f"make \\\n    {LINT_TARGET}"
+    steps: list[dict[str, object]] = [{"run": script}]
+    assert _first_running(steps, LINT_TARGET, {}) == 0, (
+        f"{script!r} must count as executing the gate"
+    )
+    assert enforces_the_gate("gate", _with_step(LINT_TARGET, script)), (
+        f"{script!r} must enforce the gate"
+    )
+
+
+def test_a_non_final_and_list_masks_the_gate() -> None:
+    """Bash ignores errexit for a non-final AND-list command."""
+    script = f"make {LINT_TARGET} && echo ok\necho done"
+    job = _with_step(LINT_TARGET, script)
+    assert any("masks its failure" in v for v in gate_violations("gate", job)), (
+        f"a non-final AND list followed by another command must be reported: {script!r}"
+    )
+
+
+def test_a_terminal_and_list_keeps_the_gate_failure() -> None:
+    """A terminal AND list's failed status remains the step's final status."""
+    script = f"make {LINT_TARGET} && echo ok"
+    job = _with_step(LINT_TARGET, script)
+    assert gate_violations("gate", job) == [], (
+        f"a terminal AND list must preserve the gate failure: {script!r}"
+    )
+
+
+def test_printed_make_text_does_not_attach_a_fallback() -> None:
+    """A fallback on text printed by echo does not mask the real gate."""
+    script = f"echo make {LINT_TARGET} || true\nmake {LINT_TARGET}"
+    job = _with_step(LINT_TARGET, script)
+    assert gate_violations("gate", job) == [], (
+        f"only the executable gate may carry a fallback: {script!r}"
     )
 
 

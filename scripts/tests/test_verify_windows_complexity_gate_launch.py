@@ -171,7 +171,11 @@ def test_run_gate_hands_the_probe_its_command_and_policy() -> None:
     )
     result = run_gate(
         ProbeRequest(whitaker="whitaker", target="t", over_limit=True),
-        environment={"ORTHO_SENTINEL": "kept"},
+        environment={
+            "ORTHO_SENTINEL": "kept",
+            "RUSTFLAGS": "-Cdebuginfo=0",
+            "CARGO_ENCODED_RUSTFLAGS": "-Cdebuginfo=0",
+        },
         control=control,
     )
     expected = gate_command(whitaker="whitaker", target="t", over_limit=True)
@@ -180,6 +184,9 @@ def test_run_gate_hands_the_probe_its_command_and_policy() -> None:
     assert environment["RUSTFLAGS"] == EXPECTED_RUSTFLAGS, environment["RUSTFLAGS"]
     assert "CARGO_ENCODED_RUSTFLAGS" not in environment, (
         "the encoded value must not reach the probe"
+    )
+    assert environment["ORTHO_SENTINEL"] == "kept", (
+        "the caller's environment must reach the probe"
     )
     assert result.returncode == 0, f"the probe exited {result.returncode}"
 
@@ -235,3 +242,47 @@ def test_a_hung_gate_run_is_bounded_and_cleaned_up() -> None:
     )
     if os.name != "nt":
         assert sent == [signal.SIGTERM], f"the group must be sent SIGTERM: {sent}"
+
+
+def test_a_host_without_process_groups_kills_only_the_launcher() -> None:
+    """A Windows-like host kills the child directly and signals no group."""
+    sent: list[int] = []
+    killed: list[int] = []
+
+    class Hung:
+        """A probe that times out once, then returns its streams."""
+
+        returncode = -9
+        pid = 2555
+
+        def communicate(self, timeout: int | None = None) -> tuple[str, str]:
+            """Time out on the first read and return on the second."""
+            if not killed:
+                raise subprocess.TimeoutExpired(["whitaker"], timeout or 0)
+            return ("", "")
+
+        def poll(self) -> int | None:
+            """Report the probe still present."""
+            return None
+
+        def kill(self) -> None:
+            """Record the direct kill a group-less host uses."""
+            killed.append(self.pid)
+
+    control = ProcessControl(
+        popen=typ.cast("typ.Any", lambda *args, **kwargs: Hung()),
+        signal_group=lambda group, number: sent.append(number),
+        group_alive=lambda group: False,
+        monotonic=lambda: 0.0,
+        sleep=lambda seconds: None,
+        uses_process_groups=False,
+        platform="nt",
+    )
+    with pytest.raises(GateVerificationError, match="did not finish within"):
+        run_gate(
+            ProbeRequest(whitaker="whitaker", target="t", over_limit=False),
+            environment={},
+            control=control,
+        )
+    assert killed == [2555], f"the launcher must be killed directly: {killed}"
+    assert sent == [], f"a host without process groups must send no group signal: {sent}"

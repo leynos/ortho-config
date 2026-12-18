@@ -63,7 +63,12 @@ def _seams(runner: typ.Callable[..., object]) -> Seams:
     Seams
         The seams for a test that names its installer explicitly.
     """
-    return Seams(runner=runner, which=_no_lookup)
+    return Seams(
+        runner=runner,
+        which=_no_lookup,
+        platform="posix",
+        is_executable=lambda path: False,
+    )
 
 
 def _request() -> ToolchainRequest:

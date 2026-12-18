@@ -255,3 +255,26 @@ records the fixture's deliberate non-membership.
   and the failed-add test also rejects the `is installed for` success line.
   Quoted spans are replaced with a word character, so a joined quoted suffix
   such as `lint'.extra'` stays one word and does not match the target.
+
+- 2026-12-18 (review follow-up): CodeRabbit's second review of the branch head
+  raised fifteen inline findings and four pre-merge checks, all accepted. The
+  Windows gate readers now share one shell lexer for executable Make-command
+  recognition, continuation folding, operator and AND-list analysis, scoped
+  `set` replay, option polarity and initial `errexit`; the reader no longer
+  mistakes printed text for the gate or drops unresolved matrix keys. The probe
+  scripts inject their platform, executable predicate and process-group seams,
+  and preserve checked-command diagnostics and environment scrubbing. The
+  unrelated `cargo-binstall` provisioning change was removed from this branch
+  as out of scope; the durable fix remains shared-actions PR #758 and the
+  branch relies on the already pinned shared-actions revision that carries it.
+
+  The compile-time pre-merge check is resolved by a reviewed decision rather
+  than a trybuild harness. Trybuild compiles for the host target, where every
+  probe item is removed by `#[cfg(windows)]`, so a compile-fail case for the
+  `over_limit` binding cannot exercise the feature-gated Windows lint there.
+  The language-specific equivalent is the host compile-contract tests in
+  `scripts/tests/test_probe_compile_contract.py` plus the cross-target
+  `make check-windows-complexity-gate`, which compiles the probe for
+  `x86_64-pc-windows-msvc` and requires the over-limit example to be reported.
+  Both the rationale and the checked contract are documented in
+  `docs/developers-guide.md`.

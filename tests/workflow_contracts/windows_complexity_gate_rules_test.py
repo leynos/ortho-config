@@ -173,6 +173,10 @@ WINDOWS_MATRIX: typ.Final[dict[str, object]] = {
         ("${{ matrix.runner || 'windows-latest' }}", WINDOWS_MATRIX),
         ("${{ inputs.runner || 'ubuntu-latest' }}", None),
         ("${{ github.event.pull_request.title || 'ubuntu-latest' }}", None),
+        (
+            "${{ matrix.runner }}",
+            {"matrix": "${{ fromJSON(needs.plan.outputs.matrix) }}"},
+        ),
     ],
     ids=[
         "plain-label",
@@ -180,6 +184,7 @@ WINDOWS_MATRIX: typ.Final[dict[str, object]] = {
         "fallback-literal",
         "open-ended-runner",
         "github-selectable-runner",
+        "unresolved-string-matrix",
     ],
 )
 def test_a_leg_that_can_land_off_linux_is_rejected(
