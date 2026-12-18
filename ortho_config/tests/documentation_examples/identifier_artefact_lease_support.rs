@@ -4,19 +4,13 @@
 //! give it a scratch directory, and then observe what it does through marker
 //! files. They differ in what the second process is asked to do and in how it
 //! is torn down, so the spawning, polling and teardown live here rather than
-//! being repeated in each regression.
-//!
-//! Every helper is spawned with the shared supervisor-tree owner. On Unix the
-//! wrapper makes the helper a session leader as well as a group leader; on
-//! Windows it gives the helper a Job Object. The returned [`Supervisor`] can
-//! terminate the helper *and* every nested group in its session or job
-//! hierarchy. That second half matters: the helper's own nested Cargo is
-//! started through the runner in another group, so killing the helper alone
-//! would leave Cargo writing to a target whose inherited lease died with its
-//! supervisor. [`Helper`] therefore runs the supervisor-tree teardown when its
-//! wait bound expires and from [`Drop`], before any replacement can acquire the
-//! target. A writer orphaned by its exited Cargo stays in the helper's session,
-//! so the session scan still reaches it.
+//! being repeated in each regression. Every helper is spawned with the shared
+//! supervisor-tree owner: on Unix it leads its own session and group, and on
+//! Windows it owns a Job Object. The returned [`Supervisor`] terminates the
+//! helper *and* every nested group in its session or job hierarchy, so a
+//! helper's nested Cargo cannot outlive the lease it inherited. [`Helper`] runs
+//! that teardown when its wait bound expires and from [`Drop`]; a writer
+//! orphaned by its exited Cargo stays in the helper's session.
 
 use crate::identifier_artefact_e2e_support::FixtureCargo;
 use anyhow::{Context, Result, anyhow, ensure};
@@ -218,10 +212,16 @@ impl Helper {
     /// teardown that could not confirm completion keeps its evidence and is
     /// marked through the runner's cleanup-incomplete convention.
     pub(super) fn expire_and_teardown(&mut self, limit: Duration) -> Result<ExitStatus> {
-        if let Some(report) = self.confirmed_teardown.as_ref().map(duplicate_teardown) {
+        if let Some(report) = self.confirmed_teardown.as_ref() {
+            // `TreeTermination` is `Copy` on Windows and owns its group lists
+            // on Unix, so each platform takes the stored report its own way.
+            #[cfg(windows)]
+            let stored = *report;
+            #[cfg(not(windows))]
+            let stored = TreeTermination::clone(report);
             return Err(
                 anyhow!("the second test process tree was already torn down")
-                    .context(ConfirmedTeardown(report)),
+                    .context(ConfirmedTeardown(stored)),
             );
         }
         match self.wait_for_exit(limit) {
@@ -260,7 +260,13 @@ impl Helper {
         match outcome {
             Ok(report) => {
                 self.teardown = TeardownState::Confirmed;
-                self.confirmed_teardown = Some(duplicate_teardown(&report));
+                // `TreeTermination` is `Copy` on Windows and owns its group lists on
+                // Unix, so each platform stores the report its own way.
+                #[cfg(windows)]
+                let stored = report;
+                #[cfg(not(windows))]
+                let stored = report.clone();
+                self.confirmed_teardown = Some(stored);
                 Ok(report)
             }
             Err(error) => {
@@ -368,31 +374,11 @@ pub(super) fn is_wait_timeout(error: &anyhow::Error) -> bool {
         .any(|cause| cause.downcast_ref::<WaitTimeout>().is_some())
 }
 
-/// A second copy of a teardown report for the stored confirmation.
-///
-/// `TreeTermination` is `Copy` on Windows, where it carries the job's active
-/// process count, and owns its group lists on Unix. A platform helper keeps
-/// each representation without a clone on the copy type.
-#[cfg(windows)]
-fn duplicate_teardown(report: &TreeTermination) -> TreeTermination {
-    *report
-}
-
-/// A second copy of a teardown report for the stored confirmation.
-///
-/// `TreeTermination` is `Copy` on Windows, where it carries the job's active
-/// process count, and owns its group lists on Unix. A platform helper keeps
-/// each representation without a clone on the copy type.
-#[cfg(not(windows))]
-fn duplicate_teardown(report: &TreeTermination) -> TreeTermination {
-    report.clone()
-}
-
 /// Say on standard error why a drop-time teardown could not be confirmed.
 ///
 /// A failure during drop has no caller left to return to, and the target lease
-/// still protects the build in that case. Reporting it is what keeps the
-/// leftover visible instead of silently claiming a clean teardown.
+/// still protects the build. Reporting it keeps the leftover visible instead of
+/// silently claiming a clean teardown.
 #[expect(
     clippy::print_stderr,
     reason = "a failure during drop has no caller left to report it to"

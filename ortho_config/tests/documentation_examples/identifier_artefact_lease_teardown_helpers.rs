@@ -329,11 +329,11 @@ fn acquire_private_lease(
     loop {
         match lease::acquire(target, Instant::now()) {
             Ok(acquired) => {
-                let started = started.context(concat!(
+                let queued_at = started.context(concat!(
                     "the contender acquired the private lease without ",
                     "observing it held",
                 ))?;
-                return Ok((acquired, started.elapsed()));
+                return Ok((acquired, queued_at.elapsed()));
             }
             Err(error) if is_lease_busy(&error) => {
                 wait_while_private_lease_busy(scratch, deadline, &mut started, &error)?;
