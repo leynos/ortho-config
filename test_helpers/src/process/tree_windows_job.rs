@@ -14,7 +14,7 @@ use std::mem::{offset_of, size_of};
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::time::Instant;
 use windows::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::System::JobObjects::{
     IsProcessInJob, JOBOBJECT_BASIC_PROCESS_ID_LIST, JobObjectBasicProcessIdList,
@@ -40,7 +40,7 @@ pub(super) fn job_process_ids(job: &OwnedHandle) -> io::Result<Vec<ProcessId>> {
     let mut buffer = vec![0u8; buffer_size];
     let information_size = u32::try_from(buffer_size).map_err(io::Error::other)?;
     // SAFETY: `buffer` is writable storage sized for the requested class.
-    unsafe {
+    let queried = unsafe {
         QueryInformationJobObject(
             Some(as_handle(job)),
             JobObjectBasicProcessIdList,
@@ -48,16 +48,26 @@ pub(super) fn job_process_ids(job: &OwnedHandle) -> io::Result<Vec<ProcessId>> {
             information_size,
             None,
         )
+    };
+    if let Err(error) = queried {
+        // A full list is reported with the error code the API uses when the
+        // buffer is too small; report that as the capacity diagnostic rather
+        // than as a generic API failure.
+        if error.code() == HRESULT::from_win32(ERROR_MORE_DATA.0) {
+            return Err(io::Error::other(format!(
+                "the Job Object listed more than the {JOB_PROCESS_CAPACITY} processes a teardown query can read",
+            )));
+        }
+        return Err(windows_api_error(&error));
     }
-    .map_err(|error| windows_api_error(&error))?;
     let assigned = read_u32(
         &buffer,
         offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, NumberOfAssignedProcesses),
-    );
+    )?;
     let listed = read_u32(
         &buffer,
         offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, NumberOfProcessIdsInList),
-    );
+    )?;
     if assigned as usize > JOB_PROCESS_CAPACITY || listed > assigned {
         return Err(io::Error::other(format!(
             "the Job Object reported {assigned} assigned and {listed} listed processes, \
@@ -67,7 +77,7 @@ pub(super) fn job_process_ids(job: &OwnedHandle) -> io::Result<Vec<ProcessId>> {
     let list_offset = offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList);
     let mut process_ids = Vec::with_capacity(listed as usize);
     for index in 0..listed as usize {
-        let value = read_usize(&buffer, list_offset + index * slot_size);
+        let value = read_usize(&buffer, list_offset + index * slot_size)?;
         let raw = u32::try_from(value)
             .map_err(|_| io::Error::other("the Job Object reported an out-of-range process ID"))?;
         process_ids.push(ProcessId::new(raw));
@@ -162,15 +172,46 @@ fn is_job_member(process: &OwnedHandle, job: &OwnedHandle) -> io::Result<bool> {
 }
 
 /// Read an initialized `u32` field from the queried buffer.
-const fn read_u32(buffer: &[u8], offset: usize) -> u32 {
-    // SAFETY: `offset` names an initialized `u32` field of the queried
-    // structure, and the buffer is at least the structure's header size.
-    unsafe { buffer.as_ptr().add(offset).cast::<u32>().read_unaligned() }
+fn read_u32(buffer: &[u8], offset: usize) -> io::Result<u32> {
+    let end = offset
+        .checked_add(size_of::<u32>())
+        .ok_or_else(|| io::Error::other("the Job Object process-list offset overflowed"))?;
+    let bytes: [u8; size_of::<u32>()] = buffer
+        .get(offset..end)
+        .ok_or_else(|| io::Error::other("the Job Object process-list buffer was truncated"))?
+        .try_into()
+        .map_err(|_| io::Error::other("the Job Object process-list field was truncated"))?;
+    let value = decode_native_endian(bytes);
+    u32::try_from(value)
+        .map_err(|_| io::Error::other("the Job Object process-list field exceeded u32"))
 }
 
 /// Read an initialized `usize` entry from the queried process list.
-const fn read_usize(buffer: &[u8], offset: usize) -> usize {
-    // SAFETY: `offset` names one initialized process-list entry, and the
-    // buffer was sized for the capacity that bounds the list.
-    unsafe { buffer.as_ptr().add(offset).cast::<usize>().read_unaligned() }
+fn read_usize(buffer: &[u8], offset: usize) -> io::Result<usize> {
+    let width = size_of::<usize>();
+    let end = offset
+        .checked_add(width)
+        .ok_or_else(|| io::Error::other("the Job Object process-list offset overflowed"))?;
+    let bytes: [u8; size_of::<usize>()] = buffer
+        .get(offset..end)
+        .ok_or_else(|| io::Error::other("the Job Object process-list buffer was truncated"))?
+        .try_into()
+        .map_err(|_| io::Error::other("the Job Object process-list entry was truncated"))?;
+    Ok(decode_native_endian(bytes))
+}
+
+/// Decode an integer from a checked byte slice in the host's byte order.
+fn decode_native_endian<const WIDTH: usize>(bytes: [u8; WIDTH]) -> usize {
+    if cfg!(target_endian = "little") {
+        bytes
+            .into_iter()
+            .enumerate()
+            .fold(0usize, |value, (index, byte)| {
+                value | (usize::from(byte) << (index * 8))
+            })
+    } else {
+        bytes
+            .into_iter()
+            .fold(0usize, |value, byte| (value << 8) | usize::from(byte))
+    }
 }

@@ -20,10 +20,8 @@
 
 use crate::identifier_artefact_e2e_support::FixtureCargo;
 use anyhow::{Context, Result, anyhow, ensure};
-use cap_std::{ambient_authority, fs::Dir};
 use process_wrap::std::ChildWrapper;
 use std::fmt;
-use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 use std::time::{Duration, Instant};
 use test_helpers::process::{Supervisor, TreeTermination};
@@ -134,8 +132,10 @@ pub(super) struct Helper {
     teardown: TeardownState,
     /// How many teardown attempts have run, for retry regressions.
     teardown_attempts: usize,
-    /// The scratch directory the helper was given, for failure reports.
-    scratch: PathBuf,
+    /// The confirmation recorded by the last successful teardown.
+    confirmed_teardown: Option<TreeTermination>,
+    /// Whether a Windows kill alone drained the whole job.
+    tree_drained: bool,
 }
 
 /// The handles that own the helper and its supervised tree.
@@ -218,6 +218,12 @@ impl Helper {
     /// teardown that could not confirm completion keeps its evidence and is
     /// marked through the runner's cleanup-incomplete convention.
     pub(super) fn expire_and_teardown(&mut self, limit: Duration) -> Result<ExitStatus> {
+        if let Some(report) = self.confirmed_teardown.clone() {
+            return Err(
+                anyhow!("the second test process tree was already torn down")
+                    .context(ConfirmedTeardown(report)),
+            );
+        }
         match self.wait_for_exit(limit) {
             Ok(status) => Ok(status),
             Err(error) if is_wait_timeout(&error) => {
@@ -254,6 +260,7 @@ impl Helper {
         match outcome {
             Ok(report) => {
                 self.teardown = TeardownState::Confirmed;
+                self.confirmed_teardown = Some(report.clone());
                 Ok(report)
             }
             Err(error) => {
@@ -279,7 +286,24 @@ impl Helper {
             .start_kill()
             .context("kill the second test process")?;
         let _status = self.wait_for_exit(TEARDOWN)?;
+        // On Windows the shared Job Object terminates every process beneath
+        // the root, so a completed wait has already drained the whole tree.
+        #[cfg(windows)]
+        {
+            self.tree_drained = true;
+        }
         Ok(())
+    }
+
+    /// Whether the helper has nothing left for the drop backstop to stop.
+    ///
+    /// A confirmed teardown, a Windows kill that drained the job, or a
+    /// successful exit all prove no supervised process can still be running.
+    fn is_finished(&self) -> bool {
+        if self.is_confirmed() || self.tree_drained {
+            return true;
+        }
+        self.status.is_some_and(|status| status.success())
     }
 }
 
@@ -292,12 +316,12 @@ impl Drop for Helper {
         if self.handles.is_none() {
             return;
         }
-        if self.is_confirmed() || self.status.is_some_and(|status| status.success()) {
+        if self.is_finished() {
             return;
         }
         let root = self.handles.as_ref().map(|handles| handles.child.id());
         if let Err(error) = self.terminate_tree() {
-            report_teardown_failure(root, &self.scratch, &error);
+            report_teardown_failure(root, &error);
             // Drop has no caller to receive an explicit retained value, so the
             // handles are leaked deliberately: dropping them would close the
             // inherited lease while an unconfirmed descendant may still write.
@@ -353,12 +377,13 @@ pub(super) fn is_wait_timeout(error: &anyhow::Error) -> bool {
     clippy::print_stderr,
     reason = "a failure during drop has no caller left to report it to"
 )]
-fn report_teardown_failure(root: Option<u32>, scratch: &Path, error: &anyhow::Error) {
-    let target = Dir::open_ambient_dir(scratch, ambient_authority())
-        .ok()
-        .and_then(|directory| directory.read_to_string("target.txt").ok());
-    eprintln!(
-        "failed to terminate the second test process tree (root {root:?}, target {}): {error:#}",
-        target.as_deref().unwrap_or("<not announced>"),
-    );
+fn report_teardown_failure(root: Option<u32>, error: &anyhow::Error) {
+    let category = error
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<std::io::Error>())
+        .map_or_else(
+            || "unconfirmed teardown".to_owned(),
+            |io| format!("{:?}", io.kind()),
+        );
+    eprintln!("failed to terminate the second test process tree (root {root:?}): {category}");
 }

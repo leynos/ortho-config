@@ -40,7 +40,7 @@ impl Helper {
         if let Some(handle) = stdin {
             command.stdin(handle);
         }
-        Self::spawn_command(command, scratch)
+        Self::spawn_command(command)
     }
 
     /// Start a helper that adopts a lease the parent already holds.
@@ -56,11 +56,11 @@ impl Helper {
         let mut command = child_test_command(test_name, scratch)?;
         command.env(INHERITED_LEASE_VARIABLE, "1");
         command.stdin(cargo.inherited_lease()?);
-        Self::spawn_command(command, scratch)
+        Self::spawn_command(command)
     }
 
     /// Wrap and spawn one prepared helper command.
-    fn spawn_command(command: Command, scratch: &Path) -> Result<Self> {
+    fn spawn_command(command: Command) -> Result<Self> {
         let mut wrapped = CommandWrap::from(command);
         // Install the guard and the tree owner in the runner's order, so a
         // wrapper failure cannot leave a spawned root unsupervised.
@@ -74,7 +74,8 @@ impl Helper {
             status: None,
             teardown: TeardownState::NotAttempted,
             teardown_attempts: 0,
-            scratch: scratch.to_path_buf(),
+            confirmed_teardown: None,
+            tree_drained: false,
         })
     }
 }

@@ -4,12 +4,14 @@
 //! recorded-root check. They live apart from the success-path regressions so
 //! each module keeps one concern.
 
+use super::probe::WriterGuard;
 use super::{
     BUDGET, Command, CommandWrap, Instant, Pid, ProcessId, Signal, killpg, process_is_active,
     spawn_supervised, supervised_probe, wait_until_inactive, wait_until_stopped,
 };
 #[cfg(target_os = "linux")]
 use super::{Duration, ZOMBIE_LEADER_MARKER, ZOMBIE_LEADER_PROBE, read_marked_pid, spawn_probe};
+use super::{process_group_of, read_orphan_pid, spawn_isolated};
 use crate::process::tree::configure;
 
 /// How long the zombie-leader probe may take to reach its folded state.
@@ -106,6 +108,68 @@ fn teardown_refuses_a_child_that_is_not_the_recorded_root() {
     );
 }
 
+#[test]
+fn teardown_reaches_a_writer_orphaned_before_enumeration() {
+    let (mut child, supervisor) = spawn_isolated().expect("the isolated probe should start");
+    let root = child.id();
+    let orphan = match read_orphan_pid(child.as_mut()) {
+        Ok(orphan) => orphan,
+        Err(error) => {
+            let teardown = supervisor.terminate(child.as_mut(), BUDGET);
+            panic!(
+                concat!(
+                    "the probe should report its orphan: {error}; ",
+                    "fallback teardown: {teardown:?}",
+                ),
+                error = error,
+                teardown = teardown,
+            );
+        }
+    };
+    let orphan_group = match process_group_of(orphan) {
+        Ok(group) => group,
+        Err(error) => {
+            let teardown = supervisor.terminate(child.as_mut(), BUDGET);
+            panic!(
+                concat!(
+                    "the orphan's process group should be observable: {error}; ",
+                    "fallback teardown: {teardown:?}",
+                ),
+                error = error,
+                teardown = teardown,
+            );
+        }
+    };
+    let mut guard = WriterGuard::new(orphan_group);
+    // The shell that led the orphan's group exits immediately after printing
+    // the PID; wait for that, so the writer is no longer reachable through
+    // parent links from the probe when teardown starts.
+    wait_until_inactive(ProcessId::new(orphan_group), BUDGET)
+        .expect("the intermediate group leader should exit");
+    assert!(
+        process_is_active(ProcessId::new(orphan), Instant::now() + BUDGET)
+            .expect("the orphan should be observable"),
+        "the orphaned writer should still be running before teardown",
+    );
+
+    let report = supervisor
+        .terminate(child.as_mut(), BUDGET)
+        .expect("session teardown should confirm the whole tree");
+
+    assert!(
+        report.survivors().is_empty(),
+        "a confirmed teardown reports no survivors: {report}",
+    );
+    assert!(
+        report.signalled_groups().contains(&orphan_group),
+        "teardown signals the orphan's group even though its leader exited: {report}",
+    );
+    wait_until_inactive(ProcessId::new(orphan), BUDGET)
+        .expect("the orphaned writer should be gone");
+    wait_until_inactive(ProcessId::new(root), BUDGET).expect("the supervisor should be gone");
+    guard.disarm();
+}
+
 /// The raw state character of the thread-group leader.
 #[cfg(target_os = "linux")]
 fn raw_leader_state(process_id: u32) -> std::io::Result<char> {
@@ -154,6 +218,7 @@ fn teardown_reaches_a_zombie_leader_with_a_live_thread() {
         spawn_probe(ZOMBIE_LEADER_PROBE, configure).expect("the zombie-leader probe should start");
     let worker = read_marked_pid(child.as_mut(), ZOMBIE_LEADER_MARKER)
         .expect("the probe should report its python worker");
+    let mut guard = WriterGuard::new(worker);
     wait_for_zombie_leader(worker, ZOMBIE_STARTUP)
         .expect("the worker should become a zombie leader");
 
@@ -178,6 +243,7 @@ fn teardown_reaches_a_zombie_leader_with_a_live_thread() {
         "a confirmed teardown reports no survivors: {report}",
     );
     wait_until_inactive(ProcessId::new(worker), BUDGET).expect("the python worker should be gone");
+    guard.disarm();
 }
 
 /// Wait until `process_id` has exited without reaping it.

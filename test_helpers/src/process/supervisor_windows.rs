@@ -67,13 +67,15 @@ impl fmt::Display for TreeTermination {
 /// A handle that terminates the whole tree of one spawned command.
 ///
 /// [`configure`](super::configure) returns this value before the command is
-/// spawned. It shares the single owned job handle with the command wrapper and
-/// the child wrapper, so the job's kill-on-close backstop fires when all three
-/// owners are dropped.
+/// spawned. It records the root identifier when that spawn completes and shares
+/// the single owned job handle with the command wrapper and the child wrapper,
+/// so the job's kill-on-close backstop fires when all three owners are dropped.
 #[derive(Debug, Clone, Default)]
 pub struct Supervisor {
     /// The outer job handle, shared with the child wrapper.
     job: Arc<Mutex<Option<OwnedHandle>>>,
+    /// The root process recorded when the wrapped command spawned.
+    root: Arc<Mutex<Option<u32>>>,
 }
 
 impl Supervisor {
@@ -85,6 +87,18 @@ impl Supervisor {
     /// The job handle shared with the wrapper that will spawn the child.
     pub(super) fn shared_job(&self) -> Arc<Mutex<Option<OwnedHandle>>> {
         Arc::clone(&self.job)
+    }
+
+    /// The root slot shared with the wrapper that records the spawned child.
+    pub(super) fn shared_root(&self) -> Arc<Mutex<Option<u32>>> {
+        Arc::clone(&self.root)
+    }
+
+    /// The recorded root identifier, if a spawn completed.
+    fn root(&self) -> io::Result<ProcessId> {
+        (*lock(&self.root)).map(ProcessId::new).ok_or_else(|| {
+            io::Error::other("the supervised root was never recorded; no spawn completed")
+        })
     }
 
     /// Suspend the root, terminate its descendants, then terminate the job
@@ -118,12 +132,35 @@ impl Supervisor {
                 "teardown budget is out of range",
             )
         })?;
-        let root = ProcessId::new(child.id());
+        let root = self.root()?;
+        let child_root = child.id();
+        if child_root != root.raw() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    concat!(
+                        "the child process {child_root} does not match the ",
+                        "supervised root {root}; create a new CommandWrap for each spawn",
+                    ),
+                    child_root = child_root,
+                    root = root.raw(),
+                ),
+            ));
+        }
         // The suspended root cannot start another process and still holds
         // its lease, so no replacement can acquire the target while its
         // descendants are being terminated.
         suspend_root_threads(root, deadline)?;
         wait_for_descendants(&job, root, budget, deadline)?;
+        if Instant::now() >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                concat!(
+                    "the supervised root remains suspended with its lease; ",
+                    "the teardown budget expired before the job was terminated",
+                ),
+            ));
+        }
         // SAFETY: the recorded handle names the private job that owns this
         // command's tree, and termination needs only that handle.
         unsafe { TerminateJobObject(as_handle(&job), 1) }
@@ -169,6 +206,7 @@ fn wait_for_descendants(
     deadline: Instant,
 ) -> io::Result<()> {
     loop {
+        ensure_time_remaining(budget, deadline)?;
         let descendants: Vec<ProcessId> = job_process_ids(job)?
             .into_iter()
             .filter(|process_id| *process_id != root)
@@ -178,6 +216,7 @@ fn wait_for_descendants(
         }
         let listed = descendants.len();
         for process_id in descendants {
+            ensure_time_remaining(budget, deadline)?;
             terminate_and_wait_process(job, process_id, deadline)?;
         }
         if Instant::now() >= deadline {
@@ -196,6 +235,17 @@ fn wait_for_descendants(
         }
         sleep_until(deadline);
     }
+}
+
+/// Refuse another termination step once the teardown budget has expired.
+fn ensure_time_remaining(budget: Duration, deadline: Instant) -> io::Result<()> {
+    if Instant::now() >= deadline {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            format!("the teardown budget of {budget:?} expired before the job was terminated"),
+        ));
+    }
+    Ok(())
 }
 
 /// Lock shared supervisor state, recovering from a poisoned mutex.

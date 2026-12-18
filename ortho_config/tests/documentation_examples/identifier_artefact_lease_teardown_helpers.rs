@@ -7,7 +7,7 @@
 
 use super::super::{process_runner, scenario};
 use super::{REPORT_FILE, REPORT_PARTIAL};
-use crate::identifier_artefact_e2e_support::{is_lease_busy, locate_fixture};
+use crate::identifier_artefact_e2e_support::{is_lease_busy, lease, locate_fixture};
 use crate::identifier_artefact_lease_cargo_build_tests::{
     PROBE_PHASE_VARIABLE, PROBE_PID, PROBE_RUN_PHASE, PROBE_WARM_PHASE, apply_probe_environment,
     probe_build_command, probe_build_script, reset_heartbeat, write_probe_project,
@@ -286,6 +286,10 @@ fn deadline_probe_helper() -> Result<()> {
         process_runner::deadline_exceeded(&error),
         "the runner should report its deadline kill rather than another failure:\n{error:#}",
     );
+    ensure!(
+        !process_runner::cleanup_incomplete(&error),
+        "the runner should confirm cleanup before its deadline error is accepted:\n{error:#}",
+    );
     let target_directory =
         Dir::open_ambient_dir(&target, ambient_authority()).context("open the leased target")?;
     let writer_pid = read_writer_pid(&scratch)?;
@@ -305,6 +309,58 @@ fn deadline_probe_helper() -> Result<()> {
                 "heartbeat_after={}\n",
             ),
             writer_alive, heartbeat_before, heartbeat_after_sample,
+        ),
+    )?;
+    wait_for_acknowledgement(&scratch)?;
+    Ok(())
+}
+
+/// Wait for the announced private target, then report the writer state.
+///
+/// Ignored so an ordinary run never starts it; the drop regression selects it
+/// by exact name. It reports `waiting` only after its first lease attempt is
+/// refused, contending on the target the parent names in the scratch
+/// directory, and reports whether the recorded writer was still active at the
+/// moment it acquired the lease.
+#[test]
+#[ignore = "driven as a child process by the drop regression"]
+fn private_lease_contender() -> Result<()> {
+    let scratch = required_scratch()?;
+    let deadline = scenario::deadline().min(Instant::now() + HELPER_WORK_BOUND);
+    let target = announced_target(&scratch)?;
+    let mut started = Instant::now();
+    let mut first_attempt = true;
+    let _lease = loop {
+        match lease::acquire(&target, Instant::now()) {
+            Ok(acquired) => break acquired,
+            Err(error) if is_lease_busy(&error) => {
+                if first_attempt {
+                    started = Instant::now();
+                    scratch
+                        .write("waiting", b"waiting")
+                        .context("announce the private lease wait")?;
+                    first_attempt = false;
+                }
+                ensure!(
+                    Instant::now() < deadline,
+                    "the private target lease stayed held through the helper envelope: {error:#}",
+                );
+                std::thread::sleep(POLL_INTERVAL);
+            }
+            Err(error) => return Err(error).context("acquire the private target lease"),
+        }
+    };
+    ensure!(
+        !first_attempt,
+        "the contender acquired the private lease without observing it held",
+    );
+    let lease_wait = started.elapsed();
+    let writer_alive_at_acquire = read_writer_liveness(&scratch)?;
+    publish_report(
+        &scratch,
+        &format!(
+            "lease_wait_ms={lease_wait_ms}\nwriter_alive_at_acquire={writer_alive_at_acquire}\n",
+            lease_wait_ms = lease_wait.as_millis(),
         ),
     )?;
     wait_for_acknowledgement(&scratch)?;

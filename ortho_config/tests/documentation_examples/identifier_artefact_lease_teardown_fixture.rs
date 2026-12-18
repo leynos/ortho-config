@@ -65,7 +65,7 @@ impl ProbeFixture {
     /// returned values closes those handles and releases the lease.
     pub(super) fn finish_retaining(&mut self) -> FixtureFinish {
         let Some(probe) = self.probe.take() else {
-            return FixtureFinish::Confirmed;
+            return FixtureFinish::AlreadyFinished;
         };
         match probe.finish() {
             Ok(()) => {
@@ -88,6 +88,9 @@ impl ProbeFixture {
 
 /// The result of finishing a probe fixture.
 pub(super) enum FixtureFinish {
+    /// An earlier finish already consumed the probe; the result it returned
+    /// still owns any retained handles and lease.
+    AlreadyFinished,
     /// Teardown was confirmed and the parent lease was released.
     Confirmed,
     /// Teardown was not confirmed; these values keep the target held.
@@ -123,7 +126,7 @@ impl RetainedFixture {
 impl Drop for ProbeFixture {
     fn drop(&mut self) {
         match self.finish_retaining() {
-            FixtureFinish::Confirmed => {}
+            FixtureFinish::Confirmed | FixtureFinish::AlreadyFinished => {}
             FixtureFinish::Retained {
                 error, retained, ..
             } => {

@@ -17,6 +17,8 @@ use windows::Win32::System::JobObjects::{
 use windows::Win32::System::Threading::CREATE_SUSPENDED;
 use windows::core::PCWSTR;
 
+#[path = "tree_windows_context.rs"]
+mod context;
 #[path = "tree_windows_control.rs"]
 mod control;
 #[path = "tree_windows_job.rs"]
@@ -40,11 +42,13 @@ struct JobObjectOwner {
     /// the child wrapper, and the supervisor have all been dropped, rather
     /// than when any one of them is.
     job: Arc<Mutex<Option<OwnedHandle>>>,
+    /// The root process identifier shared with the supervisor.
+    root: Arc<Mutex<Option<u32>>>,
 }
 
 impl JobObjectOwner {
-    const fn new(job: Arc<Mutex<Option<OwnedHandle>>>) -> Self {
-        Self { job }
+    const fn new(job: Arc<Mutex<Option<OwnedHandle>>>, root: Arc<Mutex<Option<u32>>>) -> Self {
+        Self { job, root }
     }
 }
 
@@ -100,6 +104,7 @@ impl CommandWrapper for JobObjectOwner {
             let _terminate = unsafe { TerminateJobObject(as_handle(job), 1) };
             return Err(error);
         }
+        *lock_job_state(&self.root) = Some(process_id);
         drop(job_guard);
         Ok(Box::new(JobObjectChild {
             child,
@@ -119,7 +124,10 @@ impl CommandWrapper for JobObjectOwner {
 /// hierarchy remains.
 pub fn configure(command: &mut CommandWrap) -> Supervisor {
     let supervisor = Supervisor::new();
-    command.wrap(JobObjectOwner::new(supervisor.shared_job()));
+    command.wrap(JobObjectOwner::new(
+        supervisor.shared_job(),
+        supervisor.shared_root(),
+    ));
     supervisor
 }
 
@@ -133,6 +141,13 @@ pub fn configure_session(command: &mut CommandWrap) -> Supervisor {
 
 fn lock_job(job: &Mutex<Option<OwnedHandle>>) -> MutexGuard<'_, Option<OwnedHandle>> {
     job.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Lock a shared root-state slot, recovering from a poisoned mutex.
+fn lock_job_state<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
+    state
+        .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 

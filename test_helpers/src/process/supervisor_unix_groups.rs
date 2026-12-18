@@ -57,6 +57,19 @@ impl TreeScan {
         Self { root, scope }
     }
 
+    /// The supervisor's own group, which is frozen separately from nested
+    /// groups and must also have no running member before teardown proceeds.
+    const fn supervisor_group(&self) -> Pid {
+        match self.scope {
+            TreeScope::Descendants {
+                supervisor_group, ..
+            }
+            | TreeScope::Session {
+                supervisor_group, ..
+            } => supervisor_group,
+        }
+    }
+
     /// The distinct nested groups inside this scan's boundary.
     fn descendant_groups(&self, deadline: Instant) -> io::Result<Vec<u32>> {
         match self.scope {
@@ -87,10 +100,7 @@ pub(super) fn freeze_descendant_groups(tree: &TreeScan, deadline: Instant) -> io
     let frozen = freeze_groups_until_stable(
         deadline,
         |limit| tree.descendant_groups(limit),
-        |group| {
-            scan::ensure_time_remaining(deadline, "freezing the supervised tree")?;
-            freeze_group_number(group)
-        },
+        freeze_group_number,
         |frozen, limit| is_frozen_stable(tree, frozen, limit),
     )?;
     Ok(frozen.into_iter().collect())
@@ -99,7 +109,10 @@ pub(super) fn freeze_descendant_groups(tree: &TreeScan, deadline: Instant) -> io
 /// Repeat a scan until the observed groups add nothing and the set is stable.
 ///
 /// The scan, freeze, and stability steps are injected so the fixed-point
-/// behaviour can be tested without signalling real process groups.
+/// behaviour can be tested without signalling real process groups. The
+/// deadline is checked on entry, again after each scan, and before every
+/// freeze signal, so a scan or signal that consumes the remaining budget
+/// cannot start further work.
 fn freeze_groups_until_stable(
     deadline: Instant,
     mut scan: impl FnMut(Instant) -> io::Result<Vec<u32>>,
@@ -108,10 +121,12 @@ fn freeze_groups_until_stable(
 ) -> io::Result<BTreeSet<u32>> {
     let mut frozen = BTreeSet::new();
     loop {
-        scan::ensure_time_remaining(deadline, "freezing the supervised tree")?;
+        scan::ensure_time_remaining(deadline, "freezing the supervised tree")
+            .map_err(|error| with_identified_groups(error, &frozen))?;
         let observed = scan(deadline).map_err(|error| with_identified_groups(error, &frozen))?;
-        scan::ensure_time_remaining(deadline, "freezing the supervised tree")?;
-        freeze_new_groups(&mut frozen, observed, &mut freeze)
+        scan::ensure_time_remaining(deadline, "freezing the supervised tree")
+            .map_err(|error| with_identified_groups(error, &frozen))?;
+        freeze_new_groups(&mut frozen, observed, deadline, &mut freeze)
             .map_err(|error| with_identified_groups(error, &frozen))?;
         if stable(&frozen, deadline).map_err(|error| with_identified_groups(error, &frozen))? {
             return Ok(frozen);
@@ -124,9 +139,13 @@ fn freeze_groups_until_stable(
 }
 
 /// Freeze and record every observed group not already in `frozen`.
+///
+/// The deadline is checked before each signal so an earlier signal or scan
+/// cannot let a later freeze start after the budget is spent.
 fn freeze_new_groups(
     frozen: &mut BTreeSet<u32>,
     observed: Vec<u32>,
+    deadline: Instant,
     freeze: &mut impl FnMut(u32) -> io::Result<()>,
 ) -> io::Result<()> {
     let new_groups: Vec<u32> = observed
@@ -134,6 +153,7 @@ fn freeze_new_groups(
         .filter(|group| !frozen.contains(group))
         .collect();
     for group in new_groups {
+        scan::ensure_time_remaining(deadline, "freezing the supervised tree")?;
         freeze(group)?;
         frozen.insert(group);
     }
@@ -141,21 +161,33 @@ fn freeze_new_groups(
 }
 
 /// Whether the frozen set is complete and every recorded member has stopped.
+///
+/// The supervisor's own group is checked alongside the nested groups: a
+/// member forked before the group's `SIGSTOP` reached its parent stays
+/// running, can call `setpgid` after the nested scan, and would otherwise
+/// escape the supervisor-group kill. A running member is stopped again before
+/// the next pass, and only a pass with no running member anywhere can be
+/// stable.
 fn is_frozen_stable(
     tree: &TreeScan,
     frozen: &BTreeSet<u32>,
     deadline: Instant,
 ) -> io::Result<bool> {
-    let recorded: Vec<u32> = frozen.iter().copied().collect();
+    let supervisor_number = group_number(tree.supervisor_group());
+    let mut recorded: Vec<u32> = frozen.iter().copied().collect();
+    recorded.push(supervisor_number);
     let running = scan::groups_with_running_members(&recorded, deadline)?;
+    if !running.is_empty() {
+        for group in &running {
+            scan::ensure_time_remaining(deadline, "freezing the supervised tree")?;
+            freeze_group_number(*group)?;
+        }
+        return Ok(false);
+    }
     // Every recorded member is stopped or dead, so it cannot create a child
     // while this final scan runs. A group it created before it stopped is
     // still visible here and is frozen by the next pass.
-    let observed = if running.is_empty() {
-        tree.descendant_groups(deadline)?
-    } else {
-        Vec::new()
-    };
+    let observed = tree.descendant_groups(deadline)?;
     Ok(stable_after(frozen, &running, &observed))
 }
 

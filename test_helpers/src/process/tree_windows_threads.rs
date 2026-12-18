@@ -5,11 +5,12 @@
 //! so repeated snapshots converge on a fully suspended set; a snapshot taken
 //! after that stable pass cannot miss a new thread. Each thread is identified
 //! by its ID and creation time because a thread ID can be reused. Suspension
-//! is confirmed through the kernel's suspend count, not merely requested, so a
-//! thread that reached the maximum count is reported rather than assumed
-//! stopped. A failed suspension is retried with a fresh snapshot until the
-//! teardown deadline.
+//! is confirmed by reading the suspended thread's control context, not merely
+//! requested; a thread that reached the maximum suspend count is reported
+//! rather than assumed stopped. A failed suspension is retried with a fresh
+//! snapshot until the teardown deadline.
 
+use super::context::confirm_thread_stopped;
 use super::control::ProcessId;
 use super::{as_handle, windows_api_error};
 use std::collections::BTreeSet;
@@ -18,13 +19,6 @@ use std::mem::size_of;
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES, FILETIME};
-#[cfg(target_arch = "x86_64")]
-use windows::Win32::System::Diagnostics::Debug::CONTEXT_CONTROL_AMD64 as CONTEXT_CONTROL;
-#[cfg(target_arch = "aarch64")]
-use windows::Win32::System::Diagnostics::Debug::CONTEXT_CONTROL_ARM64 as CONTEXT_CONTROL;
-#[cfg(target_arch = "x86")]
-use windows::Win32::System::Diagnostics::Debug::CONTEXT_CONTROL_X86 as CONTEXT_CONTROL;
-use windows::Win32::System::Diagnostics::Debug::{CONTEXT, GetThreadContext};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
 };
@@ -272,22 +266,22 @@ fn suspend_handle(thread: &OwnedHandle) -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     if let Err(error) = confirm_thread_stopped(thread) {
-        let _restore = apply_thread_suspension(thread, ThreadSuspension::Resume);
-        return Err(error);
+        return match apply_thread_suspension(thread, ThreadSuspension::Resume) {
+            Ok(()) => Err(error),
+            Err(rollback_error) => Err(io::Error::new(
+                error.kind(),
+                format!(
+                    concat!(
+                        "the suspension confirmation failed: {error}; ",
+                        "resuming the thread after that failure also failed: {rollback_error}",
+                    ),
+                    error = error,
+                    rollback_error = rollback_error,
+                ),
+            )),
+        };
     }
     Ok(())
-}
-
-/// Confirm that a suspended thread's control context is readable.
-fn confirm_thread_stopped(thread: &OwnedHandle) -> io::Result<()> {
-    let mut context = CONTEXT {
-        ContextFlags: CONTEXT_CONTROL,
-        ..CONTEXT::default()
-    };
-    // SAFETY: the handle names a suspended thread and remains valid for the
-    // duration of the call; `context` is initialized writable storage.
-    unsafe { GetThreadContext(as_handle(thread), &raw mut context) }
-        .map_err(|error| windows_api_error(&error))
 }
 
 /// Apply a suspension change to one opened thread.

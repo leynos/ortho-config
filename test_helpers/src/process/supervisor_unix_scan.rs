@@ -140,6 +140,19 @@ pub(super) fn await_stopped(root: ProcessId, deadline: Instant) -> io::Result<Ro
     }
 }
 
+/// One Linux process row with its thread group folded in.
+///
+/// The supervisor tree writer check uses this same fold so a zombie leader
+/// with a live thread is still treated as a writer.
+#[cfg(target_os = "linux")]
+pub(super) fn linux_process_fields(
+    proc_directory: &Dir,
+    process_id: u32,
+    deadline: Instant,
+) -> io::Result<Option<(ProcessState, u32, i32, i32)>> {
+    threads::linux_process_fields(proc_directory, process_id, deadline)
+}
+
 /// The process state for `root`, or `None` once it has vanished.
 #[cfg(target_os = "linux")]
 pub(super) fn process_state(

@@ -140,3 +140,69 @@ fn a_failed_suspension_keeps_the_root_and_job_alive() {
     wait_until_inactive(root, BOUND).expect("the root should be terminated by the last close");
     wait_until_inactive(nested, BOUND).expect("the nested member should be terminated too");
 }
+
+/// A successful teardown suspends the root, drains the nested tree, and
+/// confirms the job is empty.
+#[test]
+fn a_confirmed_teardown_stops_a_running_tree() {
+    let mut probe = super::spawn_heartbeat_probe();
+    let root = probe.root;
+    let nested = probe.nested;
+    super::assert_probes_active(root, nested, "before teardown");
+    let report = probe
+        .supervisor
+        .terminate(probe.child.as_mut(), BOUND)
+        .expect("a running supervised tree should terminate within the bound");
+    assert_eq!(
+        report.active_processes(),
+        0,
+        "a confirmed teardown reports no active processes: {report}",
+    );
+    wait_until_inactive(root, BOUND).expect("the root should stop after teardown");
+    wait_until_inactive(nested, BOUND).expect("the nested member should stop after teardown");
+    drop(probe.child);
+    drop(probe.supervisor);
+    drop(probe.wrapped);
+}
+
+/// Teardown refuses a child whose identifier is not the recorded root.
+#[test]
+fn teardown_refuses_a_child_that_is_not_the_recorded_root() {
+    let mut probe = super::spawn_heartbeat_probe();
+    let mut other = Command::new("cmd")
+        .args(["/C", "exit"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the unrelated child should start");
+    let error = probe
+        .supervisor
+        .terminate(&mut other, BOUND)
+        .expect_err("a different child must be refused before any lookup");
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::InvalidInput,
+        "a mismatched child is invalid input: {error}",
+    );
+    assert!(
+        error
+            .to_string()
+            .contains("does not match the supervised root"),
+        "the refusal names the mismatch: {error}",
+    );
+    let _status = other.wait();
+    let report = probe
+        .supervisor
+        .terminate(probe.child.as_mut(), BOUND)
+        .expect("the recorded child should still be terminable");
+    assert_eq!(
+        report.active_processes(),
+        0,
+        "the matching teardown confirms an empty job: {report}",
+    );
+    wait_until_inactive(probe.root, BOUND).expect("the root should stop after teardown");
+    wait_until_inactive(probe.nested, BOUND).expect("the nested member should stop after teardown");
+    drop(probe.child);
+    drop(probe.supervisor);
+    drop(probe.wrapped);
+}

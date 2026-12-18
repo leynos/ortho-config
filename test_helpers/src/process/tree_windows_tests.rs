@@ -10,7 +10,7 @@ use super::super::configure;
 use process_wrap::std::ChildWrapper;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -214,16 +214,17 @@ struct HeartbeatProbe {
     root_heartbeat: PathBuf,
     /// The nested probe's heartbeat file.
     nested_heartbeat: PathBuf,
+    /// Removes the heartbeat directory after every other owner has dropped.
+    _heartbeat_directory: heartbeat::HeartbeatDirectory,
 }
 
 /// Spawn the root probe and read its nested member's PID.
 fn spawn_heartbeat_probe() -> HeartbeatProbe {
     let executable = std::env::current_exe().expect("the test binary should have a path");
-    let heartbeat_directory =
-        std::env::temp_dir().join(format!("ortho-config-job-heartbeat-{}", std::process::id()));
-    std::fs::create_dir_all(&heartbeat_directory).expect("the heartbeat directory should exist");
-    let root_heartbeat = heartbeat_directory.join("root");
-    let nested_heartbeat = heartbeat_directory.join("nested");
+    let directory = heartbeat::HeartbeatDirectory::new()
+        .expect("the unique heartbeat directory should be created");
+    let root_heartbeat = directory.file("root");
+    let nested_heartbeat = directory.file("nested");
     let mut command = Command::new(executable);
     command
         .args(["--ignored", "--exact", "--quiet", "--nocapture", ROOT_PROBE])
@@ -257,6 +258,7 @@ fn spawn_heartbeat_probe() -> HeartbeatProbe {
         nested,
         root_heartbeat,
         nested_heartbeat,
+        _heartbeat_directory: directory,
     }
 }
 
@@ -270,14 +272,6 @@ fn assert_probes_active(root: u32, nested: u32, when: &str) {
         process_is_active(nested).expect("the nested member should be observable"),
         "the nested member must be running {when}",
     );
-}
-
-/// Remove the heartbeat directory holding both probe files.
-fn remove_heartbeat_directory(path: &Path) {
-    let Some(directory_path) = path.parent() else {
-        return;
-    };
-    let _cleanup = std::fs::remove_dir_all(directory_path);
 }
 
 /// Closing the last job handle terminates the whole tree, including nested
@@ -334,7 +328,6 @@ fn closing_the_last_job_handle_terminates_the_tree() {
         nested_after_supervisor,
         "the terminated nested member must stop beating",
     );
-    remove_heartbeat_directory(&probe.root_heartbeat);
 }
 
 /// A supervisor with no recorded job cannot terminate anything.

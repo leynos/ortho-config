@@ -1455,11 +1455,14 @@ The shared tree owner returns a `Supervisor` from `configure` or
 `configure_session`. The latter makes the root a session leader so a descendant
 re-parented after its own parent exits remains inside the teardown boundary.
 Teardown freezes and confirms the nested tree before the root's inherited lease
-can close, and a failed teardown leaves the root stopped and the lease held.
-The identifier-artefact harness wraps this in `Helper::expire_and_teardown`: an
-expired wait runs the confirmed teardown, and `Helper::finish` returns a
-`FinishFailure` carrying the retained handles as an explicit value rather than
-hiding them in `Drop`. See
+can close. A failed teardown after the freeze leaves the root stopped and the
+lease held; a root that exited before enumeration is reported after its group
+is signalled and it is reaped, while a root already reaped before the freeze is
+refused without a signal. Recovery must not assume every failed teardown leaves
+a stopped root. The identifier-artefact harness wraps this in
+`Helper::expire_and_teardown`: an expired wait runs the confirmed teardown, and
+`Helper::finish` returns a `FinishFailure` carrying the retained handles as an
+explicit value rather than hiding them in `Drop`. See
 [ADR-037](adrs/adr-0037-tie-nested-build-lifetimes-to-the-supervising-helper.md).
 
 ### 4.20. Formal verification tooling boundary

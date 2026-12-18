@@ -2968,18 +2968,19 @@ process group; `configure_session` also makes it a session leader, so a
 descendant re-parented after its own parent exits remains inside the teardown
 boundary. Use `configure_session` when a nested runner may orphan a writer that
 must still be reached, and `configure` when parent-link discovery is
-sufficient. Each configured command owns one tree and refuses a second spawn,
-and `Supervisor::terminate` rejects a child whose identifier is not the
-recorded root. The returned `TreeTermination` reports `signalled_groups` and
-`survivors` on Unix and `active_processes` on Windows. None of these helpers is
-for production code.
+sufficient. Each configured command owns one tree and refuses a second spawn on
+both Unix and Windows, and `Supervisor::terminate` on either platform rejects a
+child whose identifier is not the recorded root. The returned `TreeTermination`
+reports `signalled_groups` and `survivors` on Unix and `active_processes` on
+Windows. None of these helpers is for production code.
 
 The build boundary follows that ownership. `ortho_config` depends on
 `process-wrap` with only its `std` feature; the process-group and Job Object
 wrappers are provided by `ortho_config_test_helpers`, not by that dependency.
-On Windows, `ortho_config_test_helpers` enables `Win32_System_SystemServices`
-in its `windows` feature set for the thread suspend-count constants that
-teardown uses.
+On Windows, `ortho_config_test_helpers` enables
+`Win32_System_Diagnostics_Debug` for `GetThreadContext` and
+`Win32_System_SystemServices` for the thread suspend-count constants the
+suspension tests use.
 
 The runner's own failure branches are tested against real children, and the
 deadline cases assert the child's fate rather than only the message: a runner
@@ -3078,15 +3079,17 @@ removed by the helper's supervisor-tree teardown instead. That teardown,
 recorded in
 [ADR-0037](adrs/adr-0037-tie-nested-build-lifetimes-to-the-supervising-helper.md),
 freezes the helper's group and scans the helper's dedicated session on Unix,
-so a writer re-parented after Cargo exits is still reached; every distinct
-nested process group is killed and confirmed empty. On Windows it suspends the
-root until no new thread appears and each suspension is confirmed through the
-thread's suspend count, terminates the job's descendants, then terminates the
-job and polls its aggregated active-process count. The runner's own deadline
-kill is unchanged, so a nested build that outlives its bound still takes its
-tree with it without waiting for the helper to die. A regression kills a helper
-mid-build and proves a second process acquires the lease only after the writer
-has stopped.
+so a writer re-parented after Cargo exits is still reached; a running member of
+the helper's own group or a recorded nested group is frozen again before a pass
+can be stable, and every distinct nested process group is killed and confirmed
+empty. On Windows it suspends the root until no new thread appears, confirms
+each suspension by reading the thread's control context with a 16-byte-aligned
+`CONTEXT`, terminates the job's descendants, then terminates the job and polls
+its aggregated active-process count. The runner's own deadline kill is
+unchanged, so a nested build that outlives its bound still takes its tree with
+it without waiting for the helper to die. A regression kills a helper mid-build
+and proves a second process acquires the lease only after the writer has
+stopped.
 
 The helper's explicit `finish` returns a `FinishFailure` carrying the retained
 handles, and the probe fixture's `finish_retaining` returns the retained tree
@@ -3094,17 +3097,39 @@ and the parent lease so the caller decides when the target is released. The
 drop path is only a backstop; an unconfirmed teardown there is reported on
 standard error and its handles are retained.
 
-If a teardown cannot confirm the tree, the Unix helper is left stopped and
-still holds the lease. The failure report names the stopped root's process
-identifier, the leased target, and every nested process group that still had a
-live member. Before terminating that root, re-read the target's heartbeat and
-confirm it is unchanged, then identify every nested process group the report
-names and confirm each is stopped. Send `SIGKILL` to each of those groups and
-confirm each is empty. Only then send `SIGKILL` to the stopped root's process
-group, confirm that group is empty, and re-check that the target can be leased.
-Do not signal a process the report does not identify as part of this tree; if
-the report does not identify the root and target, stop and ask the test owner
-rather than guessing.
+If a teardown cannot confirm the tree, its state depends on the failure. After
+the Unix supervisor has been frozen, an unconfirmed scan, a group that cannot
+be stopped, or a surviving nested group returns with the supervisor still
+stopped and holding the lease. A root that exited before enumeration is
+reported after the supervisor's group has been signalled and the root has been
+reaped, so that root is no longer stopped and its identifier may be reused. A
+root found to be already reaped before the freeze is refused without any
+signal. Recovery must therefore not assume every failure leaves a stopped root.
+
+The drop backstop reports only the root's process identifier and a stable
+failure category on standard error; it deliberately omits the target path,
+nested group identifiers, and raw error chain. An explicit teardown error
+carries the identified groups where the freeze had recorded them. Before
+terminating a root that is still observable and stopped, confirm it is the
+tree's recorded root and that its process group still belongs to it; if the
+root has exited or was reaped, or its ownership cannot be confirmed, do not
+signal its identifier and stop instead. Confirm that the writer is inactive
+only from an observable signal: re-read the test's heartbeat against a baseline
+sampled while the lease was held and before the teardown attempt, when the
+probe provides one. An ordinary build has no heartbeat baseline, so an absent
+or unchanged un-baselined heartbeat file is not proof of quiet; verify through
+the process table that the recorded tree has no live member, or keep the lease
+held and ask the test owner. If no reliable observable check is available, stop
+recovery rather than guessing.
+
+For a root confirmed stopped and still owning its group, identify every nested
+process group from the explicit teardown error and confirm each is still owned
+by a member of this tree and stopped. Send `SIGKILL` to each confirmed nested
+group and confirm each is empty. Only then send `SIGKILL` to the stopped root's
+confirmed process group, confirm that group is empty, and re-check that the
+target can be leased. Do not signal a process the evidence does not identify as
+part of this tree; if the root, target, or ownership cannot be established,
+stop and ask the test owner rather than guessing.
 
 The property tests for this infrastructure live in `test_helpers`. They cover
 the freeze set difference (monotonic growth, a fixed point, and no duplicate

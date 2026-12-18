@@ -133,83 +133,156 @@ fn unwrapping_an_empty_owner_returns_the_owner() {
 
 #[cfg(target_os = "linux")]
 mod linux {
-    //! `/proc/<pid>/stat` parsing, which only Linux provides.
+    //! `/proc/<pid>/stat` parsing and folded writer classification.
 
-    use super::super::{proc_stat_has_writer, read_proc_stat};
-
+    use super::super::supervisor::linux_entry_is_writer;
+    use super::super::{proc_stat_fields, read_proc_stat};
+    use camino::Utf8PathBuf;
+    use cap_std::ambient_authority;
+    use cap_std::fs_utf8::Dir;
     use std::io;
+    use std::time::{Duration, Instant};
 
-    /// A stat line whose fields after the command name are `tail`.
-    fn stat_line(tail: &str) -> String {
-        format!("123 (probe) {tail}")
+    /// A temporary `/proc`-shaped tree and its open directory handle.
+    struct FakeProc {
+        /// The directory the check reads through.
+        directory: Dir,
+        /// The temporary path that owns the tree.
+        path: Utf8PathBuf,
+    }
+
+    impl FakeProc {
+        /// Create an empty fake process table named for `case`.
+        fn new(case: &str) -> io::Result<Self> {
+            let path = Utf8PathBuf::try_from(std::env::temp_dir().join(format!(
+                "ortho-config-writer-state-{}-{case}",
+                std::process::id(),
+            )))
+            .expect("the temporary path should be UTF-8");
+            Dir::create_ambient_dir_all(&path, ambient_authority())?;
+            let directory = Dir::open_ambient_dir(&path, ambient_authority())?;
+            Ok(Self { directory, path })
+        }
+
+        /// Write one stat row, creating its parent directory.
+        fn write_stat(&self, relative: &str, state: char, group: i32) -> io::Result<()> {
+            if let Some((parent, _file)) = relative.rsplit_once('/') {
+                self.directory.create_dir_all(parent)?;
+            }
+            self.directory
+                .write(relative, format!("123 (probe) {state} 1 {group} 123 0 0"))
+        }
+
+        /// Remove the temporary tree.
+        fn cleanup(self) -> io::Result<()> {
+            let _path = self.path;
+            self.directory.remove_open_dir_all()
+        }
+    }
+
+    /// Classify a process row that is already present in the fake tree.
+    ///
+    /// `row_group` is the group the stat row names; the check asks whether
+    /// the row belongs to `queried_group`.
+    fn row_is_writer(case: &str, state: char, row_group: i32, queried_group: i32) -> bool {
+        let proc = FakeProc::new(case).expect("the fake tree should exist");
+        proc.write_stat("123/stat", state, row_group)
+            .expect("the leader row should be written");
+        if matches!(state, 'Z' | 'X') {
+            proc.write_stat("123/task/124/stat", 'Z', row_group)
+                .expect("the dead thread row should be written");
+        }
+        let writer = linux_entry_is_writer(
+            &proc.directory,
+            123,
+            queried_group,
+            Instant::now() + Duration::from_secs(5),
+        )
+        .expect("the fake process row should be readable");
+        proc.cleanup().expect("the fake tree should be removed");
+        writer
     }
 
     #[test]
     fn a_live_member_of_the_group_is_a_writer() {
-        let stat = stat_line("R 1 4242 99");
-
         assert!(
-            proc_stat_has_writer(&stat, 4242).expect("the stat parses"),
-            "a running member of the owned group holds the pipe"
+            row_is_writer("live", 'R', 4242, 4242),
+            "a running member of the owned group holds the pipe",
         );
     }
 
     #[test]
     fn a_zombie_in_the_group_is_not_a_writer() {
-        let stat = stat_line("Z 1 4242 99");
-
         assert!(
-            !proc_stat_has_writer(&stat, 4242).expect("the stat parses"),
-            "a zombie no longer holds its pipe open"
+            !row_is_writer("zombie", 'Z', 4242, 4242),
+            "a zombie no live thread holds no pipe",
         );
     }
 
     #[test]
-    fn a_member_of_another_group_is_ignored() {
-        let stat = stat_line("R 1 999 99");
+    fn a_zombie_leader_with_a_running_thread_is_a_writer() {
+        let proc = FakeProc::new("zombie-running-thread").expect("the fake tree should exist");
+        proc.write_stat("123/stat", 'Z', 4242)
+            .expect("the leader row should be written");
+        proc.write_stat("123/task/124/stat", 'R', 4242)
+            .expect("the running thread row should be written");
+
+        let writer = linux_entry_is_writer(
+            &proc.directory,
+            123,
+            4242,
+            Instant::now() + Duration::from_secs(5),
+        )
+        .expect("the folded process row should be readable");
 
         assert!(
-            !proc_stat_has_writer(&stat, 4242).expect("the stat parses"),
-            "another group's writer is not the owned tree"
+            writer,
+            "a running thread keeps a zombie leader's group open as a writer",
+        );
+        proc.cleanup().expect("the fake tree should be removed");
+    }
+
+    #[test]
+    fn a_member_of_another_group_is_ignored() {
+        assert!(
+            !row_is_writer("other", 'R', 999, 4242),
+            "another group's writer is not the owned tree",
         );
     }
 
     #[test]
     fn a_stat_without_a_command_terminator_is_malformed() {
-        let error = proc_stat_has_writer("123 probe R 1 4242", 4242)
-            .expect_err("the command name is unterminated");
+        let error =
+            proc_stat_fields("123 probe R 1 4242").expect_err("the command name is unterminated");
 
         assert!(error.to_string().contains("malformed proc stat"));
     }
 
     #[test]
     fn a_stat_without_a_state_is_malformed() {
-        let error =
-            proc_stat_has_writer("123 (probe) ", 4242).expect_err("the state field is missing");
+        let error = proc_stat_fields("123 (probe) ").expect_err("the state field is missing");
 
         assert!(error.to_string().contains("missing proc state"));
     }
 
     #[test]
     fn a_stat_without_a_parent_is_malformed() {
-        let error =
-            proc_stat_has_writer("123 (probe) R", 4242).expect_err("the parent field is missing");
+        let error = proc_stat_fields("123 (probe) R").expect_err("the parent field is missing");
 
         assert!(error.to_string().contains("missing proc parent ID"));
     }
 
     #[test]
     fn a_stat_without_a_group_is_malformed() {
-        let error =
-            proc_stat_has_writer("123 (probe) R 1", 4242).expect_err("the group field is missing");
+        let error = proc_stat_fields("123 (probe) R 1").expect_err("the group field is missing");
 
         assert!(error.to_string().contains("missing proc group ID"));
     }
 
     #[test]
     fn a_stat_without_a_session_is_malformed() {
-        let error = proc_stat_has_writer("123 (probe) R 1 4242", 4242)
-            .expect_err("the session field is missing");
+        let error =
+            proc_stat_fields("123 (probe) R 1 4242").expect_err("the session field is missing");
 
         assert!(
             error.to_string().contains("missing proc session ID"),
@@ -229,7 +302,7 @@ mod linux {
     fn another_read_failure_is_propagated() {
         assert!(
             read_proc_stat(|| Err(io::Error::other("permission denied"))).is_err(),
-            "only a vanished entry is treated as absent"
+            "only a vanished entry is treated as absent",
         );
     }
 }

@@ -76,9 +76,20 @@ pub(super) fn supervised_probe() -> SupervisedProbe {
         Err(error) => {
             // The probe's stdout did not identify its nested writer in time.
             // Tear the whole tree down before unwinding: the wrapper's own
-            // group kill cannot reach a nested group.
-            let _teardown = supervisor.terminate(child.as_mut(), BUDGET);
-            panic!("the probe should report its writer: {error}");
+            // group kill cannot reach a nested group. Report a failed
+            // teardown as well so a leaked tree is not hidden behind the
+            // missing output.
+            match supervisor.terminate(child.as_mut(), BUDGET) {
+                Ok(_report) => panic!("the probe should report its writer: {error}"),
+                Err(teardown_error) => panic!(
+                    concat!(
+                        "the probe should report its writer: {error}; ",
+                        "the fallback teardown also failed: {teardown_error}",
+                    ),
+                    error = error,
+                    teardown_error = teardown_error,
+                ),
+            }
         }
     };
     let guard = WriterGuard::new(writer);

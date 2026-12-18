@@ -9,6 +9,7 @@
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 /// How often a probe appends one heartbeat byte.
@@ -16,6 +17,49 @@ pub(super) const INTERVAL: Duration = Duration::from_millis(50);
 
 /// How long a probe keeps beating after its readiness report.
 const PROBE_LIFETIME: Duration = Duration::from_secs(60);
+
+/// A unique temporary directory that owns the heartbeat files of one probe.
+///
+/// Dropping this guard removes the directory and its files, so a failing
+/// regression does not leave artefacts behind. Callers hold it after the
+/// process and job owners so cleanup happens once the tree is closed.
+pub(super) struct HeartbeatDirectory {
+    /// The directory path created for this probe.
+    path: PathBuf,
+}
+
+impl HeartbeatDirectory {
+    /// Create a fresh heartbeat directory, retrying on a stale name clash.
+    pub(super) fn new() -> io::Result<Self> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        for _ in 0..64 {
+            let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "ortho-config-job-heartbeat-{}-{sequence}",
+                std::process::id(),
+            ));
+            match std::fs::create_dir(&path) {
+                Ok(()) => return Ok(Self { path }),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Err(io::Error::other(
+            "could not create a unique heartbeat directory",
+        ))
+    }
+
+    /// The path for one named heartbeat file inside this directory.
+    pub(super) fn file(&self, name: &str) -> PathBuf {
+        self.path.join(name)
+    }
+}
+
+impl Drop for HeartbeatDirectory {
+    fn drop(&mut self) {
+        let _cleanup = std::fs::remove_dir_all(&self.path);
+    }
+}
 
 /// Append one byte to the file named by `variable` until the probe is killed.
 ///

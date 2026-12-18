@@ -7,19 +7,94 @@
 //! regressions for the shared identifier-artefact lease.
 
 use super::{FixtureFinish, ProbeFixture, RetainedFixture};
-use crate::identifier_artefact_e2e_support::{is_lease_busy, lease, locate_fixture};
+use crate::identifier_artefact_e2e_support::{is_lease_busy, lease};
 use crate::identifier_artefact_lease_support::Helper;
-use crate::identifier_artefact_lease_support::{TEARDOWN, leaked_handle_count};
+use crate::identifier_artefact_lease_support::{
+    ConfirmedTeardown, HELPER_DEADLINE, HELPER_STARTUP, TEARDOWN, leaked_handle_count,
+    report_field, wait_for_marker,
+};
 use crate::process_liveness::process_is_active;
+use crate::process_runner;
 use crate::scenario;
 use anyhow::{Context, Result, bail, ensure};
 use cap_std::{ambient_authority, fs::Dir};
 use serial_test::serial;
+use std::path::Path;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
 /// The qualified name of the passive helper.
 const PASSIVE_HELPER: &str = "identifier_artefact_lease_teardown_tests::helpers::passive_helper";
+
+/// The qualified name of the private-target lease contender helper.
+const PRIVATE_LEASE_CONTENDER: &str =
+    "identifier_artefact_lease_teardown_tests::helpers::private_lease_contender";
+
+/// Assert a passive fixture's timeout carries a confirmed teardown.
+///
+/// The passive helper runs no nested Cargo build, so only its own process
+/// group is signalled; the real-Cargo assertion's two-group requirement does
+/// not apply here.
+fn assert_passive_teardown_confirmed(error: &anyhow::Error) -> Result<()> {
+    let teardown = error
+        .downcast_ref::<ConfirmedTeardown>()
+        .context("the timeout should carry a confirmed teardown report")?;
+    #[cfg(unix)]
+    {
+        ensure!(
+            teardown.0.survivors().is_empty(),
+            "a confirmed teardown reports no survivors: {}",
+            teardown.0,
+        );
+        ensure!(
+            !teardown.0.signalled_groups().is_empty(),
+            "teardown signals the probe group: {}",
+            teardown.0,
+        );
+    }
+    #[cfg(windows)]
+    ensure!(
+        teardown.0.active_processes() == 0,
+        "the outer job should have no active processes after teardown: {}",
+        teardown.0,
+    );
+    Ok(())
+}
+
+/// A repeated teardown request after confirmation is reported as confirmed.
+#[test]
+#[serial]
+fn a_second_teardown_after_confirmation_keeps_the_confirmed_evidence() -> Result<()> {
+    let scratch = TempDir::new().context("create the repeat-teardown scratch directory")?;
+    // The passive helper sleeps, so the zero-limit wait expires and the
+    // first teardown confirms the tree. The fixture's private lease is
+    // then held until this test releases it.
+    let mut fixture = start_passive_fixture(&scratch, scenario::deadline())?;
+    {
+        let probe = fixture.probe_mut()?;
+        let error = probe
+            .expire_and_teardown(Duration::ZERO)
+            .err()
+            .context("a zero-limit wait should report a timeout")?;
+        assert_passive_teardown_confirmed(&error)?;
+        ensure!(
+            probe.is_confirmed(),
+            "the first teardown should confirm the tree",
+        );
+
+        let repeated = probe
+            .expire_and_teardown(Duration::ZERO)
+            .err()
+            .context("a repeated teardown must still report the confirmed teardown")?;
+        assert_passive_teardown_confirmed(&repeated)?;
+        ensure!(
+            !process_runner::cleanup_incomplete(&repeated),
+            "a confirmed teardown must not be reclassified as incomplete cleanup:\n{repeated:#}",
+        );
+    }
+    fixture.release_lease();
+    Ok(())
+}
 
 #[test]
 #[serial]
@@ -29,6 +104,14 @@ fn a_failed_teardown_retains_the_parent_lease() -> Result<()> {
     let mut fixture = start_failing_fixture(&scratch, deadline)?;
     let retained = fail_probe_teardown(&mut fixture)?;
     assert_retained_lease(&retained)?;
+    ensure!(
+        matches!(fixture.finish_retaining(), FixtureFinish::AlreadyFinished),
+        "a second fixture finish should report that the probe was already consumed",
+    );
+    let target = retained
+        .target_directory()
+        .context("the failed finish should return the retained target")?
+        .to_path_buf();
     // Taking the handles out and dropping them releases both values, so
     // this test does not poison the shared fixture for the rest of the
     // binary.
@@ -41,7 +124,7 @@ fn a_failed_teardown_retains_the_parent_lease() -> Result<()> {
     drop(retained_probe.into_inner());
     drop(retained_lease);
     drop(private_lease);
-    assert_target_acquirable(deadline)
+    assert_target_acquirable(&target)
 }
 
 /// Start a passive helper on a target private to this regression.
@@ -161,10 +244,15 @@ fn assert_retained_lease(retained: &RetainedFixture) -> Result<()> {
     Ok(())
 }
 
-/// The target is acquirable once the retained handles are dropped.
-fn assert_target_acquirable(deadline: Instant) -> Result<()> {
-    let reopened = locate_fixture(deadline)?
-        .lease_within(deadline, Duration::ZERO, None)
+/// The scenario's private target is acquirable once the handles are dropped.
+///
+/// Only the private target this scenario leased is checked. Lease contention
+/// with another test's shared target would make this assertion fail for a
+/// reason unrelated to the teardown it is meant to prove. A retained handle
+/// that still refused the target would otherwise consume the whole scenario
+/// envelope, so the reacquisition uses the teardown bound.
+fn assert_target_acquirable(target: &Path) -> Result<()> {
+    let reopened = lease::acquire(target, Instant::now() + TEARDOWN)
         .context("dropping the retained handles should release the target")?;
     drop(reopened);
     Ok(())
@@ -174,9 +262,28 @@ fn assert_target_acquirable(deadline: Instant) -> Result<()> {
 #[serial]
 fn dropping_a_live_fixture_stops_the_helper_and_releases_the_parent_lease() -> Result<()> {
     let scratch = TempDir::new().context("create the drop scratch directory")?;
+    let scratch_directory = Dir::open_ambient_dir(scratch.path(), ambient_authority())
+        .context("open the drop scratch directory")?;
     let deadline = scenario::deadline();
     let mut fixture = start_passive_fixture(&scratch, deadline)?;
     let root = fixture.probe_mut()?.pid()?;
+    let target = fixture
+        .private_target
+        .clone()
+        .context("the drop fixture should lease a private target")?;
+    scratch_directory
+        .write("target.txt", target.display().to_string())
+        .context("announce the drop fixture target")?;
+    scratch_directory
+        .write("writer_pid", root.to_string())
+        .context("announce the drop fixture root")?;
+    let mut contender = Helper::spawn_for(PRIVATE_LEASE_CONTENDER, scratch.path())?;
+    wait_for_marker(
+        &mut contender,
+        &scratch_directory,
+        "waiting",
+        HELPER_STARTUP,
+    )?;
     drop(fixture);
     // A helper this process started is terminated by its own supervisor
     // before the substituted reaper returns, so the root must already be
@@ -189,7 +296,30 @@ fn dropping_a_live_fixture_stops_the_helper_and_releases_the_parent_lease() -> R
         );
         std::thread::sleep(Duration::from_millis(10));
     }
-    assert_target_acquirable(deadline)
+    wait_for_marker(
+        &mut contender,
+        &scratch_directory,
+        super::super::REPORT_FILE,
+        HELPER_STARTUP,
+    )?;
+    let report = scratch_directory
+        .read_to_string(super::super::REPORT_FILE)
+        .context("read the private contender's report")?;
+    ensure!(
+        report_field(&report, "writer_alive_at_acquire")? == "false",
+        "the writer was still active when the contender acquired the released lease:\n{report}",
+    );
+    scratch_directory
+        .write("ack", b"ack")
+        .context("acknowledge the private contender's report")?;
+    let status = contender
+        .expire_and_teardown(HELPER_DEADLINE)
+        .context("the private contender did not exit after its report was acknowledged")?;
+    ensure!(
+        status.success(),
+        "the private contender failed with {status:?}",
+    );
+    assert_target_acquirable(&target)
 }
 
 #[test]
@@ -200,9 +330,15 @@ fn dropping_an_unconfirmed_helper_leaks_its_handles() -> Result<()> {
     helper.kill_alone()?;
     let before = leaked_handle_count();
     drop(helper);
+    #[cfg(unix)]
     ensure!(
         leaked_handle_count() > before,
         "an unconfirmed drop must leak its handles rather than release them",
+    );
+    #[cfg(windows)]
+    ensure!(
+        leaked_handle_count() == before,
+        "a dropped helper whose Job Object already drained must not leak handles",
     );
     Ok(())
 }

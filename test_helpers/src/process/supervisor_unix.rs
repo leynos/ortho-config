@@ -291,6 +291,25 @@ impl Supervisor {
     }
 }
 
+/// Whether one Linux process row is a live writer in `group`.
+///
+/// The row is folded with its thread group first, so a zombie leader whose
+/// sibling thread still runs is a writer while a plain zombie is not.
+#[cfg(target_os = "linux")]
+pub(super) fn linux_entry_is_writer(
+    proc_directory: &cap_std::fs_utf8::Dir,
+    process_id: u32,
+    group: i32,
+    deadline: Instant,
+) -> io::Result<bool> {
+    let Some((state, _parent, process_group, _session)) =
+        scan::linux_process_fields(proc_directory, process_id, deadline)?
+    else {
+        return Ok(false);
+    };
+    Ok(process_group == group && state.is_live())
+}
+
 /// Lock shared supervisor state, recovering from a poisoned mutex.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex

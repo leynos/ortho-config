@@ -64,9 +64,12 @@ supposed to contain it.
   when the helper was spawned as a session leader.
 - Teardown confirms that no recorded group still has a live member before it
   reports success.
-- A teardown that cannot confirm completion leaves the helper stopped or
+- A teardown that cannot confirm completion leaves a live helper stopped or
   suspended so its inherited lease stays held; it must not release the lease
-  while an unconfirmed descendant might still be writing.
+  while an unconfirmed descendant might still be writing. A root that exited
+  before enumeration is reported as unconfirmed after its group is signalled
+  and it is reaped, and a root already reaped before the freeze is refused
+  without a signal.
 - Teardown refuses to signal after the root has been reaped, because the
   process-group identifier may then name an unrelated group.
 - The per-tree deadline kill keeps its existing behaviour for the runner's
@@ -92,21 +95,24 @@ supposed to contain it.
   `setsid` leaves the boundary and is recorded as a limitation.
 - Teardown never signals the caller's group, group 0, or group 1, and refuses
   to scan a session that is the caller's own.
-- Unix enumeration freezes each newly discovered group and repeats until a pass
-  taken after every recorded member is stopped adds no group.
+- Unix enumeration freezes each newly discovered group and any recorded group
+  with a running member, including the supervisor's group, and repeats until a
+  pass taken after every recorded member is stopped adds no group.
 - Windows teardown suspends the root's threads repeatedly until a fresh
   snapshot finds no unsuspended thread, terminates the job's other processes,
   confirms the job's process list names only the root, then terminates the job
   and polls `QueryInformationJobObject` until the aggregated `ActiveProcesses`
-  count reaches zero. Each enumerated thread is opened once with query and
-  suspension rights, its owner is verified with `GetProcessIdOfThread`, and the
-  same retained handle supplies its creation time and the suspension, so a
-  reused thread ID cannot reach another process. A suspension request is
-  confirmed through the kernel's suspend count before that identity is treated
-  as stopped; a thread already at the maximum count is reported rather than
-  assumed suspended. A pass that skipped an entry always takes another snapshot
-  before suspension is considered complete. Completion ports are deliberately
-  unused because their notifications are not guaranteed.
+  count reaches zero. Each enumerated thread is opened once with query,
+  suspension, and context-read rights, its owner is verified with
+  `GetProcessIdOfThread`, and the same retained handle supplies its creation
+  time, the suspension, and the confirmation, so a reused thread ID cannot
+  reach another process. A suspension request is confirmed by reading the
+  suspended thread's control context through `GetThreadContext` with a
+  `CONTEXT` buffer aligned to the 16 bytes the SDK requires; a failed read
+  resumes the thread and is reported rather than assumed suspended. A thread
+  already at the maximum count is reported. A pass that skipped an entry always
+  takes another snapshot before suspension is considered complete. Completion
+  ports are deliberately unused because their notifications are not guaranteed.
 - Neither the outer job nor any nested job sets `JOB_OBJECT_LIMIT_BREAKAWAY_OK`
   or `JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK`, and spawning passes no
   `CREATE_BREAKAWAY_FROM_JOB` flag.
@@ -169,40 +175,48 @@ session; parent-link scans remain for callers that do not need that boundary.
 ## Decision outcome / proposed direction
 
 `test_helpers::process::tree::configure` and `configure_session` both return a
-`Supervisor` handle that records the spawned group leader (Unix) or a duplicate
-of the owned job handle (Windows). `configure_session` also makes the root a
-session leader. The handle's `terminate` operation performs a confirmed
-teardown:
+`Supervisor` handle that records the spawned root and, on Windows, a duplicate
+of the owned job handle. `configure_session` also makes the root a session
+leader. Both platforms reject a child whose identifier is not the recorded
+root, and a configured command refuses a second spawn so that root cannot be
+overwritten. The handle's `terminate` operation performs a confirmed teardown:
 
 - **Unix.** Refuse if the root was reaped. Send `SIGSTOP` to the supervisor's
   group. A session-isolated supervisor then scans its dedicated session; a
   parent-link supervisor scans the root's descendants. In either case, repeat
-  the scan: `SIGSTOP` every newly discovered group and rescan until a pass
-  taken after every recorded member is stopped adds no group. `SIGKILL` the
-  recorded groups before the supervisor's own group, and poll them until no
-  non-zombie member remains. A failed scan, a group that will not stop, or a
-  surviving group returns with the supervisor still stopped; its inherited
-  lease therefore stays held. A root that exited before enumeration is reported
-  rather than treated as a clean teardown, because its children were
-  re-parented when it exited.
+  the scan: `SIGSTOP` every newly discovered group, re-freeze any recorded
+  group with a running member (including the supervisor's group, because a
+  member forked before the first stop can call `setpgid` after a nested scan),
+  and rescan until a pass taken after every recorded member is stopped adds no
+  group. `SIGKILL` the recorded groups before the supervisor's own group, and
+  poll them until no non-zombie member remains. A failed scan, a group that
+  will not stop, or a surviving group returns with the supervisor still
+  stopped; its inherited lease therefore stays held. A root that exited before
+  enumeration has its group signalled and is reaped, then teardown reports that
+  state rather than treating it as clean, because its children were re-parented
+  when it exited. A root already reaped before the freeze is refused without a
+  signal, because its identifier may name another group.
 - **Windows.** Suspend the root's threads until a fresh snapshot finds no
   unsuspended thread, terminate every other process the job's process list
   exposes, then terminate the job and poll `ActiveProcesses` to zero. A thread
   created after an earlier snapshot is seen by the next round and suspended;
-  only a round with no new thread ends the suspension. Microsoft documents that
-  terminating a nested job hierarchy starts with the child job at the bottom,
-  so the root's own job entry is terminated after the nested build's processes;
-  the fully suspended root keeps its inherited lease until that point. The
-  manual descendant pass is a best-effort drain where the process list exposes
-  nested members, and the final job termination covers any child that appeared
-  after the last list. A failure during suspension leaves the root partially or
-  fully suspended; the parent never terminates a root it could not suspend, so
-  the inherited lease stays held while the helper lives. A thread that remains
-  unsuspended can still exit the helper itself, and no user-mode API prevents
-  that. The helper keeps a job handle alive so `KILL_ON_JOB_CLOSE` does not
-  release the lease until the process exits. Nested assignment is available
-  from Windows 8; on older hosts `AssignProcessToJobObject` fails and the spawn
-  fails closed.
+  only a round with no new thread ends the suspension. Each suspension is
+  confirmed by reading the stopped thread's control context through
+  `GetThreadContext`, using a `CONTEXT` buffer over-aligned to the 16 bytes the
+  API requires because the generated binding carries only the alignment of its
+  widest field. Microsoft documents that terminating a nested job hierarchy
+  starts with the child job at the bottom, so the root's own job entry is
+  terminated after the nested build's processes; the fully suspended root keeps
+  its inherited lease until that point. The manual descendant pass is a
+  best-effort drain where the process list exposes nested members, and the
+  final job termination covers any child that appeared after the last list. A
+  failure during suspension leaves the root partially or fully suspended; the
+  parent never terminates a root it could not suspend, so the inherited lease
+  stays held while the helper lives. A thread that remains unsuspended can
+  still exit the helper itself, and no user-mode API prevents that. The helper
+  keeps a job handle alive so `KILL_ON_JOB_CLOSE` does not release the lease
+  until the process exits. Nested assignment is available from Windows 8; on
+  older hosts `AssignProcessToJobObject` fails and the spawn fails closed.
 
 The identifier-artefact helper is spawned through the session-isolating
 wrapper. Its `await_exit` expiry and `Drop` both run the teardown before
@@ -275,11 +289,13 @@ tree; it does not replace the deadline path.
   before the final job termination is the strongest ordering the platform
   exposes; the ADR does not claim that pending kernel I/O is quiescent.
 - A root that exited before enumeration has already re-parented its children.
-  Teardown reports that state as unconfirmed rather than pretending it stopped
-  the tree. A failed Unix teardown leaves the root stopped and holding its
-  lease; the caller must terminate it explicitly. A failed Windows teardown
-  leaves the root suspended and the helper keeps a job handle alive until the
-  process exits, so `KILL_ON_JOB_CLOSE` cannot release the lease early.
+  Teardown signals its group, reaps it, and reports that state as unconfirmed
+  rather than pretending it stopped the tree. A failed Unix teardown after the
+  freeze leaves the root stopped and holding its lease; the caller must
+  terminate it explicitly. A failed Windows teardown leaves the root suspended
+  and the helper keeps a job handle alive until the process exits, so
+  `KILL_ON_JOB_CLOSE` cannot release the lease early. Recovery must not assume
+  every failed teardown leaves a stopped root.
 - An abrupt death of the supervising *test* process, without `Drop` running,
   leaves no agent to perform teardown. No kernel tie is established here.
 - A descendant that calls `setsid` leaves the session, and one that changes
@@ -288,9 +304,10 @@ tree; it does not replace the deadline path.
   remains covered.
 - A helper that exits unsuccessfully can be reaped before the parent's
   backstop runs. Its descendants then have no lease holder; the parent reports
-  the unconfirmed tree, naming the root and target, rather than claiming
-  success. The nested runner's own group kill runs before the helper exits.
-  Recovery for a stopped Unix root is documented in the developers' guide.
+  the unconfirmed tree by root identifier and stable failure category rather
+  than claiming success. The nested runner's own group kill runs before the
+  helper exits. Recovery for a stopped Unix root, including the ownership and
+  writer-liveness checks it requires, is documented in the developers' guide.
 - Windows hosts before Windows 8 cannot nest jobs, so the helper's spawn fails
   closed rather than running an unowned tree.
 - The bridge-build cleanup marker remains fail-closed because a production
@@ -322,10 +339,11 @@ non-Linux-only, so their platform integration is not exercised by hosted CI.
 
 The remaining invariants are covered only by real-process probes because they
 depend on kernel state or Windows handles: freeze convergence against running
-descendants, survivor confirmation after `SIGKILL`, and Windows suspension
-confirmation through `GetThreadContext` and job drain. No bounded-model or
-deductive proof is claimed; the properties above are samples over their stated
-generators, not a proof for all inputs.
+descendants, survivor confirmation after `SIGKILL`, Windows suspension
+confirmation through `GetThreadContext`, and job drain. The Windows suite also
+terminates a running nested-probe tree and asserts the confirmed empty job. No
+bounded-model or deductive proof is claimed; the properties above are samples
+over their stated generators, not a proof for all inputs.
 
 ## Architectural rationale
 

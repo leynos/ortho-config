@@ -1,11 +1,12 @@
 //! Linux thread-group states for supervisor-tree scans.
 //!
-//! `/proc/<pid>/stat` describes the thread-group leader. A leader that has
-//! exited can remain a zombie while other threads in its group still run, so
-//! the scan folds the leader's state with its `/proc/<pid>/task` entries
-//! before reporting it. A group is running if any thread is running, stopped
-//! if the only live threads are stopped, and dead only when the whole group
-//! has exited. Every read is bounded by the teardown deadline.
+//! `/proc/<pid>/stat` describes the thread-group leader. A leader that is not
+//! running—because it exited and remains a zombie, or because it is itself
+//! stopped—can hide a running sibling thread, so the scan folds the leader's
+//! state with its `/proc/<pid>/task` entries before reporting it. A group is
+//! running if any thread is running, stopped if the only live threads are
+//! stopped, and dead only when the whole group has exited. Every read is
+//! bounded by the teardown deadline.
 
 use cap_std::fs_utf8::Dir;
 use std::io;
@@ -48,18 +49,18 @@ pub(super) fn linux_process_fields(
     };
     let (leader_char, parent, group, session) = proc_stat_fields(&stat)?;
     let leader_state = ProcessState::new(leader_char);
-    let state = if leader_state.is_dead() {
+    let state = if leader_state.is_running() {
+        leader_state
+    } else {
         match live_thread_state(proc_directory, process_id, deadline, leader_state)? {
             Some(state) => state,
             None => return Ok(None),
         }
-    } else {
-        leader_state
     };
     Ok(Some((state, parent, group, session)))
 }
 
-/// The state a zombie leader's thread group still carries.
+/// The state a non-running leader's thread group still carries.
 ///
 /// Returns `None` when the leader itself vanished during the scan; such a
 /// process is absent rather than confirmed dead. A leader that still exists
@@ -112,7 +113,7 @@ mod tests {
     //! real process is involved, so the running, stopped, dead, and vanished
     //! distinctions are deterministic.
 
-    use super::{ProcessState, live_thread_state};
+    use super::{ProcessState, linux_process_fields, live_thread_state};
     use camino::Utf8PathBuf;
     use cap_std::ambient_authority;
     use cap_std::fs_utf8::Dir;
@@ -214,6 +215,30 @@ mod tests {
             }
             proc.cleanup().expect("the fake tree should be removed");
         }
+    }
+
+    #[test]
+    fn a_stopped_leader_folds_a_running_sibling() {
+        let proc =
+            FakeProc::new("stopped-leader-running-sibling").expect("the fake tree should exist");
+        proc.write_stat("123/stat", 'T')
+            .expect("the leader row should be written");
+        proc.write_stat("123/task/124/stat", 'R')
+            .expect("the running thread row should be written");
+        let state = linux_process_fields(
+            &proc.directory,
+            123,
+            Instant::now() + Duration::from_secs(5),
+        )
+        .expect("the fake process table should be readable")
+        .expect("the fake leader should exist")
+        .0;
+
+        assert!(
+            state.is_running(),
+            "a running sibling must make a stopped leader's group running: {state:?}",
+        );
+        proc.cleanup().expect("the fake tree should be removed");
     }
 
     #[test]

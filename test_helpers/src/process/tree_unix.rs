@@ -19,11 +19,17 @@ use process_wrap::std::{ChildWrapper, CommandWrap, CommandWrapper};
 use std::io;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitStatus};
+#[cfg(target_os = "linux")]
+use std::time::{Duration, Instant};
 
 #[path = "supervisor_unix.rs"]
 mod supervisor;
 
 pub use supervisor::{Supervisor, TreeTermination};
+
+/// The bounded scan budget for one writer check in `try_wait`.
+#[cfg(target_os = "linux")]
+const WRITER_SCAN_BUDGET: Duration = Duration::from_secs(5);
 
 #[derive(Debug)]
 struct ProcessGroupOwner {
@@ -292,8 +298,9 @@ fn root_exit_is_waitable(_group: Pid) -> io::Result<bool> {
 #[cfg(target_os = "linux")]
 fn group_has_writers(group: Pid) -> io::Result<bool> {
     let proc_directory = Dir::open_ambient_dir("/proc", ambient_authority())?;
+    let deadline = Instant::now() + WRITER_SCAN_BUDGET;
     for entry_result in proc_directory.read_dir(".")? {
-        if proc_entry_has_writer(&proc_directory, &entry_result?, group)? {
+        if proc_entry_has_writer(&proc_directory, &entry_result?, group, deadline)? {
             return Ok(true);
         }
     }
@@ -302,22 +309,22 @@ fn group_has_writers(group: Pid) -> io::Result<bool> {
 
 /// Whether one `/proc` entry is a live process with a writer in `group`.
 ///
-/// Non-process entries and processes that vanished mid-scan count as absent.
+/// The entry's leader row is folded with its thread-group state, so a zombie
+/// leader with a live sibling thread still counts as a writer while a plain
+/// zombie does not. Non-process entries and processes that vanished mid-scan
+/// count as absent.
 #[cfg(target_os = "linux")]
 fn proc_entry_has_writer(
     proc_directory: &Dir,
     directory_entry: &cap_std::fs_utf8::DirEntry,
     group: Pid,
+    deadline: Instant,
 ) -> io::Result<bool> {
     let name = directory_entry.file_name()?;
     let Ok(process_id) = name.parse::<u32>() else {
         return Ok(false);
     };
-    let relative_stat = format!("{process_id}/stat");
-    read_proc_stat(|| proc_directory.read_to_string(relative_stat.as_str()))?
-        .map_or(Ok(false), |stat| {
-            proc_stat_has_writer(&stat, group.as_raw())
-        })
+    supervisor::linux_entry_is_writer(proc_directory, process_id, group.as_raw(), deadline)
 }
 
 /// Read a process stat entry while treating a vanished process as absent.
@@ -342,12 +349,6 @@ fn group_has_writers(group: Pid) -> io::Result<bool> {
         Err(Errno::ESRCH) => Ok(false),
         Err(error) => Err(io::Error::from(error)),
     }
-}
-
-#[cfg(target_os = "linux")]
-fn proc_stat_has_writer(stat: &str, group: i32) -> io::Result<bool> {
-    let (state, _parent, process_group, _session) = proc_stat_fields(stat)?;
-    Ok(process_group == group && !matches!(state, 'Z' | 'X'))
 }
 
 /// The `/proc/<pid>/stat` fields the tree wrappers read.

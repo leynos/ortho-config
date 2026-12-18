@@ -232,7 +232,7 @@ fn process_group_of(process_id: u32) -> std::io::Result<u32> {
 #[path = "supervisor_unix_probe.rs"]
 mod probe;
 
-use probe::{Sentinel, WriterGuard, supervised_probe};
+use probe::{Sentinel, supervised_probe};
 
 #[test]
 fn teardown_kills_a_nested_process_group() {
@@ -316,43 +316,6 @@ fn teardown_leaves_an_unrelated_process_running() {
     wait_until_inactive(ProcessId::new(probe.writer), BUDGET)
         .expect("the nested writer should be gone");
     probe.guard.disarm();
-}
-
-#[test]
-fn teardown_reaches_a_writer_orphaned_before_enumeration() {
-    let (mut child, supervisor) = spawn_isolated().expect("the isolated probe should start");
-    let root = child.id();
-    let orphan = read_orphan_pid(child.as_mut()).expect("the probe should report its orphan");
-    let orphan_group =
-        process_group_of(orphan).expect("the orphan's process group should be observable");
-    let mut guard = WriterGuard::new(orphan_group);
-    // The shell that led the orphan's group exits immediately after printing
-    // the PID; wait for that, so the writer is no longer reachable through
-    // parent links from the probe when teardown starts.
-    wait_until_inactive(ProcessId::new(orphan_group), BUDGET)
-        .expect("the intermediate group leader should exit");
-    assert!(
-        process_is_active(ProcessId::new(orphan), Instant::now() + BUDGET)
-            .expect("the orphan should be observable"),
-        "the orphaned writer should still be running before teardown",
-    );
-
-    let report = supervisor
-        .terminate(child.as_mut(), BUDGET)
-        .expect("session teardown should confirm the whole tree");
-
-    assert!(
-        report.survivors().is_empty(),
-        "a confirmed teardown reports no survivors: {report}",
-    );
-    assert!(
-        report.signalled_groups().contains(&orphan_group),
-        "teardown signals the orphan's group even though its leader exited: {report}",
-    );
-    wait_until_inactive(ProcessId::new(orphan), BUDGET)
-        .expect("the orphaned writer should be gone");
-    wait_until_inactive(ProcessId::new(root), BUDGET).expect("the supervisor should be gone");
-    guard.disarm();
 }
 
 #[test]
