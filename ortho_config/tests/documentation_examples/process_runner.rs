@@ -82,6 +82,14 @@ pub(crate) fn cleanup_incomplete(error: &anyhow::Error) -> bool {
     error.downcast_ref::<IncompleteCleanup>().is_some()
 }
 
+/// Mark an error whose owned subprocess cleanup was not confirmed.
+///
+/// Callers outside this module use the same marker so a failure remains
+/// classifiable through [`cleanup_incomplete`] without inspecting its text.
+pub(crate) fn incomplete_cleanup(error: anyhow::Error) -> anyhow::Error {
+    error.context(IncompleteCleanup)
+}
+
 /// Run a command while applying an explicit operation and cleanup policy.
 pub(crate) fn run_with_policy(
     command: &mut Command,
@@ -314,9 +322,7 @@ pub(crate) fn finish_wrapped_spawn(
                     format!("root child termination failed ({kill_error}); reaping is unconfirmed")
                 },
             );
-            Err(contextual_spawn_error
-                .context(evidence)
-                .context(IncompleteCleanup))
+            Err(incomplete_cleanup(contextual_spawn_error.context(evidence)))
         }
         Err(unwrapped_spawn_error) => Err(unwrapped_spawn_error.into()),
     }

@@ -19,7 +19,10 @@ use std::process::{Command, Output, Stdio};
 pub(super) use implementation::{
     Operation, Policy, RunHooks, kill_child, poll_child, run_with_hooks,
 };
-pub(crate) use implementation::{cleanup_incomplete, deadline_exceeded, run_with_policy};
+pub(crate) use implementation::{
+    cleanup_incomplete, deadline_exceeded, finish_wrapped_spawn, incomplete_cleanup,
+    run_with_policy,
+};
 
 /// Run a command whose child must inherit `stdin`.
 ///

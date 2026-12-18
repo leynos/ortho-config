@@ -1,0 +1,203 @@
+//! The shared probe fixture for the lease-teardown regressions.
+//!
+//! The fixture owns the probe, the parent's own lease, and the scratch
+//! capability. Its explicit finish releases the parent lease only after a
+//! confirmed teardown; a failed finish returns the error while keeping the
+//! probe handles and the parent lease alive for the rest of the process.
+
+use super::{LEASE_CONTENDER, NESTED_CARGO_HELPER};
+use crate::identifier_artefact_e2e_support::lease::TargetLease;
+use crate::identifier_artefact_e2e_support::{FixtureCargo, locate_fixture};
+use crate::identifier_artefact_lease_support::RetainedTree;
+use crate::identifier_artefact_lease_support::{
+    HELPER_STARTUP, Helper, announced_target, wait_for_heartbeat, wait_for_marker,
+};
+use crate::scenario;
+use anyhow::{Context, Result};
+use cap_std::{ambient_authority, fs::Dir};
+use std::path::{Path, PathBuf};
+use tempfile::TempDir;
+
+/// The probe and the parent handles its regression observes it through.
+pub(super) struct ProbeFixture {
+    /// The probe process and its supervised tree, until finish takes it.
+    probe: Option<Helper>,
+    /// The scratch directory shared with the probe.
+    pub(super) scratch: Dir,
+    /// A capability handle on the leased target, opened during startup.
+    target_directory: Option<Dir>,
+    /// The parent's own lease, held until a confirmed teardown or returned
+    /// with the retained handles when teardown is unconfirmed.
+    held_lease: Option<FixtureCargo>,
+    /// A lease on a private target, for a regression that must not contend
+    /// for the shared fixture target.
+    private_lease: Option<TargetLease>,
+    /// The private target's path, when the fixture holds one.
+    private_target: Option<PathBuf>,
+}
+
+impl ProbeFixture {
+    /// The probe, while the fixture still owns it.
+    pub(super) fn probe_mut(&mut self) -> Result<&mut Helper> {
+        self.probe
+            .as_mut()
+            .context("the probe fixture was already finished")
+    }
+
+    /// Release the parent's lease after a confirmed teardown.
+    pub(super) fn release_lease(&mut self) {
+        drop(self.held_lease.take());
+        drop(self.private_lease.take());
+    }
+
+    /// The opened target directory, once startup has reached it.
+    pub(super) fn target(&self) -> Result<&Dir> {
+        self.target_directory
+            .as_ref()
+            .context("the probe target was not opened during startup")
+    }
+
+    /// Finish the probe, returning any handles a failed teardown retains.
+    ///
+    /// A confirmed teardown releases the parent lease. An unconfirmed one
+    /// returns both the probe's handles and the parent's lease to the caller,
+    /// so the caller decides how long the target stays held. Dropping the
+    /// returned values closes those handles and releases the lease.
+    pub(super) fn finish_retaining(&mut self) -> FixtureFinish {
+        let Some(probe) = self.probe.take() else {
+            return FixtureFinish::AlreadyFinished;
+        };
+        match probe.finish() {
+            Ok(()) => {
+                self.release_lease();
+                FixtureFinish::Confirmed
+            }
+            Err(failure) => FixtureFinish::Retained {
+                error: failure.error,
+                retained: Box::new(RetainedFixture {
+                    probe: failure.retained,
+                    lease: self.held_lease.take(),
+                    private_lease: self.private_lease.take(),
+                    private_target: self.private_target.take(),
+                }),
+                attempts: failure.attempts,
+            },
+        }
+    }
+}
+
+/// The result of finishing a probe fixture.
+pub(super) enum FixtureFinish {
+    /// An earlier finish already consumed the probe; the result it returned
+    /// still owns any retained handles and lease.
+    AlreadyFinished,
+    /// Teardown was confirmed and the parent lease was released.
+    Confirmed,
+    /// Teardown was not confirmed; these values keep the target held.
+    Retained {
+        /// The teardown error.
+        error: anyhow::Error,
+        /// The probe and parent-lease handles the caller now owns.
+        retained: Box<RetainedFixture>,
+        /// How many teardown attempts had run when the failure was returned.
+        attempts: usize,
+    },
+}
+
+/// The handles a failed fixture finish retains.
+pub(super) struct RetainedFixture {
+    /// The probe's retained tree handles.
+    probe: RetainedTree,
+    /// The parent's lease, when it had not been released already.
+    lease: Option<FixtureCargo>,
+    /// The private target's lease, when the fixture held one.
+    private_lease: Option<TargetLease>,
+    /// The private target's path, when the fixture held one.
+    private_target: Option<PathBuf>,
+}
+
+impl RetainedFixture {
+    /// The private target the retained lease still holds, if any.
+    pub(super) fn target_directory(&self) -> Option<&Path> {
+        self.private_target.as_deref()
+    }
+}
+
+impl Drop for ProbeFixture {
+    fn drop(&mut self) {
+        match self.finish_retaining() {
+            FixtureFinish::Confirmed | FixtureFinish::AlreadyFinished => {}
+            FixtureFinish::Retained {
+                error, retained, ..
+            } => {
+                // Drop has no caller to hand the retained values to, so leak
+                // them deliberately: dropping them would release the lease
+                // while an unconfirmed descendant may still write.
+                keep_alive(retained);
+                report_fixture_failure(&error);
+            }
+        }
+    }
+}
+
+/// Keep a value alive for the rest of the process rather than dropping it.
+fn keep_alive<T: 'static>(value: T) {
+    let _retained: &'static mut T = Box::leak(Box::new(value));
+}
+
+/// Report a drop-time fixture failure on standard error.
+#[expect(
+    clippy::print_stderr,
+    reason = "a failure during drop has no caller left to report it to"
+)]
+fn report_fixture_failure(error: &anyhow::Error) {
+    eprintln!("failed to finish the probe fixture: {error:#}");
+}
+
+/// Start the probe and wait until its nested writer is producing heartbeats.
+pub(super) fn start_probe(scratch: &TempDir) -> Result<ProbeFixture> {
+    let scratch_directory = Dir::open_ambient_dir(scratch.path(), ambient_authority())
+        .context("open the teardown scratch directory")?;
+    let deadline = scenario::deadline();
+    let held_lease = locate_fixture(deadline)?
+        .lease(deadline, None)
+        .context("lease the target for the probe")?;
+    let helper = Helper::spawn_adopting(NESTED_CARGO_HELPER, scratch.path(), &held_lease)?;
+    // Construct the guard before any startup step that can fail, so a failed
+    // wait still runs teardown and retains the parent lease if it is
+    // unconfirmed.
+    let mut fixture = ProbeFixture {
+        probe: Some(helper),
+        scratch: scratch_directory,
+        target_directory: None,
+        held_lease: Some(held_lease),
+        private_lease: None,
+        private_target: None,
+    };
+    let probe_handle = fixture
+        .probe
+        .as_mut()
+        .context("the probe fixture was already finished")?;
+    wait_for_marker(probe_handle, &fixture.scratch, "lease_held", HELPER_STARTUP)?;
+    let target = announced_target(&fixture.scratch)?;
+    let target_directory =
+        Dir::open_ambient_dir(&target, ambient_authority()).context("open the leased target")?;
+    let heartbeat_probe = fixture
+        .probe
+        .as_mut()
+        .context("the probe fixture was already finished")?;
+    wait_for_heartbeat(heartbeat_probe, &target_directory, 2, HELPER_STARTUP)?;
+    fixture.target_directory = Some(target_directory);
+    Ok(fixture)
+}
+
+/// Start the contender and wait until it reports that it is contending.
+pub(super) fn start_contender(scratch: &TempDir, fixture: &ProbeFixture) -> Result<Helper> {
+    let mut contender = Helper::spawn_for(LEASE_CONTENDER, scratch.path())?;
+    wait_for_marker(&mut contender, &fixture.scratch, "waiting", HELPER_STARTUP)?;
+    Ok(contender)
+}
+
+#[cfg(test)]
+#[path = "identifier_artefact_lease_teardown_fixture_tests.rs"]
+mod tests;

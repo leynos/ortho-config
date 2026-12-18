@@ -144,7 +144,7 @@ fn a_second_process_cannot_clean_a_leased_artefact() -> Result<()> {
 
     drop(cargo);
     let status = helper
-        .await_exit(HELPER_DEADLINE)
+        .expire_and_teardown(HELPER_DEADLINE)
         .context("the second test process did not finish after the lease was released")?;
     ensure!(
         status.success(),

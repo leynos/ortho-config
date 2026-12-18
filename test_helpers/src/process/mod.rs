@@ -28,6 +28,12 @@ pub mod tree;
 #[path = "tree_windows.rs"]
 #[doc(hidden)]
 pub mod tree;
+#[cfg(not(any(unix, windows)))]
+#[path = "tree_unsupported.rs"]
+#[doc(hidden)]
+pub mod tree;
+
+pub use tree::{Supervisor, TreeTermination};
 
 mod runner;
 
