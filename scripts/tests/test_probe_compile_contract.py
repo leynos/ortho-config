@@ -1,18 +1,18 @@
 """The probe crate's host-target compile contract.
 
-`make lint-whitaker-windows` builds this crate for `x86_64-pc-windows-msvc`
-with Whitaker's lint, which is what the Windows-only `cfg` needs. That check
-cannot run on a host without the target's `rust-std`, and it runs the lint
-rather than a plain `cargo` build.
+`make check-windows-complexity-gate` is the probe driver: it builds the
+fixture for `x86_64-pc-windows-msvc` with Whitaker's lint, requires the
+in-limit example to pass and the over-limit example to be reported above the
+threshold, and cannot run without the target's `rust-std`.
 
-This module is the portable half: on whatever host the suite runs, the probe
-compiles as a crate with its default features, its in-limit example is not
-removed by a `cfg` error, and the same crate fails to compile once
-`over_limit`'s binding is made impossible. That is the compile-time
-"equivalent" the gate needs on a host without a Windows toolchain — the
-statements themselves are `#[cfg(windows)]`, so they compile away here, but
-their syntax and, for the in-limit case, the crate's own documentation
-requirement (`#![deny(missing_docs)]`) are still checked.
+This module is the portable half. On a host without that toolchain the crate
+roots every item on `#[cfg(windows)]`, so both the default and `over_limit`
+builds compile an empty crate and must succeed; the tests assert that the
+manifest is valid, the crate stays outside the parent workspace, and the
+`over_limit` feature exists and is a distinct compilation. They do not
+exercise the excluded Windows-only modules or make the over-limit binding
+impossible: that failure is the Windows-target lint's, driven by the Make
+target above.
 
 Run via `make test`, which collects `scripts/tests`; the full doctest and test
 lane is `make test`.
@@ -76,12 +76,13 @@ def _cargo(
 
 
 def test_the_probe_compiles_with_its_default_features(cargo: str) -> None:
-    """The in-limit example compiles for the host as a plain crate.
+    """The default host build compiles, with the `cfg(windows)` items excluded.
 
     The crate roots every item on `cfg(windows)`, so a host build compiles the
-    empty crate and must still succeed: a syntax error, a missing doc on a
-    `#![deny(missing_docs)]` crate, or a broken `Cargo.toml` is a compile
-    error on every host, not only the Windows one.
+    empty crate and must succeed. This checks the manifest and the crate's
+    syntax survive on a non-Windows host; the in-limit lint result itself is
+    checked only by `make check-windows-complexity-gate` at the Windows
+    target.
     """
     completed = _cargo(cargo, "check", "--quiet", "--offline")
     assert completed.returncode == 0, (
