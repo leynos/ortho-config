@@ -24,17 +24,15 @@ WORKFLOW_DIR: typ.Final[pathlib.Path] = (
     pathlib.Path(__file__).resolve().parents[2] / ".github" / "workflows"
 )
 
-#: The workflow jobs whose merge scripts share the coverage contract.
+#: The workflow jobs whose merge scripts carry the coverage contract. Only the
+#: publisher merges: the pull-request lane measures the build without `yaml`
+#: through a targeted test instead of a second instrumented pass.
 WORKFLOW_CASES: typ.Final[tuple[tuple[str, str], ...]] = (
-    ("ci.yml", "build-test"),
     ("coverage-main.yml", "coverage-upload"),
 )
 
 #: Readable pytest IDs in the same order as the workflow cases.
-WORKFLOW_IDS: typ.Final[tuple[str, ...]] = (
-    "ci-build-test",
-    "coverage-main-upload",
-)
+WORKFLOW_IDS: typ.Final[tuple[str, ...]] = ("coverage-main-upload",)
 
 #: The only reports that the merger accepts.
 ALLOWED_REPORTS: typ.Final[tuple[str, ...]] = (
@@ -209,24 +207,6 @@ def test_each_workflow_has_one_exactly_pinned_merge_step(
     ), f"expected the exact merger command; got {command!r}"
 
 
-def test_both_workflows_share_identical_pinned_merge_scripts() -> None:
-    """Both workflows use the same exact merger version and guard."""
-    first_script, second_script = (
-        _merge_script(workflow_name, job_name)
-        for workflow_name, job_name in WORKFLOW_CASES
-    )
-    first_version = _pinned_version(first_script)
-    second_version = _pinned_version(second_script)
-    assert first_version == second_version, (
-        f"expected matching merger versions; got {first_version!r} and "
-        f"{second_version!r}"
-    )
-    assert first_script == second_script, (
-        f"expected identical merge scripts; got {first_script!r} and "
-        f"{second_script!r}"
-    )
-
-
 @pytest.mark.parametrize(
     ("workflow_name", "job_name"), WORKFLOW_CASES, ids=WORKFLOW_IDS
 )
@@ -270,17 +250,6 @@ def test_merge_follows_both_generation_steps_and_precedes_upload(
             f"expected merge index {merge_index} before upload index "
             f"{upload_indexes[0]}"
         )
-
-
-def test_pull_request_merge_remains_linux_only() -> None:
-    """The pull-request workflow merges on its Linux matrix leg only."""
-    merge_step = _merge_step(_steps(_job("ci.yml", "build-test")))
-    expected_condition = "${{ matrix.platform == 'linux' }}"
-    actual_condition = merge_step.get("if")
-    assert actual_condition == expected_condition, (
-        f"expected merge condition {expected_condition!r}; "
-        f"got {actual_condition!r}"
-    )
 
 
 @pytest.fixture
