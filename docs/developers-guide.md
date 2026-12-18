@@ -696,6 +696,10 @@ in the same change:
 - Regression coverage for both `cargo <name> [OPTIONS]` and
   `cargo-<name> <name> [OPTIONS]` once the repository adds or revises those
   tests.
+- [ADR-0038](adrs/adr-0038-reject-cargo-subcommand-wrapper-attribute.md) if the
+  change bears on whether a macro should generate the wrapper. That decision
+  rejected the attribute and named the revisit trigger, so a change that meets
+  the trigger supersedes the ADR rather than amending it.
 
 ## Derive expansion ownership
 
@@ -704,6 +708,15 @@ and loader-token assembly shared by generated implementation paths. Proc-macro
 entry points and CLI field extraction metadata remain in `lib.rs`. Output
 generators consume the assembled bundle rather than independently rebuilding
 discovery settings or CLI key mappings.
+
+`ortho_config_macros/src/derive/parse/cargo_keys.rs` owns the rejection of the
+retired Cargo wrapper keys `cargo_subcommand` and `cargo_bin`. Its only
+permitted caller is the `_` arm of `parse_struct_attrs`, which tries it before
+`discard_unknown` so every other unknown struct-level key stays
+forward-compatible. The module's reuse policy is narrow: it owns only the keys
+ADR-0038 retires, and other rejected keys stay with their own key families
+(`behavior` in `doc_attrs.rs`, `localized_default` in `localization.rs`). A new
+rejection belongs in the module that owns the affected feature, not here.
 
 Derive-side file-discovery token assembly belongs to
 `ortho_config_macros/src/derive/load_impl/discovery.rs`. Legacy and configured
@@ -4366,6 +4379,14 @@ conditional scopes — so the runtime `ConfigFilePolicy` remains the escape hatc
 for an application that builds one by hand and bypasses the derive.
 
 ### Testing these diagnostics
+
+**Where a rejection lives.** A key the project has publicly rejected is
+diagnosed inside the feature module that owns it, while every other unknown key
+stays discarded. Three precedents establish the convention: `behavior`
+(`doc_attrs.rs`), `localized_default` (`localization.rs`), and the retired
+Cargo wrapper keys (`cargo_keys.rs`). A general unknown-key registry is
+deliberately absent, because rejecting everything would break forward
+compatibility for future keys.
 
 Each refusal above has two tests, and they are not duplicates of one another.
 The unit tests in

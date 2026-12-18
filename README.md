@@ -179,17 +179,11 @@ tracing-subscriber = "0.3"
 
 <!-- tested-example: readme-cargo-derive-subcommand -->
 ```rust
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser};
 
 #[derive(Parser)]
 #[command(name = "cargo", bin_name = "cargo-demo")]
-struct Cli {
-    #[command(subcommand)]
-    command: CargoSubcommand,
-}
-
-#[derive(Subcommand)]
-enum CargoSubcommand {
+enum Cli {
     Demo(DemoArgs),
 }
 
@@ -209,13 +203,9 @@ fn main() {
         .with_writer(std::io::stderr)
         .init();
 
-    let cli = Cli::parse();
-    match cli.command {
-        CargoSubcommand::Demo(args) => {
-            tracing::debug!(verbose = args.verbose, "Cargo subcommand accepted");
-            // Hand `args` to the rest of the application.
-        }
-    }
+    let Cli::Demo(args) = Cli::parse();
+    tracing::debug!(verbose = args.verbose, "Cargo subcommand accepted");
+    // Hand `args` to the rest of the application.
 }
 ```
 
@@ -223,8 +213,8 @@ fn main() {
 names the installed binary, so help renders `Usage: cargo-demo <COMMAND>` and
 `Usage: cargo-demo demo [OPTIONS]`. The wrapper accepts both
 `cargo demo --verbose` and `cargo-demo demo --verbose`; a flat
-`cargo-demo --verbose` fails because the subcommand is required. Matching
-`Cli.command` yields `DemoArgs`, which the rest of the application consumes.
+`cargo-demo --verbose` fails because the subcommand is required. Unpacking
+`Cli::Demo(args)` yields `DemoArgs`, which the rest of the application consumes.
 
 Install the example with `cargo install --path .`. Cargo installs binaries into
 the `bin` directory of its install root, which is `~/.cargo/bin` by default and

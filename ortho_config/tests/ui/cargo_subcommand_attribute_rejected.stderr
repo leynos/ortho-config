@@ -1,0 +1,5 @@
+error: unsupported attribute `cargo_subcommand`: OrthoConfig does not support Cargo subcommand wrapper attributes; wrap the parser with `ortho_config::cargo::external_subcommand`, or use the derive template in the user's guide
+  --> tests/ui/cargo_subcommand_attribute_rejected.rs:12:16
+   |
+12 | #[ortho_config(cargo_subcommand = "demo", cargo_bin = "cargo-demo")]
+   |                ^^^^^^^^^^^^^^^^
