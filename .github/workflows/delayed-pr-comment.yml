@@ -20,7 +20,8 @@ jobs:
     permissions:
       pull-requests: write # needed to post comments
     uses: leynos/shared-actions/.github/workflows/delayed-pr-comment.yml@8091b7cb5f9bab2d4a76ced2e749fd4c1bccdb02 # shared-actions PR 706 merge, 2026-11-24
+    # The shared workflow accepts decimal strings and checks their bounds.
     with:
-      pr_number: ${{ inputs.pr_number }}
-      delay_minutes: ${{ inputs.delay_minutes }}
+      pr_number: ${{ format('{0}', inputs.pr_number) }}
+      delay_minutes: ${{ format('{0}', inputs.delay_minutes) }}
       message: ${{ inputs.message }}
