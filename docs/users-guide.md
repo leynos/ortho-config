@@ -2084,7 +2084,9 @@ fn main() {
 ```
 
 The ordinary `compose_layers_from_iter` and `compose_layers` methods remain
-process-backed.
+process-backed. The generated composition and profile helpers set no
+`dead_code` allowance or expectation. Applications can deny warnings whether
+they use these methods or leave them unused.
 
 ### Build an environment provider from a map
 
