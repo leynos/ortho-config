@@ -77,6 +77,10 @@ impl CommandWrapper for JobObjectOwner {
         Ok(())
     }
 
+    #[expect(
+        unsafe_code,
+        reason = "#467: wrap_child requires native platform calls with no safe binding in the current dependencies"
+    )]
     fn wrap_child(
         &mut self,
         mut child: Box<dyn ChildWrapper>,
@@ -151,6 +155,10 @@ fn lock_job_state<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+#[expect(
+    unsafe_code,
+    reason = "#467: create_kill_on_close_job requires native platform calls with no safe binding in the current dependencies"
+)]
 fn create_kill_on_close_job() -> io::Result<OwnedHandle> {
     // SAFETY: a null name requests a private unnamed Job Object.
     let raw_job = unsafe { CreateJobObjectW(None, PCWSTR::null()) }
@@ -196,6 +204,10 @@ struct JobObjectChild {
 ///
 /// If the job is nested, Windows aggregates each child job's accounting into
 /// its parent, so this count covers the whole tree beneath the owned job.
+#[expect(
+    unsafe_code,
+    reason = "#467: active_processes requires native platform calls with no safe binding in the current dependencies"
+)]
 fn active_processes(job: &OwnedHandle) -> io::Result<u32> {
     let mut information = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
     let information_size = u32::try_from(size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>())
@@ -223,6 +235,10 @@ impl JobObjectChild {
         active_processes(job)
     }
 
+    #[expect(
+        unsafe_code,
+        reason = "#467: terminate_remaining requires native platform calls with no safe binding in the current dependencies"
+    )]
     fn terminate_remaining(&mut self) -> io::Result<()> {
         if self.termination_requested {
             return Ok(());

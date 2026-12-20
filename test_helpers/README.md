@@ -7,11 +7,13 @@ Published package name: `ortho_config_test_helpers`.
 
 This crate provides:
 
-- Deprecated (since 0.11.0) RAII guards for process-global environment variable
-  mutation. Inject an `ortho_config::MapEnv` instead.
-- Deprecated (since 0.11.0) RAII guards for current working directory mutation.
-  Pin the directory with `MapEnv::with_current_dir` instead.
+- Process supervision with bounded waits and output capture.
+- Coverage support for isolated subprocesses.
 - Shared text normalization functions for behavioural tests.
+
+Version 0.13.0 removes the deprecated `env` and `cwd` guards. Inject a `MapEnv`
+or configure an isolated child process. See the
+[v0.13.0 migration guide](https://github.com/leynos/ortho-config/blob/main/docs/v0-13-0-migration-guide.md).
 
 ## Intended usage
 
