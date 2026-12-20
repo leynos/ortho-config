@@ -1741,7 +1741,14 @@ generated documentation, generated agent context, and enforceable CLI policy.
   advanced cases to adjust the merged struct without manual glue code,
   addressing the boilerplate highlighted in the hello_world example where
   `apply_greet_overrides` had to be called separately.[^hello-world-feedback]
-  The hybrid trait-plus-attribute approach was chosen over alternatives:
+  Typed subcommand dispatch uses a default no-op method on `OrthoConfig`. The
+  derive overrides it for opted-in payloads. Dispatch invokes it after
+  required-value checks and extraction, including the projection fallback.
+  Internal `SubcommandLayers` pairs the Figment with successful file reads
+  because string providers lose source paths. Only subcommand assembly and
+  dispatch consume this record. Raw deserialization retains its existing bounds
+  and skips hooks. The hybrid trait-plus-attribute approach was chosen over
+  alternatives:
   - Pure trait-based: Would require manual invocation, defeating the purpose
   - Attribute-only with function pointer: Less type-safe, no IDE support
   - The hybrid approach provides a clear contract via the trait while the

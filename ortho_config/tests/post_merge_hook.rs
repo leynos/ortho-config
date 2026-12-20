@@ -179,3 +179,93 @@ fn post_merge_context_counts_file_layers(
     );
     Ok(())
 }
+
+#[derive(Debug, Default, Deserialize, serde::Serialize, clap::Parser, OrthoConfig)]
+#[command(name = "steps")]
+#[ortho_config(prefix = "HOOK_STEPS_", post_merge_hook)]
+struct Steps {
+    #[arg(long)]
+    #[ortho_config(cli_default_as_absent)]
+    mode: Option<String>,
+    #[arg(long)]
+    format: Option<String>,
+    #[arg(skip)]
+    #[ortho_config(skip_cli)]
+    #[serde(skip)]
+    calls: usize,
+}
+
+impl PostMergeHook for Steps {
+    fn post_merge(&mut self, ctx: &PostMergeContext) -> OrthoResult<()> {
+        self.calls += 1;
+        if self.format.as_deref() == Some("json") && self.mode.as_deref() != Some("skipped") {
+            return Err(ortho_config::OrthoError::Validation {
+                key: "format".into(),
+                message: "JSON requires skipped mode".into(),
+            }
+            .into());
+        }
+        self.mode = Some(format!(
+            "{}:{}:{}",
+            ctx.prefix(),
+            ctx.loaded_files().len(),
+            ctx.has_cli_input()
+        ));
+        Ok(())
+    }
+}
+
+#[rstest]
+#[case(Some("skipped"), true)]
+#[case(Some("all"), false)]
+#[case(None, true)]
+fn match_aware_hooks_see_file_and_cli(
+    #[case] mode: Option<&str>,
+    #[case] valid: bool,
+) -> Result<()> {
+    use clap::{CommandFactory, FromArgMatches};
+    use ortho_config::{
+        MapEnv, SubcommandCliMatches, SubcommandFileContext,
+        load_and_merge_subcommand_for_with_matches_with_sources_at,
+    };
+    let root = tempfile::tempdir()?;
+    let dir = cap_std::fs::Dir::open_ambient_dir(root.path(), cap_std::ambient_authority())?;
+    dir.write(".hook_steps.toml", "[cmds.steps]\nformat='json'")?;
+    let args = mode.map_or_else(|| vec!["steps"], |value| vec!["steps", "--mode", value]);
+    let matches = Steps::command().try_get_matches_from(args)?;
+    let cli = Steps::from_arg_matches(&matches)?;
+    let env = MapEnv::new().with_var("HOOK_STEPS_CMDS_STEPS_MODE", "skipped");
+    let result = load_and_merge_subcommand_for_with_matches_with_sources_at(
+        &SubcommandCliMatches::new(&cli, &matches),
+        SubcommandFileContext::new(root.path(), &env),
+        std::sync::Arc::new(env.clone()),
+    );
+    if valid {
+        let merged = result.to_anyhow()?;
+        ensure!(merged.calls == 1, "hook count was {}", merged.calls);
+        let expected = format!("HOOK_STEPS_:1:{}", mode.is_some());
+        ensure!(
+            merged.mode.as_ref() == Some(&expected),
+            "unexpected context: {merged:?}"
+        );
+    } else {
+        ensure!(result.is_err_and(|err|matches!(err.as_ref(),ortho_config::OrthoError::Validation{key,..} if key=="format")), "hook validation must propagate");
+    }
+    Ok(())
+}
+
+#[test]
+fn process_backed_merge_invokes_the_hook_once() -> Result<()> {
+    use clap::{CommandFactory, FromArgMatches};
+    use ortho_config::SubcmdConfigMerge;
+    let matches = Steps::command()
+        .try_get_matches_from(["steps", "--mode", "skipped", "--format", "json"])?;
+    let cli = Steps::from_arg_matches(&matches)?;
+    for result in [
+        cli.load_and_merge_with_matches(&matches),
+        cli.load_and_merge(),
+    ] {
+        ensure!(result.to_anyhow()?.calls == 1, "one hook call per merge");
+    }
+    Ok(())
+}

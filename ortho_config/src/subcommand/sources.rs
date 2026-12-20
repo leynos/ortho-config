@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use super::{Prefix, load_file_and_env_defaults_at, subcommand_env_prefix};
+use super::{Prefix, SubcommandLayers, load_file_and_env_defaults_at, subcommand_env_prefix};
 use crate::merge_telemetry;
 use crate::required_values::RouteScope;
 use crate::{
@@ -72,12 +72,16 @@ pub(super) fn injected_figment<T>(
     cli: &T,
     files: SubcommandFileContext<'_>,
     merge_source: SharedScanEnvSource,
-) -> OrthoResult<Figment>
+) -> OrthoResult<SubcommandLayers>
 where
     T: serde::Serialize + DeserializeOwned + Default + CommandFactory,
 {
-    let fig = load_file_and_env_defaults_at::<T>(prefix, files, Some(merge_source))?;
-    Ok(fig.merge(sanitized_provider(cli)?))
+    let SubcommandLayers { fig, loaded } =
+        load_file_and_env_defaults_at::<T>(prefix, files, Some(merge_source))?;
+    Ok(SubcommandLayers {
+        fig: fig.merge(sanitized_provider(cli)?),
+        loaded,
+    })
 }
 
 /// Build the merged figment for an injected matches-aware subcommand load.
@@ -86,15 +90,18 @@ pub(super) fn injected_matches_figment<T>(
     cli_matches: &SubcommandCliMatches<'_, T>,
     files: SubcommandFileContext<'_>,
     merge_source: SharedScanEnvSource,
-) -> OrthoResult<Figment>
+) -> OrthoResult<SubcommandLayers>
 where
     T: serde::Serialize + DeserializeOwned + Default + CommandFactory + CliValueExtractor,
 {
-    let fig = Figment::from(Serialized::defaults(T::default())).merge(
-        load_file_and_env_defaults_at::<T>(prefix, files, Some(merge_source))?,
-    );
+    let SubcommandLayers { fig, loaded } =
+        load_file_and_env_defaults_at::<T>(prefix, files, Some(merge_source))?;
+    let seeded = Figment::from(Serialized::defaults(T::default())).merge(fig);
     let cli_value = cli_matches.cli.extract_user_provided(cli_matches.matches)?;
-    Ok(fig.merge(Serialized::defaults(cli_value)))
+    Ok(SubcommandLayers {
+        fig: seeded.merge(Serialized::defaults(cli_value)),
+        loaded,
+    })
 }
 
 /// Run one source-aware subcommand load, recording its start and finish.
@@ -104,8 +111,8 @@ where
 /// means the recorded duration still covers file discovery and environment
 /// scanning, because the start event precedes the build.
 pub(super) fn recorded_load<T>(
-    build: impl FnOnce() -> OrthoResult<Figment>,
-    finish: impl FnOnce(&Figment) -> OrthoResult<T>,
+    build: impl FnOnce() -> OrthoResult<SubcommandLayers>,
+    finish: impl FnOnce(&SubcommandLayers) -> OrthoResult<T>,
 ) -> OrthoResult<T> {
     merge_telemetry::source_aware_subcommand_load_started();
     let result = build().and_then(|fig| finish(&fig));
@@ -118,11 +125,11 @@ pub(super) fn recorded_load<T>(
 /// The raw entry points carry no [`RequiredConfigSchema`], so they can only
 /// deserialize. Naming that policy here keeps it beside
 /// [`finish_with_required_values`], which is the schema-aware counterpart.
-fn load_extracted<T>(build: impl FnOnce() -> OrthoResult<Figment>) -> OrthoResult<T>
+fn load_extracted<T>(build: impl FnOnce() -> OrthoResult<SubcommandLayers>) -> OrthoResult<T>
 where
     T: DeserializeOwned,
 {
-    recorded_load(build, |fig| fig.extract().into_ortho_merge())
+    recorded_load(build, |layers| layers.fig.extract().into_ortho_merge())
 }
 
 /// Finish a subcommand load, enumerating absent required values.
@@ -322,12 +329,8 @@ where
     T: crate::OrthoConfig + serde::Serialize + Default + CommandFactory + RequiredConfigSchema,
 {
     let process_env = ProcessEnv;
-    let prefix = Prefix::new(T::prefix());
     let files = SubcommandFileContext::new(Path::new("."), &process_env);
-    recorded_load(
-        || injected_figment(&prefix, cli, files, merge_source),
-        |fig| finish_with_required_values(fig, &prefix),
-    )
+    load_and_merge_subcommand_for_with_sources_at(cli, files, merge_source)
 }
 
 /// Loads defaults from files and an injected merge source, respecting fields
@@ -383,17 +386,10 @@ where
         + RequiredConfigSchema,
 {
     let process_env = ProcessEnv;
-    let prefix = Prefix::new(T::prefix());
     let files = SubcommandFileContext::new(Path::new("."), &process_env);
-    recorded_load(
-        || {
-            injected_matches_figment(
-                &prefix,
-                &SubcommandCliMatches::new(cli, matches),
-                files,
-                merge_source,
-            )
-        },
-        |fig| finish_with_required_values(fig, &prefix),
+    load_and_merge_subcommand_for_with_matches_with_sources_at(
+        &SubcommandCliMatches::new(cli, matches),
+        files,
+        merge_source,
     )
 }

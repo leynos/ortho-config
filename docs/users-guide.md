@@ -893,6 +893,19 @@ clap defaults. The
 [v0.10.0 migration guide](v0-10-0-migration-guide.md#infer-parser-faithful-string-defaults)
 has a complete, tested example using `load()`.
 
+### Validate a merged subcommand
+
+Add `#[ortho_config(post_merge_hook)]` and implement `PostMergeHook` on the
+payload to check rules across files, environment variables and flags. Typed
+subcommand loaders run the hook once after successful extraction, including
+when the caller supplies the sources. An error stops the load. When migrating,
+remove any manual call to the same hook after the merge.
+
+The context reports the payload prefix and successfully loaded UTF-8 file paths
+in merge order. Match-aware loads report CLI input only for explicit arguments.
+A plain load treats the supplied struct as CLI input. Raw deserialization
+helpers cannot invoke the derived hook.
+
 ### Keep parse-only commands separate
 
 Some commands only parse arguments and do not participate in configuration
