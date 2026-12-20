@@ -4768,16 +4768,16 @@ Two Rust lanes are outside this, each for its own reason:
   workflow triggers on a tag push and on `workflow_dispatch`, never on the
   `release` event, so that guard never fires here.
 
-`rust-build-release` and `mutation-cargo` are exempt from the one-SHA
-assertion. Every other reference into the shared-actions tree sits at
-`b2cfa2197983` today, where the repin that supplied the cargo-binstall unzip
-shim (`leynos/shared-actions#758`) left them; those two stay at `7d751eded578`.
-The exemption remains an allowance for them to diverge without the contract
-reporting a partial repin, as they did after the CodeScene coverage adoption's
-repin: neither serves a lane this wiring governs, `rust-build-release` is the
-release build the action excludes from sccache, and `mutation-cargo` is a
-reusable workflow, which caller job environments cannot reach. Moving either is
-a separate change that needs its own evidence.
+`rust-build-release`, `mutation-cargo`, and `delayed-pr-comment` are exempt
+from the one-SHA assertion. The release build excludes sccache, the mutation
+workflow cannot inherit the caller job environment, and the comment workflow
+compiles nothing. Each still requires a full commit SHA.
+
+The delayed comment dispatcher formats the pull request number and delay as
+strings for the shared workflow and forwards the message unchanged. When
+updating that pin, check the shared workflow's contract tests for malformed
+numbers, the 0 to 345 minute range, and literal message handling. The local
+`delayed_comment_test.py` checks the handoff and permissions offline.
 
 The allowance is proved in both directions rather than assumed. Moving
 `rust-build-release` to a SHA of its own leaves the contract passing, which is
