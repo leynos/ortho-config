@@ -209,3 +209,22 @@ base file using `extends`, checking precedence after the split. For larger
 files the loaders return `OrthoError::File` with an underlying
 `std::io::ErrorKind::FileTooLarge`. The file-backed YAML provider reports the
 limit through its Figment error.
+
+## Construct YAML options
+
+The optional `ortho_config::serde_saphyr` re-export now uses version 2.2.0.
+Rust 1.89 still supports both feature selections. Replace direct struct
+literals for non-exhaustive options with the parser's construction macros.
+
+```rust
+use ortho_config::serde_saphyr;
+
+let options: serde_saphyr::Options = serde_saphyr::options! {
+    strict_booleans: true,
+    budget: serde_saphyr::budget! { max_depth: 32 },
+};
+```
+
+Applications using only the configuration loader need no new dependency. Deep
+or heavily aliased documents may now exceed the
+[parser limits](developers-guide.md#yaml-parser-limits).

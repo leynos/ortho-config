@@ -1,0 +1,58 @@
+//! Resource admission at the shared inline and file YAML parser boundary.
+
+use super::{TestRoot, test_root};
+use crate::file::SaphyrYaml;
+use anyhow::{Result, ensure};
+use camino::Utf8PathBuf;
+use figment::Provider;
+use rstest::rstest;
+
+#[rstest]
+#[case::depth(31, "Depth", |n| format!("items: {}0{}", "[".repeat(n), "]".repeat(n)))]
+#[case::replays(32, "alias expansion limit", |n| format!("key: &key 1\nitems:\n{}", "  - *key\n".repeat(n)))]
+#[case::anchors(64, "Anchors", |n| {
+    use std::fmt::Write as _;
+    let mut text = String::new();
+    for i in 0..n {
+        writeln!(text, "key{i}: &a{i} 1").expect("writing to a String");
+    }
+    text
+})]
+#[case::nodes(16_381, "Nodes", |n| format!("items:\n{}", "  - 1\n".repeat(n)))]
+#[case::recorded(4094, "RecordedAnchorEvents", |n| format!("items: &a\n{}", "  - 1\n".repeat(n)))]
+#[case::retained_bytes(262_144, "RecordedAnchorBytes", |n| {
+    // An escape forces owned text. Plain borrowed scalars do not charge copies.
+    format!("value: &a \"{}\\n\"", "a".repeat(n - 1))
+})]
+#[case::amplification(254, "alias replay limit", |n| {
+    // Each replay also emits the opening and closing sequence events.
+    format!("items: &a\n{}copies:\n{}", "  - 1\n".repeat(n), "  - *a\n".repeat(32))
+})]
+fn yaml_budget_boundaries(
+    test_root: Result<TestRoot>,
+    #[case] limit: usize,
+    #[case] expected: &str,
+    #[case] document: fn(usize) -> String,
+) -> Result<()> {
+    let root = test_root?;
+    let path = Utf8PathBuf::from_path_buf(root.root.join("budget.yaml"))
+        .map_err(|_| anyhow::anyhow!("expected UTF-8 fixture path"))?;
+    for count in [limit, limit + 1] {
+        let text = document(count);
+        root.dir.write("budget.yaml", &text)?;
+        for provider in [SaphyrYaml::file(&path), SaphyrYaml::string(&path, &text)] {
+            if count == limit {
+                provider.data()?;
+            } else {
+                let error = provider.data().expect_err("accepted excess YAML work");
+                let message = error.to_string();
+                ensure!(message.contains("budget.yaml"), "missing file in {message}");
+                ensure!(
+                    message.contains(expected) && message.contains("line "),
+                    "unexpected error {message}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
