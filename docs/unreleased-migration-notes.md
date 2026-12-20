@@ -200,3 +200,12 @@ The group is a library API, like `check_behaviour` and `check_output`; it is
 not wired into `--check-agent-native`, which evaluates configuration only. See
 "Lint off-policy verbs and flags" in the
 [user's guide](users-guide.md#lint-off-policy-verbs-and-flags).
+
+## Check configuration file sizes
+
+Each configuration file, including each inherited file, must fit within 1 MiB
+(1,048,576 bytes). Remove unnecessary padding or move shared settings into a
+base file using `extends`, checking precedence after the split. For larger
+files the loaders return `OrthoError::File` with an underlying
+`std::io::ErrorKind::FileTooLarge`. The file-backed YAML provider reports the
+limit through its Figment error.

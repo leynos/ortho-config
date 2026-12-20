@@ -147,7 +147,10 @@ pub use error::{
     ConfigPath, MissingRequiredValue, MissingRequiredValues, OrthoError, SupplyRoute,
     is_display_request,
 };
-pub use file::{FileLayerChain, MAX_EXTENDS_DEPTH, load_config_file, load_config_file_as_chain};
+pub use file::{
+    FileLayerChain, MAX_CONFIG_FILE_BYTES, MAX_EXTENDS_DEPTH, load_config_file,
+    load_config_file_as_chain,
+};
 pub use localizer::{
     ArgLocalizationIds, CLAP_ERROR_IDS, ClapErrorTranslation, ConfigLocaleResolver,
     EnvLocaleResolver, FixedLocaleResolver, FluentBundleSource, FluentLocalizer,
