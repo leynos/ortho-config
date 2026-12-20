@@ -18,7 +18,7 @@ fn timeout_diagnostic_keeps_bounded_output_and_truncation_evidence() -> Result<(
     let error = run_with_policy(
         &mut command,
         Operation("capture timeout probe"),
-        execution_policy(Duration::from_millis(150), Duration::from_millis(700), 64),
+        execution_policy(Duration::from_millis(850), Duration::from_millis(700), 64),
     )
     .expect_err("the sleeping output probe should time out");
     let diagnostic = format!("{error:#}");

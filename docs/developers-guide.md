@@ -3000,9 +3000,14 @@ repeated Cargo package-cache lock messages and no compiler-progress evidence.
 The 956-second envelope is 1.60 times that observed lower bound. Its deadline
 counts cache and compiler-admission waits without estimating or subtracting
 them, and preserves two seconds for child cleanup and two for test reporting.
-Output does not reset either deadline. The workflow contract checks this
-ordering against nextest's configured 2,300-second whole-run limit, the
-3,300-second Cargo watchdog, and the enclosing job ceiling. See
+The runner also budgets cleanup inside each operation. For example, a 30-second
+discovery allows 28 seconds of work. When less than four seconds remain,
+polling gets half the remaining time. If a poll overruns, cleanup still
+requests termination and cancellation but cannot restart the clock. Diagnostics
+distinguish the work deadline, overall budget and cleanup limit. Output does
+not reset either deadline. The workflow contract checks this ordering against
+nextest's configured 2,300-second whole-run limit, the 3,300-second Cargo
+watchdog, and the enclosing job ceiling. See
 [Test timeouts](#test-timeouts-the-tiers-this-repository-sets) and
 `documentation_budget_test.py`.
 

@@ -1436,7 +1436,12 @@ is capped by the remaining scenario time. Output activity does not extend a
 deadline. The documentation-example runner retains at most 1 MiB per stream and
 continues draining, and also keeps a separate 64 KiB diagnostic tail, because a
 stalled child's last compile-admission or heartbeat line explains the wait that
-the leading bytes do not. Owned process-tree cleanup is bounded.
+the leading bytes do not. Owned process-tree cleanup is bounded. The runner
+reserves the smaller of the cleanup allowance and half the remaining operation
+budget before polling. An early failure can spend up to the cleanup allowance,
+capped by the original deadline. Tree waits and reader joins share this cap. A
+blocking operating system call can overrun the deadline, leaving no further
+waiting time.
 
 The shared capture and process-tree implementation lives in
 `test_helpers/src/process/`, and the documentation runner applies its own 1 MiB
