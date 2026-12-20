@@ -71,8 +71,7 @@ where
 
 /// Render the prefix as a leading-dot file stem, or nothing when it is empty.
 ///
-/// An empty prefix yields an empty string rather than a bare `"."`, so the
-/// caller's `format!` produces `config.toml` instead of `.config.toml`.
+/// An empty stem suppresses home and local discovery.
 fn dotted(prefix: &Prefix) -> String {
     let prefix_name = prefix.as_str();
     if prefix_name.is_empty() {
@@ -85,6 +84,7 @@ fn dotted(prefix: &Prefix) -> String {
 /// Adds candidate configuration file paths under `dir` using `base` as the file stem.
 ///
 /// The `base` string should include any desired prefix such as a leading dot.
+/// An empty stem adds no candidates, so an unrelated `.toml` is ignored.
 ///
 /// # Examples
 ///
@@ -100,7 +100,9 @@ fn dotted(prefix: &Prefix) -> String {
 /// assert!(candidates.contains(&directory.join(".myapp.toml")));
 /// ```
 pub fn push_stem_candidates(dir: &Path, base: &str, paths: &mut Vec<PathBuf>) {
-    push_candidates(paths, base, |file| dir.join(file));
+    if !base.is_empty() {
+        push_candidates(paths, base, |file| dir.join(file));
+    }
 }
 
 /// Append the explicit-base candidates, which always follow the home and XDG ones.

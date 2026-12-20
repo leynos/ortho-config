@@ -92,7 +92,11 @@ fn load_from_files(paths: &[PathBuf], name: &CmdName) -> OrthoResult<Figment> {
 pub(super) fn subcommand_env_prefix(prefix: &Prefix, name: &CmdName) -> String {
     let raw = prefix.raw();
     let raw_without_suffix = raw.strip_suffix('_').unwrap_or(raw);
-    format!("{raw_without_suffix}_CMDS_{}_", name.env_key())
+    if raw_without_suffix.is_empty() {
+        format!("CMDS_{}_", name.env_key())
+    } else {
+        format!("{raw_without_suffix}_CMDS_{}_", name.env_key())
+    }
 }
 
 /// Gather file defaults and the selected subcommand environment layer.
