@@ -26,42 +26,39 @@ pub(crate) struct ClapDefaultValueType {
     pub leaf: Type,
 }
 
-/// Extract the first type argument from a `PathArguments` container.
-fn extract_first_type_argument(args: &PathArguments) -> Option<&Type> {
-    let PathArguments::AngleBracketed(angle_args) = args else {
-        return None;
-    };
-    let first = angle_args.args.first()?;
-    let GenericArgument::Type(inner) = first else {
-        return None;
-    };
-    Some(inner)
-}
-
-/// Returns the generic parameter if `ty` is the provided wrapper.
+/// Recognize a bare or canonical standard wrapper without resolving aliases.
 ///
-/// The check is shallow: it inspects only the outermost path and supports
-/// common fully-qualified forms like `std::option::Option<T>`. The function is
-/// not recursive.
-fn type_inner<'a>(ty: &'a Type, wrapper: &str) -> Option<&'a Type> {
+/// For example, `::core::option::Option<u8>` yields `u8`. A custom
+/// `crate::option::Option<u8>` owns its behaviour even with the same suffix.
+fn type_inner<'a>(ty: &'a Type, wrapper: &str, module: &str, alternate: &str) -> Option<&'a Type> {
     let Type::Path(p) = ty else {
         return None;
     };
-
-    // Grab the final two segments (if available) to match paths such as
-    // `std::option::Option<T>` or `crate::option::Option<T>` without caring
-    // about the full prefix.
-    let mut segs = p.path.segments.iter().rev();
-    let last = segs.next()?;
+    if p.qself.is_some() {
+        return None;
+    }
+    let mut segments = p.path.segments.iter().rev();
+    let last = segments.next()?;
     if last.ident != wrapper {
         return None;
     }
-
-    // Ignore the parent segment so crate-relative forms such as
-    // `crate::option::Option<T>` and custom module paths match.
-    let _ = segs.next();
-
-    extract_first_type_argument(&last.arguments)
+    let canonical = match (segments.next(), segments.next(), segments.next()) {
+        (None, None, None) => p.path.leading_colon.is_none(),
+        (Some(parent), Some(root), None) => {
+            parent.arguments.is_none()
+                && root.arguments.is_none()
+                && parent.ident == module
+                && (root.ident == "std" || root.ident == alternate)
+        }
+        _ => false,
+    };
+    let PathArguments::AngleBracketed(args) = &last.arguments else {
+        return None;
+    };
+    match args.args.first()? {
+        GenericArgument::Type(inner) if canonical && args.args.len() == 1 => Some(inner),
+        _ => None,
+    }
 }
 
 /// Returns the inner type if `ty` is `Option<T>`.
@@ -69,12 +66,12 @@ fn type_inner<'a>(ty: &'a Type, wrapper: &str) -> Option<&'a Type> {
 /// This uses [`type_inner`], which is **not recursive**. It only inspects the
 /// outermost layer, so `Option<Vec<T>>` yields `Vec<T>` rather than `T`.
 pub(crate) fn option_inner(ty: &Type) -> Option<&Type> {
-    type_inner(ty, "Option")
+    type_inner(ty, "Option", "option", "core")
 }
 
 /// Returns the inner type if `ty` is `Box<T>`.
 pub(crate) fn box_inner(ty: &Type) -> Option<&Type> {
-    type_inner(ty, "Box")
+    type_inner(ty, "Box", "boxed", "alloc")
 }
 
 /// Reaches the type that owns a nested requirement schema.
@@ -97,7 +94,7 @@ pub(crate) fn nested_schema_type(ty: &Type) -> &Type {
 /// Used internally by the derive macro to identify vector fields that
 /// require special append merge logic.
 pub(crate) fn vec_inner(ty: &Type) -> Option<&Type> {
-    type_inner(ty, "Vec")
+    type_inner(ty, "Vec", "vec", "alloc")
 }
 
 /// Classifies a field type for parser-faithful clap `default_value` inference.
@@ -137,7 +134,7 @@ pub(crate) fn clap_default_value_type(ty: &Type) -> Result<ClapDefaultValueType,
 
 /// Extracts the key and value types if `ty` is `BTreeMap<K, V>`.
 ///
-/// The helper mirrors [`vec_inner`], matching both plain and fully-qualified
+/// The helper matches both plain and fully qualified
 /// paths where the final segment is `BTreeMap`.
 pub(crate) fn btree_map_inner(ty: &Type) -> Option<(&Type, &Type)> {
     map_inner(ty, "BTreeMap")

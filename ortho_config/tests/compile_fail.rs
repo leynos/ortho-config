@@ -9,6 +9,7 @@ fn public_api_contracts_compile_for_downstream_crates() {
     t.pass("tests/trybuild/required_schema_expression_id.rs");
     t.pass("tests/trybuild/source_aware_composition.rs");
     t.pass("tests/trybuild/step_return_aliases.rs");
+    t.pass("tests/trybuild/wrapper_paths.rs");
 }
 
 #[test]
