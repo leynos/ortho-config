@@ -4,6 +4,11 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
   workflow_dispatch:
+    inputs:
+      verify_registry:
+        description: Also dry-run publication against released registry dependencies
+        type: boolean
+        default: false
 
 # A push to a pull request supersedes the run already in flight, and there is
 # nothing left to learn from the superseded one. Cancellation is conditioned
@@ -488,8 +493,11 @@ jobs:
         if: ${{ matrix.platform == 'windows' }}
         run: make powershell-wrapper-validate
 
+      - name: Verify workspace packages
+        run: make package-workspace
+
       - name: Publish dry run
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.verify_registry }}
         env:
           # Skip lading's pre-flight here, and only here. Both
           # `Test and Measure Coverage` steps are unconditional, so every
@@ -508,8 +516,8 @@ jobs:
           # still runs, and the working-tree guard is unaffected: it is
           # opt-in through `--forbid-dirty` either way. Nor does the skip
           # drop the packaging: `cargo package` still builds each crate
-          # from its own packaged sources, which is the only thing here
-          # that sees what a published crate exports.
+          # from its own packaged sources, against the registry versions
+          # of its dependencies.
           #
           # `publish_preflight_scope_test.py` pins the premise: both test
           # steps are unconditional and both run ahead of this step.
