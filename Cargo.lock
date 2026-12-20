@@ -1565,6 +1565,7 @@ dependencies = [
  "rstest",
  "rstest-bdd",
  "rstest-bdd-macros",
+ "scopeguard",
  "serde",
  "serde-saphyr",
  "serde_json",

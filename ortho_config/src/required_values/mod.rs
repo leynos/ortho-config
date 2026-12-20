@@ -25,15 +25,14 @@
 //!     fn collect_required_schema(
 //!         stack: &mut RequiredSchemaStack,
 //!     ) -> Result<Vec<SchemaField>, RequiredSchemaError> {
-//!         stack.enter::<Self>()?;
-//!         let fields = vec![SchemaField::new(
-//!             "endpoint",
-//!             Vec::new(),
-//!             Activation::Required,
-//!             SchemaChildren::Leaf,
-//!         )];
-//!         stack.leave::<Self>();
-//!         Ok(fields)
+//!         stack.enter_scoped::<Self, _>(|_| {
+//!             Ok(vec![SchemaField::new(
+//!                 "endpoint",
+//!                 Vec::new(),
+//!                 Activation::Required,
+//!                 SchemaChildren::Leaf,
+//!             )])
+//!         })
 //!     }
 //! }
 //!
@@ -91,14 +90,14 @@ const SCHEMA_ERROR_KEY: &str = "required_values_schema";
 ///     fn collect_required_schema(
 ///         stack: &mut RequiredSchemaStack,
 ///     ) -> Result<Vec<SchemaField>, RequiredSchemaError> {
-///         stack.enter::<Self>()?;
-///         stack.leave::<Self>();
-///         Ok(vec![SchemaField::new(
-///             "url",
-///             Vec::new(),
-///             Activation::Required,
-///             SchemaChildren::Leaf,
-///         )])
+///         stack.enter_scoped::<Self, _>(|_| {
+///             Ok(vec![SchemaField::new(
+///                 "url",
+///                 Vec::new(),
+///                 Activation::Required,
+///                 SchemaChildren::Leaf,
+///             )])
+///         })
 ///     }
 /// }
 ///
