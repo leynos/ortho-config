@@ -26,6 +26,22 @@ pub(crate) struct ClapDefaultValueType {
     pub leaf: Type,
 }
 
+/// Check the namespace independently of the wrapper's type arguments.
+/// For example, `std::vec` and `alloc::vec` can both qualify `Vec`.
+fn standard_namespace(path: &syn::Path, module: &str, alternate: &str) -> bool {
+    let mut segments = path.segments.iter().rev().skip(1);
+    match (segments.next(), segments.next(), segments.next()) {
+        (None, None, None) => path.leading_colon.is_none(),
+        (Some(parent), Some(root), None) => {
+            parent.arguments.is_none()
+                && root.arguments.is_none()
+                && parent.ident == module
+                && (root.ident == "std" || root.ident == alternate)
+        }
+        _ => false,
+    }
+}
+
 /// Recognize a bare or canonical standard wrapper without resolving aliases.
 ///
 /// For example, `::core::option::Option<u8>` yields `u8`. A custom
@@ -42,21 +58,14 @@ fn type_inner<'a>(ty: &'a Type, wrapper: &str, module: &str, alternate: &str) ->
     if last.ident != wrapper {
         return None;
     }
-    let canonical = match (segments.next(), segments.next(), segments.next()) {
-        (None, None, None) => p.path.leading_colon.is_none(),
-        (Some(parent), Some(root), None) => {
-            parent.arguments.is_none()
-                && root.arguments.is_none()
-                && parent.ident == module
-                && (root.ident == "std" || root.ident == alternate)
-        }
-        _ => false,
-    };
+    if !standard_namespace(&p.path, module, alternate) {
+        return None;
+    }
     let PathArguments::AngleBracketed(args) = &last.arguments else {
         return None;
     };
     match args.args.first()? {
-        GenericArgument::Type(inner) if canonical && args.args.len() == 1 => Some(inner),
+        GenericArgument::Type(inner) if args.args.len() == 1 => Some(inner),
         _ => None,
     }
 }
