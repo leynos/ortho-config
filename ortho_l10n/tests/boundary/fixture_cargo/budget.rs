@@ -193,6 +193,10 @@ mod tests {
     fn the_preparation_budget_lifts_the_per_call_cap() -> Result<()> {
         let bound = Budget::preparation().bound(Duration::from_secs(5), "a build")?;
         ensure!(
+            !bound.limited_by_allowance,
+            "preparation must not report a shortened per-call cap"
+        );
+        ensure!(
             bound.deadline > Duration::from_secs(60 * 60),
             "preparation should be bounded by the hang guard, not the call's cap, got {:?}",
             bound.deadline,
