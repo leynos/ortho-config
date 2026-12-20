@@ -15,3 +15,7 @@ ortho_config = { path = "../../../ortho_config", version = "0.12.0" }
 [[bin]]
 name = "clap-error-fixture"
 path = "src/main.rs"
+
+[dev-dependencies]
+anyhow = "1"
+test_helpers = { package = "ortho_config_test_helpers", path = "../../../test_helpers", version = "0.12.0" }
