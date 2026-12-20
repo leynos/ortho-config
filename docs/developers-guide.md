@@ -3528,13 +3528,13 @@ the workspace denies `clippy::disallowed_methods` and
 mutation. The [v0.13.0 migration guide](v0-13-0-migration-guide.md) lists the
 replacements.
 
-The lint comparison with Netsuke at `0076bcd6163e` retains the workspace
-rustdoc checks and registers the local build selector alongside Kani and
-Dylint. The workspace denies unsafe code. Narrow exceptions remain for native
-Windows process, pipe and file operations and macOS child status observation.
-These require safe bindings before #467 can enforce `forbid` on every platform.
-No exception permits environment mutation. Keep Figment’s `test` feature off to
-avoid providing `Jail` through the public re-export.
+The lint comparison with Netsuke retains the workspace rustdoc checks and
+registers the local build selector alongside Kani and Dylint. The workspace
+denies unsafe code. Narrow exceptions remain for native Windows process, pipe
+and file operations and macOS child status observation. These require safe
+bindings before #467 can enforce `forbid` on every platform. No exception
+permits environment mutation. Keep Figment’s `test` feature off to avoid
+providing `Jail` through the public re-export.
 
 A test controls its inputs in one of two ways:
 
