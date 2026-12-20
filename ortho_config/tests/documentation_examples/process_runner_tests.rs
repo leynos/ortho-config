@@ -203,15 +203,29 @@ fn closed_pipe_writer_is_gone_before_success_and_external_process_survives() -> 
     Ok(())
 }
 
+#[rstest::rstest]
+#[case(30_000, 28_000)]
+#[case(3_000, 1_500)]
+#[case(0, 0)]
+fn cleanup_reservation_fits_the_remaining_budget(#[case] remaining: u64, #[case] work: u64) {
+    let policy = Policy::build().bounded_by(Duration::from_millis(remaining));
+    assert_eq!(
+        policy.work_timeout(),
+        Duration::from_millis(work),
+        "work must leave room for cleanup within {remaining} ms"
+    );
+}
+
 #[test]
 fn incomplete_runner_cleanup_reports_cancelled_readers() -> Result<()> {
     let mut command = probe_command("probes::sleep_probe")?;
+    let started = Instant::now();
     let error = run_with_hooks(
         &mut command,
         Operation("report bounded reader cancellation"),
         execution_policy(
-            Duration::from_millis(100),
-            Duration::from_millis(200),
+            Duration::from_millis(600),
+            Duration::from_secs(3),
             1024 * 1024,
         ),
         RunHooks {
@@ -224,6 +238,10 @@ fn incomplete_runner_cleanup_reports_cancelled_readers() -> Result<()> {
     .expect_err("the live probe should exceed the operation deadline");
     let diagnostic = format!("{error:#}");
 
+    ensure!(
+        started.elapsed() < Duration::from_millis(1500),
+        "cleanup restarted its three-second allowance after timeout: {diagnostic}"
+    );
     ensure!(deadline_exceeded(&error), "timeout lost its typed cause");
     ensure!(
         cleanup_incomplete(&error),
@@ -326,7 +344,7 @@ const fn execution_policy(
 
 const fn short_policy() -> Policy {
     execution_policy(
-        Duration::from_millis(150),
+        Duration::from_millis(850),
         Duration::from_millis(700),
         1024 * 1024,
     )
