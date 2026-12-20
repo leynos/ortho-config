@@ -239,13 +239,9 @@ def test_the_skip_is_not_set_for_local_runs(
 def test_the_publish_step_still_runs_the_packaging_command(
     build_test_job: dict[str, typ.Any],
 ) -> None:
-    """The skip must prune the pre-flight without pruning the packaging.
-
-    `cargo package` builds each crate from its own packaged sources, so it is
-    the only thing in CI that sees what a published crate exports. A symbol
-    that is public within the workspace but missing from a crate root compiles
-    under the workspace test run and Clippy, and fails only here.
-    """
+    """Keep registry verification available on explicit dispatch."""
+    condition = _step_named(build_test_job, DRY_RUN_STEP)["if"]
+    assert condition == "${{ github.event_name == 'workflow_dispatch' && inputs.verify_registry }}"
     run = str(_step_named(build_test_job, DRY_RUN_STEP).get("run", ""))
     assert tuple(shlex.split(run, comments=True)) == PACKAGING_COMMAND, (
         f"the {DRY_RUN_STEP!r} step runs {run.strip()!r}, not "
@@ -338,3 +334,21 @@ def test_the_contract_gate_runs_its_own_examples() -> None:
         f"the {CONTRACT_TARGET!r} recipe does not pass {DOCTEST_FLAG}, so the "
         f"examples in these helpers are displayed rather than run"
     )
+
+
+def test_workspace_packages_use_one_registry(
+    build_test_job: dict[str, typ.Any],
+    lading_configuration: dict[str, typ.Any],
+) -> None:
+    """Verify every release sibling together on every CI platform."""
+    step = _step_named(build_test_job, "Verify workspace packages")
+    assert "if" not in step
+    assert step["run"] == "make package-workspace"
+    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
+    recipe = " ".join(recipe_lines(makefile, "package-workspace"))
+    command = shlex.split(recipe.replace(chr(92), " "))
+    assert command.count("package") == 1
+    assert "--no-verify" not in command
+    assert command[command.index("--registry") + 1] == "crates-io"
+    packages = [command[i + 1] for i, token in enumerate(command) if token == "-p"]
+    assert packages == lading_configuration["publish"]["order"]

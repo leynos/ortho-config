@@ -5892,18 +5892,25 @@ CRANELIFT_FLAGS="-Zthreads=8 -Zcodegen-backend=cranelift -Clink-arg=-fuse-ld=mol
 
 ## Publish dry run
 
-`make publish-check` runs `lading publish` over the workspace. lading copies
-the workspace, then packages and dry-run publishes each crate in the order
-`lading.toml` declares. That per-crate packaging is the point: `cargo package`
-builds each crate from its own packaged sources, so it is the only thing here
-that sees what a published crate exports. A symbol that is public within the
-workspace but missing from a crate root compiles under the workspace test run
-and under Clippy, and fails only in this step. Issue #414 is this repository's
-own instance: `OrthoConfigSubcommandDocs` is exported by the workspace
-`ortho_config_macros` but not by its published release of the same version, so
-tarball verification resolves the re-export against the published crate and
-fails with "no `OrthoConfigSubcommandDocs` in the root". Nothing else in CI
-sees that.
+Both CI platforms run `make package-workspace` on pull requests and manual
+dispatches. One locked Cargo invocation selects the publishable members and
+stages their archives in Cargo's temporary registry. It checks the packaged
+macro exports against the facade and the packaged facade against the CLI, even
+between releases when crates.io has older APIs at the same version. Cargo
+verifies each archive. The explicit crates.io registry reconciles the test
+helpers' registry restriction with the other manifests. The command allows
+dirty tracked inputs for local iteration, inherits Cargo's build configuration
+and does not upload anything.
+
+Each run creates and removes a fresh target directory. Reusing a staged
+registry can hide a changed export when a sibling keeps the same version. The
+pinned nightly uses the workspace backend and linker settings.
+
+For a registry rehearsal, run `make publish-check` or enable `verify_registry`
+on a manual CI dispatch. This additionally checks registry availability through
+Lading's per-crate dry runs. Between releases that check can fail when registry
+siblings lack new exports, as in #414. Keep the registry check for release
+preparation.
 
 The order is a claim about the workspace graph, so it is checked against the
 graph rather than restated beside it.

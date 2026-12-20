@@ -2,7 +2,7 @@
 	lint-whitaker-windows check-whitaker-windows-target \
 	install-whitaker-windows-target check-windows-complexity-gate \
 	docstring-coverage fmt check-fmt markdownlint spellcheck spelling nixie \
-	typecheck msrv-build python-test-deps publish-check powershell-wrapper-validate \
+	typecheck msrv-build python-test-deps package-workspace publish-check powershell-wrapper-validate \
 	test-workflow-contracts test-bump-confinement \
 	install-kani kani-check install-verus \
 	verus-toolchain kani kani-full verus \
@@ -632,6 +632,14 @@ ifeq ($(OS),Windows_NT)
 else
 	@echo "Skipping PowerShell wrapper validation (not Windows)."
 endif
+
+# One Cargo invocation stages the selected archives in a temporary registry.
+# Keep this set aligned with lading.toml (checked by the workflow contracts).
+package-workspace: ## Verify packaged siblings together without publishing
+	@set -eu; staging=$$(mktemp -d); trap 'rm -rf -- "$$staging"' EXIT; \
+	$(CARGO) package --target-dir "$$staging" --locked --allow-dirty --registry crates-io \
+		-p ortho_l10n -p ortho_config_macros -p ortho_config_test_helpers \
+		-p ortho_config -p cargo-orthohelp
 
 publish-check: ## Run Lading publish pre-flight checks
 	$(LADING) publish $(PUBLISH_CHECK_FLAGS) --workspace-root $(CURDIR)
