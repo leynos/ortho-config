@@ -457,6 +457,13 @@ jobs:
         if: ${{ matrix.platform == 'windows' }}
         run: make powershell-wrapper-validate
 
+      # Verify every publishable archive together, from a fresh temporary
+      # registry, on both legs. Unlike `lading publish` at the released
+      # version, this resolves each crate against its packaged siblings, so
+      # an additive API between releases cannot fail it. See #414 and #761.
+      - name: Verify workspace packages
+        run: make package-workspace
+
       - name: Report CI telemetry
         if: ${{ always() && runner.environment == 'self-hosted' }}
         uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@e4193921e37f79a246609f55f0c8eff17a81c23f
