@@ -130,7 +130,7 @@ fn flatten_conflict(
     }
 }
 
-/// Rejects a `config_path` field that disabled both CLI spellings.
+/// Rejects a configuration-only `config_path` field.
 ///
 /// Only the root `OrthoConfig` derive generates discovery, and that discovery
 /// reads the parsed `config_path` argument unconditionally. A field the
@@ -159,19 +159,23 @@ pub(crate) fn reject_spellingless_config_path(
         .iter()
         .zip(attrs)
         .find(|(field, field_attrs)| {
-            field_attrs.disables_both_spellings()
+            field_attrs.cli.is_skipped()
                 && field
                     .ident
                     .as_ref()
                     .is_some_and(|ident| ident == "config_path")
         })
-        .map_or(Ok(()), |(field, _)| {
-            Err(syn::Error::new_spanned(
-                field,
-                "`config_path` cannot disable both CLI spellings: the generated discovery reads \
-                 the parsed `config_path` argument unconditionally, so at least one spelling \
-                 must remain",
-            ))
+        .map_or(Ok(()), |(field, field_attrs)| {
+            let message = if field_attrs.disables_both_spellings() {
+                concat!(
+                    "`config_path` cannot disable both CLI spellings: the generated discovery reads ",
+                    "the parsed `config_path` argument unconditionally, so at least one spelling ",
+                    "must remain",
+                )
+            } else {
+                "`config_path` cannot use `skip_cli` because discovery needs the parsed argument"
+            };
+            Err(syn::Error::new_spanned(field, message))
         })
 }
 
