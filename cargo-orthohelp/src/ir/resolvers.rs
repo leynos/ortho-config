@@ -45,3 +45,17 @@ fn standard_heading_fallback(id: &str) -> Option<&'static str> {
 pub(super) fn resolve_optional(localizer: &dyn Localizer, id: Option<&str>) -> Option<String> {
     id.map(|value| resolve_message(localizer, value))
 }
+
+/// Resolve optional usage copy with the current command's display name.
+///
+/// An absent or unrenderable synopsis lets roff list actual flags and operands.
+/// For example, `cli-usage` interpolates the selected binary as `$binary`.
+pub(super) fn resolve_synopsis(
+    localizer: &dyn Localizer,
+    metadata: &crate::schema::DocMetadata,
+) -> Option<String> {
+    let id = metadata.synopsis_id.as_deref()?;
+    let binary = metadata.bin_name.as_deref().unwrap_or(&metadata.app_name);
+    let args = ortho_config::LocalizationArgs::from([("binary", binary.into())]);
+    localizer.lookup(id, Some(&args))
+}

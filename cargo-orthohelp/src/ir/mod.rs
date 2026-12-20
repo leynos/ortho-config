@@ -88,7 +88,7 @@ fn localize_projected_doc(
         app_name: metadata.app_name.clone(),
         bin_name: metadata.bin_name.clone(),
         about: resolve_message(localizer, &metadata.about_id),
-        synopsis: resolve_optional(localizer, metadata.synopsis_id.as_deref()),
+        synopsis: resolvers::resolve_synopsis(localizer, metadata),
         sections: localize_sections(&metadata.sections, localizer),
         fields: metadata
             .fields

@@ -2660,6 +2660,13 @@ install it. Point it at a package:
 cargo orthohelp --package hello_world --format agent-context
 ```
 
+For a root named `demo`, define `demo-usage = Run { $binary }` in its Fluent
+catalogue to supply synopsis text. A nested command uses its mounted path with
+the same `-usage` suffix. To select the embedded template, set
+`#[ortho_config(synopsis_id = "cli-usage")]`. Each command supplies its own
+binary name, falling back to its application name. If the message is absent or
+cannot be formatted, the man page lists flags and operands.
+
 The tool builds a small bridge against the selected package. Name the root
 configuration type in the package's `Cargo.toml` with
 `[package.metadata.ortho_config] root_type = "crate::path::Type"` (or pass

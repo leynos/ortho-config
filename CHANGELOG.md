@@ -451,7 +451,9 @@ _Applications upgrading from 0.9 should follow the
 - **Breaking:** Bump documentation IR to 2.0. Generated default localization
   identifiers now use mounted command paths, so Fluent catalogues keyed on the
   earlier dotted forms must be re-keyed; the migration guide lists the new
-  shapes ([#536](https://github.com/leynos/ortho-config/pull/536)).
+  shapes ([#536](https://github.com/leynos/ortho-config/pull/536)). The default
+  `synopsis_id` changed from `None` to the mounted command path with a `-usage`
+  suffix.
 - Generated boolean CLI flags now accept an optional `=<BOOL>` value, so
   `--flag=false` supplies an explicit `false` that clears a `true` from a
   configuration file or environment variable. The bare `--flag` spelling still

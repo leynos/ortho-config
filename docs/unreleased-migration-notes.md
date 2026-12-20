@@ -200,3 +200,11 @@ The group is a library API, like `check_behaviour` and `check_output`; it is
 not wired into `--check-agent-native`, which evaluates configuration only. See
 "Lint off-policy verbs and flags" in the
 [user's guide](users-guide.md#lint-off-policy-verbs-and-flags).
+
+## Review localized synopsis templates
+
+The generator now supplies `$binary` for both mounted usage identifiers and
+explicit synopsis overrides. Remove any workaround that hard-codes a binary
+name. Missing or unrenderable synopsis messages now produce a null localized
+synopsis and the generated roff argument list. The base IR identifiers stay
+unchanged. Other missing messages retain their existing diagnostics.
