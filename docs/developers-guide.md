@@ -7159,6 +7159,28 @@ To bump the formatter:
 A bump that changes wrapping is expected to produce such a commit; a bump that
 changes nothing needs none. Never mix the reformat with another change.
 
+## Check published derives in Rust Glancer
+
+Run `bash tools/glancer/check.sh` on Linux with Git, Python 3.11 or newer and
+rustup. The separate CI job runs when the macros or probe change. It fetches
+the pinned engine and registry, uses their locked Cargo caller and exercises
+completion, signature hover, option hover and navigation. The engine uses its
+own compiler. The oracle uses the repository nightly outside the workspace with
+Cargo's default backend and linker and debug information disabled. No consumer
+dependency or MSRV changes.
+
+The observer patch prints the parsed expansion from registry tests. The
+comparison uses Syn and Quote to discard bodies and normalize parameter names
+and equivalent standard paths. The fixture covers the three named types in the
+upstream caller. Serde, Clap and standard derives are outside this comparison.
+Review every line of `known-gaps.txt` against the compiler. An unexpected
+addition or disappearance fails the job.
+
+Before release, compare the macro version with the upstream caller. Update both
+pins and the witness when the registry supports a new release. Keep #844 open
+for unsupported shapes, dependency aliases and feature variants. The published
+caller cannot verify an unpublished workspace change.
+
 ## Command checklist
 
 Run from repository root.

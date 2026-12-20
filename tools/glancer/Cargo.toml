@@ -1,0 +1,9 @@
+[package]
+name="compare"
+version="0.0.0"
+edition="2024"
+[dependencies]
+syn={version="3",features=["full"]}
+quote="1"
+
+[workspace]

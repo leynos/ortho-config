@@ -71,6 +71,20 @@ builds also need the `mold` linker. The
 [developers' guide](developers-guide.md#development-build-standard) explains
 how to install and verify them.
 
+### Explore derived methods in Rust Glancer
+
+Rust Glancer v0.5.3 lacks the declarative expander engine. The
+[development build](https://github.com/rust-glancer/rust-glancer/tree/69d3d2120ca5a31cf5c040566d20ad9c70c15e68)
+includes a registry for all four derives. Build that revision with
+`cargo build --locked -p rust-glancer` in its checkout and point the editor at
+`target/debug/rust-glancer lsp`. No separate bundle installation is needed.
+
+With the default features of the published 0.12.0 crate, the editor can complete
+`merge_from_layers` and explain `prefix` without executing the derive. The
+registry omits the four `compose_layers*` methods and `CliValueExtractor`. Use
+Cargo to verify code, especially with aliases, optional features or local path
+dependencies outside the tested case.
+
 ## Build the first layered CLI
 
 Replace `src/main.rs` with the following program. Its `prefix` determines the
