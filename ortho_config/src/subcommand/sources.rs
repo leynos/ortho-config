@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use super::{CmdName, Prefix, load_file_and_env_defaults_at, subcommand_env_prefix};
+use super::{Prefix, load_file_and_env_defaults_at, subcommand_env_prefix};
 use crate::merge_telemetry;
 use crate::required_values::RouteScope;
 use crate::{
@@ -67,7 +67,7 @@ pub(super) fn env_provider(prefix: &str, source: SharedScanEnvSource) -> CsvEnv 
 ///
 /// Kept separate from the finishing step so the schema-aware `_for` entry
 /// points reuse exactly the same layer construction as the raw helpers.
-fn injected_figment<T>(
+pub(super) fn injected_figment<T>(
     prefix: &Prefix,
     cli: &T,
     files: SubcommandFileContext<'_>,
@@ -81,7 +81,7 @@ where
 }
 
 /// Build the merged figment for an injected matches-aware subcommand load.
-fn injected_matches_figment<T>(
+pub(super) fn injected_matches_figment<T>(
     prefix: &Prefix,
     cli_matches: &SubcommandCliMatches<'_, T>,
     files: SubcommandFileContext<'_>,
@@ -103,7 +103,7 @@ where
 /// figment, finish it, then announce the outcome. Keeping the order here once
 /// means the recorded duration still covers file discovery and environment
 /// scanning, because the start event precedes the build.
-fn recorded_load<T>(
+pub(super) fn recorded_load<T>(
     build: impl FnOnce() -> OrthoResult<Figment>,
     finish: impl FnOnce(&Figment) -> OrthoResult<T>,
 ) -> OrthoResult<T> {
@@ -160,7 +160,7 @@ where
     if value.is_null() {
         value = serde_json::Value::Object(serde_json::Map::new());
     }
-    let name = CmdName::new(T::command().get_name());
+    let name = prefix.command_name::<T>();
     let scope = RouteScope::subcommand(subcommand_env_prefix(prefix, &name), name.as_str());
     crate::required_values::ensure_no_missing_required_values_scoped::<T>(
         &value,
@@ -215,10 +215,10 @@ pub fn load_and_merge_subcommand_for_with_sources_at<T>(
 where
     T: crate::OrthoConfig + serde::Serialize + Default + CommandFactory + RequiredConfigSchema,
 {
-    let prefix = Prefix::new(T::prefix());
-    recorded_load(
-        || injected_figment(&prefix, cli, files, merge_source),
-        |fig| finish_with_required_values(fig, &prefix),
+    super::dispatch::merge(
+        cli,
+        None,
+        Some(super::SelectedSubcommandSources::new(files, merge_source)),
     )
 }
 
@@ -271,10 +271,10 @@ where
         + CliValueExtractor
         + RequiredConfigSchema,
 {
-    let prefix = Prefix::new(T::prefix());
-    recorded_load(
-        || injected_matches_figment(&prefix, cli_matches, files, merge_source),
-        |fig| finish_with_required_values(fig, &prefix),
+    super::dispatch::merge_with_matches(
+        cli_matches,
+        None,
+        Some(super::SelectedSubcommandSources::new(files, merge_source)),
     )
 }
 

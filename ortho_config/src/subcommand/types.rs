@@ -20,6 +20,8 @@ pub struct Prefix {
     raw: String,
     /// Lowercase form used to construct file lookup candidates.
     normalized: String,
+    /// Canonical clap dispatch for an enum payload, absent for standalone loads.
+    command: Option<CmdName>,
 }
 
 impl Prefix {
@@ -30,7 +32,23 @@ impl Prefix {
         Self {
             raw: raw.to_owned(),
             normalized: normalize_prefix(raw),
+            command: None,
         }
+    }
+
+    /// Bind both lookup and reporting to the command selected by clap.
+    pub(super) fn dispatched(raw: &str, name: Option<&str>) -> Self {
+        Self {
+            command: name.map(CmdName::new),
+            ..Self::new(raw)
+        }
+    }
+
+    /// Standalone callers have only their payload's parser name.
+    pub(super) fn command_name<T: clap::CommandFactory>(&self) -> CmdName {
+        self.command
+            .clone()
+            .unwrap_or_else(|| CmdName::new(T::command().get_name()))
     }
 
     /// Returns the normalised, lowercase form of the prefix as a string slice.

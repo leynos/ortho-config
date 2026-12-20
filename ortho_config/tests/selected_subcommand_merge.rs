@@ -30,6 +30,11 @@ enum Commands {
     Greet(GreetArgs),
     #[command(name = "serve")]
     Serve(ServeArgs),
+    #[command(name = "publish-item", alias = "pub")]
+    Publish(ServeArgs),
+    #[command(name = "welcome")]
+    #[ortho_subcommand(with_matches)]
+    Welcome(GreetArgs),
 }
 
 #[derive(Debug, Deserialize, Serialize, Parser, OrthoConfig, Default, PartialEq, Eq)]
@@ -41,7 +46,6 @@ struct RunArgs {
 }
 
 #[derive(Debug, Deserialize, Serialize, Parser, OrthoConfig, Default, PartialEq, Eq)]
-#[command(name = "greet")]
 #[ortho_config(prefix = "APP_")]
 struct GreetArgs {
     #[arg(long, default_value_t = default_punctuation())]
@@ -60,7 +64,6 @@ fn default_punctuation() -> String {
 /// environment. `skip_serializing` stops the `Default` empty string clap
 /// leaves behind from being merged as if the user had supplied it.
 #[derive(Debug, Deserialize, Serialize, Parser, OrthoConfig, Default, PartialEq, Eq)]
-#[command(name = "serve")]
 #[ortho_config(prefix = "APP_")]
 struct ServeArgs {
     #[arg(skip)]

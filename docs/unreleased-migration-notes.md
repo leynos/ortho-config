@@ -208,3 +208,11 @@ With an empty prefix, rename variables such as `_CMDS_SERVE_PORT` to
 Move their settings to the platform configuration directory as `config.toml`,
 or configure an application prefix and rename the file accordingly. For example,
 `APP_` selects `.app.toml` and `APP_CMDS_SERVE_PORT`.
+
+## Check selected subcommand names
+
+Derived `SelectedSubcommandMerge` now reads the canonical variant name from
+clap. If a payload called `serve` is dispatched as `publish`, move its settings
+from `[cmds.serve]` to `[cmds.publish]` and rename `APP_CMDS_SERVE_PORT` to
+`APP_CMDS_PUBLISH_PORT`. Aliases share the canonical namespace. Keep the
+original settings for standalone uses of the payload.

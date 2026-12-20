@@ -868,6 +868,10 @@ and call `load_globals_and_merge_selected_subcommand`. The generated match
 keeps the entry point small; the
 [Hello World example](../examples/hello_world/) uses this pattern.
 
+The derive uses the canonical variant name from the parent clap matches. For a
+variant named `publish-item`, its alias `pub` also reads `[cmds.publish-item]`.
+Standalone payload loaders still use the payload parser name.
+
 ### Let files override clap defaults
 
 A `clap` default normally counts as a command-line value, so it would beat a
@@ -2630,23 +2634,25 @@ the generated flag. A configuration root that also declares clap arguments has
 two parsers: the metadata describes the declared clap command line, while
 `load_from_iter` continues to accept the generated flag form.
 
-Subcommand metadata is scoped to the names the subcommand merge reads. A field
-documented through `OrthoConfigSubcommandDocs`, or through a mounted command
-path, reports environment variables as `<PREFIX>_CMDS_<NAME>_<FIELD>` and file
-keys as `cmds.<name>.<key>`. `<NAME>` is the payload's clap command name when
-it implements `CommandFactory` (its `#[command(name = "...")]` or clap's
-package-name default); an `Args`-only documentation payload keeps the command
-label. Generated environment suffixes and file keys follow Serde's
-_deserialization_ name, including `#[serde(rename = "...")]`,
-`#[serde(rename(deserialize = "..."))]`, and the container `rename_all` rule,
-because the loader deserializes those layers; a serialization-only rename does
-not move the input name. A generated environment name is published only when
-the provider's transforms read it back as that key. A camel-case, dotted, or
-double-underscore key keeps its file key but has no environment route, because
-the provider would map such a variable to a different key. The subcommand's
-`about_id` and field help identifiers agree with its `ABOUT_ID` and `ARG_IDS`
-when the argument type declares a `localization_base`; with a parent path they
-follow the mount path that `LocalizeCmd` resolves.
+Subcommand metadata describes standalone payload loading. When using derived
+dispatch, align the payload name with the variant to keep generated help
+accurate. A field documented through `OrthoConfigSubcommandDocs`, or through a
+mounted command path, reports environment variables as
+`<PREFIX>_CMDS_<NAME>_<FIELD>` and file keys as `cmds.<name>.<key>`. `<NAME>`
+is the payload's clap command name when it implements `CommandFactory` (its
+`#[command(name = "...")]` or clap's package-name default); an `Args`-only
+documentation payload keeps the command label. Generated environment suffixes
+and file keys follow Serde's _deserialization_ name, including
+`#[serde(rename = "...")]`, `#[serde(rename(deserialize = "..."))]`, and the
+container `rename_all` rule, because the loader deserializes those layers; a
+serialization-only rename does not move the input name. A generated environment
+name is published only when the provider's transforms read it back as that key.
+A camel-case, dotted, or double-underscore key keeps its file key but has no
+environment route, because the provider would map such a variable to a
+different key. The subcommand's `about_id` and field help identifiers agree
+with its `ABOUT_ID` and `ARG_IDS` when the argument type declares a
+`localization_base`; with a parent path they follow the mount path that
+`LocalizeCmd` resolves.
 
 Agent context lists a positional operand as an input without a long flag,
 orders operands first by their one-based index, and carries the index, the

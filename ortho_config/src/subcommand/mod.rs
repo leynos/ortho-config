@@ -25,6 +25,10 @@ use uncased::Uncased;
 #[cfg(feature = "serde_json")]
 mod config_merge;
 
+#[doc(hidden)]
+#[cfg(feature = "serde_json")]
+pub mod dispatch;
+
 #[cfg(feature = "serde_json")]
 mod injected_env;
 
@@ -139,7 +143,7 @@ pub(super) fn load_file_and_env_defaults_at<T>(
 where
     T: CommandFactory,
 {
-    let name = CmdName::new(T::command().get_name());
+    let name = prefix.command_name::<T>();
     let paths = candidate_paths_at(prefix, files.base, files.discovery)?;
     let mut fig = load_from_files(&paths, &name)?;
 
@@ -250,9 +254,7 @@ where
         + CommandFactory
         + crate::RequiredConfigSchema,
 {
-    let prefix = Prefix::new(T::prefix());
-    let fig = load_file_and_env_defaults::<T>(&prefix, None)?.merge(sanitized_provider(cli)?);
-    sources::finish_with_required_values(&fig, &prefix)
+    dispatch::merge(cli, None, None)
 }
 
 /// Loads defaults for a subcommand, respecting `cli_default_as_absent` fields.
@@ -336,9 +338,5 @@ where
         + CliValueExtractor
         + crate::RequiredConfigSchema,
 {
-    let prefix = Prefix::new(T::prefix());
-    let fig = Figment::from(Serialized::defaults(T::default()))
-        .merge(load_file_and_env_defaults::<T>(&prefix, None)?);
-    let cli_value = cli.extract_user_provided(matches)?;
-    sources::finish_with_required_values(&fig.merge(Serialized::defaults(cli_value)), &prefix)
+    dispatch::merge_with_matches(&SubcommandCliMatches::new(cli, matches), None, None)
 }
