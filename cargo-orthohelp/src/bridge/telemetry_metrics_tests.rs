@@ -131,8 +131,8 @@ fn lookup_metrics_cover_hits_misses_and_read_failures() -> Result<(), Box<dyn Er
     metrics::with_local_recorder(&recorder, || {
         assert!(
             matches!(
-                load_or_build_ir_inner(&hit_config, &hit_cache, true, true).as_deref(),
-                Ok("cached IR")
+                load_or_build_ir_inner(&hit_config, &hit_cache, true, true),
+                Ok(super::IrInput::Cached(text)) if text == "cached IR"
             ),
             "lookup should return the cached IR"
         );

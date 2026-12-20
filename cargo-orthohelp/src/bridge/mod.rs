@@ -11,6 +11,7 @@ use std::time::Instant;
 use crate::bridge_observability as observability;
 use crate::cache::CacheKey;
 use crate::error::OrthohelpError;
+use crate::ir_input::IrInput;
 use crate::metadata::{OrthoConfigDependency, PackageSelection};
 #[path = "../bridge_build.rs"]
 mod bridge_build;
@@ -95,7 +96,7 @@ pub fn load_or_build_ir(
     paths: &BridgeCache,
     should_use_cache: bool,
     should_skip_build: bool,
-) -> Result<String, OrthohelpError> {
+) -> Result<IrInput, OrthohelpError> {
     let span = tracing::info_span!(
         "bridge_ir_load_or_build",
         operation = "bridge_ir_load_or_build"
@@ -109,16 +110,16 @@ fn load_or_build_ir_inner(
     paths: &BridgeCache,
     should_use_cache: bool,
     should_skip_build: bool,
-) -> Result<String, OrthohelpError> {
+) -> Result<IrInput, OrthohelpError> {
     if should_use_cache || should_skip_build {
         if let Some(cached) = lookup_cached_ir(paths)? {
-            return Ok(cached);
+            return Ok(IrInput::Cached(cached));
         }
         if should_skip_build {
             return Err(OrthohelpError::MissingCache(paths.ir_path.clone()));
         }
     }
-    build_ir(config, paths)
+    build_ir(config, paths).map(IrInput::Generated)
 }
 
 /// Build the bridge, run it for fresh IR, and publish that IR to the cache.

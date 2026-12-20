@@ -16,6 +16,7 @@ mod fs_helpers;
 mod generation;
 mod hex;
 mod ir;
+mod ir_input;
 mod locale;
 mod metadata;
 #[cfg(feature = "metrics")]
@@ -39,13 +40,13 @@ use crate::generation::{
     generate_powershell, localize_docs_if_requested, resolve_out_dir,
 };
 use crate::metadata::PackageSelection;
-use crate::schema::{DocMetadata, ORTHO_DOCS_IR_VERSION};
+use crate::schema::ORTHO_DOCS_IR_VERSION;
 use clap::parser::ValueSource;
 use clap::{CommandFactory, Error as ClapError, FromArgMatches, error::ErrorKind};
 use std::io::Write;
 use tracing_subscriber::EnvFilter;
 
-fn main() -> Result<(), OrthohelpError> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     init_tracing();
     // The `metrics` facade discards updates until a recorder is installed, so
     // the CLI installs its export path before it can emit any counter.
@@ -134,7 +135,7 @@ fn run_policy_check_if_requested(
 /// An enabled policy-only request may return after its report is written; otherwise the
 /// selected format controls which IR, man-page, and `PowerShell` artefacts are generated.
 /// Failures from each stage propagate as `OrthohelpError` and stop later output work.
-fn run(cli: Cli, format_was_explicit: bool) -> Result<(), OrthohelpError> {
+fn run(cli: Cli, format_was_explicit: bool) -> Result<(), Box<dyn std::error::Error>> {
     let Cli {
         command: CargoSubcommand::Orthohelp(args),
     } = cli;
@@ -170,8 +171,7 @@ fn run(cli: Cli, format_was_explicit: bool) -> Result<(), OrthohelpError> {
     // projects again at its own public boundary for direct library callers;
     // that second pass is idempotent and this early one is what the other
     // consumers rely on.
-    let doc_metadata: DocMetadata =
-        serde_json::from_str::<DocMetadata>(&ir_json)?.into_redacted_for_output();
+    let doc_metadata = ir_json.decode()?.into_redacted_for_output();
 
     let should_generate_ir = matches!(args.format, OutputFormat::Ir | OutputFormat::All);
     let should_generate_man = matches!(args.format, OutputFormat::Man | OutputFormat::All);

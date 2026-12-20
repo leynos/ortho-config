@@ -245,3 +245,26 @@ fn identical_cached_ir_keeps_its_mtime_through_the_cli() -> Result<()> {
     );
     Ok(())
 }
+
+/// A typed cache error must identify the bad field without printing its value.
+#[test]
+fn malformed_cached_field_reports_only_its_location() -> Result<()> {
+    let _lock = take_run_lock();
+    let path = seed_cached_ir(&cache_target()?)?;
+    let dir = open_entry_dir(&path)?;
+    let original = dir.read_to_string(IR_FILE)?;
+    let restore = RestoreEntry { dir, original };
+    restore
+        .dir
+        .write(IR_FILE, br#"{"fields":[{"required":"private-sentinel"}]}"#)?;
+
+    let failed = run_documented_command(&["--package", PACKAGE, "--no-build"], &[])?;
+    let stderr = String::from_utf8_lossy(&failed.output.stderr);
+    ensure!(!failed.output.status.success(), "invalid cache must fail");
+    ensure!(!stderr.contains("private-sentinel"), "field value leaked");
+    ensure!(
+        stderr.contains("cached") && stderr.contains("fields[0].required"),
+        "expected the cached field path, got {stderr}"
+    );
+    Ok(())
+}
