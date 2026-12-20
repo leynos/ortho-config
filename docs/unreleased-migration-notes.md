@@ -4,6 +4,14 @@ These notes describe changes merged after the published v0.12.0 release. They
 are not part of any published crate yet; the next release will fold them into
 its versioned migration guide.
 
+## Review PowerShell names
+
+Replace whitespace, path separators and shell punctuation in wrapper names with
+hyphens or underscores. Use a single portable module name, for example
+`Example.Help`. Check split subcommands and exported aliases as well as the
+binary name. Library callers can use `PowerShellConfig::validate_names` to
+locate an invalid entry before generating files.
+
 ## Re-check an override for missing-input help
 
 The next release classifies three `clap` error kinds as display-only:

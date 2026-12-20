@@ -3,6 +3,7 @@
 mod about;
 mod maml;
 mod manifest;
+mod names;
 #[cfg(test)]
 mod test_fixtures;
 mod text;
@@ -10,6 +11,7 @@ mod types;
 mod wrapper;
 mod writer;
 
+pub use names::InvalidPowerShellName;
 pub use types::{
     BinaryName, ExportAlias, HelpInfoUri, ModuleName, ModuleVersion, PowerShellConfig,
     PowerShellOutput,
@@ -42,8 +44,9 @@ struct LocaleWriteRequest<'a> {
 ///
 /// # Errors
 ///
-/// Returns an error if the output directory cannot be created or any help
-/// artefact fails to write.
+/// Returns an error for invalid names before creating output, or if an
+/// artefact cannot be written. Use [`PowerShellConfig::validate_names`] to
+/// inspect the failed field programmatically.
 ///
 /// # Examples
 ///
@@ -75,6 +78,9 @@ pub fn generate(
         .first()
         .ok_or_else(|| OrthohelpError::Message("no locales provided".to_owned()))?;
 
+    config
+        .validate_names(locales)
+        .map_err(|error| OrthohelpError::Message(error.to_string()))?;
     let module_root = config.module_root();
     let root_dir = writer::ensure_dir(&module_root)?;
     let paths = GenerationPaths {
