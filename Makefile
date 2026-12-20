@@ -457,7 +457,7 @@ FORCE:
 lint: lint-clippy lint-whitaker docstring-coverage ## Run linters with warnings denied
 
 lint-clippy: check-build-tools ## Run rustdoc and Clippy with warnings denied
-	$(GATE_RUSTFLAGS) RUSTDOCFLAGS="$(RUSTDOC_FLAGS)" $(CARGO) doc --workspace --no-deps
+	$(GATE_RUSTFLAGS) RUSTDOCFLAGS="$(RUSTDOC_FLAGS)" $(CARGO) doc --workspace --all-features --no-deps
 	$(GATE_RUSTFLAGS) $(CARGO) clippy $(CLIPPY_FLAGS)
 
 # Whitaker runs on the toolchain its installer manages, not on this
@@ -466,7 +466,7 @@ lint-clippy: check-build-tools ## Run rustdoc and Clippy with warnings denied
 # not a prerequisite it can rely on. The assignment deliberately uses
 # STRICT_RUSTFLAGS alone, not GATE_RUSTFLAGS.
 lint-whitaker: ## Run the Whitaker Dylint suite with warnings denied
-	RUSTFLAGS="$(STRICT_RUSTFLAGS)" $(WHITAKER) --all -- --all-targets --all-features
+	RUSTFLAGS="$(STRICT_RUSTFLAGS)" $(WHITAKER) --all -- --workspace --all-targets --all-features
 
 # Whitaker lints inside the compiler, so the suite sees only the `cfg` surface
 # the compiler was asked to build. On the host that surface has no
@@ -485,7 +485,7 @@ WINDOWS_TARGET ?= x86_64-pc-windows-msvc
 
 lint-whitaker-windows: check-whitaker-windows-target ## Score the Windows-only cfg surface with Whitaker
 	RUSTFLAGS="$(STRICT_RUSTFLAGS)" $(WHITAKER) --all -- \
-		--all-targets --all-features --target $(WINDOWS_TARGET)
+		--workspace --all-targets --all-features --target $(WINDOWS_TARGET)
 
 # The suite's toolchain is the installer's, not this repository's, so the
 # target's `rust-std` has to be added to that toolchain rather than to the pin

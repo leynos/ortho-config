@@ -4936,7 +4936,7 @@ same target Clippy's Windows leg builds, from a Linux runner. Its recipe is:
 
 ```make
 RUSTFLAGS="$(STRICT_RUSTFLAGS)" $(WHITAKER) --all -- \
-	--all-targets --all-features --target $(WINDOWS_TARGET)
+	--workspace --all-targets --all-features --target $(WINDOWS_TARGET)
 ```
 
 Three properties are deliberate:
@@ -5264,8 +5264,12 @@ development standard.*
 Notes on individual rows:
 
 - `make lint-clippy` runs two Cargo commands, `cargo doc` and `cargo clippy`,
-  and the routing contract proves each separately. `make build` omits
+  with explicit workspace and all-feature selection. `make build` omits
   `-D warnings` by design.
+- Both Whitaker gates pass `--workspace --all-targets --all-features` to Cargo.
+  Both CI jobs use the same shared action revision. It pins installer 0.2.12
+  and requires a rolling suite. Update the action revisions together and review
+  their installer defaults. Local gates use the installed wrapper.
 - `make lint-whitaker` assigns `STRICT_RUSTFLAGS` (`-D warnings`) alone.
   Whitaker runs on its installer-managed toolchain and takes none of the
   standard. `make lint-whitaker-windows` makes the same assignment for the same
