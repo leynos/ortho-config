@@ -13,21 +13,15 @@
 //!   that couples global configuration loading with subcommand merging so
 //!   callers can resolve both in a single expression.
 
-#[cfg(feature = "serde_json")]
 use clap::ArgMatches;
 
-#[cfg(feature = "serde_json")]
 use std::sync::Arc;
 
-#[cfg(feature = "serde_json")]
 use thiserror::Error;
 
-#[cfg(feature = "serde_json")]
 use crate::{OrthoError, SharedScanEnvSource, subcommand::SubcommandFileContext};
 
 /// Errors raised while merging configuration for a selected subcommand enum.
-#[cfg(feature = "serde_json")]
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum SelectedSubcommandMergeError {
@@ -88,8 +82,6 @@ pub enum SelectedSubcommandMergeError {
 /// # Ok(())
 /// # }
 /// ```
-#[cfg(feature = "serde_json")]
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub trait SelectedSubcommandMerge: Sized {
     /// Merges defaults for the selected subcommand beneath its CLI values.
     ///
@@ -137,8 +129,6 @@ pub trait SelectedSubcommandMerge: Sized {
 /// distinct capabilities for that call only: `files` permits named discovery
 /// lookups, while `merge_source` permits environment scanning during merging.
 /// Callers should keep those capabilities separate outside the helper.
-#[cfg(feature = "serde_json")]
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub struct SelectedSubcommandSources<'a> {
     /// Capability used only to resolve named files for the selected variant.
     files: SubcommandFileContext<'a>,
@@ -146,7 +136,6 @@ pub struct SelectedSubcommandSources<'a> {
     merge_source: SharedScanEnvSource,
 }
 
-#[cfg(feature = "serde_json")]
 impl<'a> SelectedSubcommandSources<'a> {
     /// Groups file discovery and environment merge sources for one selected load.
     ///
@@ -171,8 +160,6 @@ impl<'a> SelectedSubcommandSources<'a> {
 }
 
 /// Errors raised by [`load_globals_and_merge_selected_subcommand`].
-#[cfg(feature = "serde_json")]
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum LoadGlobalsAndSelectedSubcommandError<GlobalError>
@@ -241,8 +228,6 @@ where
 /// Returns [`LoadGlobalsAndSelectedSubcommandError::Globals`] when `load_globals`
 /// fails, or [`LoadGlobalsAndSelectedSubcommandError::Subcommand`] when the
 /// selected subcommand cannot be merged.
-#[cfg(feature = "serde_json")]
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub fn load_globals_and_merge_selected_subcommand<Globals, Commands, GlobalError, LoadGlobals>(
     matches: &ArgMatches,
     command: Commands,
@@ -258,7 +243,78 @@ where
     Ok((globals, merged))
 }
 
-#[cfg(all(test, feature = "serde_json"))]
+/// Loads globals and merges the selected subcommand from explicit sources.
+///
+/// The globals loader remains caller-owned; the grouped sources control only
+/// the selected subcommand's file discovery and environment merge layers.
+/// For an injected result, use a derived `SelectedSubcommandMerge` implementation
+/// or override its source-aware method in a manual implementation.
+///
+/// # Examples
+///
+/// ```rust,no_run
+/// use std::{path::Path, sync::Arc};
+/// use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+/// use ortho_config::{
+///     MapEnv, OrthoConfig, SharedScanEnvSource,
+///     SubcommandFileContext, load_globals_and_merge_selected_subcommand_with_sources,
+/// };
+/// use serde::{Deserialize, Serialize};
+///
+/// #[derive(Debug, Parser)]
+/// struct Cli { #[command(subcommand)] command: Commands }
+/// #[derive(Debug, Subcommand, ortho_config_macros::SelectedSubcommandMerge)]
+/// enum Commands { Run(RunArgs) }
+/// #[derive(Debug, Deserialize, Serialize, Parser, OrthoConfig, Default)]
+/// #[command(name = "run")]
+/// #[ortho_config(prefix = "APP_")]
+/// struct RunArgs { #[arg(long)] level: Option<u8> }
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let matches = Cli::command().try_get_matches_from(["app", "run"])?;
+/// let cli = Cli::from_arg_matches(&matches)?;
+/// let environment = Arc::new(MapEnv::new());
+/// let files = SubcommandFileContext::new(Path::new("."), environment.as_ref());
+/// let merge: SharedScanEnvSource = environment.clone();
+/// let sources = ortho_config::SelectedSubcommandSources::new(files, merge);
+/// let (_globals, _command) = load_globals_and_merge_selected_subcommand_with_sources(
+///     &matches, cli.command, sources, || Ok::<_, std::io::Error>(()),
+/// )?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// Returns [`LoadGlobalsAndSelectedSubcommandError::Globals`] if the caller's
+/// loader fails, or [`LoadGlobalsAndSelectedSubcommandError::Subcommand`] if
+/// the selected subcommand merge fails.
+pub fn load_globals_and_merge_selected_subcommand_with_sources<
+    Globals,
+    Commands,
+    GlobalError,
+    LoadGlobals,
+>(
+    matches: &ArgMatches,
+    command: Commands,
+    sources: SelectedSubcommandSources<'_>,
+    load_globals: LoadGlobals,
+) -> Result<(Globals, Commands), LoadGlobalsAndSelectedSubcommandError<GlobalError>>
+where
+    Commands: SelectedSubcommandMerge,
+    GlobalError: std::error::Error + Send + Sync + 'static,
+    LoadGlobals: FnOnce() -> Result<Globals, GlobalError>,
+{
+    let globals = load_globals().map_err(LoadGlobalsAndSelectedSubcommandError::Globals)?;
+    let merged = command.load_and_merge_selected_with_sources(
+        matches,
+        sources.files,
+        sources.merge_source,
+    )?;
+    Ok((globals, merged))
+}
+
+#[cfg(test)]
 mod tests {
     //! Tests the compatibility boundary for manual selected-subcommand implementations.
 
@@ -311,77 +367,4 @@ mod tests {
             "source-aware merge must not invoke the process-backed legacy method"
         );
     }
-}
-
-/// Loads globals and merges the selected subcommand from explicit sources.
-///
-/// The globals loader remains caller-owned; the grouped sources control only
-/// the selected subcommand's file discovery and environment merge layers.
-/// For an injected result, use a derived `SelectedSubcommandMerge` implementation
-/// or override its source-aware method in a manual implementation.
-///
-/// # Examples
-///
-/// ```rust,no_run
-/// use std::{path::Path, sync::Arc};
-/// use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
-/// use ortho_config::{
-///     MapEnv, OrthoConfig, SharedScanEnvSource,
-///     SubcommandFileContext, load_globals_and_merge_selected_subcommand_with_sources,
-/// };
-/// use serde::{Deserialize, Serialize};
-///
-/// #[derive(Debug, Parser)]
-/// struct Cli { #[command(subcommand)] command: Commands }
-/// #[derive(Debug, Subcommand, ortho_config_macros::SelectedSubcommandMerge)]
-/// enum Commands { Run(RunArgs) }
-/// #[derive(Debug, Deserialize, Serialize, Parser, OrthoConfig, Default)]
-/// #[command(name = "run")]
-/// #[ortho_config(prefix = "APP_")]
-/// struct RunArgs { #[arg(long)] level: Option<u8> }
-///
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let matches = Cli::command().try_get_matches_from(["app", "run"])?;
-/// let cli = Cli::from_arg_matches(&matches)?;
-/// let environment = Arc::new(MapEnv::new());
-/// let files = SubcommandFileContext::new(Path::new("."), environment.as_ref());
-/// let merge: SharedScanEnvSource = environment.clone();
-/// let sources = ortho_config::SelectedSubcommandSources::new(files, merge);
-/// let (_globals, _command) = load_globals_and_merge_selected_subcommand_with_sources(
-///     &matches, cli.command, sources, || Ok::<_, std::io::Error>(()),
-/// )?;
-/// # Ok(())
-/// # }
-/// ```
-///
-/// # Errors
-///
-/// Returns [`LoadGlobalsAndSelectedSubcommandError::Globals`] if the caller's
-/// loader fails, or [`LoadGlobalsAndSelectedSubcommandError::Subcommand`] if
-/// the selected subcommand merge fails.
-#[cfg(feature = "serde_json")]
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
-pub fn load_globals_and_merge_selected_subcommand_with_sources<
-    Globals,
-    Commands,
-    GlobalError,
-    LoadGlobals,
->(
-    matches: &ArgMatches,
-    command: Commands,
-    sources: SelectedSubcommandSources<'_>,
-    load_globals: LoadGlobals,
-) -> Result<(Globals, Commands), LoadGlobalsAndSelectedSubcommandError<GlobalError>>
-where
-    Commands: SelectedSubcommandMerge,
-    GlobalError: std::error::Error + Send + Sync + 'static,
-    LoadGlobals: FnOnce() -> Result<Globals, GlobalError>,
-{
-    let globals = load_globals().map_err(LoadGlobalsAndSelectedSubcommandError::Globals)?;
-    let merged = command.load_and_merge_selected_with_sources(
-        matches,
-        sources.files,
-        sources.merge_source,
-    )?;
-    Ok((globals, merged))
 }

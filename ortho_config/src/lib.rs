@@ -6,9 +6,6 @@
 //! to layer configuration from the CLI, files and environment. The derive macro
 //! lives in the companion `ortho_config_macros` crate.
 
-#[cfg(all(feature = "yaml", not(feature = "serde_json")))]
-compile_error!("The `serde_json` feature must be enabled when `yaml` support is active.");
-
 pub use ortho_config_macros::{
     OrthoConfig, OrthoConfigSubcommandDocs, RequiredConfigSchema, SelectedSubcommandMerge,
 };
@@ -24,7 +21,6 @@ pub use figment_json5;
 #[cfg(feature = "json5")]
 #[cfg_attr(docsrs, doc(cfg(feature = "json5")))]
 pub use json5;
-#[cfg(feature = "serde_json")]
 pub use serde_json;
 #[cfg(feature = "yaml")]
 #[cfg_attr(docsrs, doc(cfg(feature = "yaml")))]
@@ -46,8 +42,6 @@ pub use xdg;
 pub mod agent_context;
 pub mod cargo;
 mod csv_env;
-#[cfg(feature = "serde_json")]
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub mod declarative;
 pub mod discovery;
 pub mod docs;
@@ -59,18 +53,10 @@ mod merge;
 mod merge_telemetry;
 mod post_merge;
 pub mod profile;
-// The schema model and collector are expressed over `serde_json::Value`, which
-// is the projection every loader already merges through, so the module has no
-// meaning when that optional dependency is absent.
-#[cfg(feature = "serde_json")]
 mod required_values;
 mod result_ext;
 pub mod subcommand;
-#[cfg(feature = "serde_json")]
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub use crate::subcommand::SubcmdConfigMerge;
-#[cfg(feature = "serde_json")]
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub use agent_context::json::{serialize_agent_context, serialize_agent_context_pretty};
 pub use agent_context::{
     AGENT_CONTEXT_KIND_SUFFIX, AccessibilityPolicy, AgentCommand, AgentContext, AgentExample,
@@ -87,19 +73,13 @@ pub use docs::{
     ORTHO_DOCS_IR_VERSION, OrthoConfigDocs, OrthoConfigSubcommandDocs, PathPattern, PrecedenceMeta,
     ProfileFieldExposure, SectionsMetadata, SourceKind, ValueType, WindowsMetadata,
 };
-#[cfg(feature = "serde_json")]
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub use result_ext::OrthoJsonMergeExt;
 pub use result_ext::{IntoFigmentError, OrthoMergeExt, OrthoResultExt, ResultIntoFigment};
-#[cfg(feature = "serde_json")]
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub use subcommand::{
     LoadGlobalsAndSelectedSubcommandError, SelectedSubcommandMerge, SelectedSubcommandMergeError,
     SelectedSubcommandSources, load_globals_and_merge_selected_subcommand,
     load_globals_and_merge_selected_subcommand_with_sources,
 };
-#[cfg(feature = "serde_json")]
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub use subcommand::{
     SubcommandCliMatches, SubcommandFileContext, load_and_merge_subcommand,
     load_and_merge_subcommand_for, load_and_merge_subcommand_for_with_matches,
@@ -131,8 +111,6 @@ pub fn normalize_prefix(prefix: &str) -> String {
 }
 
 pub use csv_env::CsvEnv;
-#[cfg(feature = "serde_json")]
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub use declarative::{DeclarativeMerge, MergeComposer, MergeLayer, MergeProvenance};
 pub use discovery::{
     AutomaticMode, ConfigDiscovery, ConfigDiscoveryBuilder, ConfigFilePolicy, ConfigPathSelector,
@@ -174,13 +152,10 @@ pub use localizer::{
 /// # Ok(())
 /// # }
 /// ```
-#[cfg(feature = "serde_json")]
 pub use merge::{CliValueExtractor, sanitize_value, sanitized_provider, value_without_nones};
 pub use ortho_l10n::{LanguageIdentifier, langid};
 pub use post_merge::{PostMergeContext, PostMergeHook};
 pub use profile::{ProfileLoadOutcome, ProfileName, ProfileSource, SelectedProfile};
-#[cfg(feature = "serde_json")]
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub use required_values::{
     Activation, CliFlagHint, RequiredConfigSchema, RequiredSchemaError, RequiredSchemaStack,
     RouteHints, SchemaChildren, SchemaField, ensure_no_missing_required_values,

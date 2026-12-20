@@ -186,7 +186,6 @@ pub(crate) fn shared_sources(environment: MapEnv) -> (SharedEnvSource, SharedSca
 // Only the `serde_json`-gated subcommand step modules isolate the home
 // directories, so this helper would be dead code in a build without that
 // feature.
-#[cfg(feature = "serde_json")]
 pub(crate) fn isolated_home_env(root: &Path) -> MapEnv {
     MapEnv::new()
         .with_var("HOME", root.join("home"))
