@@ -18,6 +18,28 @@ fn canonical(tokens: impl ToTokens) -> String {
         .replace(" ", "")
 }
 
+/// Compare signatures independently of parameter spelling and trailing commas.
+fn method_api(mut method: syn::ImplItemFn) -> String {
+    for arg in &mut method.sig.inputs {
+        if let syn::FnArg::Typed(input) = arg {
+            input.pat = Box::new(syn::parse_quote!(_));
+        }
+    }
+    if method.sig.inputs.trailing_punct() {
+        method.sig.inputs.pop_punct();
+    }
+    format!("{}{}", canonical(method.vis), canonical(method.sig))
+}
+
+/// Retain the public type of each associated item while excluding values.
+fn member_api(member: ImplItem) -> String {
+    match member {
+        ImplItem::Fn(method) => method_api(method),
+        ImplItem::Const(c) => format!("{}const{}:{}", canonical(c.vis), c.ident, canonical(c.ty)),
+        other => canonical(other),
+    }
+}
+
 fn surface(source: &str) -> syn::Result<BTreeSet<String>> {
     let mut inventory = BTreeSet::new();
     for item in syn::parse_file(source)?.items {
@@ -41,24 +63,7 @@ fn surface(source: &str) -> syn::Result<BTreeSet<String>> {
         );
         inventory.insert(head.trim_end().to_owned());
         for member in block.items {
-            let api = match member {
-                ImplItem::Fn(mut method) => {
-                    for arg in &mut method.sig.inputs {
-                        if let syn::FnArg::Typed(input) = arg {
-                            input.pat = Box::new(syn::parse_quote!(_));
-                        }
-                    }
-                    if method.sig.inputs.trailing_punct() {
-                        method.sig.inputs.pop_punct();
-                    }
-                    format!("{}{}", canonical(method.vis), canonical(method.sig))
-                }
-                ImplItem::Const(c) => {
-                    format!("{}const{}:{}", canonical(c.vis), c.ident, canonical(c.ty))
-                }
-                ImplItem::Type(t) => canonical(t),
-                other => canonical(other),
-            };
+            let api = member_api(member);
             inventory.insert(
                 format!("{head} {api}")
                     .split_whitespace()
