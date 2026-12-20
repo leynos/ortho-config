@@ -80,7 +80,7 @@ fn read_record<R: BufRead>(reader: &mut R) -> io::Result<Option<CargoRecord>> {
             };
         }
 
-        let newline = available.iter().position(|byte| *byte == b'\n');
+        let newline = memchr::memchr(b'\n', available);
         let consumed = newline.map_or(available.len(), |index| index + 1);
         if !oversized {
             let remaining = MAX_CARGO_RECORD_BYTES.saturating_sub(bytes.len());
