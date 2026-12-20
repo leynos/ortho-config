@@ -109,3 +109,17 @@ def test_the_build_test_install_stays_guarded_to_its_linux_leg() -> None:
     assert step.get("if") == LINUX_ONLY, (
         f"{STEP_NAME!r} must stay guarded to the Linux leg"
     )
+
+
+def test_both_jobs_share_the_install_revision_and_make_handoff() -> None:
+    """Keep one installer revision and preserve the platform-specific gates."""
+    installs = _install_steps()
+    assert {name for name, _ in installs} >= {"build-test", "lint-whitaker-windows"}
+    assert len({step["uses"] for _, step in installs}) == 1
+    for _, step in installs:
+        assert "installer-version" not in step.get("with", {})
+        assert "suite-version" not in step.get("with", {})
+    steps = _jobs()["build-test"]["steps"]
+    runs = {step.get("run"): step.get("if") for step in steps}
+    assert runs["make lint"] == LINUX_ONLY
+    assert runs["make lint-clippy"] == "${{ matrix.platform != 'linux' }}"

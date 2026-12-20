@@ -226,9 +226,9 @@ project:
     `make docstring-coverage` in turn, with warnings denied:
 
     ```sh
-    cargo doc --workspace --no-deps
+    cargo doc --workspace --all-features --no-deps
     cargo clippy --workspace --all-targets --all-features -- -D warnings
-    RUSTFLAGS="-D warnings" whitaker --all -- --all-targets --all-features
+    RUSTFLAGS="-D warnings" whitaker --all -- --workspace --all-targets --all-features
     ```
 
     linting every target with all features enabled and denying all warnings.
