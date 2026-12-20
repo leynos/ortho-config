@@ -149,6 +149,10 @@ fn acquire_cache_lock(lock_file: File, deadline: Instant) -> StepResult<CacheLoc
 }
 
 #[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "#467: acquire_cache_lock requires native platform calls with no safe binding in the current dependencies"
+)]
 fn acquire_cache_lock(file: File, deadline: Instant) -> StepResult<CacheLock> {
     loop {
         let mut overlapped = OVERLAPPED::default();

@@ -42,6 +42,10 @@ impl CommandWrapper for JobObjectOwner {
         Ok(())
     }
 
+    #[expect(
+        unsafe_code,
+        reason = "#467: wrap_child requires native platform calls with no safe binding in the current dependencies"
+    )]
     fn wrap_child(
         &mut self,
         child: Box<dyn ChildWrapper>,
@@ -76,6 +80,10 @@ fn lock_job(job: &Mutex<Option<OwnedHandle>>) -> MutexGuard<'_, Option<OwnedHand
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+#[expect(
+    unsafe_code,
+    reason = "#467: create_kill_on_close_job requires native platform calls with no safe binding in the current dependencies"
+)]
 fn create_kill_on_close_job() -> io::Result<OwnedHandle> {
     // SAFETY: a null name requests a private unnamed Job Object.
     let raw_job = unsafe { CreateJobObjectW(None, PCWSTR::null()) }
@@ -99,6 +107,10 @@ fn create_kill_on_close_job() -> io::Result<OwnedHandle> {
     Ok(job)
 }
 
+#[expect(
+    unsafe_code,
+    reason = "#467: resume_root_threads requires native platform calls with no safe binding in the current dependencies"
+)]
 fn resume_root_threads(process_id: u32) -> io::Result<()> {
     // SAFETY: the Toolhelp snapshot flags request only the system thread list.
     let raw_snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) }
@@ -119,6 +131,10 @@ fn resume_root_threads(process_id: u32) -> io::Result<()> {
     }
 }
 
+#[expect(
+    unsafe_code,
+    reason = "#467: resume_matching_threads requires native platform calls with no safe binding in the current dependencies"
+)]
 fn resume_matching_threads(
     process_id: u32,
     snapshot: &OwnedHandle,
@@ -146,6 +162,10 @@ fn resume_matching_threads(
     }
 }
 
+#[expect(
+    unsafe_code,
+    reason = "#467: resume_thread requires native platform calls with no safe binding in the current dependencies"
+)]
 fn resume_thread(thread_id: u32) -> io::Result<()> {
     // SAFETY: OpenThread requests only the right needed to resume this enumerated thread.
     let raw_thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, false, thread_id) }
@@ -183,6 +203,10 @@ struct JobObjectChild {
 }
 
 impl JobObjectChild {
+    #[expect(
+        unsafe_code,
+        reason = "#467: active_processes requires native platform calls with no safe binding in the current dependencies"
+    )]
     fn active_processes(&self) -> io::Result<u32> {
         let mut information = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
         let information_size = u32::try_from(size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>())
@@ -201,6 +225,10 @@ impl JobObjectChild {
         Ok(information.ActiveProcesses)
     }
 
+    #[expect(
+        unsafe_code,
+        reason = "#467: terminate_remaining requires native platform calls with no safe binding in the current dependencies"
+    )]
     fn terminate_remaining(&mut self) -> io::Result<()> {
         if self.termination_requested {
             return Ok(());

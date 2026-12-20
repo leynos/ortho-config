@@ -67,6 +67,10 @@ fn process_state_check_treats_zombies_as_inactive() {
 }
 
 #[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "#467: process_is_active requires native platform calls with no safe binding in the current dependencies"
+)]
 pub(super) fn process_is_active(process_id: u32) -> std::io::Result<bool> {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use windows::Win32::Foundation::{

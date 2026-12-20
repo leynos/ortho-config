@@ -188,6 +188,10 @@ fn root_exit_is_waitable(group: Pid) -> io::Result<bool> {
 }
 
 #[cfg(target_os = "macos")]
+#[expect(
+    unsafe_code,
+    reason = "#467: root_exit_is_waitable requires native platform calls with no safe binding in the current dependencies"
+)]
 fn root_exit_is_waitable(group: Pid) -> io::Result<bool> {
     let mut information_slot = std::mem::MaybeUninit::<nix::libc::siginfo_t>::zeroed();
     // SAFETY: waitid writes a siginfo_t into the valid output pointer. On

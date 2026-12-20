@@ -3523,8 +3523,18 @@ No test changes the process environment or working directory. Doing so forces
 the whole binary to serialize behind a lock, which leaves runner cores idle,
 and Rust 2024 makes `std::env::set_var` unsafe. `clippy.toml` disallows
 `std::env::set_var`, `std::env::remove_var` and `std::env::set_current_dir`;
-the only `#[expect(clippy::disallowed_methods)]` sites are the deprecated
-`ortho_config_test_helpers` guards, which remain for downstream crates.
+the workspace denies `clippy::disallowed_methods` and
+`clippy::missing_assert_message`. The test helpers no longer expose process
+mutation. The [v0.13.0 migration guide](v0-13-0-migration-guide.md) lists the
+replacements.
+
+The lint comparison with Netsuke at `0076bcd6163e` retains the workspace
+rustdoc checks and registers the local build selector alongside Kani and
+Dylint. The workspace denies unsafe code. Narrow exceptions remain for native
+Windows process, pipe and file operations and macOS child status observation.
+These require safe bindings before #467 can enforce `forbid` on every platform.
+No exception permits environment mutation. Keep Figment’s `test` feature off to
+avoid providing `Jail` through the public re-export.
 
 A test controls its inputs in one of two ways:
 

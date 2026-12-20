@@ -15,8 +15,6 @@ workspace = true
 
 [dependencies]
 anyhow = "1"
-camino = "1"
-parking_lot = "0.12"
 process-wrap = { version = "9.0.1", default-features = false, features = ["std"] }
 
 [target.'cfg(unix)'.dependencies]
@@ -28,5 +26,6 @@ tracing = "0.1"
 windows = { version = "0.62.2", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Pipes", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp"] }
 
 [dev-dependencies]
+camino = "1"
 proptest = "1.11.0"
 trybuild = "1"

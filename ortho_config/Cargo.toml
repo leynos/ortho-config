@@ -19,7 +19,7 @@ serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 clap = { version = "4", features = ["derive", "env", "string"] }
 clap-dispatch = "0.1"
-figment = { version = "0.10", default-features = false, features = ["env", "test"] }
+figment = { version = "0.10", default-features = false, features = ["env"] }
 uncased = "0.9"
 camino = { version = "1", features = ["serde1"] }
 dirs = "7"
