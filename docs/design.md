@@ -1480,6 +1480,13 @@ record rather than a process-wide counter, and `Helper::wait_for_exit` and
 `reap_child_status` are observation-only queries. See
 [ADR-0037](adrs/adr-0037-tie-nested-build-lifetimes-to-the-supervising-helper.md).
 
+The contention test keeps independent acquisition in the helper. Only the
+identifier-artefact harness uses `lease::transfer`. Its receiver installs the
+duplicate in `HelperHandles` before acknowledging the transfer, so the same
+teardown state owns both the tree and the lease. No nested writer starts on a
+failed handoff. This extends the lease lifetime without changing the shared
+process runner or the parent-first handoff regression.
+
 ### 4.20. Formal verification tooling boundary
 
 Kani and Verus are contributor tooling, not runtime dependencies. The
