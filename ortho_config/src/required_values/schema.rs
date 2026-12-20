@@ -232,9 +232,8 @@ pub struct CliFlagHint {
 pub trait RequiredConfigSchema {
     /// Collect this type's requirements in declaration order.
     ///
-    /// `stack` guards against recursive types; an implementation must call
-    /// [`RequiredSchemaStack::enter`] before composing children and
-    /// [`RequiredSchemaStack::leave`] afterwards.
+    /// Use [`RequiredSchemaStack::enter_scoped`] to guard recursive composition
+    /// and restore the caller's ancestors on every exit.
     ///
     /// # Errors
     ///
@@ -309,6 +308,36 @@ impl RequiredSchemaStack {
     #[must_use]
     pub const fn new() -> Self {
         Self { chain: Vec::new() }
+    }
+
+    /// Compose `T` and restore the entire prior chain on return or unwind.
+    ///
+    /// # Errors
+    ///
+    /// Returns a cycle error without running `compose` if `T` is active.
+    /// Otherwise propagates any error from `compose`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use ortho_config::{RequiredSchemaError, RequiredSchemaStack};
+    ///
+    /// let mut stack = RequiredSchemaStack::new();
+    /// let depth = stack.enter_scoped::<String, _>(|s| Ok(s.chain().len()))?;
+    /// assert_eq!(depth, 1, "the root is active during composition");
+    /// assert!(stack.chain().is_empty(), "the root was released");
+    /// # Ok::<(), RequiredSchemaError>(())
+    /// ```
+    pub fn enter_scoped<T: ?Sized, R>(
+        &mut self,
+        compose: impl FnOnce(&mut Self) -> Result<R, RequiredSchemaError>,
+    ) -> Result<R, RequiredSchemaError> {
+        // A handwritten child can still call leave or replace the stack.
+        // Restoring only its old length would lose displaced ancestors.
+        let previous = self.chain.clone();
+        self.enter::<T>()?;
+        let mut active = scopeguard::guard(self, move |stack| stack.chain = previous);
+        compose(&mut active)
     }
 
     /// Record that `T` is now being composed.
