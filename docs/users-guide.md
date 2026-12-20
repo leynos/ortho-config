@@ -1526,6 +1526,12 @@ fn main() {
 This prints `fields=1 nested=true ancestors=0`: the collector releases itself
 after composing its child and leaves the caller's stack as it found it.
 
+A schema can have up to 64 active types, including its root
+(`ortho_config::MAX_REQUIRED_SCHEMA_DEPTH`). A deeper branch returns
+`RequiredSchemaError::DepthExceeded`. Siblings can reuse the same type once the
+previous branch finishes. The limit is fixed and independent of file
+inheritance.
+
 ## Localize help and parse failures together
 
 Localization is most reliable when the command metadata is translated before

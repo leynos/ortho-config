@@ -160,9 +160,9 @@ pub use ortho_l10n::{LanguageIdentifier, langid};
 pub use post_merge::{PostMergeContext, PostMergeHook};
 pub use profile::{ProfileLoadOutcome, ProfileName, ProfileSource, SelectedProfile};
 pub use required_values::{
-    Activation, CliFlagHint, RequiredConfigSchema, RequiredSchemaError, RequiredSchemaStack,
-    RouteHints, SchemaChildren, SchemaField, ensure_no_missing_required_values,
-    program_label_from_args,
+    Activation, CliFlagHint, MAX_REQUIRED_SCHEMA_DEPTH, RequiredConfigSchema, RequiredSchemaError,
+    RequiredSchemaStack, RouteHints, SchemaChildren, SchemaField,
+    ensure_no_missing_required_values, program_label_from_args,
 };
 use std::sync::Arc;
 
