@@ -54,6 +54,12 @@ mod expansion_shadow_tests;
 mod module_tree;
 
 #[cfg(test)]
+mod staged;
+
+#[cfg(test)]
+mod generated_trees;
+
+#[cfg(test)]
 mod module_tree_macros;
 
 #[cfg(test)]

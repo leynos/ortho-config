@@ -2,7 +2,7 @@
 //!
 //! The source walk follows the module files the compiler compiles with the
 //! reported crate root, and refuses every shape it cannot bind to the exported
-//! inventory. Each fixture here is a committed tree, so the controls run as
+//! inventory. Each control here uses a real tree, so the controls run as
 //! ordinary unit tests rather than mutations of the real registry source. The
 //! accepted trees show the walk is not a blanket refusal; each refused tree
 //! names the distinction it exercises, so a gate that refused every tree, or
@@ -33,7 +33,7 @@ fn unconditional_module_chain_is_counted() -> Result<()> {
 
 /// Module-tree shapes the gate must refuse, each for its own stated reason.
 ///
-/// Every case is a committed fixture and the expected text names the
+/// Every case has a stable name and the expected text names the
 /// distinction that shape exercises, so a gate that refused every tree, or
 /// refused one for another shape's reason, still fails here.
 #[rstest]
@@ -245,6 +245,9 @@ fn unconditional_module_chain_is_counted() -> Result<()> {
 // A tree without a reported crate root is refused rather than guessed at.
 #[case::no_crate_root("no_crate_root", "expected a crate root lib.rs")]
 fn module_tree_is_refused(#[case] fixture: &str, #[case] expected: &str) -> Result<()> {
+    if let Some(result) = super::generated_trees::named_control(fixture)? {
+        return ensure_refusal(&result, expected);
+    }
     let root = fixture_root().join("module_tree").join(fixture);
 
     let error = refusal(count_error_kinds_under(&root).map(|_| ()));
