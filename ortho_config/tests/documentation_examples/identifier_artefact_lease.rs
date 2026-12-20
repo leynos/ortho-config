@@ -26,6 +26,9 @@
 //! file object, the lease file is opened with an empty share mode, so an
 //! inherited duplicate keeps a later open refused.
 
+#[path = "identifier_artefact_lease_transfer.rs"]
+pub(crate) mod transfer;
+
 use anyhow::{Context, Error, Result};
 #[cfg(not(windows))]
 use cap_std::fs::OpenOptions;

@@ -3091,6 +3091,17 @@ second copy of the test binary: it proves the second process blocks on a held
 lease, sees the first process's artefact intact, and rebuilds it after the
 lease is released.
 
+After independent acquisition the contention helper sends its parent a
+duplicate before starting Cargo. On Unix the test uses the existing `rustix`
+crate with its `net` feature as a development dependency of `ortho_config`. A
+private datagram socket carries one descriptor via `SCM_RIGHTS`. On Windows a
+dedicated pipe conveys the child handle value. The parent calls
+`DuplicateHandle` against the supervised process, so only the kernel supplies a
+local handle. The helper waits for acknowledgement within its existing
+deadline. The parent charges receipt to its wait budget. A failed transfer
+prevents the rebuild. A failed teardown retains the duplicate with the
+supervisor handles until recovery confirms exclusion is no longer needed.
+
 Each nested Cargo invocation also inherits a duplicate of the lease handle as
 its standard input, so the target stays refused while Cargo lives even when the
 helper that started it dies first. Cargo passes a null standard input to its

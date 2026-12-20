@@ -23,10 +23,11 @@ use super::identifier_artefact_e2e_support::{
     artefact, build_fixture, clean_fixture, fixture_cargo, locate_fixture,
 };
 use super::identifier_artefact_lease_support::{
-    HELPER_DEADLINE, HELPER_LEASE_WAIT, HELPER_STARTUP, HELPER_WORK_BOUND, Helper, report_field,
+    HELPER_DEADLINE, HELPER_LEASE_WAIT, HELPER_STARTUP, HELPER_WORK_BOUND, report_field,
     required_scratch, wait_for_marker,
 };
 use super::scenario;
+use crate::identifier_artefact_e2e_support::lease::transfer;
 use anyhow::{Context, Result, ensure};
 use cap_std::{ambient_authority, fs::Dir};
 use serial_test::serial;
@@ -79,6 +80,10 @@ fn lease_helper() -> Result<()> {
     // is reported by this process rather than by the parent's kill.
     let cargo = location.lease_within(deadline, HELPER_LEASE_WAIT, None)?;
     let lease_wait = started.elapsed();
+    scratch
+        .write("acquired", lease_wait.as_millis().to_string())
+        .context("announce the acquired lease")?;
+    transfer::send(&cargo, &scratch, deadline)?;
     // The parent released the lease only after confirming that this process had
     // not acquired it, so the artefact it built must still be there, unchanged.
     let inherited = artefact(&out_dir)?;
@@ -87,9 +92,6 @@ fn lease_helper() -> Result<()> {
         "the parent's artefact changed before the lease was acquired; the lease \
          did not exclude the parent's build from this process",
     );
-    scratch
-        .write("acquired", lease_wait.as_millis().to_string())
-        .context("announce the acquired lease")?;
     clean_fixture(&cargo)?;
     let rebuilt = build_fixture(true, &cargo, None)?;
     ensure!(
@@ -128,7 +130,7 @@ fn a_second_process_cannot_clean_a_leased_artefact() -> Result<()> {
         .write("out_dir.txt", out_dir.display().to_string())
         .context("write the build-script directory")?;
 
-    let mut helper = Helper::spawn_for(LEASE_HELPER, scratch.path())?;
+    let (mut helper, receiver) = transfer::spawn(LEASE_HELPER, scratch.path())?;
     wait_for_marker(&mut helper, &scratch_directory, "located", HELPER_STARTUP)?;
     // The marker says the second process has located the target; from here it
     // should block on the lease this process holds.
@@ -143,8 +145,10 @@ fn a_second_process_cannot_clean_a_leased_artefact() -> Result<()> {
     );
 
     drop(cargo);
+    let deadline = Instant::now() + HELPER_DEADLINE;
+    receiver.retain(&mut helper, &scratch_directory, deadline)?;
     let status = helper
-        .expire_and_teardown(HELPER_DEADLINE)
+        .expire_and_teardown(deadline.saturating_duration_since(Instant::now()))
         .context("the second test process did not finish after the lease was released")?;
     ensure!(
         status.success(),
@@ -167,12 +171,7 @@ fn a_second_process_cannot_clean_a_leased_artefact() -> Result<()> {
         "the second test process waited only {lease_wait} ms for the lease, so it \
          did not block on one held by this process",
     );
-    // Deliberately no second artefact read here. The helper checked the rebuilt
-    // content while it still held the lease; this process released its own at
-    // `drop(cargo)` and the helper's ended when it exited, so a concurrent test
-    // process may legitimately acquire the lease now and clean the output
-    // directory. Reading it here would race that process and fail a test whose
-    // lease behaved correctly. `parent_artefact=intact` above is the helper's
-    // in-lease evidence that the rebuild reproduced the artefact.
+    // The helper checked the rebuild under its lease. The parent duplicate
+    // stays in the supervisor until successful completion releases it.
     Ok(())
 }
