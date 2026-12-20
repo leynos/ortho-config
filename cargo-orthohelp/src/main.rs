@@ -202,11 +202,11 @@ fn run(cli: Cli, format_was_explicit: bool) -> Result<(), OrthohelpError> {
     let powershell = should_generate_ps
         .then(|| build_powershell_config(&args, &selection, &doc_metadata, &out_dir));
     // The combined format must reject invalid names before any renderer writes.
-    if let Some(ps_config) = &powershell {
-        ps_config
-            .validate_names(&localized_docs)
-            .map_err(|error| OrthohelpError::Message(error.to_string()))?;
-    }
+    powershell
+        .as_ref()
+        .map(|ps_config| ps_config.validate_names(&localized_docs))
+        .transpose()
+        .map_err(|error| OrthohelpError::Message(error.to_string()))?;
     generate_agent_context_if_requested(&args, &generation_context)?;
     if should_generate_ir {
         generate_ir(&localized_docs, &out_dir)?;

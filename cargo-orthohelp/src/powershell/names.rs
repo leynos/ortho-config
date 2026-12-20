@@ -69,26 +69,38 @@ impl PowerShellConfig {
         if !is_identifier(self.bin_name.as_ref()) {
             return Err(InvalidPowerShellName::Binary);
         }
-        for (index, alias) in self.export_aliases.iter().enumerate() {
-            if !is_identifier(alias.as_ref()) {
-                return Err(InvalidPowerShellName::Alias(index));
-            }
+        if let Some(index) = self
+            .export_aliases
+            .iter()
+            .position(|alias| !is_identifier(alias.as_ref()))
+        {
+            return Err(InvalidPowerShellName::Alias(index));
         }
-        for (locale, doc) in locales.iter().enumerate() {
-            if doc
-                .locale
-                .parse::<ortho_config::LanguageIdentifier>()
-                .is_err()
-                || is_device(&doc.locale)
-            {
-                return Err(InvalidPowerShellName::Locale(locale));
-            }
-            if self.should_split_subcommands
-                && let Some(command) =
-                    iter_subcommands(doc).position(|(name, _)| !is_identifier(name))
-            {
-                return Err(InvalidPowerShellName::Subcommand { locale, command });
-            }
+        locales
+            .iter()
+            .enumerate()
+            .try_for_each(|(locale, doc)| self.validate_locale_names(locale, doc))
+    }
+
+    /// Validate one output directory and any split command filenames it owns.
+    /// For example, a reserved directory is refused even in combined mode.
+    fn validate_locale_names(
+        &self,
+        locale: usize,
+        doc: &LocalizedDocMetadata,
+    ) -> Result<(), InvalidPowerShellName> {
+        if doc
+            .locale
+            .parse::<ortho_config::LanguageIdentifier>()
+            .is_err()
+            || is_device(&doc.locale)
+        {
+            return Err(InvalidPowerShellName::Locale(locale));
+        }
+        if self.should_split_subcommands
+            && let Some(command) = iter_subcommands(doc).position(|(name, _)| !is_identifier(name))
+        {
+            return Err(InvalidPowerShellName::Subcommand { locale, command });
         }
         Ok(())
     }
