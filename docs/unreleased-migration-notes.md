@@ -200,3 +200,11 @@ The group is a library API, like `check_behaviour` and `check_output`; it is
 not wired into `--check-agent-native`, which evaluates configuration only. See
 "Lint off-policy verbs and flags" in the
 [user's guide](users-guide.md#lint-off-policy-verbs-and-flags).
+
+## Check deeply composed requirement schemas
+
+The root and its active descendants can now span at most 64 types. If
+`RequiredSchemaError::DepthExceeded` names a longer path, reduce nesting along
+that path. Moving fields between siblings leaves the depth unchanged.
+Handwritten collectors should propagate admission errors before visiting
+children. A repeated ancestor still reports `CyclicSchema` at the limit.

@@ -860,6 +860,11 @@ restores the original chain after success, error or panic unwinding. The manual
 `enter` and `leave` methods remain available for existing callers, which must
 balance them on every exit.
 
+Both paths check for a cycle before applying the inclusive 64-type limit. An
+empty stack has depth zero. Entry 65 returns
+`RequiredSchemaError::DepthExceeded` with the limit and ordered type names,
+including the refused type. The stack still holds only admitted ancestors.
+
 `SchemaField::optional_subtree` demotes the node and every descendant to
 `Activation::Optional`. A flattened `Option<Child>` is all-or-nothing to Serde:
 if any part fails to deserialize, the whole child resolves to `None`, so

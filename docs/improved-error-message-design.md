@@ -186,6 +186,11 @@ it records deserialization keys, aliases, requiredness, and the container's
 environment prefix and CLI flags. It never consults the environment, the
 process arguments, or a configuration file at macro time.
 
+Schema admission uses the existing active chain length. The root occupies one
+of 64 slots. This fixed ceiling bounds recursion and ancestor snapshots even
+for acyclic compositions. A repeated ancestor takes priority over depth
+exhaustion. Neither failure invokes the child or mutates the chain.
+
 The runtime owns scoped entry for both derives and handwritten collectors.
 `RequiredSchemaStack::enter_scoped` uses `scopeguard` internally, so consumers
 need only the runtime. A snapshot of the active type names restores the
