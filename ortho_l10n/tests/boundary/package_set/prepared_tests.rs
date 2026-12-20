@@ -336,48 +336,19 @@ fn a_replaced_archive_makes_the_record_stale() -> Result<()> {
     Ok(())
 }
 
-/// A replaced unpacked manifest is not the one the verified archive held.
-#[test]
-fn a_replaced_unpacked_manifest_makes_the_record_stale() -> Result<()> {
+/// Every edited or added unpacked input must identify the stale path.
+#[rstest::rstest]
+#[case::manifest("Cargo.toml")]
+#[case::source("src/lib.rs")]
+#[case::added("src/extra.rs")]
+fn changed_unpacked_input_requires_preparation(#[case] path: &str) -> Result<()> {
     let scene = Scene::new()?;
     scene.prepare()?;
-    let root = first_packaged_root()?;
-    scene.put_in_target(&root.join("Cargo.toml"), b"replaced")?;
-    ensure!(
-        refusal(scene.check(TOOLCHAIN))?.contains("Cargo.toml"),
-        "wrong stale reason for Cargo.toml"
-    );
-    Ok(())
-}
-
-/// An unpacked source is what the consumer builds compile, so it is bound too.
-#[test]
-fn a_replaced_unpacked_source_makes_the_record_stale() -> Result<()> {
-    let scene = Scene::new()?;
-    scene.prepare()?;
-    let root = first_packaged_root()?;
-    scene.put_in_target(
-        &root.join("src/lib.rs"),
-        b"// replaced after verification\n",
-    )?;
+    scene.put_in_target(&first_packaged_root()?.join(path), b"replaced")?;
     let message = refusal(scene.check(TOOLCHAIN))?;
     ensure!(
-        message.contains("src/lib.rs") && message.contains("make boundary-prepare"),
-        "an edited unpacked source should be named: {message}",
-    );
-    Ok(())
-}
-
-/// A file added to an unpacked root is compiled too, so it is bound as well.
-#[test]
-fn a_file_added_to_an_unpacked_root_makes_the_record_stale() -> Result<()> {
-    let scene = Scene::new()?;
-    scene.prepare()?;
-    let root = first_packaged_root()?;
-    scene.put_in_target(&root.join("src/extra.rs"), b"// added\n")?;
-    ensure!(
-        refusal(scene.check(TOOLCHAIN))?.contains("src/extra.rs"),
-        "wrong stale reason for src/extra.rs"
+        message.contains(path) && message.contains("make boundary-prepare"),
+        "expected a preparation instruction naming {path}: {message}",
     );
     Ok(())
 }
