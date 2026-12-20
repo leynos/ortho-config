@@ -92,7 +92,7 @@ impl ConfigDiscovery {
         }
 
         telemetry::attempt(telemetry::OPERATION_COMPOSE_LAYERS);
-        let set = self.candidate_set();
+        let set = self.candidate_set(mode);
         set.decisions.emit();
         let mut errors = PartitionedErrors::default();
         for failure in &set.assembly_errors {
