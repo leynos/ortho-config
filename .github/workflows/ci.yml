@@ -523,7 +523,8 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
   # The publish dry run, on request only. It runs lading's full pre-flight and
-  # then packages and dry-run publishes every crate, at a version the registry
+  # then packages and dry-run publishes every crate, verifying the packaged set
+  # together, at a version the registry
   # does not hold: `make publish-dry-run` bumps this checkout to the next
   # unpublished patch first. That bump is ephemeral. It rewrites the runner's
   # checkout and nothing else: nothing is committed, pushed or tagged, and no

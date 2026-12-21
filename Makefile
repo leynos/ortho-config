@@ -648,7 +648,9 @@ publish-dry-run: ## Bump to an unpublished version, then run the publish pre-fli
 	version=$$($(PYTHON) scripts/next_publish_version.py) && \
 	echo "Bumping this checkout to $$version for the dry run (never committed)" && \
 	$(PYTHON) scripts/bump_version.py "$$version" && \
-	$(MAKE) publish-check
+	$(MAKE) publish-check && \
+	packages=$$($(PYTHON) scripts/next_publish_version.py --packages) && \
+	$(CARGO) package --allow-dirty --registry crates-io $$packages
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?##' $(MAKEFILE_LIST) | \

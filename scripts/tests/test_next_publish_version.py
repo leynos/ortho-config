@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import typing as typ
+
 import pytest
 
 from scripts import next_publish_version as chooser
+
+if typ.TYPE_CHECKING:
+    import pathlib
 
 
 def _index(published: dict[str, list[str]]) -> chooser.Fetcher:
@@ -42,3 +47,17 @@ def test_a_workspace_version_that_is_not_plain_is_refused() -> None:
     """A prerelease workspace version has no next patch to choose."""
     with pytest.raises(ValueError, match="not X.Y.Z"):
         chooser.next_unpublished("0.12.0-rc.1", ["a"], _index({}))
+
+
+def test_packages_selects_every_crate_in_the_publish_order(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`--packages` names the whole plan, so no crate skips verification."""
+    (tmp_path / "Cargo.toml").write_text(
+        '[workspace.package]\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    (tmp_path / "lading.toml").write_text(
+        '[publish]\norder = ["leaf", "dependent"]\n', encoding="utf-8"
+    )
+    assert chooser.main(["--workspace-root", str(tmp_path), "--packages"]) == 0
+    assert capsys.readouterr().out == "-p leaf -p dependent\n"

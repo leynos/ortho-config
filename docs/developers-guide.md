@@ -5930,12 +5930,13 @@ bumps the checkout to it with `scripts/bump_version.py`, and then runs
 `make publish-check`. The bump is ephemeral: it rewrites the runner's checkout
 only, and nothing is committed, pushed or tagged and no changelog entry is
 written. Do not run the target in a working tree whose changes you want to
-keep. At an unpublished version lading verifies the leaf crates in full
-(`ortho_l10n` and `ortho_config_test_helpers`) and downgrades the packaging
-failure of a crate whose sibling is not yet on the index
-(`ortho_config_macros`, `ortho_config` and `cargo-orthohelp`) to a warning, so
-the job proves the pre-flight, the lockfile freshness guard and the leaf
-packaging, not a registry-verified build of the crates that depend on a sibling.
+keep. At an unpublished version lading verifies the leaf crates in full and
+downgrades the packaging failure of a crate whose sibling is not yet on the
+index to a warning. The target therefore ends with one `cargo package` run that
+selects every crate in the publish order: Cargo then builds each packaged crate
+against its packaged siblings, so all of them are verified in full. That run
+proves the crates build from their own packaged sources as a set; it does not
+prove that the registry accepts an upload.
 
 The job runs only on a dispatch, on Linux, and is not a required check.
 `PUBLISH_CHECK_FLAGS` is empty, so neither the pre-flight nor the packaging

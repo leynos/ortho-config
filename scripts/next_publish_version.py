@@ -143,12 +143,34 @@ def read_plan(root: Path) -> tuple[str, list[str]]:
     return manifest["workspace"]["package"]["version"], list(lading["publish"]["order"])
 
 
+def package_arguments(crates: list[str]) -> str:
+    """Return the `cargo package` selection for the publish plan's crates.
+
+    Selecting them together makes Cargo verify each crate against its local
+    siblings, which the registry does not yet hold at a bumped version.
+
+    Examples
+    --------
+    >>> package_arguments(["a", "b-c"])
+    '-p a -p b-c'
+    """
+    return " ".join(f"-p {crate}" for crate in crates)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Print the next unpublished version for the workspace."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--workspace-root", type=Path, default=Path.cwd())
+    parser.add_argument(
+        "--packages",
+        action="store_true",
+        help="print the cargo package selection instead of a version",
+    )
     arguments = parser.parse_args(argv)
     version, crates = read_plan(arguments.workspace_root)
+    if arguments.packages:
+        sys.stdout.write(package_arguments(crates) + "\n")
+        return 0
     sys.stdout.write(next_unpublished(version, crates, fetch_published) + "\n")
     return 0
 
