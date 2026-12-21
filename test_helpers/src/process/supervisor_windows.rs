@@ -150,8 +150,15 @@ impl Supervisor {
         // The suspended root cannot start another process and still holds
         // its lease, so no replacement can acquire the target while its
         // descendants are being terminated.
-        suspend_root_threads(root, deadline)?;
-        wait_for_descendants(&job, root, budget, deadline)?;
+        suspend_root_threads(root, deadline).map_err(|error| {
+            io::Error::new(error.kind(), format!("suspending the root failed: {error}"))
+        })?;
+        wait_for_descendants(&job, root, budget, deadline).map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!("draining descendants failed: {error}"),
+            )
+        })?;
         if Instant::now() >= deadline {
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,

@@ -106,19 +106,33 @@ pub(super) fn terminate_and_wait_process(
         return Ok(());
     }
     // SAFETY: the handle remains valid for the duration of TerminateProcess.
-    match unsafe { TerminateProcess(as_handle(&process_handle), 1) } {
-        Ok(()) => {}
+    let request = unsafe { TerminateProcess(as_handle(&process_handle), 1) };
+    confirm_member_exit(request, || wait_for_process_exit(&process_handle, deadline))
+}
+
+/// A nested job may already be terminating the member asynchronously.
+/// Access denied alone proves nothing. Only a signal on the retained process
+/// handle before the original deadline confirms its exit.
+fn confirm_member_exit(
+    request: windows::core::Result<()>,
+    wait: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
+    match request {
+        Ok(()) => wait(),
         Err(error) if error.code() == HRESULT::from_win32(ERROR_ACCESS_DENIED.0) => {
-            // The process can exit between the membership check and the
-            // termination request; a signalled handle confirms that outcome.
-            // SAFETY: the handle remains valid for the zero-time wait.
-            if unsafe { WaitForSingleObject(as_handle(&process_handle), 0) } != WAIT_OBJECT_0 {
-                return Err(windows_api_error(&error));
-            }
+            wait().map_err(|failure| {
+                io::Error::new(
+                    failure.kind(),
+                    format!(
+                        "TerminateProcess failed ({error}) and exit was unconfirmed: {failure}"
+                    ),
+                )
+            })
         }
-        Err(error) => return Err(windows_api_error(&error)),
+        Err(error) => Err(io::Error::other(format!(
+            "TerminateProcess failed: {error}"
+        ))),
     }
-    wait_for_process_exit(&process_handle, deadline)
 }
 
 /// Open one job-reported process for termination and waiting.
@@ -139,14 +153,17 @@ fn open_job_process(process_id: ProcessId) -> io::Result<Option<OwnedHandle>> {
             }))
         }
         Err(error) if error.code() == HRESULT::from_win32(ERROR_INVALID_PARAMETER.0) => Ok(None),
-        Err(error) => Err(windows_api_error(&error)),
+        Err(error) => Err(io::Error::other(format!("OpenProcess failed: {error}"))),
     }
 }
 
 /// Wait for a terminated process object to signal within the budget.
 fn wait_for_process_exit(process: &OwnedHandle, deadline: Instant) -> io::Result<()> {
     let remaining = deadline.saturating_duration_since(Instant::now());
-    let timeout_ms = u32::try_from(remaining.as_millis()).unwrap_or(u32::MAX);
+    // The maximum DWORD is INFINITE, never a valid bound for this wait.
+    let timeout_ms = u32::try_from(remaining.as_millis())
+        .unwrap_or(u32::MAX - 1)
+        .min(u32::MAX - 1);
     // SAFETY: the handle remains valid for the wait.
     let state = unsafe { WaitForSingleObject(as_handle(process), timeout_ms) };
     if state == WAIT_OBJECT_0 {
@@ -167,7 +184,7 @@ fn is_job_member(process: &OwnedHandle, job: &OwnedHandle) -> io::Result<bool> {
     // SAFETY: both handles are valid for the duration of the query and the
     // result pointer is writable.
     unsafe { IsProcessInJob(as_handle(process), Some(as_handle(job)), &raw mut member) }
-        .map_err(|error| windows_api_error(&error))?;
+        .map_err(|error| io::Error::other(format!("IsProcessInJob failed: {error}")))?;
     Ok(member.as_bool())
 }
 
@@ -213,5 +230,35 @@ fn decode_native_endian<const WIDTH: usize>(bytes: [u8; WIDTH]) -> usize {
         bytes
             .into_iter()
             .fold(0usize, |value, byte| (value << 8) | usize::from(byte))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Model the result of terminating a member already exiting with its job.
+    use super::{ERROR_ACCESS_DENIED, HRESULT, confirm_member_exit};
+    use std::io;
+
+    #[test]
+    fn denial_requires_a_confirmed_exit() {
+        let denied = || {
+            Err(windows::core::Error::from_hresult(HRESULT::from_win32(
+                ERROR_ACCESS_DENIED.0,
+            )))
+        };
+        let mut observed = false;
+        confirm_member_exit(denied(), || {
+            observed = true;
+            Ok(())
+        })
+        .expect("a signalled process has exited");
+        assert!(observed, "access denied alone must never confirm an exit");
+        let failure = confirm_member_exit(denied(), || Err(io::ErrorKind::TimedOut.into()))
+            .expect_err("an unsignalled member must prevent lease release");
+        assert_eq!(
+            failure.kind(),
+            io::ErrorKind::TimedOut,
+            "retain the wait failure: {failure}"
+        );
     }
 }

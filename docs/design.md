@@ -1467,6 +1467,12 @@ existing supervisor remains responsible for root registration and non-reaping
 observation. Windows tests observe process exit through WinSafe and keep the
 Job Object as the authority for teardown confirmation.
 
+During Windows teardown a nested job may already be terminating a member. The
+Job Object adapter checks both successful and access-denied termination
+requests against the retained member handle. Only a signalled handle confirms
+exit. The wait shares the original deadline and a failed wait leaves cleanup
+unconfirmed.
+
 The contention test keeps independent acquisition in the helper. Only the
 identifier-artefact harness uses `lease::transfer`. Its receiver installs the
 duplicate in `HelperHandles` before acknowledging the transfer, so the same
