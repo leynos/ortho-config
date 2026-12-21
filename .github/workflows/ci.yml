@@ -488,34 +488,6 @@ jobs:
         if: ${{ matrix.platform == 'windows' }}
         run: make powershell-wrapper-validate
 
-      - name: Publish dry run
-        if: ${{ github.event_name == 'workflow_dispatch' }}
-        env:
-          # Skip lading's pre-flight here, and only here. Both
-          # `Test and Measure Coverage` steps are unconditional, so every
-          # lane reaches this step having already executed this workspace
-          # and failed its own lane if anything broke. The pre-flight's
-          # cargo check and cargo test would be a second execution of a
-          # suite this job has already passed. See leynos/lading#261.
-          #
-          # Set on the step rather than in lading.toml because a config
-          # file cannot tell a CI run from a local one: `make
-          # publish-check` on a workstation, where nothing has run the
-          # tests first, must still run the full pre-flight.
-          #
-          # The skip drops the auxiliary builds and the cargo check and
-          # test pair, and nothing else. The Cargo.lock freshness guard
-          # still runs, and the working-tree guard is unaffected: it is
-          # opt-in through `--forbid-dirty` either way. Nor does the skip
-          # drop the packaging: `cargo package` still builds each crate
-          # from its own packaged sources, which is the only thing here
-          # that sees what a published crate exports.
-          #
-          # `publish_preflight_scope_test.py` pins the premise: both test
-          # steps are unconditional and both run ahead of this step.
-          LADING_SKIP_PREFLIGHT: 'true'
-        run: make publish-check
-
   # Cognitive-complexity coverage for Windows-only code (issue #738).
   #
   # Whitaker's lints run inside a compiler driver, so the suite scores only
@@ -595,6 +567,45 @@ jobs:
             "${SCCACHE_PATH}" --show-stats
             printf '```\n'
           } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The publish dry run, on request only. It runs lading's full pre-flight and
+  # then packages and dry-run publishes every crate, at a version the registry
+  # does not hold: `make publish-dry-run` bumps this checkout to the next
+  # unpublished patch first. That bump is ephemeral. It rewrites the runner's
+  # checkout and nothing else: nothing is committed, pushed or tagged, and no
+  # changelog entry is written. A dry run at the released version cannot pass
+  # between releases, because `cargo package` verifies each crate against the
+  # registry's copy of its siblings, which lacks the API main has gained.
+  # The job is not part of any pull request run and is not a required check. It
+  # used to run as a step of `build-test` on both legs, where it failed by
+  # construction and cost the Windows leg 26 minutes for the same failure.
+  publish-dry-run:
+    name: publish-dry-run
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubicloud-standard-4
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      RUSTFLAGS: -D warnings
+      RUSTDOCFLAGS: -D warnings
+      SCCACHE_GHA_ENABLED: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Export the Ubicloud cache credentials
+        uses: leynos/shared-actions/.github/actions/export-ubicloud-cache-credentials@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
+
+      - name: Setup Rust
+        uses: leynos/shared-actions/.github/actions/setup-rust@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
+        with:
+          install-mold: 'true'
+          mold-version: '2.41.0'
+
+      - name: Publish dry run at an unpublished version
+        run: make publish-dry-run
 
   # Early-warning job for Clippy lints landing on the Rust beta channel.
   # It is advisory (`continue-on-error`) so new lints surface on the pull

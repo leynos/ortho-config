@@ -2,11 +2,8 @@
 order = ["ortho_l10n", "ortho_config_macros", "ortho_config_test_helpers", "ortho_config", "cargo-orthohelp"]
 strip_patches = "all"
 
-# CI sets `LADING_SKIP_PREFLIGHT` on the publish step, so the settings below
-# govern a local `make publish-check`, where nothing has run the tests first.
-# The skip is deliberately not set here: in this file it would apply to a
-# workstation run too, which is the one place the pre-flight still earns its
-# time.
+# The dispatch-only `publish-dry-run` CI job and a local `make publish-check`
+# both run the pre-flight in full; nothing has run the tests in that job first.
 #
 # `lading publish` runs a pre-flight before it packages anything:
 # `cargo check --workspace --all-targets`, then `cargo test`, both into a
