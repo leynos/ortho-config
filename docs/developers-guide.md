@@ -2995,15 +2995,16 @@ The build boundary follows that ownership. `ortho_config` depends on
 wrappers are provided by `ortho_config_test_helpers`. On Unix the helper enables
 `process-session` and delegates only the pre-spawn hook to `ProcessSession`.
 Registering the whole wrapper would also install another owner for the child.
-The Windows liveness probe uses WinSafe's `kernel` feature for a zero-duration
+The Windows liveness probes use WinSafe's `kernel` feature for a zero-duration
 wait on a scoped process handle. On Windows, `ortho_config_test_helpers` enables
 `Win32_System_Diagnostics_Debug` for `GetThreadContext` and
 `Win32_System_SystemServices` for the thread suspend-count constants the
-suspension tests use. The Windows Job Object probe writes its heartbeat files
-with `std::fs` because `cap-std` is a Unix-only dependency of
-`ortho_config_test_helpers`. The heartbeat module is therefore listed under
-`no_std_fs_operations` in `dylint.toml`; it touches only the temporary
-directory its parent created for that probe.
+suspension tests use. The Windows Job Object probe checks for heartbeat growth
+while owners remain, then samples both files after confirmed exit to check that
+they stay quiet. It writes its heartbeat files with `std::fs` because `cap-std`
+is a Unix-only dependency of `ortho_config_test_helpers`. The heartbeat module
+is therefore listed under `no_std_fs_operations` in `dylint.toml`; it touches
+only the temporary directory its parent created for that probe.
 
 The runner's own failure branches are tested against real children, and the
 deadline cases assert the child's fate rather than only the message: a runner
