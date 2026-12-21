@@ -1,0 +1,53 @@
+# Publish the Windows process adapter with v0.13.0
+
+## Outcome and authorization
+
+Issue #881 blocks #467 and #468. The maintainer approved a single pull request
+for the extraction and release preparation on 21 December 2026. Combine the
+supervision stack at #876 with the lint stack at #878. Preserve ADR 0037 and
+the #762 reuse decisions. Publication itself belongs to the v0.13.0 release.
+
+## Plan and acceptance
+
+- [x] Check the pinned windows, WinSafe, process-wrap, rustix and fs4 APIs.
+  Preserve supervised ownership, independent lease transfer, cancellation,
+  readiness checks and the existing time budgets.
+- [x] Move native Job Object, pipe and transfer operations behind safe APIs
+  in `windows_support`. Keep `test_helpers` paths compatible. Forbid unsafe
+  code in the workspace. Verify the adapter's lint table against it.
+- [x] Test the portable decision and decoding paths with exhaustive finite
+  cases, generated inputs, Miri and bounded verification. A completion report
+  requires a signalled root and zero active members. Every list must fit the
+  supplied buffer. An invalid frame must fail before duplication. Check that
+  safe callers cannot forge confirmation with trybuild.
+- [x] Check release ordering, rehearse a v0.13.0 bump, and verify package
+  contents. Use the same `compile_time` binary in both warmups. Repeat the run
+  and check dependency fingerprints for recompilation.
+- [ ] Run make check-fmt, make test-workflow-contracts, make typecheck,
+  make lint, make test, make markdownlint and make nixie. Run the Windows
+  cross-check and hosted Windows and Linux builds before handover.
+
+## Boundaries and recovery
+
+Miri checks portable Rust and ownership models. Windows tests exercise the
+native ABI. Model the kernel as fallible. Never treat failed observation as
+exit. Do not replace teardown with unbounded waits. No proof assumes a
+successful kernel call. Keep per-run logs in scratch. Restore the combined
+parent tree to roll back before publication. After publication, use a new
+release for repairs.
+
+## Evidence and decisions
+
+The pinned release helper left inline Windows dependency versions at 0.12.0 in
+the first rehearsal. Inherit the versioned path from the workspace instead. The
+repeated bump moved both consumers to 0.13.0 and regenerated both tracked
+lockfiles. Cargo verified the resulting adapter archive. The portable Miri
+suite covered rejection, ownership, membership and confirmation. Kani verified
+both root states across the full count range. Native execution remains a hosted
+acceptance step.
+
+The two focused warmups ran the same compile-fail binary. The second run
+retained all 28 non-empty library and metadata artefacts with unchanged
+timestamps. Only the diagnostic fixture needed checking. The packaged adapter
+passed Windows cross-compilation without workspace feature unification. The
+full workspace passed Windows Clippy and Whitaker.

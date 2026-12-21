@@ -1907,6 +1907,11 @@ stream that never blocks the child, and a guarantee that no descendant outlives
 the test. The `ortho_config_test_helpers` crate supplies them through
 `ortho_config_test_helpers::process`.
 
+Version 0.13.0 removes the test helper crate's `env` and `cwd` modules. Use an
+injected `MapEnv` or set the environment and working directory on the child
+command. See the
+[v0.13.0 migration guide](v0-13-0-migration-guide.md#3-replace-process-wide-test-guards).
+
 Call `run_with_deadline` when one command has its own budget: it takes the
 `Command`, a `Duration`, and a human-readable description, and returns the
 captured `Output`. Call `run_with_deadline_until` instead when an enclosing

@@ -14,11 +14,12 @@ use cap_std::fs_utf8::Dir;
 const TOOLCHAIN: &str = "cargo 1.0.0; rustc 1.0.0";
 
 /// The packaged members the stand-in repository holds.
-const MEMBERS: [&str; 4] = [
+const MEMBERS: [&str; 5] = [
     "ortho_l10n",
     "ortho_config",
     "ortho_config_macros",
     "test_helpers",
+    "windows_support",
 ];
 
 /// A stand-in repository with a prepared packaging target beside it.
@@ -136,17 +137,19 @@ fn a_record_for_unchanged_inputs_is_accepted() -> Result<()> {
     scene.check(TOOLCHAIN)
 }
 
-/// Editing a packaged source invalidates the record.
-#[test]
-fn a_changed_source_makes_the_record_stale() -> Result<()> {
+/// Editing a packaged or patched source invalidates the record.
+#[rstest::rstest]
+#[case("ortho_l10n/src/lib.rs")]
+#[case("windows_support/src/lib.rs")]
+fn a_changed_source_makes_the_record_stale(#[case] path: &str) -> Result<()> {
     let scene = Scene::new()?;
     scene.prepare()?;
-    scene.put(Utf8Path::new("ortho_l10n/src/lib.rs"), b"// edited\n")?;
+    scene.put(Utf8Path::new(path), b"// edited\n")?;
     let message = refusal(scene.check(TOOLCHAIN))?;
     ensure!(
         message.contains("stale")
             && message.contains("make boundary-prepare")
-            && message.contains("changed ortho_l10n/src/lib.rs"),
+            && message.contains(&format!("changed {path}")),
         "an edited source should read as stale and be named: {message}",
     );
     Ok(())

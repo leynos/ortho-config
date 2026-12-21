@@ -21,9 +21,9 @@
 //! sibling sources before a crate can be packaged at all. That much is solved
 //! by the patch list below. What is not solved by patching is *verification*:
 //! `cargo package` builds every dependency table, dev-dependencies included, so
-//! [`ORTHO_L10N_AND_CONFIG`] needs the facade's dev-dependency on
-//! `ortho_config_test_helpers` patched as well - a path member a clean runner
-//! has never fetched an index entry for. Packaging all three crates in one
+//! [`ORTHO_L10N_AND_CONFIG`] needs both facade dev-dependencies on
+//! the helpers and Windows adapter patched as well. A clean runner
+//! has no index entries for them. Packaging all three crates in one
 //! invocation then fails for a different reason: Cargo verifies a crate against
 //! the lockfile it just generated, and the sibling that the first invocation
 //! patched is not the one the second invocation's lockfile records. Two
@@ -112,7 +112,7 @@ const ORTHO_L10N: (&str, &str) = ("ortho_l10n", "ortho_l10n");
 /// Every same-version edge of `ortho_config`, by package name.
 ///
 /// The runtime and the derive macros are normal dependencies; the test helpers
-/// are a dev-dependency. All three are path dependencies in the workspace, so
+/// and Windows adapter are dev-dependencies. All four use workspace paths, so
 /// `cargo package` rewrites each into a version requirement, and verification
 /// resolves each from them. Leaving the helpers out is what made this
 /// invocation fail on a clean runner: the facade's dev-dependency was looked
@@ -121,6 +121,7 @@ const ORTHO_CONFIG_DEPENDENCIES: &[(&str, &str)] = &[
     ORTHO_L10N,
     ("ortho_config_macros", "ortho_config_macros"),
     ("ortho_config_test_helpers", "test_helpers"),
+    ("ortho_config_windows_support", "windows_support"),
 ];
 
 mod changes;

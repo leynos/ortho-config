@@ -24,51 +24,17 @@
 use super::control::ProcessId;
 use super::job::{job_process_ids, terminate_and_wait_process};
 use super::threads::suspend_root_threads;
-use super::{active_processes, as_handle, windows_api_error};
+use super::{active_processes, terminate_job};
 use process_wrap::std::ChildWrapper;
-use std::fmt;
 use std::io;
 use std::os::windows::io::OwnedHandle;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
-use windows::Win32::System::JobObjects::TerminateJobObject;
 
 /// How often a teardown re-checks the job's active-process count.
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
-/// The state confirmed by one supervisor-tree teardown.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct TreeTermination {
-    /// The outer job's aggregated active-process count when confirmation ran.
-    active_processes: u32,
-}
-
-impl TreeTermination {
-    /// Accounting can reach zero before the root handle signals. The lease
-    /// stays held until both observations agree that teardown has finished.
-    fn confirmed(root_exited: bool, active_processes: u32) -> Option<Self> {
-        (root_exited && active_processes == 0).then_some(Self { active_processes })
-    }
-
-    /// The outer job's aggregated active-process count at confirmation.
-    ///
-    /// Confirmed teardown always reports zero; the accessor exists so a
-    /// regression can assert the count it actually observed.
-    #[must_use]
-    pub const fn active_processes(self) -> u32 {
-        self.active_processes
-    }
-}
-
-impl fmt::Display for TreeTermination {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "terminated the owned Job Object; {} active processes remained",
-            self.active_processes,
-        )
-    }
-}
+pub use crate::TreeTermination;
 
 /// A handle that terminates the whole tree of one spawned command.
 ///
@@ -174,10 +140,7 @@ impl Supervisor {
                 ),
             ));
         }
-        // SAFETY: the recorded handle names the private job that owns this
-        // command's tree, and termination needs only that handle.
-        unsafe { TerminateJobObject(as_handle(&job), 1) }
-            .map_err(|error| windows_api_error(&error))?;
+        terminate_job(&job)?;
         loop {
             let root_exited = child.try_wait()?.is_some();
             let active = active_processes(&job)?;

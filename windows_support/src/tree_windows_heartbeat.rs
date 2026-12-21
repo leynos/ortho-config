@@ -3,8 +3,8 @@
 //! Each probe appends one byte per interval to the file named by its
 //! environment variable. A parent samples the file length and waits for it to
 //! grow, which proves the process was still running after an earlier sample.
-//! This is test-only Windows support; `cap-std` is a Unix-only dependency of
-//! this crate, so the heartbeat files use `std::fs` on paths the parent
+//! This is test-only Windows support; the adapter has no `cap-std`
+//! dependency, so the heartbeat files use `std::fs` on paths the parent
 //! supplies under the system temporary directory.
 
 use std::io::{self, Write};

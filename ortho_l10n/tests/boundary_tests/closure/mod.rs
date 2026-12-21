@@ -236,9 +236,8 @@ fn the_runtime_workspace_closure_reaches_no_forbidden_package() -> Result<()> {
 /// for every graph it is handed.
 ///
 /// The positive control is the *facade's* closure in the same resolve, which
-/// does contain all eight forbidden names on this host when its dev
-/// dependencies are followed. So the two calls differ only in the root, and
-/// only the root decides the outcome.
+/// includes the Windows adapter only when Cargo resolves for Windows.
+/// The standalone runtime must exclude every forbidden name on every host.
 #[test]
 fn the_closure_check_rejects_the_facade_in_the_same_graph() -> Result<()> {
     let metadata = workspace_metadata()?;
@@ -252,8 +251,9 @@ fn the_closure_check_rejects_the_facade_in_the_same_graph() -> Result<()> {
     })?;
     for forbidden in FORBIDDEN_PACKAGES {
         ensure!(
-            reported.contains(forbidden),
-            "the facade's closure was rejected without naming {forbidden}: {reported}",
+            reported.contains(forbidden)
+                == (cfg!(windows) || *forbidden != "ortho_config_windows_support"),
+            "the facade's host-specific report was incorrect for {forbidden}: {reported}",
         );
     }
     Ok(())

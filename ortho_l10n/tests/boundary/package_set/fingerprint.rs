@@ -20,11 +20,12 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 /// Workspace members the packaging recipe packages or patches, by directory.
-const MEMBER_DIRECTORIES: [&str; 4] = [
+const MEMBER_DIRECTORIES: [&str; 5] = [
     "ortho_l10n",
     "ortho_config",
     "ortho_config_macros",
     "test_helpers",
+    "windows_support",
 ];
 
 /// Files at the repository root that decide how the members resolve and build.

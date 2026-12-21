@@ -306,3 +306,34 @@ mod linux {
         );
     }
 }
+
+/// A second observation must still see the exit and leave the status for wait.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn observing_an_exit_preserves_the_wait_status() -> std::io::Result<()> {
+    use std::time::{Duration, Instant};
+
+    let mut child = std::process::Command::new("true").spawn()?;
+    let pid = Pid::from_raw(rustix::process::Pid::from_child(&child).as_raw_pid());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let observation = loop {
+        match super::root_exit_is_waitable(pid) {
+            Ok(true) => break super::root_exit_is_waitable(pid),
+            Ok(false) if Instant::now() < deadline => std::thread::yield_now(),
+            result => {
+                let _kill = child.kill();
+                break result;
+            }
+        }
+    };
+    let status = child.wait()?;
+    if !observation? {
+        return Err(std::io::Error::other(
+            "the second observation missed the exit",
+        ));
+    }
+    if !status.success() {
+        return Err(std::io::Error::other(format!("unexpected exit: {status}")));
+    }
+    Ok(())
+}

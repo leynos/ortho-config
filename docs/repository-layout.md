@@ -42,7 +42,10 @@ layout and the critical subdirectories new contributors usually need first.
 │   ├── kani/
 │   ├── mold/
 │   └── verus/
-└── verus/
+├── verus/
+└── windows_support/
+    ├── src/
+    └── tests/
 ```
 
 Diagram 1: compact repository tree.
@@ -69,7 +72,8 @@ Table 1 describes the repository paths that define the workspace shape.
 | `ortho_l10n/locales/`       | Embedded Fluent resources used by localization support. Keep locale identifiers and message identifiers aligned with generated clap and documentation metadata.                                                                                                                            |
 | `scripts/`                  | Python and shell maintenance scripts for version bumping, release archives, and build-tool provisioning. The build-tool scripts support `make install-build-tools` and `make check-build-tools`; focused script tests live under `scripts/tests/`.                                         |
 | `target/`                   | Cargo build output, generated documentation, trybuild artefacts, and temporary build products. Do not edit or commit files from this directory.                                                                                                                                            |
-| `test_helpers/`             | Shared test helper crate. Put cross-crate fixtures, environment guards, and reusable assertions here rather than duplicating test infrastructure.                                                                                                                                          |
+| `windows_support/`          | Published Windows adapter for supervised jobs, pipe reads, and lease transfer. Keep native calls here.                                                                                                                                                                                     |
+| `test_helpers/`             | Shared test helper crate. Put cross-crate fixtures, subprocess supervision, and reusable assertions here rather than duplicating test infrastructure.                                                                                                                                      |
 | `tests/fixtures/`           | Workspace-level fixture crates and data used by integration, documentation, and generator tests. Fixtures should be minimal but representative.                                                                                                                                            |
 | `tests/workflow_contracts/` | Workflow and Make-routing contract tests, run by `make test-workflow-contracts`. They hold the CI workflows and the build standard's Make routing to their contracts, with narrow readers for Make output and workflow shell goals.                                                        |
 | `tools/`                    | Repository-owned tool pins. `tools/kani/VERSION` and `tools/verus/VERSION` name the verifier releases, and `tools/verus/SHA256SUMS` pins the Verus archive. Change them only with the matching integration evidence.                                                                       |

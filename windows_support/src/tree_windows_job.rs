@@ -33,18 +33,23 @@ use windows::core::{BOOL, HRESULT};
 const JOB_PROCESS_CAPACITY: usize = 4096;
 
 /// The process identifiers currently assigned to `job`.
+#[expect(
+    unsafe_code,
+    reason = "QueryInformationJobObject requires aligned variable-length storage"
+)]
 pub(super) fn job_process_ids(job: &OwnedHandle) -> io::Result<Vec<ProcessId>> {
-    let header_size = size_of::<JOBOBJECT_BASIC_PROCESS_ID_LIST>();
-    let slot_size = size_of::<usize>();
-    let buffer_size = header_size + (JOB_PROCESS_CAPACITY - 1) * slot_size;
-    let mut buffer = vec![0u8; buffer_size];
-    let information_size = u32::try_from(buffer_size).map_err(io::Error::other)?;
+    let mut buffer = Box::new(ProcessList {
+        assigned: 0,
+        listed: 0,
+        ids: std::array::from_fn(|_| 0),
+    });
+    let information_size = u32::try_from(size_of::<ProcessList>()).map_err(io::Error::other)?;
     // SAFETY: `buffer` is writable storage sized for the requested class.
     let queried = unsafe {
         QueryInformationJobObject(
             Some(as_handle(job)),
             JobObjectBasicProcessIdList,
-            buffer.as_mut_ptr().cast(),
+            (&raw mut *buffer).cast(),
             information_size,
             None,
         )
@@ -60,30 +65,25 @@ pub(super) fn job_process_ids(job: &OwnedHandle) -> io::Result<Vec<ProcessId>> {
         }
         return Err(windows_api_error(&error));
     }
-    let assigned = read_u32(
-        &buffer,
-        offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, NumberOfAssignedProcesses),
-    )?;
-    let listed = read_u32(
-        &buffer,
-        offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, NumberOfProcessIdsInList),
-    )?;
-    if assigned as usize > JOB_PROCESS_CAPACITY || listed > assigned {
-        return Err(io::Error::other(format!(
-            "the Job Object reported {assigned} assigned and {listed} listed processes, \
-             more than the {JOB_PROCESS_CAPACITY} a teardown query can read",
-        )));
-    }
-    let list_offset = offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList);
-    let mut process_ids = Vec::with_capacity(listed as usize);
-    for index in 0..listed as usize {
-        let value = read_usize(&buffer, list_offset + index * slot_size)?;
-        let raw = u32::try_from(value)
-            .map_err(|_| io::Error::other("the Job Object reported an out-of-range process ID"))?;
-        process_ids.push(ProcessId::new(raw));
-    }
-    Ok(process_ids)
+    let ids = crate::boundary::members(buffer.assigned, buffer.listed, &buffer.ids)?;
+    Ok(ids.into_iter().map(ProcessId::new).collect())
 }
+
+/// Aligned storage for the Windows variable-length process list.
+#[repr(C)]
+struct ProcessList {
+    /// Total job membership.
+    assigned: u32,
+    /// Number of entries written by the query.
+    listed: u32,
+    /// Pointer-sized process identifiers.
+    ids: [usize; JOB_PROCESS_CAPACITY],
+}
+
+const _: () = assert!(
+    offset_of!(ProcessList, ids) == offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList),
+    "process list must match the native header"
+);
 
 /// Terminate one job member and wait for its process object to signal.
 ///
@@ -94,6 +94,7 @@ pub(super) fn job_process_ids(job: &OwnedHandle) -> io::Result<Vec<ProcessId>> {
 /// exited, rather than relying only on its removal from the job's list. If the
 /// process exits after the open but before `TerminateProcess`, the signalled
 /// handle is accepted as success.
+#[expect(unsafe_code, reason = "TerminateProcess borrows a verified job member")]
 pub(super) fn terminate_and_wait_process(
     job: &OwnedHandle,
     process_id: ProcessId,
@@ -136,6 +137,10 @@ fn confirm_member_exit(
 }
 
 /// Open one job-reported process for termination and waiting.
+#[expect(
+    unsafe_code,
+    reason = "OpenProcess transfers ownership of a kernel handle"
+)]
 fn open_job_process(process_id: ProcessId) -> io::Result<Option<OwnedHandle>> {
     // SAFETY: OpenProcess requests terminate, query, and wait rights for a PID
     // the job has just reported as its own member.
@@ -158,6 +163,10 @@ fn open_job_process(process_id: ProcessId) -> io::Result<Option<OwnedHandle>> {
 }
 
 /// Wait for a terminated process object to signal within the budget.
+#[expect(
+    unsafe_code,
+    reason = "WaitForSingleObject borrows a live process handle"
+)]
 fn wait_for_process_exit(process: &OwnedHandle, deadline: Instant) -> io::Result<()> {
     let remaining = deadline.saturating_duration_since(Instant::now());
     // The maximum DWORD is INFINITE, never a valid bound for this wait.
@@ -179,6 +188,10 @@ fn wait_for_process_exit(process: &OwnedHandle, deadline: Instant) -> io::Result
 }
 
 /// Whether the process handle still names a member of `job`.
+#[expect(
+    unsafe_code,
+    reason = "IsProcessInJob writes membership through an output pointer"
+)]
 fn is_job_member(process: &OwnedHandle, job: &OwnedHandle) -> io::Result<bool> {
     let mut member = BOOL(0);
     // SAFETY: both handles are valid for the duration of the query and the
@@ -186,51 +199,6 @@ fn is_job_member(process: &OwnedHandle, job: &OwnedHandle) -> io::Result<bool> {
     unsafe { IsProcessInJob(as_handle(process), Some(as_handle(job)), &raw mut member) }
         .map_err(|error| io::Error::other(format!("IsProcessInJob failed: {error}")))?;
     Ok(member.as_bool())
-}
-
-/// Read an initialized `u32` field from the queried buffer.
-fn read_u32(buffer: &[u8], offset: usize) -> io::Result<u32> {
-    let end = offset
-        .checked_add(size_of::<u32>())
-        .ok_or_else(|| io::Error::other("the Job Object process-list offset overflowed"))?;
-    let bytes: [u8; size_of::<u32>()] = buffer
-        .get(offset..end)
-        .ok_or_else(|| io::Error::other("the Job Object process-list buffer was truncated"))?
-        .try_into()
-        .map_err(|_| io::Error::other("the Job Object process-list field was truncated"))?;
-    let value = decode_native_endian(bytes);
-    u32::try_from(value)
-        .map_err(|_| io::Error::other("the Job Object process-list field exceeded u32"))
-}
-
-/// Read an initialized `usize` entry from the queried process list.
-fn read_usize(buffer: &[u8], offset: usize) -> io::Result<usize> {
-    let width = size_of::<usize>();
-    let end = offset
-        .checked_add(width)
-        .ok_or_else(|| io::Error::other("the Job Object process-list offset overflowed"))?;
-    let bytes: [u8; size_of::<usize>()] = buffer
-        .get(offset..end)
-        .ok_or_else(|| io::Error::other("the Job Object process-list buffer was truncated"))?
-        .try_into()
-        .map_err(|_| io::Error::other("the Job Object process-list entry was truncated"))?;
-    Ok(decode_native_endian(bytes))
-}
-
-/// Decode an integer from a checked byte slice in the host's byte order.
-fn decode_native_endian<const WIDTH: usize>(bytes: [u8; WIDTH]) -> usize {
-    if cfg!(target_endian = "little") {
-        bytes
-            .into_iter()
-            .enumerate()
-            .fold(0usize, |value, (index, byte)| {
-                value | (usize::from(byte) << (index * 8))
-            })
-    } else {
-        bytes
-            .into_iter()
-            .fold(0usize, |value, byte| (value << 8) | usize::from(byte))
-    }
 }
 
 #[cfg(test)]
