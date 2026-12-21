@@ -216,62 +216,27 @@ fn a_signal_terminated_query_is_an_error() {
 /// unknown. Returns an error when the process cannot be opened or waited on.
 #[cfg(windows)]
 pub(super) fn process_is_active(process_id: u32) -> std::io::Result<bool> {
-    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-    use windows::Win32::Foundation::ERROR_INVALID_PARAMETER;
-    use windows::Win32::System::Threading::{
-        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
-    };
-    use windows::core::HRESULT;
+    use winsafe::{HPROCESS, co};
 
-    // SAFETY: the process query is limited to the test-owned probe PID.
-    let raw_process = match unsafe {
-        OpenProcess(
-            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
-            false,
-            process_id,
-        )
-    } {
-        Ok(raw_process) => raw_process,
-        Err(error) if error.code() == HRESULT::from_win32(ERROR_INVALID_PARAMETER.0) => {
-            return Ok(false);
-        }
-        Err(error) => return Err(std::io::Error::other(error.to_string())),
+    let access = co::PROCESS::QUERY_LIMITED_INFORMATION | co::PROCESS::SYNCHRONIZE;
+    let process = match HPROCESS::OpenProcess(access, false, process_id) {
+        Ok(process) => process,
+        Err(co::ERROR::INVALID_PARAMETER) => return Ok(false),
+        Err(error) => return Err(std::io::Error::other(error)),
     };
-    // SAFETY: OpenProcess returned an owned process handle.
-    let process_handle = unsafe { OwnedHandle::from_raw_handle(raw_process.0.cast()) };
-    // SAFETY: the handle remains valid and a zero timeout never blocks.
-    let state = unsafe {
-        WaitForSingleObject(
-            windows::Win32::Foundation::HANDLE(process_handle.as_raw_handle().cast()),
-            0,
-        )
-    };
-    let wait_error = std::io::Error::last_os_error();
-    classify_wait_result(state, wait_error)
+    classify_wait_result(process.WaitForSingleObject(Some(0)))
 }
 
-/// Classify one zero-time process wait result.
-///
-/// A timeout means the process is still running, a signalled object means it
-/// has exited, and a failed wait is an error rather than either outcome.
+/// A failed wait must propagate rather than look like confirmed termination.
 #[cfg(windows)]
-fn classify_wait_result(
-    state: windows::Win32::Foundation::WAIT_EVENT,
-    wait_error: std::io::Error,
-) -> std::io::Result<bool> {
-    use windows::Win32::Foundation::{WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT};
-
-    if state == WAIT_TIMEOUT {
-        Ok(true)
-    } else if state == WAIT_OBJECT_0 {
-        Ok(false)
-    } else if state == WAIT_FAILED {
-        Err(wait_error)
-    } else {
-        Err(std::io::Error::other(format!(
-            "unexpected process wait result: {}",
-            state.0
-        )))
+fn classify_wait_result(state: winsafe::SysResult<winsafe::co::WAIT>) -> std::io::Result<bool> {
+    use winsafe::co::WAIT;
+    match state.map_err(std::io::Error::other)? {
+        WAIT::TIMEOUT => Ok(true),
+        WAIT::OBJECT_0 => Ok(false),
+        other => Err(std::io::Error::other(format!(
+            "unexpected process wait result: {other:?}"
+        ))),
     }
 }
 
@@ -279,9 +244,7 @@ fn classify_wait_result(
 #[test]
 #[cfg(windows)]
 fn a_timed_out_wait_is_active() {
-    use windows::Win32::Foundation::WAIT_TIMEOUT;
-
-    let active = classify_wait_result(WAIT_TIMEOUT, std::io::Error::other("unused"))
+    let active = classify_wait_result(Ok(winsafe::co::WAIT::TIMEOUT))
         .expect("a timeout should classify as active");
     assert!(active, "a timeout should mean the process is running");
 }
@@ -290,9 +253,7 @@ fn a_timed_out_wait_is_active() {
 #[test]
 #[cfg(windows)]
 fn a_signalled_wait_is_inactive() {
-    use windows::Win32::Foundation::WAIT_OBJECT_0;
-
-    let active = classify_wait_result(WAIT_OBJECT_0, std::io::Error::other("unused"))
+    let active = classify_wait_result(Ok(winsafe::co::WAIT::OBJECT_0))
         .expect("a signalled object should classify as inactive");
     assert!(!active, "a signalled object should mean the process exited");
 }
@@ -301,10 +262,8 @@ fn a_signalled_wait_is_inactive() {
 #[test]
 #[cfg(windows)]
 fn a_failed_wait_is_an_error() {
-    use windows::Win32::Foundation::WAIT_FAILED;
-
     assert!(
-        classify_wait_result(WAIT_FAILED, std::io::Error::other("wait failed")).is_err(),
+        classify_wait_result(Err(winsafe::co::ERROR::INVALID_HANDLE)).is_err(),
         "a failed wait must not be reported as confirmed termination",
     );
 }

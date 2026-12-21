@@ -1480,6 +1480,13 @@ record rather than a process-wide counter, and `Helper::wait_for_exit` and
 `reap_child_status` are observation-only queries. See
 [ADR-0037](adrs/adr-0037-tie-nested-build-lifetimes-to-the-supervising-helper.md).
 
+The Unix supervisor reuses the `process-wrap` session hook before spawning. The
+existing supervisor remains responsible for root registration and non-reaping
+observation. Windows tests observe process exit through WinSafe and keep the
+Job Object as the authority for teardown confirmation. The wait shares the
+original deadline and a failed wait leaves cleanup unconfirmed. The fixture
+retains its lease while either observation is outstanding.
+
 The contention test keeps independent acquisition in the helper. Only the
 identifier-artefact harness uses `lease::transfer`. Its receiver installs the
 duplicate in `HelperHandles` before acknowledging the transfer, so the same
