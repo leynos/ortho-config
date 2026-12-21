@@ -5927,7 +5927,7 @@ So the job runs `make publish-dry-run`, which prints the next patch above the
 workspace version and every stable version any crate in `lading.toml`'s publish
 order has on the crates.io sparse index (`scripts/next_publish_version.py`),
 bumps the checkout to it with `scripts/bump_version.py`, and then runs
-`make publish-check`. The bump is ephemeral: it rewrites the runner's checkout
+the same `lading publish` command as `make publish-check`. The bump is ephemeral: it rewrites the runner's checkout
 only, and nothing is committed, pushed or tagged and no changelog entry is
 written. Do not run the target in a working tree whose changes you want to
 keep. At an unpublished version lading verifies the leaf crates in full and
