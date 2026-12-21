@@ -9,18 +9,12 @@
 use super::super::configure;
 use process_wrap::std::ChildWrapper;
 use std::io::{self, BufRead, BufReader, Write};
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{
-    ERROR_INVALID_PARAMETER, HANDLE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
-};
-use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
-};
-use windows::core::HRESULT;
+use winsafe::{HPROCESS, co};
 
 #[path = "tree_windows_heartbeat.rs"]
 mod heartbeat;
@@ -48,35 +42,21 @@ const NESTED_HEARTBEAT_VARIABLE: &str = "LEASE_JOB_NESTED_HEARTBEAT";
 
 /// Whether `process_id` still names a running process.
 fn process_is_active(process_id: u32) -> io::Result<bool> {
-    // SAFETY: the query is limited to a process this test started and owns.
-    let raw_process = match unsafe {
-        OpenProcess(
-            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
-            false,
-            process_id,
-        )
-    } {
-        Ok(raw_process) => raw_process,
-        Err(error) if error.code() == HRESULT::from_win32(ERROR_INVALID_PARAMETER.0) => {
-            return Ok(false);
-        }
-        Err(error) => return Err(io::Error::other(error.to_string())),
+    let access = co::PROCESS::QUERY_LIMITED_INFORMATION | co::PROCESS::SYNCHRONIZE;
+    let process = match HPROCESS::OpenProcess(access, false, process_id) {
+        Ok(process) => process,
+        Err(co::ERROR::INVALID_PARAMETER) => return Ok(false),
+        Err(error) => return Err(io::Error::other(error)),
     };
-    // SAFETY: OpenProcess returned an owned process handle.
-    let process_handle = unsafe { OwnedHandle::from_raw_handle(raw_process.0.cast()) };
-    // SAFETY: the handle remains valid and a zero timeout never blocks.
-    let state = unsafe { WaitForSingleObject(HANDLE(process_handle.as_raw_handle().cast()), 0) };
-    if state == WAIT_TIMEOUT {
-        Ok(true)
-    } else if state == WAIT_OBJECT_0 {
-        Ok(false)
-    } else if state == WAIT_FAILED {
-        Err(io::Error::last_os_error())
-    } else {
-        Err(io::Error::other(format!(
-            "unexpected process wait result: {}",
-            state.0
-        )))
+    match process
+        .WaitForSingleObject(Some(0))
+        .map_err(io::Error::other)?
+    {
+        co::WAIT::TIMEOUT => Ok(true),
+        co::WAIT::OBJECT_0 => Ok(false),
+        state => Err(io::Error::other(format!(
+            "unexpected process wait result: {state:?}"
+        ))),
     }
 }
 
@@ -299,12 +279,10 @@ fn closing_the_last_job_handle_terminates_the_tree() {
         heartbeat::wait_for_two_growths(&probe.nested_heartbeat, nested_before, BOUND)
             .expect("the nested member should acknowledge the child-wrapper drop");
     drop(probe.supervisor);
-    let root_after_supervisor =
-        heartbeat::wait_for_two_growths(&probe.root_heartbeat, root_after_child, BOUND)
-            .expect("the root should acknowledge the supervisor drop");
-    let nested_after_supervisor =
-        heartbeat::wait_for_two_growths(&probe.nested_heartbeat, nested_after_child, BOUND)
-            .expect("the nested member should acknowledge the supervisor drop");
+    heartbeat::wait_for_two_growths(&probe.root_heartbeat, root_after_child, BOUND)
+        .expect("the root should acknowledge the supervisor drop");
+    heartbeat::wait_for_two_growths(&probe.nested_heartbeat, nested_after_child, BOUND)
+        .expect("the nested member should acknowledge the supervisor drop");
     assert_probes_active(
         probe.root,
         probe.nested,
@@ -316,16 +294,22 @@ fn closing_the_last_job_handle_terminates_the_tree() {
     wait_until_inactive(probe.root, BOUND)
         .expect("the root should be terminated by the last close");
     wait_until_inactive(probe.nested, BOUND).expect("the nested member should be terminated too");
+    // A live probe can append between its acknowledgement and the last
+    // handle closing. Only bytes written after confirmed exit are a failure.
+    let root_at_exit =
+        heartbeat::length(&probe.root_heartbeat).expect("sample the root heartbeat after exit");
+    let nested_at_exit =
+        heartbeat::length(&probe.nested_heartbeat).expect("sample the nested heartbeat after exit");
     std::thread::sleep(heartbeat::INTERVAL * 4);
     assert_eq!(
         heartbeat::length(&probe.root_heartbeat).expect("the root heartbeat should be readable"),
-        root_after_supervisor,
+        root_at_exit,
         "the terminated root must stop beating",
     );
     assert_eq!(
         heartbeat::length(&probe.nested_heartbeat)
             .expect("the nested heartbeat should be readable"),
-        nested_after_supervisor,
+        nested_at_exit,
         "the terminated nested member must stop beating",
     );
 }
@@ -356,3 +340,21 @@ fn an_unrecorded_job_is_an_error() {
 
 #[path = "tree_windows_suspension_tests.rs"]
 mod suspension_tests;
+
+/// A zero count during root shutdown cannot release a waiting contender.
+#[test]
+fn confirmation_requires_both_root_exit_and_empty_job() {
+    for (root_exited, active, expected) in [
+        (false, 0, false),
+        (true, 1, false),
+        (false, 1, false),
+        (true, 0, true),
+    ] {
+        let report = super::TreeTermination::confirmed(root_exited, active);
+        assert_eq!(
+            report.is_some(),
+            expected,
+            "incorrect confirmation for root_exited={root_exited}, active={active}"
+        );
+    }
+}

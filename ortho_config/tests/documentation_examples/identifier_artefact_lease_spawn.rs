@@ -70,7 +70,11 @@ impl Helper {
         let child = process_runner::finish_wrapped_spawn(&mut wrapped, &guard)
             .context("start the second test process")?;
         Ok(Self {
-            handles: Some(HelperHandles { child, tree }),
+            handles: Some(HelperHandles {
+                child,
+                tree,
+                transferred: None,
+            }),
             status: None,
             teardown: TeardownState::NotAttempted,
             teardown_attempts: 0,

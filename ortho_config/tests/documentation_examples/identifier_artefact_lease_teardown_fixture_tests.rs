@@ -38,7 +38,7 @@ const PRIVATE_LEASE_CONTENDER: &str =
 fn assert_passive_teardown_confirmed(error: &anyhow::Error) -> Result<()> {
     let teardown = error
         .downcast_ref::<ConfirmedTeardown>()
-        .context("the timeout should carry a confirmed teardown report")?;
+        .with_context(|| format!("expected confirmed teardown, received {error:#}"))?;
     #[cfg(unix)]
     {
         ensure!(

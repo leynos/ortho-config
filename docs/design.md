@@ -1462,6 +1462,26 @@ a stopped root. The identifier-artefact harness wraps this in
 explicit value rather than hiding them in `Drop`. See
 [ADR-037](adrs/adr-0037-tie-nested-build-lifetimes-to-the-supervising-helper.md).
 
+The Unix supervisor reuses the `process-wrap` session hook before spawning. The
+existing supervisor remains responsible for root registration and non-reaping
+observation. Windows tests observe process exit through WinSafe and keep the
+Job Object as the authority for teardown confirmation.
+
+During Windows teardown a nested job may already be terminating a member. The
+Job Object adapter checks both successful and access-denied termination
+requests against the retained member handle. Only a signalled handle confirms
+exit. The wait shares the original deadline and a failed wait leaves cleanup
+unconfirmed. The supervisor issues a completion report only after the wrapped
+root returns an exit status and the aggregated active count is zero. The
+fixture retains its lease while either observation is outstanding.
+
+The contention test keeps independent acquisition in the helper. Only the
+identifier-artefact harness uses `lease::transfer`. Its receiver installs the
+duplicate in `HelperHandles` before acknowledging the transfer, so the same
+teardown state owns both the tree and the lease. No nested writer starts on a
+failed handoff. This extends the lease lifetime without changing the shared
+process runner or the parent-first handoff regression.
+
 ### 4.20. Formal verification tooling boundary
 
 Kani and Verus are contributor tooling, not runtime dependencies. The
