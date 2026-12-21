@@ -340,3 +340,21 @@ fn an_unrecorded_job_is_an_error() {
 
 #[path = "tree_windows_suspension_tests.rs"]
 mod suspension_tests;
+
+/// A zero count during root shutdown cannot release a waiting contender.
+#[test]
+fn confirmation_requires_both_root_exit_and_empty_job() {
+    for (root_exited, active, expected) in [
+        (false, 0, false),
+        (true, 1, false),
+        (false, 1, false),
+        (true, 0, true),
+    ] {
+        let report = super::TreeTermination::confirmed(root_exited, active);
+        assert_eq!(
+            report.is_some(),
+            expected,
+            "incorrect confirmation for root_exited={root_exited}, active={active}"
+        );
+    }
+}

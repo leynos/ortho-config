@@ -44,6 +44,12 @@ pub struct TreeTermination {
 }
 
 impl TreeTermination {
+    /// Accounting can reach zero before the root handle signals. The lease
+    /// stays held until both observations agree that teardown has finished.
+    fn confirmed(root_exited: bool, active_processes: u32) -> Option<Self> {
+        (root_exited && active_processes == 0).then_some(Self { active_processes })
+    }
+
     /// The outer job's aggregated active-process count at confirmation.
     ///
     /// Confirmed teardown always reports zero; the accessor exists so a
@@ -173,18 +179,16 @@ impl Supervisor {
         unsafe { TerminateJobObject(as_handle(&job), 1) }
             .map_err(|error| windows_api_error(&error))?;
         loop {
-            let _status = child.try_wait()?;
+            let root_exited = child.try_wait()?.is_some();
             let active = active_processes(&job)?;
-            if active == 0 {
-                return Ok(TreeTermination {
-                    active_processes: 0,
-                });
+            if let Some(report) = TreeTermination::confirmed(root_exited, active) {
+                return Ok(report);
             }
             if Instant::now() >= deadline {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     format!(
-                        "the owned Job Object still had {active} active processes after {budget:?}"
+                        "Job Object after {budget:?}: active processes={active}, root exited={root_exited}"
                     ),
                 ));
             }

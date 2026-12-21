@@ -1471,7 +1471,9 @@ During Windows teardown a nested job may already be terminating a member. The
 Job Object adapter checks both successful and access-denied termination
 requests against the retained member handle. Only a signalled handle confirms
 exit. The wait shares the original deadline and a failed wait leaves cleanup
-unconfirmed.
+unconfirmed. The supervisor issues a completion report only after the wrapped
+root returns an exit status and the aggregated active count is zero. The
+fixture retains its lease while either observation is outstanding.
 
 The contention test keeps independent acquisition in the helper. Only the
 identifier-artefact harness uses `lease::transfer`. Its receiver installs the
