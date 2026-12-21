@@ -1,11 +1,7 @@
 //! Cancellable Windows pipe reads bounded by the bytes currently available.
 
 use std::io::{self, Read};
-use std::os::windows::io::AsRawHandle;
-use windows::Win32::Foundation::{ERROR_BROKEN_PIPE, HANDLE};
-use windows::Win32::System::Pipes::PeekNamedPipe;
-use windows::core::HRESULT;
-
+use std::os::windows::io::AsHandle;
 pub(super) enum ReadProgress {
     Bytes(usize),
     Pending,
@@ -13,9 +9,9 @@ pub(super) enum ReadProgress {
 }
 
 /// A Windows pipe handle that can be observed for available bytes.
-pub trait ReadHandle: AsRawHandle + Read + Send {}
+pub trait ReadHandle: AsHandle + Read + Send {}
 
-impl<PipeHandle> ReadHandle for PipeHandle where PipeHandle: AsRawHandle + Read + Send {}
+impl<PipeHandle> ReadHandle for PipeHandle where PipeHandle: AsHandle + Read + Send {}
 
 /// A Windows pipe handle accepted by the shared drain reader.
 pub trait Input: ReadHandle + 'static {}
@@ -34,19 +30,11 @@ impl Pipe {
     }
 
     pub(super) fn read(&mut self, buffer: &mut [u8]) -> io::Result<ReadProgress> {
-        let mut available = 0_u32;
-        let handle = HANDLE(self.pipe.as_raw_handle());
-        // SAFETY: the reader owns the open child pipe handle for this call;
-        // PeekNamedPipe only observes available bytes and writes to `available`.
-        let peek_result =
-            unsafe { PeekNamedPipe(handle, None, 0, None, Some(&raw mut available), None) };
-        match peek_result {
-            Ok(()) if available == 0 => Ok(ReadProgress::Pending),
-            Ok(()) => read_available(self.pipe.as_mut(), available, buffer),
-            Err(error) if error.code() == HRESULT::from_win32(ERROR_BROKEN_PIPE.0) => {
-                Ok(ReadProgress::End)
-            }
-            Err(error) => Err(io::Error::other(format!("PeekNamedPipe failed: {error}"))),
+        match ortho_config_windows_support::available(self.pipe.as_handle()) {
+            Ok(0) => Ok(ReadProgress::Pending),
+            Ok(available) => read_available(self.pipe.as_mut(), available, buffer),
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(ReadProgress::End),
+            Err(error) => Err(error),
         }
     }
 }

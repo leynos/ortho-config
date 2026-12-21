@@ -6,6 +6,7 @@ members = [
     "ortho_l10n",
     "ortho_config_macros",
     "test_helpers",
+    "windows_support",
     "tests/fixtures/clap_error_matrix",
     "tests/fixtures/orthohelp_fixture",
     "tests/fixtures/orthohelp_policy_adoption_fixture",
@@ -28,6 +29,7 @@ keywords = ["config", "configuration", "cli", "env", "settings"]
 categories = ["config", "command-line-interface"]
 
 [workspace.dependencies]
+ortho_config_windows_support = { version = "0.12.0", path = "windows_support" }
 rstest-bdd = "0.6.0"
 rstest-bdd-macros = "0.6.0"
 rstest = "0.28.0"
@@ -40,6 +42,8 @@ pretty_assertions = "1.4.1"
 
 # `cargo clippy` lints configuration
 [workspace.lints.clippy]
+disallowed_methods                  = "deny"
+missing_assert_message              = "deny"
 pedantic = { level = "warn", priority = -1 }
 missing_docs_in_private_items = "deny"
 
@@ -102,6 +106,8 @@ error_impl_error                    = "deny"
 result_large_err                    = "deny"
 
 [workspace.lints.rust]
+# Only windows_support uses its own checked lint table (ADR 0039).
+unsafe_code                         = "forbid"
 unknown_lints                       = "deny"
 renamed_and_removed_lints           = "deny"
 missing_docs                        = "deny"
@@ -109,7 +115,8 @@ missing_docs                        = "deny"
 
 [workspace.lints.rust.unexpected_cfgs]
 level = "warn"
-check-cfg = ["cfg(ortho_config_dev_fast)"]
+# Keep the local build selector in place of Netsuke-specific runtime cfgs.
+check-cfg = ["cfg(ortho_config_dev_fast)", "cfg(kani)", "cfg(dylint_lib, values(any()))"]
 
 [workspace.lints.rustdoc]
 missing_crate_level_docs            = "deny"

@@ -34,6 +34,10 @@ struct AlignedContext(CONTEXT);
 ///
 /// Returns the Windows error when `GetThreadContext` refuses the handle, for
 /// example because the thread is not suspended or has exited.
+#[expect(
+    unsafe_code,
+    reason = "GetThreadContext requires aligned writable storage"
+)]
 pub(super) fn confirm_thread_stopped(thread: &OwnedHandle) -> io::Result<()> {
     let mut context = AlignedContext(CONTEXT {
         ContextFlags: CONTEXT_CONTROL,

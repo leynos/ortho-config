@@ -10,6 +10,8 @@
 //! All other step modules import [`OrthoHelpContext`] and [`StepResult`] from
 //! here; none of them import from each other directly.
 
+use crate::fixtures;
+use crate::process_runner;
 use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::{
     ambient_authority,
@@ -19,28 +21,11 @@ use rstest::fixture;
 use rstest_bdd::Slot;
 use rstest_bdd_macros::ScenarioState;
 use serde_json::Value;
-#[cfg(unix)]
-use std::os::fd::OwnedFd;
-#[cfg(windows)]
-use std::os::windows::io::AsRawHandle;
 use std::process::Command;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
-#[cfg(windows)]
-use windows::Win32::Foundation::{ERROR_LOCK_VIOLATION, HANDLE};
-#[cfg(windows)]
-use windows::Win32::Storage::FileSystem::{
-    LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY, LockFileEx,
-};
-#[cfg(windows)]
-use windows::Win32::System::IO::OVERLAPPED;
-#[cfg(windows)]
-use windows::core::HRESULT;
-
-use crate::fixtures;
-use crate::process_runner;
 
 pub use super::steps_cmd::run_orthohelp;
 
@@ -94,15 +79,7 @@ impl ProcessCacheLock {
     }
 }
 
-/// Holds an advisory lock for the lifetime of its capability-opened file.
-#[cfg(unix)]
-#[derive(Debug)]
-struct CacheLock {
-    _file: OwnedFd,
-}
-
-/// Holds a Windows byte-range lock until its capability-opened file closes.
-#[cfg(windows)]
+/// Own the capability-opened file until the scenario releases its lock.
 #[derive(Debug)]
 struct CacheLock {
     _file: File,
@@ -128,49 +105,17 @@ impl CacheOwnership {
     }
 }
 
-#[cfg(unix)]
 fn acquire_cache_lock(lock_file: File, deadline: Instant) -> StepResult<CacheLock> {
-    let owned_file = OwnedFd::from(lock_file);
+    let file = lock_file.into_std();
     loop {
-        match rustix::fs::flock(
-            &owned_file,
-            rustix::fs::FlockOperation::NonBlockingLockExclusive,
-        ) {
-            Ok(()) => return Ok(CacheLock { _file: owned_file }),
-            Err(lock_error) => {
-                let io_error = std::io::Error::from_raw_os_error(lock_error.raw_os_error());
-                if io_error.kind() != std::io::ErrorKind::WouldBlock {
-                    return Err(io_error.into());
-                }
-                wait_for_cache_ownership_retry(deadline)?;
+        match fs4::FileExt::try_lock(&file) {
+            Ok(()) => {
+                return Ok(CacheLock {
+                    _file: File::from_std(file),
+                });
             }
-        }
-    }
-}
-
-#[cfg(windows)]
-fn acquire_cache_lock(file: File, deadline: Instant) -> StepResult<CacheLock> {
-    loop {
-        let mut overlapped = OVERLAPPED::default();
-        // SAFETY: `file` is a live handle opened through the capability
-        // directory. The requested range spans this lock file, and
-        // `LOCKFILE_FAIL_IMMEDIATELY` keeps the call synchronous.
-        let result = unsafe {
-            LockFileEx(
-                HANDLE(file.as_raw_handle()),
-                LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
-                None,
-                u32::MAX,
-                u32::MAX,
-                &raw mut overlapped,
-            )
-        };
-        match result {
-            Ok(()) => return Ok(CacheLock { _file: file }),
-            Err(error) if error.code() == HRESULT::from_win32(ERROR_LOCK_VIOLATION.0) => {
-                wait_for_cache_ownership_retry(deadline)?;
-            }
-            Err(error) => return Err(std::io::Error::other(error.to_string()).into()),
+            Err(fs4::TryLockError::WouldBlock) => wait_for_cache_ownership_retry(deadline)?,
+            Err(fs4::TryLockError::Error(error)) => return Err(error.into()),
         }
     }
 }
@@ -362,6 +307,34 @@ mod tests {
 
     use super::{BDD_SCENARIO_OWNERSHIP, ProcessCacheLock};
     use std::sync::TryLockError;
+
+    #[test]
+    fn independent_cache_handles_contend_until_release() -> super::StepResult<()> {
+        let temp = tempfile::tempdir()?;
+        let directory = super::Dir::open_ambient_dir(
+            camino::Utf8Path::from_path(temp.path()).ok_or("non-UTF-8 temporary path")?,
+            super::ambient_authority(),
+        )?;
+        let open = || {
+            directory.open_with(
+                "cache.lock",
+                super::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .create(true)
+                    .truncate(false),
+            )
+        };
+        let held = super::acquire_cache_lock(open()?, super::Instant::now())?;
+        let error = super::acquire_cache_lock(open()?, super::Instant::now())
+            .expect_err("a second handle must time out while the lock is held");
+        if !error.to_string().contains("deadline elapsed") {
+            return Err(error);
+        }
+        drop(held);
+        let _replacement = super::acquire_cache_lock(open()?, super::Instant::now())?;
+        Ok(())
+    }
 
     #[test]
     fn process_cache_ownership_excludes_another_local_scenario() {

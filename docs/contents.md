@@ -158,6 +158,8 @@
 - [ADR-0038: Reject a Cargo subcommand wrapper attribute](adrs/adr-0038-reject-cargo-subcommand-wrapper-attribute.md):
   review the estate census, the five-gate rubric, the rejection of the floated
   `cargo_subcommand` syntax, and the revisit trigger for a metadata helper.
+- [ADR-0039: Isolate Windows supervision](adrs/adr-0039-isolate-windows-supervision.md):
+  review the native calls and their lint and release boundaries.
 - [Archived v0.8.0 roadmap](archive/v0-8-0-roadmap.md): review completed
   phases, steps, and tasks from the roadmap that preceded the active
   agent-native plan.
@@ -223,7 +225,8 @@
   changes, the `PolicyResult` constructors and `replacement` field, and the
   corrected vocabulary advice.
 - [v0.13.0 migration guide](v0-13-0-migration-guide.md): build
-  `cargo_orthohelp::policy::PolicyResult` findings with constructors.
+  `cargo_orthohelp::policy::PolicyResult` findings with constructors and
+  replace removed test guards.
 
 ## Testing and documentation references
 

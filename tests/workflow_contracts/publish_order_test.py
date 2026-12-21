@@ -115,14 +115,22 @@ def _path_dependencies(
     without checking anything.
     """
     edges: set[str] = set()
+    for target in (manifest.get("target") or {}).values():
+        edges.update(_path_dependencies(manifest_path, target, by_directory))
     for table in EDGE_TABLES:
-        for entry in (manifest.get(table) or {}).values():
+        for alias, entry in (manifest.get(table) or {}).items():
             if not isinstance(entry, dict):
                 continue
+            base = manifest_path.parent
+            if entry.get("workspace") is True:
+                entry = _manifest(WORKSPACE_MANIFEST)["workspace"]["dependencies"][alias]
+                base = WORKSPACE_MANIFEST.parent
+                if not isinstance(entry, dict):
+                    continue
             declared = entry.get("path")
             if declared is None:
                 continue
-            resolved = (manifest_path.parent / str(declared)).resolve()
+            resolved = (base / str(declared)).resolve()
             name = by_directory.get(resolved)
             if name is not None:
                 edges.add(name)
@@ -226,9 +234,9 @@ def test_a_known_acyclic_dev_edge_still_constrains_the_order() -> None:
         "ortho_config no longer declares the test helper as a dependency, so "
         "this guard would pass without checking the edge it exists for"
     )
-    assert not _mutual_edges(edges).intersection({frozenset(("ortho_config", helper))}), (
-        f"{helper} and ortho_config must not have become mutually dependent"
-    )
+    assert not _mutual_edges(edges).intersection(
+        {frozenset(("ortho_config", helper))}
+    ), f"{helper} and ortho_config must not have become mutually dependent"
     assert order.index(helper) < order.index("ortho_config")
 
 
@@ -240,13 +248,9 @@ def test_every_published_crate_is_reachable_in_the_order() -> None:
     which is the other half of the set equality stated per-crate here so a
     failure names the offending crate rather than only a set difference.
     """
-    manifests = [
-        _manifest(path) for path in _workspace_members()
-    ]
+    manifests = [_manifest(path) for path in _workspace_members()]
     unpublished = {
-        _package_name(manifest)
-        for manifest in manifests
-        if not _is_published(manifest)
+        _package_name(manifest) for manifest in manifests if not _is_published(manifest)
     }
     ordered = set(_publish_order())
 
@@ -254,3 +258,23 @@ def test_every_published_crate_is_reachable_in_the_order() -> None:
         "lading.toml publishes crates marked publish = false: "
         f"{sorted(ordered & unpublished)}"
     )
+
+
+def test_windows_support_precedes_both_consumers() -> None:
+    """Target-specific package dependencies must survive publication."""
+    support = "ortho_config_windows_support"
+    edges = _published_crates()
+    version = _manifest(REPOSITORY_ROOT / "windows_support/Cargo.toml")["package"][
+        "version"
+    ]
+    for member, consumer, table in (
+        ("test_helpers", "ortho_config_test_helpers", "dependencies"),
+        ("ortho_config", "ortho_config", "dev-dependencies"),
+    ):
+        manifest = _manifest(REPOSITORY_ROOT / member / "Cargo.toml")
+        dependency = manifest["target"]["cfg(windows)"][table][support]
+        assert dependency["workspace"] is True
+        workspace = _manifest(WORKSPACE_MANIFEST)["workspace"]
+        assert workspace["dependencies"][support]["version"] == version
+        assert support in edges[consumer]
+        assert _publish_order().index(support) < _publish_order().index(consumer)

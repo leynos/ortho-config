@@ -226,9 +226,9 @@ project:
     `make docstring-coverage` in turn, with warnings denied:
 
     ```sh
-    cargo doc --workspace --no-deps
+    cargo doc --workspace --all-features --no-deps
     cargo clippy --workspace --all-targets --all-features -- -D warnings
-    RUSTFLAGS="-D warnings" whitaker --all -- --all-targets --all-features
+    RUSTFLAGS="-D warnings" whitaker --all -- --workspace --all-targets --all-features
     ```
 
     linting every target with all features enabled and denying all warnings.
@@ -406,9 +406,8 @@ project:
   acceptable where a trait object would be disproportionate. Production code
   must not reach for `std::env::var`/`var_os` outside that composition root. In
   this repository the injection seam is `ortho_config::EnvSource` (`MapEnv` in
-  tests). The RAII guards in `ortho_config_test_helpers::env` are a known
-  deviation in existing tests, not an exemption; new code injects the
-  environment.
+  tests). Never provide helpers that mutate the process environment or working
+  directory. Use injection or an isolated child process.
 - **Process-wide locks are not an escape hatch.** Serializing environment
   mutation behind a shared `Mutex`, `OnceLock`, or `serial_test` attribute is
   not an accepted fallback. It serializes the suite, defeats property-based

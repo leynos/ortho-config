@@ -15,13 +15,13 @@ use super::control::ProcessId;
 use super::{as_handle, windows_api_error};
 use std::collections::BTreeSet;
 use std::io;
-use std::mem::size_of;
+
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES, FILETIME};
-use windows::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
-};
+use windows::Win32::Foundation::{ERROR_INVALID_PARAMETER, FILETIME};
+#[path = "enumeration.rs"]
+mod enumeration;
+use enumeration::for_each_thread;
 use windows::Win32::System::Threading::{
     GetProcessIdOfThread, GetThreadTimes, OpenThread, ResumeThread, SuspendThread,
     THREAD_GET_CONTEXT, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME,
@@ -191,6 +191,10 @@ fn collect_new_threads(
 /// The creation time and the suspension both use this retained handle, so a
 /// thread that exits and whose ID is reused cannot be mistaken for the
 /// enumerated thread or suspended in another process.
+#[expect(
+    unsafe_code,
+    reason = "OpenThread transfers ownership before identity validation"
+)]
 fn open_root_thread(thread_id: ThreadId, owner: ProcessId) -> io::Result<Option<RootThread>> {
     // SAFETY: OpenThread requests query and suspension rights for one thread.
     let raw_thread = match unsafe {
@@ -230,6 +234,7 @@ fn open_root_thread(thread_id: ThreadId, owner: ProcessId) -> io::Result<Option<
 }
 
 /// The creation time of an open thread handle.
+#[expect(unsafe_code, reason = "GetThreadTimes fills caller-owned timestamps")]
 fn thread_creation_time(thread: &OwnedHandle) -> io::Result<Option<u64>> {
     let mut creation = FILETIME::default();
     let mut exit = FILETIME::default();
@@ -316,45 +321,6 @@ pub(super) fn resume_root_threads(process_id: ProcessId) -> io::Result<()> {
     }
 }
 
-/// Run `action` for every thread owned by `process_id`.
-///
-/// Returns whether at least one thread was found. A snapshot with no threads
-/// at all is the established no-match result.
-fn for_each_thread(
-    process_id: ProcessId,
-    mut action: impl FnMut(ThreadId) -> io::Result<()>,
-) -> io::Result<bool> {
-    // SAFETY: the Toolhelp snapshot flags request only the system thread list.
-    let raw_snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) }
-        .map_err(|error| windows_api_error(&error))?;
-    // SAFETY: the successful snapshot call returned an owned kernel handle.
-    let snapshot_handle = unsafe { OwnedHandle::from_raw_handle(raw_snapshot.0.cast()) };
-    let mut entry = THREADENTRY32 {
-        dwSize: u32::try_from(size_of::<THREADENTRY32>()).map_err(io::Error::other)?,
-        ..THREADENTRY32::default()
-    };
-    // SAFETY: `entry` is writable and its dwSize is initialized as required.
-    match unsafe { Thread32First(as_handle(&snapshot_handle), &raw mut entry) } {
-        Ok(()) => {}
-        Err(error) if is_no_more_threads(&error) => return Ok(false),
-        Err(error) => return Err(windows_api_error(&error)),
-    }
-    let mut found = false;
-    loop {
-        if entry.th32OwnerProcessID == process_id.raw() {
-            action(ThreadId::new(entry.th32ThreadID))?;
-            found = true;
-        }
-        // SAFETY: `entry` remains writable and initialized for each enumeration step.
-        match unsafe { Thread32Next(as_handle(&snapshot_handle), &raw mut entry) } {
-            Ok(()) => {}
-            Err(error) if is_no_more_threads(&error) => break,
-            Err(error) => return Err(windows_api_error(&error)),
-        }
-    }
-    Ok(found)
-}
-
 /// The suspension change applied to one enumerated thread.
 #[derive(Debug, Clone, Copy)]
 enum ThreadSuspension {
@@ -367,6 +333,10 @@ enum ThreadSuspension {
 impl ThreadSuspension {
     /// Apply this change to `thread`, returning the previous suspend count or
     /// `u32::MAX` on failure.
+    #[expect(
+        unsafe_code,
+        reason = "SuspendThread and ResumeThread borrow a validated handle"
+    )]
     fn apply(self, thread: &OwnedHandle) -> u32 {
         // SAFETY: the handle names an enumerated thread and remains valid for
         // the duration of the selected call.
@@ -387,7 +357,27 @@ fn resume_thread(thread_id: ThreadId, owner: ProcessId) -> io::Result<()> {
     apply_thread_suspension(&thread.handle, ThreadSuspension::Resume)
 }
 
-/// Whether the Toolhelp thread enumeration reached its end.
-fn is_no_more_threads(error: &windows::core::Error) -> bool {
-    error.code() == HRESULT::from_win32(ERROR_NO_MORE_FILES.0)
+/// Exercise the real suspend-count limit with the production identity checks.
+#[cfg(test)]
+pub(super) fn saturate_suspensions(root: u32) -> io::Result<()> {
+    use windows::Win32::System::SystemServices::MAXIMUM_SUSPEND_COUNT;
+    let owner = ProcessId::new(root);
+    let found = for_each_thread(owner, |id| {
+        let thread = open_root_thread(id, owner)?
+            .ok_or_else(|| io::Error::other("probe thread exited before suspension"))?;
+        loop {
+            let previous = ThreadSuspension::Suspend.apply(&thread.handle);
+            if previous == u32::MAX {
+                return Err(io::Error::last_os_error());
+            }
+            if previous + 1 >= MAXIMUM_SUSPEND_COUNT {
+                return Ok(());
+            }
+        }
+    })?;
+    if found {
+        Ok(())
+    } else {
+        Err(io::Error::other("the root probe has no threads to suspend"))
+    }
 }
