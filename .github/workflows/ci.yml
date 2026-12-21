@@ -561,6 +561,23 @@ jobs:
       - name: Publish dry run at an unpublished version
         run: make publish-dry-run
 
+      # Always runs, because the statistics of a failed build are often what
+      # explains it. Invoked through `SCCACHE_PATH` with no fallback, as the
+      # other caching jobs do.
+      - name: Report sccache statistics (publish-dry-run)
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            printf '### sccache (publish-dry-run)\n\n'
+            printf -- '- backend: %s\n\n' \
+              "${{ env.SCCACHE_GHA_ENABLED == 'true' && 'GitHub Actions cache' || 'local disk' }}"
+            printf '```\n'
+            "${SCCACHE_PATH}" --show-stats
+            printf '```\n'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
   # Early-warning job for Clippy lints landing on the Rust beta channel.
   # It is advisory (`continue-on-error`) so new lints surface on the pull
   # request without blocking merges; the pinned-toolchain lint job above
