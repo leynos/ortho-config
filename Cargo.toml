@@ -104,7 +104,7 @@ error_impl_error                    = "deny"
 result_large_err                    = "deny"
 
 [workspace.lints.rust]
-# Native process and pipe operations on Windows and macOS still require
+# Native process and pipe operations on Windows still require
 # item-scoped exceptions. Track their replacement before full forbid in #467.
 unsafe_code                         = "deny"
 unknown_lints                       = "deny"
