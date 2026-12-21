@@ -7,13 +7,6 @@ use cap_std::fs_utf8::Dir;
 #[cfg(not(target_os = "linux"))]
 use nix::errno::Errno;
 use nix::sys::signal::{Signal, killpg};
-#[cfg(any(
-    target_os = "linux",
-    target_os = "android",
-    target_os = "freebsd",
-    target_os = "haiku"
-))]
-use nix::sys::wait::{WaitPidFlag, WaitStatus};
 use nix::unistd::Pid;
 use process_wrap::std::{ChildWrapper, CommandWrap, CommandWrapper};
 use std::io;
@@ -172,54 +165,20 @@ impl Drop for ProcessGroupChild {
     target_os = "linux",
     target_os = "android",
     target_os = "freebsd",
-    target_os = "haiku"
+    target_os = "haiku",
+    target_os = "macos"
 ))]
 fn root_exit_is_waitable(group: Pid) -> io::Result<bool> {
-    match nix::sys::wait::waitid(
-        nix::sys::wait::Id::Pid(group),
-        WaitPidFlag::WEXITED | WaitPidFlag::WNOHANG | WaitPidFlag::WNOWAIT,
-    )
-    .map_err(io::Error::from)?
-    {
-        WaitStatus::StillAlive => Ok(false),
-        WaitStatus::Exited(_, _) | WaitStatus::Signaled(_, _, _) => Ok(true),
-        _ => Err(io::Error::other("unexpected waitid status for owned root")),
-    }
-}
+    use rustix::process::{WaitId, WaitIdOptions, waitid};
 
-#[cfg(target_os = "macos")]
-#[expect(
-    unsafe_code,
-    reason = "#467: root_exit_is_waitable requires native platform calls with no safe binding in the current dependencies"
-)]
-fn root_exit_is_waitable(group: Pid) -> io::Result<bool> {
-    let mut information_slot = std::mem::MaybeUninit::<nix::libc::siginfo_t>::zeroed();
-    // SAFETY: waitid writes a siginfo_t into the valid output pointer. On
-    // success, macOS initializes si_pid and si_code, the only fields read.
-    let result = unsafe {
-        nix::libc::waitid(
-            nix::libc::P_PID,
-            group.as_raw().try_into().map_err(|_| {
-                io::Error::new(io::ErrorKind::InvalidInput, "invalid owned process ID")
-            })?,
-            information_slot.as_mut_ptr(),
-            nix::libc::WEXITED | nix::libc::WNOHANG | nix::libc::WNOWAIT,
-        )
-    };
-    if result == -1 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: the successful waitid call initialized the siginfo_t output.
-    let process_information = unsafe { information_slot.assume_init() };
-    if process_information.si_pid == 0 {
-        Ok(false)
-    } else if process_information.si_pid == group.as_raw() {
-        Ok(matches!(
-            process_information.si_code,
-            nix::libc::CLD_EXITED | nix::libc::CLD_KILLED | nix::libc::CLD_DUMPED
-        ))
-    } else {
-        Err(io::Error::other("waitid reported a different process"))
+    // Keep the leader waitable until teardown has finished with its group ID.
+    let pid = rustix::process::Pid::from_raw(group.as_raw().max(0))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid owned process ID"))?;
+    let flags = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+    match waitid(WaitId::Pid(pid), flags)? {
+        None => Ok(false),
+        Some(status) if status.exited() || status.terminating_signal().is_some() => Ok(true),
+        Some(_) => Err(io::Error::other("unexpected waitid status for owned root")),
     }
 }
 

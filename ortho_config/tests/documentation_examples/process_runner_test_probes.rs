@@ -67,54 +67,24 @@ fn process_state_check_treats_zombies_as_inactive() {
 }
 
 #[cfg(windows)]
-#[expect(
-    unsafe_code,
-    reason = "#467: process_is_active requires native platform calls with no safe binding in the current dependencies"
-)]
 pub(super) fn process_is_active(process_id: u32) -> std::io::Result<bool> {
-    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-    use windows::Win32::Foundation::{
-        ERROR_INVALID_PARAMETER, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
-    };
-    use windows::Win32::System::Threading::{
-        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
-    };
-    use windows::core::HRESULT;
+    use winsafe::{HPROCESS, co};
 
-    // SAFETY: the process query is limited to the test-owned probe PID.
-    let raw_process = match unsafe {
-        OpenProcess(
-            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
-            false,
-            process_id,
-        )
-    } {
-        Ok(raw_process) => raw_process,
-        Err(error) if error.code() == HRESULT::from_win32(ERROR_INVALID_PARAMETER.0) => {
-            return Ok(false);
-        }
-        Err(error) => return Err(std::io::Error::other(error.to_string())),
+    let access = co::PROCESS::QUERY_LIMITED_INFORMATION | co::PROCESS::SYNCHRONIZE;
+    let process = match HPROCESS::OpenProcess(access, false, process_id) {
+        Ok(process) => process,
+        Err(co::ERROR::INVALID_PARAMETER) => return Ok(false),
+        Err(error) => return Err(std::io::Error::other(error)),
     };
-    // SAFETY: OpenProcess returned an owned process handle.
-    let process_handle = unsafe { OwnedHandle::from_raw_handle(raw_process.0.cast()) };
-    // SAFETY: the handle remains valid and a zero timeout never blocks.
-    let state = unsafe {
-        WaitForSingleObject(
-            windows::Win32::Foundation::HANDLE(process_handle.as_raw_handle().cast()),
-            0,
-        )
-    };
-    if state == WAIT_TIMEOUT {
-        Ok(true)
-    } else if state == WAIT_OBJECT_0 {
-        Ok(false)
-    } else if state == WAIT_FAILED {
-        Err(std::io::Error::last_os_error())
-    } else {
-        Err(std::io::Error::other(format!(
-            "unexpected process wait result: {}",
-            state.0
-        )))
+    match process
+        .WaitForSingleObject(Some(0))
+        .map_err(std::io::Error::other)?
+    {
+        co::WAIT::TIMEOUT => Ok(true),
+        co::WAIT::OBJECT_0 => Ok(false),
+        state => Err(std::io::Error::other(format!(
+            "unexpected process wait result: {state:?}"
+        ))),
     }
 }
 
