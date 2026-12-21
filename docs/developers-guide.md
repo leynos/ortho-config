@@ -6294,14 +6294,21 @@ both inherited GitHub's six-hour default. That is not a budget anyone chose,
 and the Windows leg of `ci.yml` already runs for 86 minutes, so a hang there
 cost six hours of a paid runner before anything stopped it.
 
-### Two watchdogs per job, not one
+### One watchdog per coverage step
 
-Each coverage job runs the action twice, once with `serde_saphyr` and once
-without, and each invocation gets its own watchdog. So the job must be able to
-contain both budgets before it contains anything else, and the requirement is
-the watchdog multiplied by the number of coverage steps in that job, plus the
-work outside them. The canonical rule does not spell this out because most
-callers invoke the action once.
+`coverage-main.yml` runs the action twice, once with `serde_saphyr` and once
+without, and each invocation gets its own watchdog. `ci.yml` runs it once: the
+pull-request lane measures the suite with `serde_saphyr` only. The build without
+`yaml` adds one thing, the disabled-feature error in
+`ortho_config/src/file/parser.rs`, and a pull request covers it with an
+uninstrumented `cargo nextest run` of the `yaml_feature_disabled` tests in that
+feature set (a second instrumented pass of the whole suite took 384 s on Linux
+and longer on Windows). The rest of the suite is no longer run without `yaml`
+on the pull-request lane; the publisher still runs and merges both passes. So a
+job must be able to contain every budget it holds before it contains anything
+else, and the requirement is the watchdog multiplied by the number of coverage
+steps in that job, plus the work outside them. The canonical rule does not
+spell this out because most callers invoke the action once.
 
 ### The per-test budget is a product, not a period
 
@@ -6540,13 +6547,14 @@ ended by any of the four timers, the worst `ci.yml` job reaching 5,530 s.
 
 On the Windows leg the work outside the coverage steps is dominated by cache
 saving. So `ci.yml` is allowed 60 minutes and `coverage-main.yml` 15. With the
-watchdog at 3,300 s and two coverage steps per job, the minimum ceilings are
-185 and 140 minutes: 6,600 s of watchdog, plus the lane's allowance, plus a 900
-s margin. The margin is a term of the minimum rather than slack above it,
-because a ceiling equal to the sum it contains cancels the job at the moment
-the watchdog would have reported the overrun, and the report is the only thing
-that makes an overrun actionable. The configured ceilings are 190 and 140
-minutes, leaving five extra minutes on `ci.yml` and none on `coverage-main.yml`.
+watchdog at 3,300 s, one coverage step in `ci.yml` and two in
+`coverage-main.yml`, the minimum ceilings are 130 and 140 minutes: 3,300 s or
+6,600 s of watchdog, plus the lane's allowance, plus a 900 s margin. The margin
+is a term of the minimum rather than slack above it, because a ceiling equal to
+the sum it contains cancels the job at the moment the watchdog would have
+reported the overrun, and the report is the only thing that makes an overrun
+actionable. The configured ceilings are 135 and 140 minutes, leaving five extra
+minutes on `ci.yml` and none on `coverage-main.yml`.
 
 A lane in a workflow the contract has not measured is held to the larger
 allowance until someone measures it and records a run id.
@@ -6767,9 +6775,9 @@ ceiling unset. Both then fail the assertion that a coverage lane must declare
 the tier in question, which is what a maintainer can act on.
 
 It also pins how many coverage steps each job runs. The ceiling's requirement
-is the sum of the watchdogs found, so deleting one of a job's two coverage
-steps lowers that requirement by 3,300 s and every timing assertion still
-passes while the lane measures half of what it did.
+is the sum of the watchdogs found, so deleting one of a job's coverage steps
+lowers that requirement by 3,300 s and every timing assertion still passes
+while the lane measures half of what it did.
 
 `tests/workflow_contracts/timeout_budget_properties_test.py` collects the
 readings themselves, driven with synthetic workflows and synthetic nextest
@@ -6889,10 +6897,9 @@ directory or a filesystem failure while resolving, examining, measuring or
 removing a tree ends the step with a one-line diagnostic on standard error and
 status 1. It keeps the registry and sccache. Trybuild's child builds land under
 the coverage target directory, which trybuild takes from `cargo metadata`, so
-they cannot be redirected independently. Removing them between the two coverage
-passes would throw away the warm builds the second pass reuses. The leg prints
-`df -BM /` at each boundary: before lint, before and after the discard, and
-after each coverage pass.
+they cannot be redirected independently. The leg prints `df -BM /` at each
+boundary: before lint, before and after the discard, after the coverage pass,
+and after the build without `yaml`.
 
 [ADR-0009](adrs/adr-0009-linux-build-test-runner-placement.md) records the
 decision.
