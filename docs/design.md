@@ -1462,6 +1462,11 @@ a stopped root. The identifier-artefact harness wraps this in
 explicit value rather than hiding them in `Drop`. See
 [ADR-037](adrs/adr-0037-tie-nested-build-lifetimes-to-the-supervising-helper.md).
 
+The Unix supervisor reuses the `process-wrap` session hook before spawning. The
+existing supervisor remains responsible for root registration and non-reaping
+observation. Windows tests observe process exit through WinSafe and keep the
+Job Object as the authority for teardown confirmation.
+
 The contention test keeps independent acquisition in the helper. Only the
 identifier-artefact harness uses `lease::transfer`. Its receiver installs the
 duplicate in `HelperHandles` before acknowledging the transfer, so the same

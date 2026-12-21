@@ -2992,8 +2992,11 @@ Windows. None of these helpers is for production code.
 
 The build boundary follows that ownership. `ortho_config` depends on
 `process-wrap` with only its `std` feature; the process-group and Job Object
-wrappers are provided by `ortho_config_test_helpers`, not by that dependency.
-On Windows, `ortho_config_test_helpers` enables
+wrappers are provided by `ortho_config_test_helpers`. On Unix the helper enables
+`process-session` and delegates only the pre-spawn hook to `ProcessSession`.
+Registering the whole wrapper would also install another owner for the child.
+The Windows liveness probe uses WinSafe's `kernel` feature for a zero-duration
+wait on a scoped process handle. On Windows, `ortho_config_test_helpers` enables
 `Win32_System_Diagnostics_Debug` for `GetThreadContext` and
 `Win32_System_SystemServices` for the thread suspend-count constants the
 suspension tests use. The Windows Job Object probe writes its heartbeat files

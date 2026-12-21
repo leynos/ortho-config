@@ -40,7 +40,7 @@ struct ProcessGroupOwner {
 }
 
 impl CommandWrapper for ProcessGroupOwner {
-    fn pre_spawn(&mut self, command: &mut Command, _core: &CommandWrap) -> io::Result<()> {
+    fn pre_spawn(&mut self, command: &mut Command, core: &CommandWrap) -> io::Result<()> {
         // A second spawn would overwrite the first child's recorded root and
         // let teardown act on the wrong process group. A configured command
         // owns one tree; callers that need another tree create another
@@ -52,12 +52,9 @@ impl CommandWrapper for ProcessGroupOwner {
             )));
         }
         if self.new_session {
-            // SAFETY: `setsid` is async-signal-safe, and the closure captures
-            // nothing. It must run in the child before `exec`; the child is
-            // not yet a process-group leader, so the call succeeds.
-            unsafe {
-                command.pre_exec(|| nix::unistd::setsid().map(|_| ()).map_err(io::Error::from));
-            }
+            // Delegate only session setup. Our child wrapper owns non-reaping
+            // observation and the supervisor must retain the root until teardown.
+            process_wrap::std::ProcessSession.pre_spawn(command, core)?;
         } else {
             command.process_group(0);
         }

@@ -17,9 +17,10 @@ workspace = true
 anyhow = "1"
 camino = "1"
 parking_lot = "0.12"
-process-wrap = { version = "9.0.1", default-features = false, features = ["std"] }
+process-wrap = { version = "9.1.1", default-features = false, features = ["std"] }
 
 [target.'cfg(unix)'.dependencies]
+process-wrap = { version = "9.1.1", default-features = false, features = ["std", "process-session"] }
 cap-std = { version = "4.0.2", features = ["fs_utf8"] }
 nix = { version = "0.31.3", default-features = false, features = ["fs", "process", "signal"] }
 tracing = "0.1"
