@@ -3530,11 +3530,11 @@ replacements.
 
 The lint comparison with Netsuke retains the workspace rustdoc checks and
 registers the local build selector alongside Kani and Dylint. The workspace
-denies unsafe code. Narrow exceptions remain for native Windows process, pipe
-and file operations and macOS child status observation. These require safe
-bindings before #467 can enforce `forbid` on every platform. No exception
-permits environment mutation. Keep Figment’s `test` feature off to avoid
-providing `Jail` through the public re-export.
+denies unsafe code. Narrow exceptions remain for Windows Job Objects, thread
+control and pipe inspection. These require safe bindings before #467 can enforce
+`forbid` on every platform. No exception permits environment mutation. Keep
+Figment’s `test` feature off to avoid providing `Jail` through the public
+re-export.
 
 A test controls its inputs in one of two ways:
 
