@@ -207,9 +207,9 @@ jobs:
         with:
           version: 'latest'
 
-      - name: Bump confinement tests
+      - name: Script tests
         if: ${{ matrix.platform == 'linux' }}
-        run: make test-bump-confinement
+        run: make test-scripts SCRIPT_TEST_FLAGS=--run-lading-integration
 
       - name: Install Nixie and Merman
         uses: leynos/shared-actions/.github/actions/install-nixie@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
