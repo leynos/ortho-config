@@ -696,6 +696,10 @@ in the same change:
 - Regression coverage for both `cargo <name> [OPTIONS]` and
   `cargo-<name> <name> [OPTIONS]` once the repository adds or revises those
   tests.
+- [ADR-0038](adrs/adr-0038-reject-cargo-subcommand-wrapper-attribute.md) if the
+  change bears on whether a macro should generate the wrapper. That decision
+  rejected the attribute and named the revisit trigger, so a change that meets
+  the trigger supersedes the ADR rather than amending it.
 
 ## Derive expansion ownership
 
@@ -704,6 +708,15 @@ and loader-token assembly shared by generated implementation paths. Proc-macro
 entry points and CLI field extraction metadata remain in `lib.rs`. Output
 generators consume the assembled bundle rather than independently rebuilding
 discovery settings or CLI key mappings.
+
+`ortho_config_macros/src/derive/parse/cargo_keys.rs` owns the rejection of the
+retired Cargo wrapper keys `cargo_subcommand` and `cargo_bin`. Its only
+permitted caller is the `_` arm of `parse_struct_attrs`, which tries it before
+`discard_unknown` so every other unknown struct-level key stays
+forward-compatible. The module's reuse policy is narrow: it owns only the keys
+ADR-0038 retires, and other rejected keys stay with their own key families
+(`behavior` in `doc_attrs.rs`, `localized_default` in `localization.rs`). A new
+rejection belongs in the module that owns the affected feature, not here.
 
 Derive-side file-discovery token assembly belongs to
 `ortho_config_macros/src/derive/load_impl/discovery.rs`. Legacy and configured
@@ -4367,6 +4380,14 @@ for an application that builds one by hand and bypasses the derive.
 
 ### Testing these diagnostics
 
+**Where a rejection lives.** A key the project has publicly rejected is
+diagnosed inside the feature module that owns it, while every other unknown key
+stays discarded. Three precedents establish the convention: `behavior`
+(`doc_attrs.rs`), `localized_default` (`localization.rs`), and the retired
+Cargo wrapper keys (`cargo_keys.rs`). A general unknown-key registry is
+deliberately absent, because rejecting everything would break forward
+compatibility for future keys.
+
 Each refusal above has two tests, and they are not duplicates of one another.
 The unit tests in
 `ortho_config_macros/src/derive/parse/tests/discovery_validation.rs` call the
@@ -5522,7 +5543,7 @@ dated nightly other than the pin (estate rule RT-027).
 ### Dependabot keeps the pin fresh
 
 `.github/dependabot.yml` carries a `rust-toolchain` entry on `/`. It runs
-weekly on Thursday at 09:00 UTC, sits in the catch-all `minor-and-patch` group
+weekly on Thursday at 05:10 UTC, sits in the catch-all `minor-and-patch` group
 (patterns `*`, update types `minor` and `patch`), uses the `dependencies` and
 `rust-toolchain` labels, and has no cooldown. The reasoning is:
 
@@ -5530,9 +5551,9 @@ weekly on Thursday at 09:00 UTC, sits in the catch-all `minor-and-patch` group
   weekly (RT-024), and a pinned dated nightly no older than 56 days (RT-023).
 - The estate moves nightly pins only to Thursday-dated nightlies, so the
   toolchain caches hold one nightly per week. A Thursday nightly is published
-  by about 01:15 UTC, so 09:00 UTC leaves hours of margin. The Dependabot-shape
-  rule (DB-005) asks for daily entries, and the `rust-toolchain` entry is the
-  deliberate exception.
+  by about 01:15 UTC, so a start at 02:00 UTC or later leaves hours of margin.
+  The Dependabot-shape rule (DB-005) asks for daily entries, and the
+  `rust-toolchain` entry is the deliberate exception.
 - A weekly interval makes a cooldown redundant, and a nightly's age is its
   date, so a cooldown would spend part of the 56-day window before the bump
   pull request opened. Merge a bump only when its date is a Thursday and CI is
@@ -6406,7 +6427,8 @@ The whole-run budget has to fit inside the watchdog with nextest's termination
 procedure and a cold build counted, which is 2,300 s plus 70 s plus 600 s, or
 2,970 s, so the watchdog rises to 3,300 s. That is what moves the ceilings: the
 requirement is the watchdogs a job contains plus the work outside them plus the
-margin, and each job runs the action twice.
+margin. The pull-request job runs the action once, and `coverage-main.yml` runs
+it twice.
 
 ### The whole-run budget was resized from a cold run
 
@@ -6778,7 +6800,7 @@ the tier in question, which is what a maintainer can act on.
 It also pins how many coverage steps each job runs. The ceiling's requirement
 is the sum of the watchdogs found, so deleting one of a job's coverage steps
 lowers that requirement by 3,300 s and every timing assertion still passes
-while the lane measures half of what it did.
+while the lane loses that pass's instrumented measurement.
 
 `tests/workflow_contracts/timeout_budget_properties_test.py` collects the
 readings themselves, driven with synthetic workflows and synthetic nextest

@@ -1,0 +1,5 @@
+error: unsupported attribute `cargo_bin`: OrthoConfig does not support Cargo subcommand wrapper attributes; to set the documented binary name, use `bin_name`; to build the wrapper, see `ortho_config::cargo::external_subcommand`
+  --> tests/ui/cargo_bin_attribute_rejected.rs:12:16
+   |
+12 | #[ortho_config(cargo_bin = "cargo-demo")]
+   |                ^^^^^^^^^

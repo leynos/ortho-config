@@ -151,6 +151,9 @@
 - [ADR-0036: Clap declarations drive the documented CLI surface](adrs/adr-0036-clap-declarations-drive-documented-cli-surface.md):
   review the per-field source rule, positional IR metadata, the subcommand
   environment and file namespaces, and the localization-path choice.
+- [ADR-0038: Reject a Cargo subcommand wrapper attribute](adrs/adr-0038-reject-cargo-subcommand-wrapper-attribute.md):
+  review the estate census, the five-gate rubric, the rejection of the floated
+  `cargo_subcommand` syntax, and the revisit trigger for a metadata helper.
 - [Archived v0.8.0 roadmap](archive/v0-8-0-roadmap.md): review completed
   phases, steps, and tasks from the roadmap that preceded the active
   agent-native plan.
@@ -333,6 +336,10 @@
     plan and implementation record for the Cargo external-subcommand helper.
   - [Derive-friendly Cargo subcommand template](execplans/8-3-2-document-derive-friendly-cargo-subcommand-template.md):
     plan for roadmap item 8.3.2 and its approval-gated documentation examples.
+  - [Cargo subcommand wrapper attribute evaluation](execplans/8-3-3-evaluate-cargo-subcommand-wrappers-macro-attribute.md):
+    plan and evaluation record for roadmap item 8.3.3, which rejected a derive
+    attribute for Cargo external-subcommand wrappers (ADR-0038) and kept the
+    helper and documented templates.
   - [Address review findings on PR #509](execplans/harden-lint-subcommand-environment-replay-r2-20260923.md):
     plan and review record for the injected subcommand file-discovery sources
     and their documentation.

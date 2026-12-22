@@ -5,6 +5,7 @@ use syn::parenthesized;
 use syn::punctuated::Punctuated;
 use syn::{Attribute, Expr, Lit, LitStr, Token};
 
+use super::cargo_keys;
 use super::doc_attrs::apply_struct_doc_attr;
 use super::literals::{lit_bool, lit_char, lit_crate_path, lit_str};
 use super::localization;
@@ -309,11 +310,12 @@ fn assign_bool(target: &mut Option<bool>, nested: &ParseNestedMeta, key: &str) -
 /// Extracts `#[ortho_config(...)]` metadata applied to a struct.
 ///
 /// Recognizes `prefix`, `discovery`, `post_merge_hook`, `profiles`, `crate`,
-/// and the struct-level documentation keys. Unknown keys are
-/// ignored so callers keep compiling when new attributes appear. This
-/// improves forwards compatibility at the cost of allowing silent typos.
-/// If stricter validation is desired, a custom `compile_error!` guard can
-/// reject unexpected keys.
+/// and the struct-level documentation keys. Unknown keys are ignored so
+/// callers keep compiling when new attributes appear, trading forwards
+/// compatibility for silent typos. The retired Cargo wrapper keys are the
+/// deliberate exception: `cargo_subcommand` and `cargo_bin` are rejected,
+/// because design §4.17 publicized them before ADR-0038 rejected them, and
+/// discarding them silently fails only under real Cargo dispatch.
 ///
 /// Used internally by the derive macro to extract configuration metadata
 /// from struct-level attributes.
@@ -369,7 +371,8 @@ pub(crate) fn parse_struct_attrs(attrs: &[Attribute]) -> Result<StructAttrs, syn
                 if apply_struct_doc_attr(meta, &mut out.doc)? {
                     return Ok(());
                 }
-                discard_unknown(meta)
+                cargo_keys::rejected_cargo_key_error(meta)
+                    .map_or_else(|| discard_unknown(meta), Err)
             }
         }
     })?;

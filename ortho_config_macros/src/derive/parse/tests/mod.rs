@@ -1,6 +1,7 @@
 //! Test suite for the `derive::parse` module.
 
 mod behaviour_attrs;
+mod cargo_keys;
 mod clap_attrs;
 mod clap_command_attrs;
 mod clap_field_markers;

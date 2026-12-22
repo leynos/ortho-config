@@ -13,6 +13,7 @@
 use syn::Expr;
 
 mod behaviour_attrs;
+mod cargo_keys;
 mod clap_arg;
 mod clap_attrs;
 mod clap_command;
