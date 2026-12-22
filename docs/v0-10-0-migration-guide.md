@@ -129,6 +129,12 @@ on the old shapes:
 - nested command defaults now extend the mounted command path rather than a
   standalone base.
 
+The generated `synopsis_id` also changed from `None` to
+`Some("<mounted-path>-usage")`. A root named `demo` looks up `demo-usage`. The
+embedded `cli-usage` message requires an explicit override. Older generators
+supplied no arguments to that lookup. See the
+[unreleased migration notes](unreleased-migration-notes.md) for the fix.
+
 Re-spell catalogues carefully, because the separators are load-bearing. Roots
 and clap flag-style names are hyphen-joined, but an argument's own segment
 keeps the raw Rust field name, so an underscored field yields `is_dry_run`, not

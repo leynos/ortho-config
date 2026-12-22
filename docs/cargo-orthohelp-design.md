@@ -1315,6 +1315,12 @@ non-localized fields such as value types or Windows metadata.
 When a Fluent ID cannot be resolved, the output uses `[missing: <id>]` as a
 sentinel so generators can surface gaps during development.
 
+Optional synopsis copy is the exception. Following RFC 0005 C2, the IR resolver
+supplies `$binary` from the current node’s binary name or application name. It
+passes no version because the IR has no command version field. Absent IDs and
+unsuccessful lookups produce `None`, preserving the roff operand and flag
+renderer. The localizer still reports formatting errors.
+
 ### 6.4.1 Localized IR schema
 
 ```json

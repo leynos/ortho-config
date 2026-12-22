@@ -210,3 +210,55 @@ fn direct_entry_keeps_the_public_descriptor() {
     );
     assert_eq!(localized.app_name, "demo", "the document identity survives");
 }
+
+#[rstest::rstest]
+#[case(Some("demo-usage"), Some("Run tool"))]
+#[case(Some("cli-usage"), Some("Usage: tool [OPTIONS] <COMMAND>"))]
+#[case(Some("custom"), Some("Plain text"))]
+#[case(Some("unknown"), None)]
+#[case(Some("incomplete"), None)]
+#[case(None, None)]
+fn synopsis_uses_each_commands_binary_and_falls_back_to_operands(
+    #[case] id: Option<&str>,
+    #[case] expected: Option<&str>,
+) {
+    let locale = ortho_config::langid!("en-US");
+    let localizer = ortho_config::FluentLocalizer::builder(locale.clone())
+        .with_use_isolating(false)
+        .with_consumer_resources([
+            "demo-usage = Run { $binary }\ncustom = Plain text\nincomplete = { $other }",
+        ])
+        .try_build()
+        .expect("valid synopsis catalogue");
+    let mut raw = unprojected_tree();
+    raw.bin_name = Some("tool".into());
+    raw.synopsis_id = id.map(str::to_owned);
+    raw.subcommands
+        .first_mut()
+        .expect("child fixture")
+        .synopsis_id = Some("demo-usage".into());
+    let doc = localize_doc(&raw, &locale, &localizer);
+    assert_eq!(
+        doc.synopsis.as_deref(),
+        expected,
+        "wrong localized synopsis for {id:?}"
+    );
+    assert_eq!(
+        doc.subcommands
+            .first()
+            .and_then(|child| child.synopsis.as_deref()),
+        Some("Run child"),
+        "child must use its own application name"
+    );
+    let page = crate::roff::generate_to_string(&doc, &crate::roff::RoffConfig::default());
+    assert!(
+        !page.contains("[missing: demo-usage]") && !page.contains("[missing: unknown]"),
+        "optional synopsis must not leak unresolved identifiers"
+    );
+    if let Some(text) = expected {
+        assert!(
+            page.contains(text),
+            "missing localized synopsis {text:?} in {page}"
+        );
+    }
+}
