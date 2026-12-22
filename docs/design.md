@@ -716,10 +716,11 @@ This is the most complex component. It needs to perform the following using
    `parse_ortho_config` walks all attributes once and delegates each nested
    meta item to a callback. Both struct- and field-level parsers call this
    helper, so the iteration logic is not duplicated. The inner type extraction
-   uses a generic `type_inner` function that accepts the wrapper name, with
-   thin wrappers such as `option_inner` forwarding to it. The matcher focuses
-   on the final path segments, so crate-relative forms like
-   `crate::option::Option<T>` are recognized.
+   uses `type_inner` for the single-argument wrappers `Option`, `Vec`, and
+   `Box`. It checks the complete syntax against bare names and canonical
+   standard paths. A procedural macro cannot tell a re-export from an unrelated
+   type by its last segment. Map detection remains separate. The clap-specific
+   syntax check still follows clap's own bare-name rule.
 2. **Generate a `clap`-aware Struct:** In the generated code, create a hidden
    struct derived from `clap::Parser`. Its fields should correspond to the main
    struct's fields but be wrapped in `Option<T>` to capture only user-provided

@@ -1250,6 +1250,16 @@ limit and the chain resolved so far. The depth error is a resource bound:
 resolution stops before the loader can tell whether the chain would also have
 closed into a loop, so shorten the chain before looking for a repeated file.
 
+### Spell wrapper types in derived configuration
+
+For optional values, vector merging and nested boxed values, the derive
+recognizes bare `Option<T>`, `Vec<T>` and `Box<T>` and their standard paths. Use
+`std::option::Option`, `std::vec::Vec`, `std::boxed::Box`,
+`core::option::Option`, `alloc::vec::Vec` or `alloc::boxed::Box`, with an
+optional leading `::`. The derive cannot resolve aliases or imports. Qualify
+custom types such as `custom::Option<T>` to keep their own semantics. Prefer
+bare standard names on fields that clap also parses.
+
 ### Recover from missing required values
 
 A field is required when it is not an `Option`, has no explicit or inferred

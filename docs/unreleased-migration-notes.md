@@ -200,3 +200,11 @@ The group is a library API, like `check_behaviour` and `check_output`; it is
 not wired into `--check-agent-native`, which evaluates configuration only. See
 "Lint off-policy verbs and flags" in the
 [user's guide](users-guide.md#lint-off-policy-verbs-and-flags).
+
+## Check aliases for standard containers
+
+The derive no longer infers standard wrapper behaviour from a matching suffix
+such as `crate::option::Option<T>`. If this is a re-export, use `Option<T>` or
+`std::option::Option<T>` directly for optional fields. Likewise use `Vec<T>`
+for vector merging and `Box<T>` for transparent nested schema composition. Keep
+custom types qualified to avoid a bare-name match.
