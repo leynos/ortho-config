@@ -137,3 +137,56 @@ fn an_unselected_command_contributes_no_requirements() -> Result<()> {
     );
     Ok(())
 }
+
+#[rstest]
+#[case("publish-item", MapEnv::new(), "file")]
+#[case("pub", MapEnv::new().with_var("APP_CMDS_PUBLISH_ITEM_REFERENCE", "env"), "env")]
+fn dispatch_uses_the_canonical_variant_namespace(
+    #[case] command: &str,
+    #[case] env: MapEnv,
+    #[case] expected: &str,
+) -> Result<()> {
+    let text = "[cmds.serve]\nreference = 'payload'\n[cmds.publish-item]\nreference = 'file'";
+    let competing_env = env.with_var("APP_CMDS_SERVE_REFERENCE", "unselected");
+    let Commands::Publish(config) = merge_selected(command, text, competing_env)?? else {
+        bail!("wrong command");
+    };
+    ensure!(
+        config.reference == expected,
+        "unexpected reference {config:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn missing_routes_follow_the_dispatched_name() -> Result<()> {
+    let failed = merge_selected("pub", "", MapEnv::new())?.expect_err("missing reference");
+    let report = missing_report(failed)?;
+    let item = report
+        .items()
+        .first()
+        .context("reference must be missing")?;
+    let routes: Vec<_> = item.routes().iter().map(render_route).collect();
+    ensure!(
+        routes
+            == [
+                "env:APP_CMDS_PUBLISH_ITEM_REFERENCE",
+                "file:cmds.publish-item.reference"
+            ],
+        "wrong namespace {routes:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn renamed_matches_aware_command_keeps_its_own_defaults() -> Result<()> {
+    let text = "[cmds.welcome]\npunctuation = '?'\n[cmds.greet]\npunctuation = 'wrong'";
+    let Commands::Welcome(config) = merge_selected("welcome", text, MapEnv::new())?? else {
+        bail!("wrong command");
+    };
+    ensure!(
+        config.punctuation == "?",
+        "wrong command defaults {config:?}"
+    );
+    Ok(())
+}

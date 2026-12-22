@@ -68,69 +68,31 @@ fn parse_crate_path(attrs: &[syn::Attribute]) -> syn::Result<Option<syn::Path>> 
     Ok(crate_path)
 }
 
-/// Builds a merge expression that either uses nested `ArgMatches` or applies
-/// the subcommand's ordinary configuration merge path.
-fn merge_expr(has_matches: bool, selected_label: &syn::LitStr, krate: &TokenStream) -> TokenStream {
-    if has_matches {
-        quote! {
-            {
-                let subcommand_matches = matches
-                    .subcommand()
-                    .map(|(_, subcommand_matches)| subcommand_matches)
-                    .ok_or_else(|| {
-                        #krate::SelectedSubcommandMergeError::MissingSubcommandMatches {
-                            selected: #selected_label,
-                        }
-                    })?;
-                #krate::SubcmdConfigMerge::load_and_merge_with_matches(&args, subcommand_matches)
-                    .map_err(#krate::SelectedSubcommandMergeError::from)?
-            }
-        }
-    } else {
-        quote! {
-            #krate::SubcmdConfigMerge::load_and_merge(&args)
-                .map_err(#krate::SelectedSubcommandMergeError::from)?
-        }
-    }
-}
-
-/// Builds the generated expression for merging a variant with injected sources.
-fn merge_with_sources_expr(
+/// Route both loader families through the canonical command from clap.
+/// Without a subcommand, ordinary legacy merges still infer the payload name.
+fn merge_expr(
     has_matches: bool,
     selected_label: &syn::LitStr,
     krate: &TokenStream,
+    sources: &TokenStream,
 ) -> TokenStream {
     if has_matches {
-        quote! {
-            {
-                let subcommand_matches = matches
-                    .subcommand()
-                    .map(|(_, subcommand_matches)| subcommand_matches)
-                    .ok_or_else(|| {
-                        #krate::SelectedSubcommandMergeError::MissingSubcommandMatches {
-                            selected: #selected_label,
-                        }
-                    })?;
-                let cli_matches = #krate::subcommand::SubcommandCliMatches::new(
-                    &args,
-                    subcommand_matches,
-                );
-                #krate::load_and_merge_subcommand_for_with_matches_with_sources_at(
-                    &cli_matches,
-                    files,
-                    merge_source,
-                )
-                .map_err(#krate::SelectedSubcommandMergeError::from)?
-            }
-        }
+        quote! {{
+            let (name, nested) = matches.subcommand().ok_or_else(|| {
+                #krate::SelectedSubcommandMergeError::MissingSubcommandMatches {
+                    selected: #selected_label,
+                }
+            })?;
+            let cli = #krate::subcommand::SubcommandCliMatches::new(&args, nested);
+            #krate::subcommand::dispatch::merge_with_matches(
+                &cli, ::std::option::Option::Some(name), #sources,
+            ).map_err(#krate::SelectedSubcommandMergeError::from)?
+        }}
     } else {
         quote! {
-            #krate::load_and_merge_subcommand_for_with_sources_at(
-                &args,
-                files,
-                merge_source,
-            )
-            .map_err(#krate::SelectedSubcommandMergeError::from)?
+            #krate::subcommand::dispatch::merge(
+                &args, matches.subcommand_name(), #sources,
+            ).map_err(#krate::SelectedSubcommandMergeError::from)?
         }
     }
 }
@@ -171,9 +133,15 @@ pub(crate) fn derive_selected_subcommand_merge(input: DeriveInput) -> syn::Resul
 
         let variant_ident = variant.ident;
         validate_tuple_variant(&variant_ident, &variant.fields)?;
-        let merge_tokens = merge_expr(has_matches, &selected_label, &krate);
+        let merge_tokens = merge_expr(
+            has_matches,
+            &selected_label,
+            &krate,
+            &quote!(::std::option::Option::None),
+        );
         arms.push(build_arm(&variant_ident, &merge_tokens));
-        let source_merge_tokens = merge_with_sources_expr(has_matches, &selected_label, &krate);
+        let sources = quote!(::std::option::Option::Some(#krate::SelectedSubcommandSources::new(files, merge_source)));
+        let source_merge_tokens = merge_expr(has_matches, &selected_label, &krate, &sources);
         source_arms.push(build_arm(&variant_ident, &source_merge_tokens));
     }
 

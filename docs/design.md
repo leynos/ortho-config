@@ -193,7 +193,9 @@ extends that contract to selected subcommands.
   cannot name a value that loader never consults. The shared formatter omits
   the prefix and its separator together when the prefix is empty, giving
   `CMDS_<NAME>_`. An empty file stem contributes no candidates. The platform
-  configuration directory still uses the fixed stem `config`.
+  configuration directory still uses the fixed stem `config`. Derived dispatch
+  carries the canonical variant from the parent matches in that scope.
+  Standalone loading falls back to the payload command factory.
 - A flattened child resolves to absence only when its type is `Option`,
   because that is the one shape for which Serde turns a failed child into
   `None`. A `#[serde(default)]` on a flattened struct does not rescue it: Serde

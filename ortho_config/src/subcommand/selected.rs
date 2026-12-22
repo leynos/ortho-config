@@ -141,9 +141,9 @@ pub trait SelectedSubcommandMerge: Sized {
 #[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub struct SelectedSubcommandSources<'a> {
     /// Capability used only to resolve named files for the selected variant.
-    files: SubcommandFileContext<'a>,
+    pub(super) files: SubcommandFileContext<'a>,
     /// Capability used to scan environment values while merging that variant.
-    merge_source: SharedScanEnvSource,
+    pub(super) merge_source: SharedScanEnvSource,
 }
 
 #[cfg(feature = "serde_json")]
