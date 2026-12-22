@@ -260,13 +260,15 @@ command. Doc formatting can be re-run via `make fmt` without side effects.
 Include a small JSON excerpt in tests or docs to confirm expected structure,
 for example (line breaks wrapped to keep code blocks under 120 columns):
 
-    {
-      "ir_version": "1.1",
-      "app_name": "hello-world",
-      "about_id": "hello-world.about",
-      "sections": { "headings_ids": { "options": "ortho.headings.options" } },
-      "fields": [ { "name": "greeting", "help_id": "hello-world.fields.greeting.help" } ]
-    }
+```json
+{
+  "ir_version": "1.1",
+  "app_name": "hello-world",
+  "about_id": "hello-world.about",
+  "sections": { "headings_ids": { "options": "ortho.headings.options" } },
+  "fields": [ { "name": "greeting", "help_id": "hello-world.fields.greeting.help" } ]
+}
+```
 
 ## Interfaces and Dependencies
 
