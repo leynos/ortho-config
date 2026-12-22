@@ -57,7 +57,7 @@ jobs:
       # RUSTC_WRAPPER would hand that driver to sccache, which cannot cache it.
       # Disable sccache rather than wrap a compiler it does not know.
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@abe4ec50e7ea5d10b51f102f0bdeb4b50c12cb66
+        uses: leynos/shared-actions/.github/actions/setup-rust@df9d870007fc64ef769c31987a25a0abb7ce0c3b
         with:
           install-mold: 'true'
           use-sccache: 'false'
