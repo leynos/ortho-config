@@ -228,6 +228,22 @@ pub mod __private {
 
 /// Trait implemented for structs that represent application configuration.
 pub trait OrthoConfig: Sized + serde::de::DeserializeOwned {
+    /// Run an opted-in subcommand hook after successful typed extraction.
+    ///
+    /// Manual implementations and derives without the attribute skip context
+    /// construction. For example, an ordinary parser needs no provenance scan.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the configured hook's validation error.
+    #[doc(hidden)]
+    fn __ortho_config_subcommand_hook(
+        &mut self,
+        _context: impl FnOnce() -> PostMergeContext,
+    ) -> OrthoResult<()> {
+        Ok(())
+    }
+
     /// Loads configuration from command-line arguments, environment variables
     /// and configuration files using the standard precedence rules.
     ///

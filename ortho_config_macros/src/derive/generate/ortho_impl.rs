@@ -24,6 +24,16 @@ pub(crate) fn generate_ortho_impl(
         prefix_fn,
         ..
     } = components;
+    let hook = components.post_merge_hook.then(|| {
+        quote! {
+            fn __ortho_config_subcommand_hook(
+                &mut self,
+                context: impl FnOnce() -> #krate::PostMergeContext,
+            ) -> #krate::OrthoResult<()> {
+                #krate::PostMergeHook::post_merge(self, &context())
+            }
+        }
+    });
     let prefix_tokens = prefix_fn.clone().unwrap_or_else(|| quote! {});
     quote! {
         #load_impl
@@ -50,6 +60,7 @@ pub(crate) fn generate_ortho_impl(
             }
 
             #prefix_tokens
+            #hook
         }
 
         const _: () = {

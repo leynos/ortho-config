@@ -42,6 +42,15 @@ mod sources;
 
 mod types;
 
+/// Retain successful reads in precedence order even for string providers.
+#[cfg(feature = "serde_json")]
+pub(super) struct SubcommandLayers {
+    /// Merged providers for extraction.
+    fig: Figment,
+    /// Successfully parsed files in merge order.
+    loaded: Vec<PathBuf>,
+}
+
 #[cfg(feature = "serde_json")]
 pub use config_merge::SubcmdConfigMerge;
 #[cfg(feature = "serde_json")]
@@ -78,14 +87,16 @@ pub use types::{CmdName, Prefix};
 /// A `Figment` instance containing the merged configuration for the subcommand,
 /// or an error if loading fails.
 #[cfg(feature = "serde_json")]
-fn load_from_files(paths: &[PathBuf], name: &CmdName) -> OrthoResult<Figment> {
+fn load_from_files(paths: &[PathBuf], name: &CmdName) -> OrthoResult<SubcommandLayers> {
     let mut fig = Figment::new();
+    let mut loaded = Vec::new();
     for p in paths {
         if let Some(file_fig) = load_config_file(p)? {
+            loaded.push(p.clone());
             fig = fig.merge(file_fig.focus(&format!("cmds.{}", name.as_str())));
         }
     }
-    Ok(fig)
+    Ok(SubcommandLayers { fig, loaded })
 }
 
 /// Render the environment namespace a selected subcommand's provider reads.
@@ -116,7 +127,7 @@ pub(super) fn subcommand_env_prefix(prefix: &Prefix, name: &CmdName) -> String {
 pub(super) fn load_file_and_env_defaults<T>(
     prefix: &Prefix,
     merge_source: Option<SharedScanEnvSource>,
-) -> OrthoResult<Figment>
+) -> OrthoResult<SubcommandLayers>
 where
     T: CommandFactory,
 {
@@ -139,13 +150,13 @@ pub(super) fn load_file_and_env_defaults_at<T>(
     prefix: &Prefix,
     files: SubcommandFileContext<'_>,
     merge_source: Option<SharedScanEnvSource>,
-) -> OrthoResult<Figment>
+) -> OrthoResult<SubcommandLayers>
 where
     T: CommandFactory,
 {
     let name = prefix.command_name::<T>();
     let paths = candidate_paths_at(prefix, files.base, files.discovery)?;
-    let mut fig = load_from_files(&paths, &name)?;
+    let SubcommandLayers { mut fig, loaded } = load_from_files(&paths, &name)?;
 
     let env_prefix = subcommand_env_prefix(prefix, &name);
     fig = match merge_source {
@@ -157,7 +168,7 @@ where
         ),
     };
 
-    Ok(fig)
+    Ok(SubcommandLayers { fig, loaded })
 }
 
 /// Loads defaults for a subcommand and merges CLI-provided values over them.
@@ -202,7 +213,7 @@ where
 {
     // Gathering phase: resolve file/env defaults before CLI overrides so any
     // failures here are reported as `Gathering` errors.
-    let fig = load_file_and_env_defaults::<T>(prefix, None)?;
+    let fig = load_file_and_env_defaults::<T>(prefix, None)?.fig;
 
     // Merge phase: CLI overrides and final extraction failures map to `Merge`.
     fig.merge(sanitized_provider(cli)?)
@@ -306,7 +317,7 @@ where
     T: serde::Serialize + DeserializeOwned + Default + CommandFactory + CliValueExtractor,
 {
     let fig = Figment::from(Serialized::defaults(T::default()))
-        .merge(load_file_and_env_defaults::<T>(prefix, None)?);
+        .merge(load_file_and_env_defaults::<T>(prefix, None)?.fig);
 
     // Extract only user-provided CLI values, respecting cli_default_as_absent
     let cli_value = cli.extract_user_provided(matches)?;
