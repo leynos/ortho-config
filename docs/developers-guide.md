@@ -5929,23 +5929,39 @@ Before it packages, lading runs a pre-flight:
 throwaway target directory. `lading.toml` sets `preflight.unit_tests_only`,
 which narrows the second of those to the library and binary unit tests.
 
-In CI the pre-flight is skipped outright. The `Publish dry run` step sets
-`LADING_SKIP_PREFLIGHT`, because both `Test and Measure Coverage` steps are
-unconditional and run ahead of it, so the pre-flight would be a second
-execution of a workspace this job has already passed and failed its lane on.
-The skip drops the auxiliary builds and the cargo check and test pair, and
-nothing else. The `Cargo.lock` freshness guard still runs, and the working-tree
-guard is unaffected: it is opt-in through `--forbid-dirty` either way, and
-`PUBLISH_CHECK_FLAGS` is empty, so neither a skipped nor an executed pre-flight
-enforces a clean tree here. The packaging still runs.
+The dispatch-only `publish-dry-run` job in `ci.yml` runs that pre-flight in
+full, because nothing else in the job has run the workspace's tests, and it
+takes most of the job's time (24 minutes cold on a workstation). The job used
+to be a step of `build-test` that skipped the pre-flight through
+`LADING_SKIP_PREFLIGHT`; it ran on both legs, ran after both coverage passes,
+and failed by construction between releases.
 
-The variable is set on the step rather than in `lading.toml`, because a
-configuration file cannot tell a CI run from a local one. On a workstation
-nothing has run the tests first, so `make publish-check` still runs the full
-pre-flight. `tests/workflow_contracts/publish_preflight_scope_test.py` pins
-both halves of that arrangement, and pins the packaging from both ends: the
-step's command as tokens, and the Make target's recipe handing lading the
-`publish` subcommand. Either half alone is defeatable.
+The failure was `E0432`. `cargo package` verifies each crate against the
+registry's copy of its sibling crates. Once 0.12.0 was on crates.io, `main`
+carried API (for example `ortho_config::docs::PositionalMetadata`) that the
+published `ortho_config` 0.12.0 lacks, so `cargo-orthohelp` could not compile
+against it. No fix to lading or to a cache can change that; the dry run can
+only pass at a version the registry does not hold, where lading downgrades the
+sibling lookup that fails to a warning.
+
+So the job runs `make publish-dry-run`, which prints the next patch above the
+workspace version and every stable version any crate in `lading.toml`'s publish
+order has on the crates.io sparse index (`scripts/next_publish_version.py`),
+bumps the checkout to it with `scripts/bump_version.py`, and then runs the same
+`lading publish` command as `make publish-check`. The bump is ephemeral: it
+rewrites the runner's checkout only, and nothing is committed, pushed or tagged
+and no changelog entry is written. Do not run the target in a working tree with
+changes that must be retained. At an unpublished version lading verifies the
+leaf crates in full and downgrades the packaging failure of a crate whose
+sibling is not yet on the index to a warning. The target therefore ends with one
+`cargo package` run that selects every crate in the publish order: Cargo then
+builds each packaged crate against its packaged siblings, so all of them are
+verified in full. That run proves the crates build from their own packaged
+sources as a set; it does not prove that the registry accepts an upload.
+
+The job runs only on a dispatch, on Linux, and is not a required check.
+`PUBLISH_CHECK_FLAGS` is empty, so neither the pre-flight nor the packaging
+enforces a clean tree.
 
 lading itself is pinned. `LADING_REF` in the Makefile holds the full commit SHA
 of the `v0.4.0b1` tag, which is also the merge commit of lading PR #411. That
@@ -6411,7 +6427,8 @@ The whole-run budget has to fit inside the watchdog with nextest's termination
 procedure and a cold build counted, which is 2,300 s plus 70 s plus 600 s, or
 2,970 s, so the watchdog rises to 3,300 s. That is what moves the ceilings: the
 requirement is the watchdogs a job contains plus the work outside them plus the
-margin, and each job runs the action twice.
+margin. The pull-request job runs the action once, and `coverage-main.yml` runs
+it twice.
 
 ### The whole-run budget was resized from a cold run
 
@@ -6783,7 +6800,7 @@ the tier in question, which is what a maintainer can act on.
 It also pins how many coverage steps each job runs. The ceiling's requirement
 is the sum of the watchdogs found, so deleting one of a job's coverage steps
 lowers that requirement by 3,300 s and every timing assertion still passes
-while the lane measures half of what it did.
+while the lane loses that pass's instrumented measurement.
 
 `tests/workflow_contracts/timeout_budget_properties_test.py` collects the
 readings themselves, driven with synthetic workflows and synthetic nextest
