@@ -718,6 +718,12 @@ ADR-0038 retires, and other rejected keys stay with their own key families
 (`behavior` in `doc_attrs.rs`, `localized_default` in `localization.rs`). A new
 rejection belongs in the module that owns the affected feature, not here.
 
+For an unknown name-value item, `discard_unknown` accepts a `syn::Expr` only
+when it ends at a comma or the end of the list. This keeps commas inside
+qualified expressions such as `<Pair<A, B>>::VALUE` away from the enclosing
+parser. The token scanner remains the fallback for opaque metadata, including
+values with a valid expression prefix followed by other tokens.
+
 Derive-side file-discovery token assembly belongs to
 `ortho_config_macros/src/derive/load_impl/discovery.rs`. Legacy and configured
 builder setup, including lookup-only source wiring, stay behind the parent
