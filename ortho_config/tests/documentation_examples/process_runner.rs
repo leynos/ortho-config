@@ -58,6 +58,15 @@ pub(crate) struct RunHooks<Observer, Poll, Kill> {
     pub(crate) kill: Kill,
 }
 
+/// An operation's policy, with the point from which its deadline counts.
+pub(crate) struct Timing<Origin> {
+    pub(crate) policy: Policy,
+    /// Receives the instant the run began and returns the instant the deadline
+    /// counts from. It runs once the output readers are draining, so it may
+    /// block until the child reports that it is ready.
+    pub(crate) deadline_origin: Origin,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Operation<'a>(pub(crate) &'a str);
 
@@ -134,7 +143,7 @@ pub(crate) fn kill_child(child: &mut dyn ChildWrapper) -> io::Result<()> {
 /// fixture does, because the target lease must outlive an interrupted build.
 pub(crate) fn run_with_hooks<Observer, Poll, Kill>(
     command: &mut Command,
-    Operation(operation_name): Operation<'_>,
+    operation: Operation<'_>,
     policy: Policy,
     hooks: RunHooks<Observer, Poll, Kill>,
 ) -> Result<Output>
@@ -143,6 +152,30 @@ where
     Poll: FnMut(&mut dyn ChildWrapper) -> io::Result<Option<ExitStatus>>,
     Kill: FnMut(&mut dyn ChildWrapper) -> io::Result<()>,
 {
+    let timing = Timing {
+        policy,
+        deadline_origin: std::convert::identity,
+    };
+    run_with_timing(command, operation, timing, hooks)
+}
+
+/// Run a command with explicit hooks and choose when its deadline starts.
+pub(crate) fn run_with_timing<Observer, Poll, Kill, Origin>(
+    command: &mut Command,
+    Operation(operation_name): Operation<'_>,
+    timing: Timing<Origin>,
+    hooks: RunHooks<Observer, Poll, Kill>,
+) -> Result<Output>
+where
+    Observer: FnMut(&[u8]) + Send + 'static,
+    Poll: FnMut(&mut dyn ChildWrapper) -> io::Result<Option<ExitStatus>>,
+    Kill: FnMut(&mut dyn ChildWrapper) -> io::Result<()>,
+    Origin: FnOnce(Instant) -> Instant,
+{
+    let Timing {
+        policy,
+        deadline_origin,
+    } = timing;
     let RunHooks {
         stdin,
         observer,
@@ -159,7 +192,7 @@ where
     let child = spawn_captured(command, stdin)
         .with_context(|| format!("{operation_name}: start subprocess"))?;
     let process_id = child.id();
-    let context = RunContext {
+    let mut context = RunContext {
         operation: operation_name.to_owned(),
         workspace,
         environment,
@@ -169,6 +202,9 @@ where
         process_id,
     };
     let mut process = start_captured_process(child, &context, observer, &mut kill)?;
+    context.deadline = deadline_origin(started)
+        .checked_add(policy.timeout())
+        .unwrap_or(context.deadline);
     let status = wait_for_captured_process(&mut process, &context, poll, &mut kill)?;
     let captures = capture_snapshots(&process.readers);
     Ok(Output {
