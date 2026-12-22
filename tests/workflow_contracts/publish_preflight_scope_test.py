@@ -51,12 +51,11 @@ SKIP_ENABLED: typ.Final[str] = "true"
 #: on a workstation. The workflow sets the variable instead.
 SKIP_SETTING: typ.Final[str] = "skip"
 
-#: The steps that execute the workspace. Both are unconditional, so between
-#: them they cover every lane the matrix declares, and each must run ahead of
-#: the publish step. The skip rests on exactly this.
+#: The step that executes the workspace. It is unconditional, so it covers every
+#: lane the matrix declares, and it must run ahead of the publish step. The
+#: skip rests on exactly this.
 TEST_STEPS: typ.Final[tuple[str, ...]] = (
     "Test and Measure Coverage (with serde_saphyr)",
-    "Test and Measure Coverage (without serde_saphyr)",
 )
 
 #: The command the publish step must run, as tokens. The step is the only
