@@ -643,7 +643,7 @@ publish-check: ## Run Lading publish pre-flight checks
 # So this target first bumps the checkout to the next unpublished version.
 # The bump is ephemeral. It rewrites the working tree of the checkout it runs
 # in and nothing else: it is never committed, pushed or tagged, and it adds no
-# changelog entry. Do not run it in a checkout whose changes you want to keep.
+# changelog entry. Do not run it in a checkout with changes to keep.
 # The recipe must not name `$(MAKE)`: make runs such a line even under
 # `--dry-run`, which would bump the checkout of anyone only printing it.
 publish-dry-run: ## Bump to an unpublished version, then run the publish pre-flight and dry run

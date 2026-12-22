@@ -29,6 +29,7 @@ import tomllib
 import typing as typ
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 #: The crates.io sparse index; each crate's file lists every published version.
@@ -39,12 +40,25 @@ TIMEOUT_SECONDS = 30
 
 Version = tuple[int, int, int]
 
-#: Fetches the published versions of one crate; the test substitutes it.
-Fetcher = typ.Callable[[str], list[str]]
+#: Fetches the published versions of one crate; the tests substitute it.
+Fetcher = Callable[[str], list[str]]
+
+#: Opens one index request; the tests substitute it for the network.
+Opener = Callable[..., typ.Any]
 
 
 def index_path(crate: str) -> str:
     """Return the sparse-index path for *crate*.
+
+    Parameters
+    ----------
+    crate
+        The crate name; the index files it in lower case.
+
+    Returns
+    -------
+    str
+        The path below the index root.
 
     Examples
     --------
@@ -68,6 +82,16 @@ def index_path(crate: str) -> str:
 def parse_stable(version: str) -> Version | None:
     """Return *version* as a tuple, or `None` for a prerelease or odd form.
 
+    Parameters
+    ----------
+    version
+        A version string as the index or a manifest states it.
+
+    Returns
+    -------
+    Version | None
+        `(major, minor, patch)` for a plain `X.Y.Z`, otherwise `None`.
+
     Examples
     --------
     >>> parse_stable("0.12.0")
@@ -82,14 +106,35 @@ def parse_stable(version: str) -> Version | None:
     return (major, minor, patch)
 
 
-def fetch_published(crate: str) -> list[str]:
-    """Return every version of *crate* on the sparse index; none if absent."""
+def fetch_published(crate: str, opener: Opener = urllib.request.urlopen) -> list[str]:
+    """Return every version of *crate* on the sparse index; none if absent.
+
+    Parameters
+    ----------
+    crate
+        The crate to look up.
+    opener
+        Opens the index request and returns a readable context manager.
+
+    Returns
+    -------
+    list[str]
+        The versions in index order, yanked ones included; empty when the
+        index does not hold the crate.
+
+    Raises
+    ------
+    urllib.error.HTTPError
+        The index answered with any error status other than 404.
+    urllib.error.URLError
+        The index could not be reached.
+    """
     request = urllib.request.Request(  # noqa: S310 - fixed https index URL
         f"{INDEX_URL}/{index_path(crate)}",
         headers={"User-Agent": "workspace-publish-dry-run"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:  # noqa: S310
+        with opener(request, timeout=TIMEOUT_SECONDS) as response:
             body = response.read().decode("utf-8")
     except urllib.error.HTTPError as error:
         if error.code == 404:
@@ -98,9 +143,7 @@ def fetch_published(crate: str) -> list[str]:
     return [json.loads(line)["vers"] for line in body.splitlines() if line.strip()]
 
 
-def next_unpublished(
-    workspace_version: str, crates: list[str], fetch: Fetcher
-) -> str:
+def next_unpublished(workspace_version: str, crates: list[str], fetch: Fetcher) -> str:
     """Return the next patch version that no crate in *crates* has published.
 
     Parameters
@@ -111,6 +154,16 @@ def next_unpublished(
         The crates the publish plan names.
     fetch
         Returns the published versions of one crate.
+
+    Returns
+    -------
+    str
+        The next patch version, as `X.Y.Z`.
+
+    Raises
+    ------
+    ValueError
+        *workspace_version* is not a plain `X.Y.Z`.
 
     Examples
     --------
@@ -137,7 +190,27 @@ def next_unpublished(
 
 
 def read_plan(root: Path) -> tuple[str, list[str]]:
-    """Return the workspace version and the publish order under *root*."""
+    """Return the workspace version and the publish order under *root*.
+
+    Parameters
+    ----------
+    root
+        The workspace root holding `Cargo.toml` and `lading.toml`.
+
+    Returns
+    -------
+    tuple[str, list[str]]
+        The workspace package version and the crates in publish order.
+
+    Raises
+    ------
+    FileNotFoundError
+        Either file is missing.
+    KeyError
+        The version or the publish order is not declared.
+    tomllib.TOMLDecodeError
+        Either file is not valid TOML.
+    """
     manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
     lading = tomllib.loads((root / "lading.toml").read_text(encoding="utf-8"))
     return manifest["workspace"]["package"]["version"], list(lading["publish"]["order"])
@@ -149,6 +222,16 @@ def package_arguments(crates: list[str]) -> str:
     Selecting them together makes Cargo verify each crate against its local
     siblings, which the registry does not yet hold at a bumped version.
 
+    Parameters
+    ----------
+    crates
+        The crates the publish plan names, in publish order.
+
+    Returns
+    -------
+    str
+        One `-p` flag per crate, separated by spaces.
+
     Examples
     --------
     >>> package_arguments(["a", "b-c"])
@@ -157,8 +240,28 @@ def package_arguments(crates: list[str]) -> str:
     return " ".join(f"-p {crate}" for crate in crates)
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Print the next unpublished version for the workspace."""
+def main(argv: list[str] | None = None, fetch: Fetcher = fetch_published) -> int:
+    """Print the next unpublished version, or the package selection.
+
+    Parameters
+    ----------
+    argv
+        The command-line arguments; `None` reads the process's own.
+    fetch
+        Returns the published versions of one crate.
+
+    Returns
+    -------
+    int
+        Zero; failures raise instead.
+
+    Raises
+    ------
+    ValueError
+        The workspace version is not a plain `X.Y.Z`.
+    urllib.error.URLError
+        The index could not be read.
+    """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--workspace-root", type=Path, default=Path.cwd())
     parser.add_argument(
@@ -171,7 +274,7 @@ def main(argv: list[str] | None = None) -> int:
     if arguments.packages:
         sys.stdout.write(package_arguments(crates) + "\n")
         return 0
-    sys.stdout.write(next_unpublished(version, crates, fetch_published) + "\n")
+    sys.stdout.write(next_unpublished(version, crates, fetch) + "\n")
     return 0
 
 
