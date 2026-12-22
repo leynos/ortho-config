@@ -6138,7 +6138,12 @@ in a checkout and environment whose configuration you trust.
 temporary workspaces and asserts that absolute patterns, parent traversal,
 symlinked members and ancestors, symlinked or special manifests, symlinked
 documentation, unmatched patterns, and missing manifests all leave every file
-unchanged. CI runs it in the Linux lane.
+unchanged.
+
+`make test-scripts` runs every test and doctest that `PYTEST_FLAGS` names, in
+parallel under `pytest-xdist`, and `make test` runs the same definition. CI
+runs it in the Linux lane with `SCRIPT_TEST_FLAGS=--run-lading-integration`,
+which includes the confinement cases above.
 
 ### Verifying the packaging locally
 
