@@ -80,10 +80,24 @@ def test_the_default_root_is_the_working_directory(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """With no flags, the plan under the working directory chooses a version."""
+    """With no flags, the plan under the working directory chooses a version.
+
+    Only the network is faked, so `main` reads the index through its own
+    `fetch_published` path.
+    """
     _write_plan(tmp_path)
     monkeypatch.chdir(tmp_path)
-    status = chooser.main([], fetch=_index({"dependent": ["0.1.4"]}))
+    requested: list[str] = []
+
+    def _open(request: typ.Any, **_: object) -> io.BytesIO:
+        """Serve one published version for `dependent` and none for `leaf`."""
+        requested.append(request.full_url.rsplit("/", 1)[-1])
+        if requested[-1] == "leaf":
+            return _failing_opener(404)(request)
+        return io.BytesIO(b'{"vers": "0.1.4"}\n')
+
+    status = chooser.main([], opener=_open)
+    assert requested == ["leaf", "dependent"], f"expected both crates: {requested}"
     assert status == 0, f"expected success, got status {status}"
     printed = capsys.readouterr().out
     assert printed == "0.1.5\n", f"expected version 0.1.5, printed {printed!r}"

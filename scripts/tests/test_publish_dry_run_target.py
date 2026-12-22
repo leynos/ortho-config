@@ -32,7 +32,9 @@ esac
 """
 
 
-def _dry_run(tmp_path: Path, *, fail_on: str) -> tuple[int, list[str]]:
+def _dry_run(
+    tmp_path: Path, *flags: str, fail_on: str = "nothing fails"
+) -> tuple[int, list[str]]:
     """Run the target with stand-ins; return its status and their calls."""
     for name in ("python", "lading", "cargo"):
         stand_in = tmp_path / name
@@ -45,6 +47,7 @@ def _dry_run(tmp_path: Path, *, fail_on: str) -> tuple[int, list[str]]:
         [
             make,
             "--no-print-directory",
+            *flags,
             "publish-dry-run",
             f"PYTHON={tmp_path / 'python'}",
             f"LADING={tmp_path / 'lading'}",
@@ -57,14 +60,26 @@ def _dry_run(tmp_path: Path, *, fail_on: str) -> tuple[int, list[str]]:
         check=False,
         timeout=60,
     )
-    return completed.returncode, calls.read_text(encoding="utf-8").splitlines()
+    made = calls.read_text(encoding="utf-8") if calls.exists() else ""
+    return completed.returncode, made.splitlines()
+
+
+def test_makes_dry_run_invokes_nothing(tmp_path: Path) -> None:
+    """`make -n` must not choose, bump or publish.
+
+    Make runs a recipe line that names `$(MAKE)` even under `-n`, which once
+    let a dry run rewrite the checkout.
+    """
+    status, calls = _dry_run(tmp_path, "-n")
+    assert status == 0, f"expected success, got status {status}"
+    assert calls == [], f"expected no command to run: {calls}"
 
 
 def test_the_target_bumps_publishes_and_then_packages_the_whole_plan(
     tmp_path: Path,
 ) -> None:
     """The bumped version reaches the bump, and every crate is packaged."""
-    status, calls = _dry_run(tmp_path, fail_on="nothing fails")
+    status, calls = _dry_run(tmp_path)
     assert status == 0, f"expected success, got status {status}: {calls}"
     order = [call.split()[0] for call in calls]
     assert order == ["python", "python", "lading", "python", "cargo"], (

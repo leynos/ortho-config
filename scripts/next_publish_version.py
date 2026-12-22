@@ -23,6 +23,7 @@ Examples
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import sys
 import tomllib
@@ -240,15 +241,15 @@ def package_arguments(crates: list[str]) -> str:
     return " ".join(f"-p {crate}" for crate in crates)
 
 
-def main(argv: list[str] | None = None, fetch: Fetcher = fetch_published) -> int:
+def main(argv: list[str] | None = None, opener: Opener = urllib.request.urlopen) -> int:
     """Print the next unpublished version, or the package selection.
 
     Parameters
     ----------
     argv
         The command-line arguments; `None` reads the process's own.
-    fetch
-        Returns the published versions of one crate.
+    opener
+        Opens each index request; see `fetch_published`.
 
     Returns
     -------
@@ -257,6 +258,12 @@ def main(argv: list[str] | None = None, fetch: Fetcher = fetch_published) -> int
 
     Raises
     ------
+    FileNotFoundError
+        `Cargo.toml` or `lading.toml` is missing under the workspace root.
+    KeyError
+        The version or the publish order is not declared.
+    tomllib.TOMLDecodeError
+        Either file is not valid TOML.
     ValueError
         The workspace version is not a plain `X.Y.Z`.
     urllib.error.URLError
@@ -274,6 +281,7 @@ def main(argv: list[str] | None = None, fetch: Fetcher = fetch_published) -> int
     if arguments.packages:
         sys.stdout.write(package_arguments(crates) + "\n")
         return 0
+    fetch = functools.partial(fetch_published, opener=opener)
     sys.stdout.write(next_unpublished(version, crates, fetch) + "\n")
     return 0
 
