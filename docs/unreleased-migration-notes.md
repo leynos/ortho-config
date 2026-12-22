@@ -200,3 +200,11 @@ The group is a library API, like `check_behaviour` and `check_output`; it is
 not wired into `--check-agent-native`, which evaluates configuration only. See
 "Lint off-policy verbs and flags" in the
 [user's guide](users-guide.md#lint-off-policy-verbs-and-flags).
+
+## Rename unprefixed subcommand variables
+
+With an empty prefix, rename variables such as `_CMDS_SERVE_PORT` to
+`CMDS_SERVE_PORT`. The loader now ignores extension-only files such as `.toml`.
+Move their settings to the platform configuration directory as `config.toml`,
+or configure an application prefix and rename the file accordingly. For example,
+`APP_` selects `.app.toml` and `APP_CMDS_SERVE_PORT`.

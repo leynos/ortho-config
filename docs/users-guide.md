@@ -857,6 +857,12 @@ name, and the field. The field segment is Serde's deserialization key after
 `#[serde(rename = "...")]`, `#[serde(rename(deserialize = "..."))]`, or a
 container `rename_all` rule, so a serialization-only rename does not change it.
 
+With the default empty prefix, use `CMDS_SERVE_PORT`. The loader skips
+extension-only files such as `.toml` and `.yaml` in the home and working
+directories. It still looks for `config.<extension>` in platform configuration
+directories. Set a prefix such as `APP_` to use `.app.toml` and
+`APP_CMDS_SERVE_PORT` together.
+
 For an enum with many variants, derive `SelectedSubcommandMerge` on the enum
 and call `load_globals_and_merge_selected_subcommand`. The generated match
 keeps the entry point small; the
