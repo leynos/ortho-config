@@ -93,6 +93,7 @@ def _failing_opener(code: int) -> chooser.Opener:
     """Return an opener that answers every request with HTTP status *code*."""
 
     def _open(request: typ.Any, **_: object) -> typ.NoReturn:
+        """Refuse *request* with the chosen status."""
         raise urllib.error.HTTPError(
             request.full_url, code, "error", email.message.Message(), None
         )
@@ -105,6 +106,7 @@ def test_the_index_lines_become_versions() -> None:
     requested: list[str] = []
 
     def _open(request: typ.Any, **_: object) -> io.BytesIO:
+        """Record the URL and serve two versions around a blank line."""
         requested.append(request.full_url)
         return io.BytesIO(b'{"vers": "0.1.0"}\n\n{"vers": "0.2.0"}\n')
 
