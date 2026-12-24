@@ -1,5 +1,5 @@
 pytest>=9.2.0,<10
-hypothesis>=6.170.17,<7
+hypothesis>=6.177.0,<7
 interrogate>=1.7.0,<2
 pytest-xdist>=3.8.0,<4
 # The doctest lane imports the scripts that declare it, so the CLI framework
