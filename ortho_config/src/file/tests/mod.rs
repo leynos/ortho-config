@@ -19,6 +19,8 @@ mod extends_chain_builder;
 pub(super) mod extends_tests;
 pub(super) mod normalise_tests;
 pub(super) mod path_tests;
+#[cfg(not(feature = "yaml"))]
+mod yaml_disabled_tests;
 #[cfg(feature = "yaml")]
 pub(super) mod yaml_tests;
 

@@ -2,8 +2,8 @@
 	lint-whitaker-windows check-whitaker-windows-target \
 	install-whitaker-windows-target check-windows-complexity-gate \
 	docstring-coverage fmt check-fmt markdownlint spellcheck spelling nixie \
-	typecheck msrv-build python-test-deps publish-check powershell-wrapper-validate \
-	test-workflow-contracts test-bump-confinement \
+	typecheck msrv-build python-test-deps publish-check publish-dry-run powershell-wrapper-validate \
+	test-workflow-contracts test-bump-confinement test-scripts \
 	install-kani kani-check install-verus \
 	verus-toolchain kani kani-full verus \
 	install-build-tools check-build-tools install-markdown-tools FORCE
@@ -160,6 +160,7 @@ PYTHON_VERSION ?= 3.13
 PYTHON_DEPS_FILE ?= scripts/requirements-test.txt
 GIT ?= git
 PYTEST_FLAGS ?= --doctest-modules scripts/bump_version.py scripts/discard_build_trees.py \
+	scripts/next_publish_version.py \
 	scripts/release_archive.py scripts/release_archive_naming.py \
 	scripts/verify_child_cargo_reader_equivalence.py \
 	scripts/verify_release_archives.py scripts/verify_windows_complexity_gate.py \
@@ -225,6 +226,10 @@ NULL_DEVICE ?= /dev/null
 endif
 UV_RUN := $(UV) run --no-project --python $(PYTHON_VERSION) --with-requirements $(PYTHON_DEPS_FILE)
 PYTEST ?= $(UV_RUN) --module pytest
+# The maintenance-script tests and doctests, as `make test` and CI both run
+# them. CI adds `--run-lading-integration` through SCRIPT_TEST_FLAGS.
+SCRIPT_TEST_FLAGS ?=
+SCRIPT_TESTS = $(PYTEST) $(PYTEST_FLAGS) -n auto $(SCRIPT_TEST_FLAGS)
 RUSTDOC_FLAGS ?= -D warnings
 
 define BUILD_LIBRARY_COMMAND
@@ -251,7 +256,10 @@ clean: ## Remove build artefacts
 test: check-build-tools python-test-deps test-warmup boundary-prepare ## Run tests with warnings treated as errors
 	$(GATE_RUSTFLAGS) $(CARGO) fetch --locked
 	$(GATE_RUSTFLAGS) $(CARGO) test --all-targets --all-features --no-fail-fast $(BUILD_JOBS)
-	$(PYTEST) $(PYTEST_FLAGS)
+	$(SCRIPT_TESTS)
+
+test-scripts: ## Run the maintenance-script tests and doctests
+	$(SCRIPT_TESTS)
 
 # The test binaries whose timed bodies start a nested Cargo build: trybuild
 # scratch projects, generated documentation workspaces, and the cargo-orthohelp
@@ -635,6 +643,23 @@ endif
 
 publish-check: ## Run Lading publish pre-flight checks
 	$(LADING) publish $(PUBLISH_CHECK_FLAGS) --workspace-root $(CURDIR)
+
+# A publish dry run only means something at a version the registry does not
+# hold: `cargo package` verifies each crate against the registry's copy of its
+# siblings, and between releases the workspace carries API those copies lack.
+# So this target first bumps the checkout to the next unpublished version.
+# The bump is ephemeral. It rewrites the working tree of the checkout it runs
+# in and nothing else: it is never committed, pushed or tagged, and it adds no
+# changelog entry. Do not run it in a checkout with changes to keep.
+# The recipe must not name `$(MAKE)`: make runs such a line even under
+# `--dry-run`, which would bump the checkout of anyone only printing it.
+publish-dry-run: ## Bump to an unpublished version, then run the publish pre-flight and dry run
+	version=$$($(PYTHON) scripts/next_publish_version.py) && \
+	echo "Bumping this checkout to $$version for the dry run (never committed)" && \
+	$(PYTHON) scripts/bump_version.py "$$version" && \
+	$(LADING) publish $(PUBLISH_CHECK_FLAGS) --workspace-root $(CURDIR) && \
+	packages=$$($(PYTHON) scripts/next_publish_version.py --packages) && \
+	$(CARGO) package --allow-dirty --registry crates-io $$packages
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?##' $(MAKEFILE_LIST) | \
