@@ -57,7 +57,7 @@ jobs:
       # RUSTC_WRAPPER would hand that driver to sccache, which cannot cache it.
       # Disable sccache rather than wrap a compiler it does not know.
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
+        uses: leynos/shared-actions/.github/actions/setup-rust@abe4ec50e7ea5d10b51f102f0bdeb4b50c12cb66
         with:
           install-mold: 'true'
           use-sccache: 'false'
@@ -92,3 +92,26 @@ jobs:
           path: target/prover-tools-fixtures/
           if-no-files-found: ignore
           retention-days: 14
+
+  # Raise an issue when a scheduled run fails, and comment on that issue while
+  # it stays open. Only failed runs join the concurrency group: GitHub cancels
+  # an older waiting job, so a passing run could displace the only report.
+  report-failure:
+    needs: [production-proofs]
+    if: >-
+      ${{ always() && github.event_name == 'schedule'
+      && (contains(needs.*.result, 'failure')
+      || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    concurrency:
+      group: report-failure-prover-tools
+      cancel-in-progress: false
+    steps:
+      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@705e71b7d83d14971184cd0184cc3e3eccf904b6
+        with:
+          lane: prover-tools
+          needs: ${{ toJSON(needs) }}
+          include-cancelled: "true"

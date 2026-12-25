@@ -14,9 +14,10 @@ minutes. A hang there cost six hours of a paid runner before anything
 stopped it.
 
 This repository has a wrinkle the canonical rule does not spell out:
-each coverage job runs the action **twice**, once with `serde_saphyr`
-and once without. Each invocation gets its own watchdog, so the job must
-be able to contain both budgets before it contains anything else. The
+the publisher runs the coverage action **twice**, once with `serde_saphyr`
+and once without, and the pull-request job runs it once. Each invocation
+gets its own watchdog, so a job must be able to contain every budget it
+holds before it contains anything else. The
 requirement is therefore the watchdog multiplied by the number of
 coverage steps in that job, plus the measured work outside them.
 
@@ -97,7 +98,7 @@ REQUIRED_LARGEST_TEST_ALLOWANCE_SECONDS: typ.Final[float] = 960.0
 REQUIRED_GLOBAL_TIMEOUT_SECONDS: typ.Final[float] = 2_300.0
 
 REQUIRED_COVERAGE_STEPS: typ.Final[dict[tuple[str, str], int]] = {
-    ("ci.yml", "build-test"): 2,
+    ("ci.yml", "build-test"): 1,
     ("coverage-main.yml", "coverage-upload"): 2,
 }
 

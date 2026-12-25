@@ -4776,14 +4776,14 @@ Two Rust lanes are outside this, each for its own reason:
 
 `rust-build-release` and `mutation-cargo` are exempt from the one-SHA
 assertion. Every other reference into the shared-actions tree sits at
-`b2cfa2197983` today, where the repin that supplied the cargo-binstall unzip
-shim (`leynos/shared-actions#758`) left them; those two stay at `7d751eded578`.
-The exemption remains an allowance for them to diverge without the contract
-reporting a partial repin, as they did after the CodeScene coverage adoption's
-repin: neither serves a lane this wiring governs, `rust-build-release` is the
-release build the action excludes from sccache, and `mutation-cargo` is a
-reusable workflow, which caller job environments cannot reach. Moving either is
-a separate change that needs its own evidence.
+`abe4ec50e7ea` today, where the repin that brought in the runner telemetry
+actions (`leynos/shared-actions#786`) left them; those two stay at
+`7d751eded578`. The exemption remains an allowance for them to diverge without
+the contract reporting a partial repin, as they did after the CodeScene
+coverage adoption's repin: neither serves a lane this wiring governs,
+`rust-build-release` is the release build the action excludes from sccache, and
+`mutation-cargo` is a reusable workflow, which caller job environments cannot
+reach. Moving either is a separate change that needs its own evidence.
 
 The allowance is proved in both directions rather than assumed. Moving
 `rust-build-release` to a SHA of its own leaves the contract passing, which is
@@ -5935,23 +5935,39 @@ Before it packages, lading runs a pre-flight:
 throwaway target directory. `lading.toml` sets `preflight.unit_tests_only`,
 which narrows the second of those to the library and binary unit tests.
 
-In CI the pre-flight is skipped outright. The `Publish dry run` step sets
-`LADING_SKIP_PREFLIGHT`, because both `Test and Measure Coverage` steps are
-unconditional and run ahead of it, so the pre-flight would be a second
-execution of a workspace this job has already passed and failed its lane on.
-The skip drops the auxiliary builds and the cargo check and test pair, and
-nothing else. The `Cargo.lock` freshness guard still runs, and the working-tree
-guard is unaffected: it is opt-in through `--forbid-dirty` either way, and
-`PUBLISH_CHECK_FLAGS` is empty, so neither a skipped nor an executed pre-flight
-enforces a clean tree here. The packaging still runs.
+The dispatch-only `publish-dry-run` job in `ci.yml` runs that pre-flight in
+full, because nothing else in the job has run the workspace's tests, and it
+takes most of the job's time (24 minutes cold on a workstation). The job used
+to be a step of `build-test` that skipped the pre-flight through
+`LADING_SKIP_PREFLIGHT`; it ran on both legs, ran after both coverage passes,
+and failed by construction between releases.
 
-The variable is set on the step rather than in `lading.toml`, because a
-configuration file cannot tell a CI run from a local one. On a workstation
-nothing has run the tests first, so `make publish-check` still runs the full
-pre-flight. `tests/workflow_contracts/publish_preflight_scope_test.py` pins
-both halves of that arrangement, and pins the packaging from both ends: the
-step's command as tokens, and the Make target's recipe handing lading the
-`publish` subcommand. Either half alone is defeatable.
+The failure was `E0432`. `cargo package` verifies each crate against the
+registry's copy of its sibling crates. Once 0.12.0 was on crates.io, `main`
+carried API (for example `ortho_config::docs::PositionalMetadata`) that the
+published `ortho_config` 0.12.0 lacks, so `cargo-orthohelp` could not compile
+against it. No fix to lading or to a cache can change that; the dry run can
+only pass at a version the registry does not hold, where lading downgrades the
+sibling lookup that fails to a warning.
+
+So the job runs `make publish-dry-run`, which prints the next patch above the
+workspace version and every stable version any crate in `lading.toml`'s publish
+order has on the crates.io sparse index (`scripts/next_publish_version.py`),
+bumps the checkout to it with `scripts/bump_version.py`, and then runs the same
+`lading publish` command as `make publish-check`. The bump is ephemeral: it
+rewrites the runner's checkout only, and nothing is committed, pushed or tagged
+and no changelog entry is written. Do not run the target in a working tree with
+changes that must be retained. At an unpublished version lading verifies the
+leaf crates in full and downgrades the packaging failure of a crate whose
+sibling is not yet on the index to a warning. The target therefore ends with one
+`cargo package` run that selects every crate in the publish order: Cargo then
+builds each packaged crate against its packaged siblings, so all of them are
+verified in full. That run proves the crates build from their own packaged
+sources as a set; it does not prove that the registry accepts an upload.
+
+The job runs only on a dispatch, on Linux, and is not a required check.
+`PUBLISH_CHECK_FLAGS` is empty, so neither the pre-flight nor the packaging
+enforces a clean tree.
 
 lading itself is pinned. `LADING_REF` in the Makefile holds the full commit SHA
 of the `v0.4.0b1` tag, which is also the merge commit of lading PR #411. That
@@ -6128,7 +6144,12 @@ in a checkout and environment whose configuration you trust.
 temporary workspaces and asserts that absolute patterns, parent traversal,
 symlinked members and ancestors, symlinked or special manifests, symlinked
 documentation, unmatched patterns, and missing manifests all leave every file
-unchanged. CI runs it in the Linux lane.
+unchanged.
+
+`make test-scripts` runs every test and doctest that `PYTEST_FLAGS` names, in
+parallel under `pytest-xdist`, and `make test` runs the same definition. CI
+runs it in the Linux lane with `SCRIPT_TEST_FLAGS=--run-lading-integration`,
+which includes the confinement cases above.
 
 ### Verifying the packaging locally
 
@@ -6306,14 +6327,21 @@ both inherited GitHub's six-hour default. That is not a budget anyone chose,
 and the Windows leg of `ci.yml` already runs for 86 minutes, so a hang there
 cost six hours of a paid runner before anything stopped it.
 
-### Two watchdogs per job, not one
+### One watchdog per coverage step
 
-Each coverage job runs the action twice, once with `serde_saphyr` and once
-without, and each invocation gets its own watchdog. So the job must be able to
-contain both budgets before it contains anything else, and the requirement is
-the watchdog multiplied by the number of coverage steps in that job, plus the
-work outside them. The canonical rule does not spell this out because most
-callers invoke the action once.
+`coverage-main.yml` runs the action twice, once with `serde_saphyr` and once
+without, and each invocation gets its own watchdog. `ci.yml` runs it once: the
+pull-request lane measures the suite with `serde_saphyr` only. The build without
+`yaml` adds one thing, the disabled-feature error in
+`ortho_config/src/file/parser.rs`, and a pull request covers it with an
+uninstrumented `cargo nextest run` of the `yaml_feature_disabled` tests in that
+feature set (a second instrumented pass of the whole suite took 384 s on Linux
+and longer on Windows). The rest of the suite is no longer run without `yaml`
+on the pull-request lane; the publisher still runs and merges both passes. So a
+job must be able to contain every budget it holds before it contains anything
+else, and the requirement is the watchdog multiplied by the number of coverage
+steps in that job, plus the work outside them. The canonical rule does not
+spell this out because most callers invoke the action once.
 
 ### The per-test budget is a product, not a period
 
@@ -6410,7 +6438,8 @@ The whole-run budget has to fit inside the watchdog with nextest's termination
 procedure and a cold build counted, which is 2,300 s plus 70 s plus 600 s, or
 2,970 s, so the watchdog rises to 3,300 s. That is what moves the ceilings: the
 requirement is the watchdogs a job contains plus the work outside them plus the
-margin, and each job runs the action twice.
+margin. The pull-request job runs the action once, and `coverage-main.yml` runs
+it twice.
 
 ### The whole-run budget was resized from a cold run
 
@@ -6552,13 +6581,14 @@ ended by any of the four timers, the worst `ci.yml` job reaching 5,530 s.
 
 On the Windows leg the work outside the coverage steps is dominated by cache
 saving. So `ci.yml` is allowed 60 minutes and `coverage-main.yml` 15. With the
-watchdog at 3,300 s and two coverage steps per job, the minimum ceilings are
-185 and 140 minutes: 6,600 s of watchdog, plus the lane's allowance, plus a 900
-s margin. The margin is a term of the minimum rather than slack above it,
-because a ceiling equal to the sum it contains cancels the job at the moment
-the watchdog would have reported the overrun, and the report is the only thing
-that makes an overrun actionable. The configured ceilings are 190 and 140
-minutes, leaving five extra minutes on `ci.yml` and none on `coverage-main.yml`.
+watchdog at 3,300 s, one coverage step in `ci.yml` and two in
+`coverage-main.yml`, the minimum ceilings are 130 and 140 minutes: 3,300 s or
+6,600 s of watchdog, plus the lane's allowance, plus a 900 s margin. The margin
+is a term of the minimum rather than slack above it, because a ceiling equal to
+the sum it contains cancels the job at the moment the watchdog would have
+reported the overrun, and the report is the only thing that makes an overrun
+actionable. The configured ceilings are 135 and 140 minutes, leaving five extra
+minutes on `ci.yml` and none on `coverage-main.yml`.
 
 A lane in a workflow the contract has not measured is held to the larger
 allowance until someone measures it and records a run id.
@@ -6779,9 +6809,9 @@ ceiling unset. Both then fail the assertion that a coverage lane must declare
 the tier in question, which is what a maintainer can act on.
 
 It also pins how many coverage steps each job runs. The ceiling's requirement
-is the sum of the watchdogs found, so deleting one of a job's two coverage
-steps lowers that requirement by 3,300 s and every timing assertion still
-passes while the lane measures half of what it did.
+is the sum of the watchdogs found, so deleting one of a job's coverage steps
+lowers that requirement by 3,300 s and every timing assertion still passes
+while the lane loses that pass's instrumented measurement.
 
 `tests/workflow_contracts/timeout_budget_properties_test.py` collects the
 readings themselves, driven with synthetic workflows and synthetic nextest
@@ -6901,10 +6931,9 @@ directory or a filesystem failure while resolving, examining, measuring or
 removing a tree ends the step with a one-line diagnostic on standard error and
 status 1. It keeps the registry and sccache. Trybuild's child builds land under
 the coverage target directory, which trybuild takes from `cargo metadata`, so
-they cannot be redirected independently. Removing them between the two coverage
-passes would throw away the warm builds the second pass reuses. The leg prints
-`df -BM /` at each boundary: before lint, before and after the discard, and
-after each coverage pass.
+they cannot be redirected independently. The leg prints `df -BM /` at each
+boundary: before lint, before and after the discard, after the coverage pass,
+and after the build without `yaml`.
 
 [ADR-0009](adrs/adr-0009-linux-build-test-runner-placement.md) records the
 decision.
@@ -6915,6 +6944,14 @@ each leg's runners, and checks that no fork reaches Ubicloud, that the names
 are runner-independent, and that the job has a ceiling. It also checks the
 credentials step's guard and position, that the packaging legs stay hosted, and
 that the Linux leg discards the lint build trees before coverage.
+
+The paid jobs record their processor, memory and disk use: the Linux leg of
+`build-test`, and `publish-dry-run`. The shared-actions `ci-telemetry-start`
+step follows the checkout, and `ci-telemetry-finish` runs last, under
+`always()`, printing one `DF12_CI_TELEMETRY` line in the job log. In
+`build-test` both steps are guarded on `runner.environment == 'self-hosted'`,
+so the hosted legs record nothing. The record informs runner sizing and never
+fails the job.
 
 ## CodeScene coverage belongs to main
 

@@ -38,17 +38,17 @@ jobs:
       ${{ (github.event.pull_request.head.repo.fork
       || github.event.pull_request.user.login == 'dependabot[bot]')
       && matrix.fork-runner || matrix.runner }}
-    # Two coverage steps run in this job, each under its own 3,300 s cargo
+    # One coverage step runs in this job, under its own 3,300 s cargo
     # watchdog (RUN_RUST_CARGO_WAIT_TIMEOUT below), so the ceiling must
-    # contain both before it contains anything else. On the Windows leg the
-    # work outside them, dominated by cache save and restore, reached 3,257 s
+    # contain it before it contains anything else. On the Windows leg the
+    # work outside it, dominated by cache save and restore, reached 3,257 s
     # on run 33447440225, read across 103 jobs of every conclusion. The
-    # contract allows 60 minutes for that. Together with 6,600 s of watchdog
-    # time and the 900 s margin, the minimum is 11,100 s (185 minutes). The
-    # configured 190-minute ceiling leaves five minutes above that minimum.
+    # contract allows 60 minutes for that. Together with 3,300 s of watchdog
+    # time and the 900 s margin, the minimum is 7,800 s (130 minutes). The
+    # configured 135-minute ceiling leaves five minutes above that minimum.
     # The job had no ceiling at all before this and so inherited GitHub's
     # six-hour default.
-    timeout-minutes: 190
+    timeout-minutes: 135
     permissions:
       contents: read
     env:
@@ -104,6 +104,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
+      - name: Start CI telemetry
+        if: ${{ runner.environment == 'self-hosted' }}
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-start@abe4ec50e7ea5d10b51f102f0bdeb4b50c12cb66
+
       - name: Export the Ubicloud cache credentials
         # The runner hands `ACTIONS_CACHE_URL` and `ACTIONS_RUNTIME_TOKEN`
         # to action steps only; this republishes them through `GITHUB_ENV`
@@ -113,9 +117,10 @@ jobs:
         # On a hosted runner (Windows, or a fork's Linux fallback) there is
         # no proxy and the action fails closed, so it runs on Ubicloud only.
         if: ${{ runner.environment == 'self-hosted' }}
-        uses: leynos/shared-actions/.github/actions/export-ubicloud-cache-credentials@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
+        uses: leynos/shared-actions/.github/actions/export-ubicloud-cache-credentials@abe4ec50e7ea5d10b51f102f0bdeb4b50c12cb66
 
       - name: Setup Rust
+        id: setup-rust
         # `install-mold` puts the pinned, digest-verified mold on PATH on a
         # Linux runner and is a notice-only no-op on Windows, so no `if` is
         # needed and none is allowed: it must precede every step that can
@@ -124,7 +129,7 @@ jobs:
         # exclude it. The action sets no linker flag; `.cargo/config.toml`
         # selects mold. `mold-version` is held equal to tools/mold/VERSION by
         # tests/workflow_contracts/build_tools_provisioning_test.py.
-        uses: leynos/shared-actions/.github/actions/setup-rust@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
+        uses: leynos/shared-actions/.github/actions/setup-rust@abe4ec50e7ea5d10b51f102f0bdeb4b50c12cb66
         with:
           install-mold: 'true'
           mold-version: '2.41.0'
@@ -190,7 +195,7 @@ jobs:
         # first release with `--check` and `--git`. The Markdown check is
         # platform-independent, so it runs on the Linux lane only.
         if: ${{ matrix.platform == 'linux' }}
-        uses: leynos/shared-actions/.github/actions/install-mdtablefix@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
+        uses: leynos/shared-actions/.github/actions/install-mdtablefix@abe4ec50e7ea5d10b51f102f0bdeb4b50c12cb66
         with:
           version: "0.6.1"
 
@@ -217,12 +222,12 @@ jobs:
         with:
           version: 'latest'
 
-      - name: Bump confinement tests
+      - name: Script tests
         if: ${{ matrix.platform == 'linux' }}
-        run: make test-bump-confinement
+        run: make test-scripts SCRIPT_TEST_FLAGS=--run-lading-integration
 
       - name: Install Nixie and Merman
-        uses: leynos/shared-actions/.github/actions/install-nixie@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
+        uses: leynos/shared-actions/.github/actions/install-nixie@abe4ec50e7ea5d10b51f102f0bdeb4b50c12cb66
         with:
           nixie-version: '1.1.0'
           merman-version: '0.7.0'
@@ -240,7 +245,7 @@ jobs:
 
       - name: Install Whitaker
         if: ${{ matrix.platform == 'linux' }}
-        uses: leynos/shared-actions/.github/actions/install-whitaker@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
+        uses: leynos/shared-actions/.github/actions/install-whitaker@abe4ec50e7ea5d10b51f102f0bdeb4b50c12cb66
 
       - name: Disk sample (before lint)
         if: ${{ always() && matrix.platform == 'linux' }}
@@ -329,7 +334,7 @@ jobs:
         # chooser. The values match so cargo-llvm-cov does not append
         # `llvm-cov-target` again. Linux keeps nested trybuild projects outside
         # this checkout; Windows also keeps the compiler command line short.
-        uses: leynos/shared-actions/.github/actions/generate-coverage@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
+        uses: leynos/shared-actions/.github/actions/generate-coverage@abe4ec50e7ea5d10b51f102f0bdeb4b50c12cb66
         env:
           # The nextest setup script (`make test-warmup-full`) warms the nested
           # builds with the features this leg tests, because trybuild derives
@@ -350,20 +355,23 @@ jobs:
         if: ${{ always() && matrix.platform == 'linux' }}
         run: df -BM /
 
-      - name: Test and Measure Coverage (without serde_saphyr)
-        # Same short Windows target root as the first leg, and from the same
-        # place: the step that chooses it republishes through GITHUB_ENV.
-        uses: leynos/shared-actions/.github/actions/generate-coverage@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
-        env:
-          WARMUP_FEATURES: --features 'serde_json toml json5'
-        with:
-          output-path: lcov-no-serde-saphyr.info
-          format: lcov
-          features: serde_json toml json5
-          artefact-name-suffix: no-serde-saphyr
-          publish-artefact: 'false'
+      # The one shape a build without `yaml` adds is the disabled-feature error
+      # in `ortho_config/src/file/parser.rs`. A second instrumented pass of the
+      # whole suite used to cover it (384 s on Linux, longer on the required
+      # Windows leg). This runs only the library test that asserts the error,
+      # uninstrumented, in the feature set that pass used. `coverage-main.yml`
+      # still runs both instrumented passes and merges them for CodeScene, so
+      # the published report keeps that branch. The pull request lane no longer
+      # runs the rest of the suite without `yaml`; the with-`yaml` pass above
+      # runs it all.
+      - name: Test the build without serde_saphyr
+        shell: bash
+        run: >-
+          cargo nextest run --locked -p ortho_config --lib
+          --features 'serde_json toml json5'
+          -E 'test(yaml_feature_disabled)'
 
-      - name: Disk sample (after coverage without serde_saphyr)
+      - name: Disk sample (after the build without serde_saphyr)
         if: ${{ always() && matrix.platform == 'linux' }}
         run: df -BM /
 
@@ -417,55 +425,6 @@ jobs:
           echo "Chosen coverage target root exists and the published variables match: $expected"
           echo "Chosen coverage target root exists and the published variables match: $expected" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Merge coverage results
-        if: ${{ matrix.platform == 'linux' }}
-        shell: bash
-        # lcov-result-merger takes one glob pattern and an optional output
-        # file; with two file paths, the second is the output. The brace
-        # pattern names exactly the two feature-leg reports. The guard rejects
-        # missing, empty or unexpected `lcov-*.info` reports before the merge.
-        # The merged output must be non-empty and contain an `SF:` record
-        # with a non-whitespace source path.
-        # Pin 6.0.0 (registry-published integrity:
-        # `sha512-RsXi/N4J9b37mu83d3L8WdCGU0jsftN6GlXaJySK6fu+zD48joHC579hpA3K4brPvwWOhbNX5NoT7mghxDi5qw==`).
-        # The digest is a review reference, not a workflow check; this inline
-        # bun x install has no checked-in lockfile for it or its dependencies.
-        # Dependabot does not track this pin, so bump both workflows together
-        # in a manual, reviewed change.
-        run: |
-          set -euo pipefail
-
-          for report in lcov-serde-saphyr.info lcov-no-serde-saphyr.info; do
-            if ! test -s "$report"; then
-              echo "::error::Missing or empty coverage report: $report"
-              exit 1
-            fi
-          done
-
-          shopt -s nullglob
-          reports=(lcov-*.info)
-          for report in "${reports[@]}"; do
-            case "$report" in
-              lcov-serde-saphyr.info|lcov-no-serde-saphyr.info) ;;
-              *)
-                echo "::error::Unexpected coverage report: $report"
-                exit 1
-                ;;
-            esac
-          done
-
-          bun x lcov-result-merger@6.0.0 '{lcov-serde-saphyr.info,lcov-no-serde-saphyr.info}' > lcov.info
-
-          if ! test -s lcov.info; then
-            echo "::error::Merged coverage report is empty: lcov.info"
-            exit 1
-          fi
-
-          if ! grep -Eq '^SF:.*[^[:space:]]' lcov.info; then
-            echo "::error::Merged coverage report contains no source-file records: lcov.info"
-            exit 1
-          fi
-
       # Invoked through SCCACHE_PATH rather than the bare name, for the same
       # reason RUSTC_WRAPPER is not set by name: a bare `sccache` reports on
       # whichever binary PATH resolves, which may not be the one that did the
@@ -498,33 +457,11 @@ jobs:
         if: ${{ matrix.platform == 'windows' }}
         run: make powershell-wrapper-validate
 
-      - name: Publish dry run
-        if: ${{ github.event_name == 'workflow_dispatch' }}
-        env:
-          # Skip lading's pre-flight here, and only here. Both
-          # `Test and Measure Coverage` steps are unconditional, so every
-          # lane reaches this step having already executed this workspace
-          # and failed its own lane if anything broke. The pre-flight's
-          # cargo check and cargo test would be a second execution of a
-          # suite this job has already passed. See leynos/lading#261.
-          #
-          # Set on the step rather than in lading.toml because a config
-          # file cannot tell a CI run from a local one: `make
-          # publish-check` on a workstation, where nothing has run the
-          # tests first, must still run the full pre-flight.
-          #
-          # The skip drops the auxiliary builds and the cargo check and
-          # test pair, and nothing else. The Cargo.lock freshness guard
-          # still runs, and the working-tree guard is unaffected: it is
-          # opt-in through `--forbid-dirty` either way. Nor does the skip
-          # drop the packaging: `cargo package` still builds each crate
-          # from its own packaged sources, which is the only thing here
-          # that sees what a published crate exports.
-          #
-          # `publish_preflight_scope_test.py` pins the premise: both test
-          # steps are unconditional and both run ahead of this step.
-          LADING_SKIP_PREFLIGHT: 'true'
-        run: make publish-check
+      - name: Report CI telemetry
+        if: ${{ always() && runner.environment == 'self-hosted' }}
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@abe4ec50e7ea5d10b51f102f0bdeb4b50c12cb66
+        with:
+          sccache-status: ${{ steps.setup-rust.outputs.sccache-status }}
 
   # Cognitive-complexity coverage for Windows-only code (issue #738).
   #
@@ -565,12 +502,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
+        uses: leynos/shared-actions/.github/actions/setup-rust@abe4ec50e7ea5d10b51f102f0bdeb4b50c12cb66
 
       # The same pinned action the required Linux leg installs, so the suite
       # this job lints with is the suite that leg lints with.
       - name: Install Whitaker
-        uses: leynos/shared-actions/.github/actions/install-whitaker@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
+        uses: leynos/shared-actions/.github/actions/install-whitaker@abe4ec50e7ea5d10b51f102f0bdeb4b50c12cb66
 
       # Split from the lint step so a missing component is reported as
       # missing, rather than as a lint failure from inside Cargo.
@@ -605,6 +542,73 @@ jobs:
             "${SCCACHE_PATH}" --show-stats
             printf '```\n'
           } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The publish dry run, on request only. It runs lading's full pre-flight and
+  # then packages and dry-run publishes every crate, verifying the packaged set
+  # together, at a version the registry
+  # does not hold: `make publish-dry-run` bumps this checkout to the next
+  # unpublished patch first. That bump is ephemeral. It rewrites the runner's
+  # checkout and nothing else: nothing is committed, pushed or tagged, and no
+  # changelog entry is written. A dry run at the released version cannot pass
+  # between releases, because `cargo package` verifies each crate against the
+  # registry's copy of its siblings, which lacks the API main has gained.
+  # The job is not part of any pull request run and is not a required check. It
+  # used to run as a step of `build-test` on both legs, where it failed by
+  # construction and cost the Windows leg 26 minutes for the same failure.
+  publish-dry-run:
+    name: publish-dry-run
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubicloud-standard-4
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      RUSTFLAGS: -D warnings
+      RUSTDOCFLAGS: -D warnings
+      SCCACHE_GHA_ENABLED: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Start CI telemetry
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-start@abe4ec50e7ea5d10b51f102f0bdeb4b50c12cb66
+
+      - name: Export the Ubicloud cache credentials
+        uses: leynos/shared-actions/.github/actions/export-ubicloud-cache-credentials@abe4ec50e7ea5d10b51f102f0bdeb4b50c12cb66
+
+      - name: Setup Rust
+        id: setup-rust
+        uses: leynos/shared-actions/.github/actions/setup-rust@abe4ec50e7ea5d10b51f102f0bdeb4b50c12cb66
+        with:
+          install-mold: 'true'
+          mold-version: '2.41.0'
+
+      - name: Publish dry run at an unpublished version
+        run: make publish-dry-run
+
+      # Always runs, because the statistics of a failed build are often what
+      # explains it. Invoked through `SCCACHE_PATH` with no fallback, as the
+      # other caching jobs do.
+      - name: Report sccache statistics (publish-dry-run)
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            printf '### sccache (publish-dry-run)\n\n'
+            printf -- '- backend: %s\n\n' \
+              "${{ env.SCCACHE_GHA_ENABLED == 'true' && 'GitHub Actions cache' || 'local disk' }}"
+            printf '```\n'
+            "${SCCACHE_PATH}" --show-stats
+            printf '```\n'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Report CI telemetry
+        if: always()
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@abe4ec50e7ea5d10b51f102f0bdeb4b50c12cb66
+        with:
+          sccache-status: ${{ steps.setup-rust.outputs.sccache-status }}
 
   # Early-warning job for Clippy lints landing on the Rust beta channel.
   # It is advisory (`continue-on-error`) so new lints surface on the pull
@@ -760,7 +764,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
+        uses: leynos/shared-actions/.github/actions/setup-rust@abe4ec50e7ea5d10b51f102f0bdeb4b50c12cb66
 
       - name: Setup uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
