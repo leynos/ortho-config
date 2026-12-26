@@ -852,10 +852,13 @@ public, handwritten half of the schema: an implementation of
 in declaration order. `ortho_config/src/required_values/mod.rs` re-exports the
 trait and its model types.
 
-`RequiredSchemaStack` is the cycle guard. An implementation must call `enter`
-before composing a child type and `leave` afterwards, and the collector returns
-`RequiredSchemaError::CyclicSchema` when a type reappears in its own
-composition chain.
+`RequiredSchemaStack` guards against cycles. Generated and handwritten
+collectors can use `stack.enter_scoped::<Self, _>(|active| ...)` and pass
+`active` to each child. A repeated ancestor returns
+`RequiredSchemaError::CyclicSchema` before the closure runs. The runtime
+restores the original chain after success, error or panic unwinding. The manual
+`enter` and `leave` methods remain available for existing callers, which must
+balance them on every exit.
 
 `SchemaField::optional_subtree` demotes the node and every descendant to
 `Activation::Optional`. A flattened `Option<Child>` is all-or-nothing to Serde:

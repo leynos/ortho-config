@@ -1447,7 +1447,10 @@ and adding both produces a duplicate-implementation error. See
 [subcommand loader migration](v0-12-0-migration-guide.md#update-subcommand-bounds)
 for the corresponding trait bounds. See the
 [requirement-schema contract](developers-guide.md#the-manual-requirement-schema-contract)
-when implementing the trait by hand.
+when implementing the trait by hand. Both derives restore the caller's schema
+stack after a child fails, so a later collection can reuse that stack.
+Handwritten collectors can use `RequiredSchemaStack::enter_scoped` for the same
+behaviour.
 
 ## Localize help and parse failures together
 

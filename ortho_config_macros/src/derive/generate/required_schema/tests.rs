@@ -90,6 +90,10 @@ fn crate_rename_uses_the_aliased_path() -> Result<()> {
         tokens.contains("implmy_cfg::RequiredConfigSchemaforNested"),
         "expected the aliased crate path: {tokens}"
     );
+    ensure!(
+        tokens.contains("stack.enter_scoped::<Self,_>") && !tokens.contains("scopeguard"),
+        "only the runtime should own the scope guard: {tokens}"
+    );
     Ok(())
 }
 
