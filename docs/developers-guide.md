@@ -5606,6 +5606,20 @@ Dependabot proposes the bump. A human reviewing the pull request must:
 6. Run `make install-build-tools` and `make check-build-tools` locally to pick
    up and verify the new channel.
 
+### Configuration file read limit
+
+`read_config_text` in `ortho_config/src/file/io.rs` is the only boundary
+through which a configuration file's contents are read. The loaders and the
+file-backed YAML provider open the file through a capability handle and pass it
+to that function. Route any new configuration-file read through it.
+
+It admits at most `MAX_CONFIG_FILE_BYTES` (1 MiB), reading one probe byte
+beyond the limit, and checks the size before decoding UTF-8. An oversized file
+is reported as `std::io::ErrorKind::FileTooLarge`, and invalid UTF-8 as
+`InvalidData`. Each file in an `extends` chain has its own allowance. Parser
+and memory budgets are separate from this limit; see the YAML parser limits
+below. The regression tests are in `ortho_config/src/file/tests/byte_limit.rs`.
+
 ### YAML parser limits
 
 The optional `yaml` feature uses `serde-saphyr` 2.2.0. Its minimum compiler
