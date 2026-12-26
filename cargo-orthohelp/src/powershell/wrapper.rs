@@ -90,11 +90,7 @@ fn render_subcommand_functions(
     }
 
     let mut output = String::new();
-    for subcommand in &metadata.subcommands {
-        let sub_name = subcommand
-            .bin_name
-            .as_deref()
-            .unwrap_or(&subcommand.app_name);
+    for (sub_name, _) in super::iter_subcommands(metadata) {
         let function_name = FunctionName::new(format!("{bin_name}_{sub_name}"));
         output.push_str(CRLF);
         output.push_str(&render_function(

@@ -2748,6 +2748,14 @@ directory and the file extension. The PowerShell generator writes its module
 under `powershell/<ModuleName>/`, with a culture subdirectory per resolved
 locale holding `<ModuleName>-help.xml` and `about_<ModuleName>.help.txt`.
 
+Use ASCII letters, digits, underscores, hyphens and dots in PowerShell binary
+names, exported aliases, module names and split subcommand names. Start with a
+letter, digit or underscore and avoid a trailing dot. Module names must be
+single file stems and cannot use Windows device names such as `NUL` or `COM1`,
+even with an extension. Choose a portable name in the metadata before
+generating the module. Invalid names stop generation before the module
+directory is created.
+
 PowerShell help does not yet represent every positional setting. The MAML
 renderer maps the one-based position and variable-length operands, but it does
 not read `trailing_var_arg` or `last`; generated help for a `last` operand

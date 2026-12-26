@@ -1797,3 +1797,21 @@ if ($hasNative) {
 5. Extend the MAML writer to emit `<CommonParameters/>` and generate the
    about topic file.
 6. Add Windows integration tests (PowerShell 5.1 and 7+).
+
+## PowerShell name validation
+
+`PowerShellConfig::validate_names` validates the resolved configuration and all
+locale documents. It returns `InvalidPowerShellName` with the offending field
+or index. The existing generator error surface carries its message without
+echoing untrusted names. Module names are also portable path components. Locale
+directories use the existing language identifier parser. The path accessor
+`module_root` only joins paths and performs no validation.
+
+Wrapper rendering, export selection, help and validation use the same immediate
+subcommand iterator. It prefers the binary name to the application name. The
+combined format checks names before starting any output renderer. The public
+PowerShell generator repeats this check for direct callers.
+
+Documentation integration tests share `tests/fixtures/optional_program.rs` for
+optional PowerShell and roff executables. The helper delegates process
+ownership to the existing deadline runner and skips only missing programs.

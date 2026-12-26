@@ -186,7 +186,6 @@ fn run(cli: Cli, format_was_explicit: bool) -> Result<(), OrthohelpError> {
         out_dir: &out_dir,
         summary_localizer: summary_localizer.as_ref(),
     };
-    generate_agent_context_if_requested(&args, &generation_context)?;
 
     let locales = if should_generate_localized_docs {
         locale::resolve_locales(&args, &selection)?
@@ -200,6 +199,15 @@ fn run(cli: Cli, format_was_explicit: bool) -> Result<(), OrthohelpError> {
         &locales,
     )?;
 
+    let powershell = should_generate_ps
+        .then(|| build_powershell_config(&args, &selection, &doc_metadata, &out_dir));
+    // The combined format must reject invalid names before any renderer writes.
+    powershell
+        .as_ref()
+        .map(|ps_config| ps_config.validate_names(&localized_docs))
+        .transpose()
+        .map_err(|error| OrthohelpError::Message(error.to_string()))?;
+    generate_agent_context_if_requested(&args, &generation_context)?;
     if should_generate_ir {
         generate_ir(&localized_docs, &out_dir)?;
     }
@@ -208,9 +216,8 @@ fn run(cli: Cli, format_was_explicit: bool) -> Result<(), OrthohelpError> {
         generate_man(&localized_docs, &out_dir, &args.man)?;
     }
 
-    if should_generate_ps {
-        let ps_config = build_powershell_config(&args, &selection, &doc_metadata, &out_dir);
-        generate_powershell(&localized_docs, &ps_config)?;
+    if let Some(ps_config) = &powershell {
+        generate_powershell(&localized_docs, ps_config)?;
     }
 
     Ok(())

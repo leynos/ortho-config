@@ -201,3 +201,93 @@ fn normalise_text(bytes: &[u8]) -> String {
     let text = String::from_utf8_lossy(slice);
     text.replace("\r\n", "\n")
 }
+
+#[rstest]
+#[case("binary", "two words")]
+#[case("binary", "bad\nname")]
+#[case("module", "../outside")]
+#[case("module", "dir\\part")]
+#[case("module", "CoM1.help")]
+#[case("module", "NUL")]
+#[case("alias", "bad;name")]
+#[case("subcommand", "bad{label}")]
+#[case("subcommand", "bad/label")]
+#[case("locale", "../outside")]
+fn invalid_name_leaves_output_empty(
+    ps_setup: Result<(tempfile::TempDir, Utf8PathBuf, PowerShellConfig), Box<dyn Error>>,
+    minimal_doc: LocalizedDocMetadata,
+    #[case] source: &str,
+    #[case] name: &str,
+) -> Result<(), Box<dyn Error>> {
+    let (_root, out, mut config) = ps_setup?;
+    let mut docs = vec![minimal_doc.clone()];
+    match source {
+        "binary" => config.bin_name = name.into(),
+        "module" => config.module_name = name.into(),
+        "alias" => config.export_aliases.push(name.into()),
+        "subcommand" => {
+            config.should_split_subcommands = true;
+            let mut child = minimal_doc;
+            child.bin_name = Some(name.to_owned());
+            docs.first_mut()
+                .ok_or("missing root")?
+                .subcommands
+                .push(child);
+        }
+        "locale" => docs.push(doc_for_locale(name, &minimal_doc)),
+        _ => return Err("unknown fixture case".into()),
+    }
+    let error = generate(&docs, &config)
+        .err()
+        .ok_or("unsafe name accepted")?;
+    if !error.to_string().contains(source) {
+        return Err(format!("expected {source} in {error}").into());
+    }
+    let dir = Dir::open_ambient_dir(out, ambient_authority())?;
+    if dir.entries()?.next().transpose()?.is_some() {
+        return Err(format!("created output before checking {source}").into());
+    }
+    Ok(())
+}
+
+#[rstest]
+fn valid_names_import_in_powershell(
+    ps_setup: Result<(tempfile::TempDir, Utf8PathBuf, PowerShellConfig), Box<dyn Error>>,
+    minimal_doc: LocalizedDocMetadata,
+) -> Result<(), Box<dyn Error>> {
+    let (_root, _, mut config) = ps_setup?;
+    config.should_split_subcommands = true;
+    let mut doc = minimal_doc.clone();
+    let mut child = minimal_doc;
+    child.bin_name = None;
+    child.app_name = "show-item".to_owned();
+    doc.subcommands.push(child);
+    generate(&[doc], &config)?;
+    let mut command = std::process::Command::new("pwsh");
+    command.current_dir(config.module_root()).args([
+        "-NoProfile", "-NonInteractive", "-Command",
+        concat!(
+            "$ErrorActionPreference = 'Stop'; ",
+            "Import-Module ./FixtureHelp.psd1 -Force; ",
+            "Get-Command fixture,fixture_show-item,fixture-help | Select-Object -ExpandProperty Name"
+        ),
+    ]);
+    let Some(output) = crate::optional_program::run_optional(
+        command,
+        std::time::Duration::from_secs(60),
+        "PowerShell module import",
+    )?
+    else {
+        return Ok(());
+    };
+    if !output.status.success() {
+        return Err(format!("import failed: {}", String::from_utf8_lossy(&output.stderr)).into());
+    }
+    let names = String::from_utf8(output.stdout)?;
+    for expected in ["fixture", "fixture_show-item", "fixture-help"] {
+        if !names.lines().any(|name| name == expected) {
+            return Err(format!("missing {expected} in {names}").into());
+        }
+    }
+    Ok(())
+}
