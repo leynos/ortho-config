@@ -4,6 +4,14 @@ These notes describe changes merged after the published v0.12.0 release. They
 are not part of any published crate yet; the next release will fold them into
 its versioned migration guide.
 
+## Check file formats when disabling defaults
+
+`serde_json` is now a required runtime dependency. Existing applications can
+remove `serde_json` from the feature list or leave it as an empty compatibility
+alias. With `default-features = false`, explicitly enable `toml` for TOML files
+and unknown extensions, `json5` for JSON and JSON5, or `yaml` for YAML. Without
+any format features, loading an existing file reports a disabled format.
+
 ## Re-check an override for missing-input help
 
 The next release classifies three `clap` error kinds as display-only:

@@ -203,6 +203,16 @@ jobs:
         if: ${{ matrix.platform == 'linux' }}
         run: make check-fmt
 
+      - name: Check isolated runtime feature combinations
+        if: ${{ matrix.platform == 'linux' }}
+        shell: bash
+        run: |
+          cargo check --locked -p ortho_config --no-default-features
+          for feature in toml json5 yaml metrics serde_json; do
+            cargo check --locked -p ortho_config --no-default-features --features "$feature"
+          done
+          cargo test --locked -p ortho_config --no-default-features --lib disabled_toml
+
       - name: Check Rust formatting
         if: ${{ matrix.platform != 'linux' }}
         run: cargo fmt --all -- --check

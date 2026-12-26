@@ -272,3 +272,22 @@ fn selected_symlinks_outside_their_directory_are_followed() -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(not(feature = "toml"))]
+#[rstest::rstest]
+#[case("disabled.toml")]
+#[case("fallback.conf")]
+fn disabled_toml_reports_the_required_format(
+    test_root: anyhow::Result<TestRoot>,
+    #[case] file: &str,
+) -> anyhow::Result<()> {
+    let root = test_root?;
+    root.dir.write(file, b"port = 80")?;
+    let error = crate::load_config_file(&root.root.join(file))
+        .expect_err("TOML must be unavailable without its feature");
+    anyhow::ensure!(
+        error.to_string().contains("toml feature disabled"),
+        "unexpected refusal {error}"
+    );
+    Ok(())
+}

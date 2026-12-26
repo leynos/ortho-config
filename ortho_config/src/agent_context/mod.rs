@@ -6,8 +6,6 @@
 
 use serde::{Deserialize, Serialize};
 
-#[cfg(feature = "serde_json")]
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub mod json;
 
 /// Current agent-context schema version.

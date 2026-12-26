@@ -83,7 +83,6 @@ impl<T> OrthoMergeExt<T> for Result<T, figment::Error> {
 /// let result = bad_json.into_ortho_merge_json();
 /// assert!(matches!(&*result.unwrap_err(), OrthoError::Merge { .. }));
 /// ```
-#[cfg(feature = "serde_json")]
 pub trait OrthoJsonMergeExt<T> {
     /// Convert `Result<T, serde_json::Error>` into `OrthoResult<T>` as an
     /// [`OrthoError::Merge`].
@@ -94,7 +93,6 @@ pub trait OrthoJsonMergeExt<T> {
     fn into_ortho_merge_json(self) -> OrthoResult<T>;
 }
 
-#[cfg(feature = "serde_json")]
 impl<T> OrthoJsonMergeExt<T> for Result<T, serde_json::Error> {
     fn into_ortho_merge_json(self) -> OrthoResult<T> {
         self.map_err(|e| {
@@ -165,7 +163,7 @@ impl<T> ResultIntoFigment<T> for Result<T, Arc<OrthoError>> {
     }
 }
 
-#[cfg(all(test, feature = "serde_json"))]
+#[cfg(test)]
 mod tests {
     //! Unit tests for result extension helpers.
 
