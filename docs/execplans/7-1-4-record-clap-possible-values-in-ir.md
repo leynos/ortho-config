@@ -12,7 +12,10 @@ Branch: `7-1-4-record-clap-possible-values-in-ir`
 
 Roadmap item: `7.1.4` in `docs/roadmap.md`.
 
-Inspected base: `888a2798cfa0b73db086b5a277c2f612b11c1b40` (`origin/main`).
+Initial planning base: `888a2798cfa0b73db086b5a277c2f612b11c1b40` (then
+`origin/main`).
+
+Coordination base: `0c0dad9bf` on 2026-12-26. See D11 for the version decision.
 
 ## Purpose / big picture
 
@@ -96,14 +99,13 @@ metadata, compatibility, or a predecessor design limitation.
   `PossibleValue::get_name`, exclude skipped variants and hidden values, and do
   not expand aliases. A hidden or alias-only `json` spelling remains a
   documented blind spot rather than leaking hidden values into human help.
-- A4 (D5). Move the documentation IR from released `2.0` to `2.1` as a
-  backward-compatible semantic widening and cache invalidation signal. Keep
-  agent-context schema `1` and policy-report schema `1`. Record that affected
-  agent-context `value_type` values can change and that new deny findings can
-  appear.
+- A4 (D5, D11). Choose the shared §12 rule before either implementation.
+  Recommended L advances documentation IR from main's `2.1` to `2.2` here,
+  preserving agent-context and policy-report schema `1`. Accept the changed
+  input classifications and potential new deny findings explicitly.
 - A5 (D6). Record the substantive contract in a new ADR allocated from the
   next free number on the implementation base, and append a short supersession
-  amendment to ADR-0008. Do not reserve ADR-0036 while `main` can move.
+  amendment to ADR-0008. ADR-0036 is already allocated on main.
 
 Implementation remains approval-gated. This planning change does not implement
 A1-A5 or mark the roadmap item complete.
@@ -134,19 +136,18 @@ A1-A5 or mark the roadmap item complete.
   wrappers are skipped without a new diagnostic.
 - `#[arg(hide_possible_values = true)]` suppresses the list. Hidden
   `PossibleValue` records are filtered out; aliases are not expanded.
-- Positional metadata and positional agent-context values are out of scope.
-  Roadmap 12.2 owns them. `cargo-orthohelp` currently has no positional IR
-  support at the inspected base.
+- Preserve the positional metadata and corrected switch semantics delivered
+  by #753 under ADR-0036. Do not extend extraction to positional operands.
 - Arbitrary `value_parser` introspection, per-value help, alias publication,
   per-value visibility schema, `hide_in_help` changes, and global-value case
   normalization are out of scope.
 - Do not wire rule groups into `--check-agent-native` or
-  `cargo orthohelp check`; roadmap 7.2.8 owns composition. `PolicyInputs`,
-  policy configuration, layered configuration precedence, locale negotiation,
-  and diagnostics are unchanged.
+  `cargo orthohelp check`; 7.2.9 covers check and gen, excluding stream rules.
+  `PolicyInputs`, policy configuration, layered configuration precedence,
+  locale negotiation, and diagnostics are unchanged.
 - `ORTHO_AGENT_CONTEXT_SCHEMA_VERSION` and
   `ORTHO_POLICY_REPORT_SCHEMA_VERSION` stay `"1"`. `ORTHO_DOCS_IR_VERSION`
-  becomes `"2.1"`; no IR field is added or removed.
+  moves to `"2.2"` under L. This item adds or removes no IR field.
 - Generated code uses one clap instance through the doc-hidden
   `ortho_config::__private::clap` re-export. The helper accepts that instance's
   `clap::ValueParser`; no new dependency is authorized.
@@ -206,7 +207,7 @@ git diff --numstat "$BASE" -- '*.md' 'CHANGELOG.md' \
 - Documentation: more than 500 net lines, excluding ExecPlans → stop and
   escalate.
 - Interface: any public or doc-hidden API beyond the listed helper and clap
-  re-export, or a schema change beyond IR `2.1` → stop and escalate.
+  re-export, or a schema change beyond D11 option L → stop and escalate.
 - Dependencies: any new crate, version pin, or extra feature → stop and
   escalate.
 - Architecture: clap-command introspection, a custom autoref-specialization
@@ -262,7 +263,7 @@ wrong and the work must be re-planned.
   assert the projection and `multiple` flag separately; document the change; do
   not silently rewrite the adapter or skill-validation semantics.
 - Risk: an old cached IR omits newly available values.
-  Severity: high. Likelihood: high without a version change. Mitigation: IR 2.1
+  Severity: high. Likelihood: high without a version change. Mitigation: IR 2.2
   is part of the cache key; test cache separation and retain explicit cache
   controls for mixed tool versions.
 - Risk: explicit override values are unioned with clap values or normalized,
@@ -301,6 +302,8 @@ wrong and the work must be re-planned.
   architecture/alternatives, contracts/reliability, and
   performance/maintainability. Their type-safety, visibility, wrapper,
   compatibility, and non-vacuity findings are incorporated.
+- [x] (2026-12-26) Compared #732 and #815 against main and agreed D11 with
+  the 7.2.4 planner. Both implementations remain gated.
 - [ ] Plan approved by the user.
 - [ ] `EP-M0` Reconfirm the base and falsify the clap API assumption with a
   minimal probe.
@@ -333,10 +336,10 @@ wrong and the work must be re-planned.
   Evidence: `cargo-orthohelp/src/agent_context/input.rs` already maps non-empty
   `possible_values` to `"enum"` and copies them into `AgentInput.enum_values`.
   Impact: D2 avoids renderer and enum-representation churn.
-- Observation: IR 2.0 is already released in v0.12.0 and is included in the
-  bridge cache key. Evidence: `git show v0.12.0:ortho_config/src/docs/mod.rs`
-  and the cache implementation. Impact: D5 chooses 2.1 and a compatibility
-  note; stale design text claiming 2.0 is unreleased must be corrected in EP-M3.
+- Observation: v0.12.0 emitted 2.0, but #753 (`1acf94fe9`, ADR-0036)
+  already moved main to 2.1 for positional metadata and corrected clap
+  semantics. Reusing that number cannot separate caches for unchanged packages.
+  D11 supersedes the original 2.0 to 2.1 proposal.
 - Observation: clap `possible_values()` includes hidden values and canonical
   names but not aliases. Evidence: the resolved parser source and Firecrawl
   extracts. Impact: D4 filters hidden values to preserve the shared human/agent
@@ -374,23 +377,22 @@ wrong and the work must be re-planned.
   existing adapter already performs the required projection. `multiple` remains
   the cardinality signal for repeated values, so no adapter change is needed for
   `Vec<T>` merely because its value type becomes `"enum"`.
-- D3. Decision: preserve this precedence exactly: existing boolean handling;
-  any explicit OrthoConfig `value(type = ...)`; explicit `value_parser`
-  suppression; `hide_possible_values` suppression; then type-directed clap
-  metadata. Rationale: author-supplied declarations must not be unioned,
-  rewritten, or contradicted by a fallback.
+- D3. Decision: preserve the current switch and custom-parser guards
+  before fallback. For remaining flags retain existing boolean handling; any
+  explicit OrthoConfig `value(type = ...)`; `hide_possible_values` suppression;
+  then type-directed clap metadata. Rationale: author-supplied declarations
+  must not be unioned, rewritten, or contradicted by a fallback.
 - D4. Decision: return visible canonical accepted names in parser order.
   `PossibleValue::get_name()` supplies the spelling, skipped variants
   disappear, hidden records are filtered with `is_hide_set`, and aliases are
   not expanded. Rationale: the same string list feeds human help and agents;
   hidden values must not leak into help. Alias-only and hidden-only `json`
   spellings are residual policy gaps documented in the ADR and migration note.
-- D5. Decision: use documentation IR 2.1, retain agent-context 1 and policy
-  report 1. Rationale: this is a backward-compatible semantic widening of an
-  existing field and a necessary cache namespace change, not a structural wire
-  break. IR 2.1 readers accept 2.0 data with empty values; older readers can
-  still deserialize 2.1 because no field was added. Consumers must not assume
-  byte-identical output or unchanged policy findings.
+- D5. Apply D11 option L if approved. Reusing an existing vector preserves
+  the serialized structure, but readers can observe different classifications,
+  help and findings for unchanged source. Give that change its own cache
+  namespace. A major change would require incompatible meanings or shapes,
+  neither of which the proposed mapping needs.
 - D6. Decision: add a new ADR at implementation time and amend ADR-0008's
   limitation. Rationale: activation, precedence, visibility, wrapper, and
   versioning decisions are substantive and likely to outlive the
@@ -407,16 +409,102 @@ wrong and the work must be re-planned.
   spawn already covers all modes; the existing agent-context BDD target owns
   generator scenarios; focused IR tests give clearer diagnostics than another
   golden file. Existing `insta` goldens remain the multivariant output guard.
-- D9. Decision: no new proptest, Kani, or Verus obligation. Rationale: source
-  selection is a finite truth table and value conversion is a deterministic
-  traversal of clap-owned metadata. Existing policy and redaction properties
-  cover arbitrary values. A proof would restate clap or iterator contracts, not
-  establish an independent semantic property of production code. Reopen if
-  implementation adds cross-field ordering, merging, or validation logic.
+- D9. No new standalone extraction proptest, Kani or Verus obligation.
+  Rationale: source selection is a finite truth table and value conversion is a
+  deterministic traversal of clap-owned metadata. Existing policy and redaction
+  properties cover arbitrary values. A proof would restate clap or iterator
+  contracts, not establish an independent semantic property of production code.
+  Reopen if implementation adds cross-field ordering, merging, or validation
+  logic.
 - D10. Decision: use named `rstest` matrices, `googletest` shape assertions,
   `pretty_assertions` scalar comparisons, existing `insta` goldens, and
   targeted Red-Green-Refactor plus seeded mutations. Rationale: these methods
   reject the plausible defects without duplicating an independent policy oracle.
+
+- D11. On 2026-12-26 the 7.1.4 and 7.2.4 planners agreed the matrix below
+  and joint recommendation L. See
+  [#732](https://github.com/leynos/ortho-config/pull/732),
+  [its decision log][peer] (D11 and D19) and the [peer session][session]. This
+  reconciles planning assumptions only. Approval of both plans and the shared
+  rule remains open. No ADR is ratified here.
+
+[peer]: https://github.com/leynos/ortho-config/blob/7-2-4-json-mode-stream-contract/docs/execplans/7-2-4-json-mode-stream-contract.md#decision-log
+[session]: https://lody.ai/leynos/sessions/9cdbf3c5-a256-42bb-bcdd-a658ea7ba5ff
+
+### Shared version decision and compatibility matrix
+
+ADR-0003 assigns the IR to `ortho_config::docs`, agent context to
+`ortho_config::agent_context` and reports to `cargo_orthohelp::policy`.
+`docs/cargo-orthohelp-design.md` §12 owns IR evolution and report compatibility.
+`docs/agent-native-cli-design.md` §8.2 governs the independent agent wire.
+Section 12 calls for minor bumps for additive fields, yet the optional output
+block in ADR-0023 shared the then unreleased 2.0. ADR-0013 also distinguished
+optional data from changed existing values. Seek one explicit maintainer choice
+before either implementation.
+
+- **L (recommended)**. Advance the minor for compatible changes that alter
+  output for unchanged inputs. An opt-in addition may inherit the minor when
+  omission preserves the prior shape and defaults. Assess consumer semantics
+  and cache coverage separately. Breaking IR contracts require a major review.
+- **R**. Share one unreleased minor. Both would use 2.1 on this base. First
+  change after release advances the minor. Unchanged path dependencies risk
+  stale entries until forced regeneration or separate derive-identity work.
+- **S**. Charge each change a minor. Either alone gives 2.2 and both give
+  2.3. This separates both caches but forces a second regeneration and a change
+  outside #732's tolerance. R or S requires revising both plans first.
+
+Under L, V means eligible parser names populate the existing
+`CliMetadata.possible_values` array and reach agent `enum_values`. J means
+optional per-command `output.json_mode` on IR and agent context, omitted when
+absent. All rows retain positional metadata and existing override paths.
+Versions are IR, agent context and policy report respectively.
+
+| State            | Versions    | Serialized evidence and consumer effect                  | Bridge cache                                      |
+| ---------------- | ----------- | -------------------------------------------------------- | ------------------------------------------------- |
+| Main `0c0dad9bf` | 2.1 / 1 / 1 | No J or V. The example remains custom with empty values. | Existing 2.1 keys                                 |
+| 7.2.4 only       | 2.1 / 1 / 1 | J only. Old declarations stay unchanged.                 | Same namespace, changed source fingerprint misses |
+| 7.1.4 only       | 2.2 / 1 / 1 | V only. Enum projection can change findings.             | Miss even for unchanged source                    |
+| 7.2.4 then 7.1.4 | 2.2 / 1 / 1 | J and V. Stream declarations survive projection.         | Separate from 2.1 including J entries             |
+| 7.1.4 then 7.2.4 | 2.2 / 1 / 1 | V and J. Enum evidence survives projection.              | Keep 2.2, changed source fingerprint misses       |
+
+Neither item depends on the other. Roadmap prerequisites remain 7.1.2 and 7.2.3
+respectively. Only #815 advances the minor. #732 inherits the version without
+editing it. At EP-M0 compare the implementation base and release state with
+this table. Stop and reconcile any unaccounted advance before editing. Never
+reset a later version. The first implementation clarifies §12 and the second
+verifies it. Both feature ADRs and amendments (ADR-0008 for values, ADR-0023
+for streams) reference that rule without redefining it. Allocate distinct
+numbers against the landing base. Leave #732's stderr framing, artefact
+references, preview placement, names and no-inference decisions open, as well
+as A1-A5 here, including parser introspection and visible names.
+
+### Consumer limits and migration
+
+The tool re-exports the IR in `cargo-orthohelp/src/schema/mod.rs`. Its Serde
+readers ignore unknown object members, including within output, but may discard
+them on reserialization. External closed schemas and exact version checks need
+separate updates. Known IR enum tokens stay strict. Agent readers must ignore
+unknown members under §8.2. No missing key default is implied for the existing
+required IR vector. New Rust fields can break exhaustive literals even when
+wire-compatible (§12.1). #732 owns that migration.
+
+The adapter in `agent_context/input.rs` already projects non-empty values as an
+enum while preserving cardinality, explicit enums and boolean precedence. The
+type name can cease to be the projected value. Recheck skill validation,
+vocabulary and global-option advice, scoped exceptions and deny-mode outcomes.
+New string rule identifiers and results fit report 1. The stream checker reads
+output declarations independently. Neither a JSON spelling nor a stream
+declaration supplies the other. No combined schema change follows.
+
+`cargo-orthohelp/src/main.rs` constructs the key hashed in `cache.rs` from
+package fingerprint, root type, tool and IR versions, lockfile and disclosure
+salt. The tool's version in the key does not validate the producer's payload.
+Changes under fingerprinted source invalidate J entries, but external path
+dependencies may change without changing the key. Use matched derive, library
+and tool versions. Regenerate without `--cache` or `--no-build` after same-key
+changes, then refresh localized IR, agent JSON, roff and PowerShell outputs.
+Old files are not rewritten on upgrade. V can change both human renderers. J
+alone must leave their text unchanged.
 
 ## Outcomes & retrospective
 
@@ -432,24 +520,19 @@ retroactively rewritten for later API changes.
 
 ## Context and orientation
 
-The inspected base is `888a2798cfa0b73db086b5a277c2f612b11c1b40`, with roadmap
-7.1.2 merged at `fb7620d4c` and 7.1.3 at `888a2798c`. Roadmap 7.1.4 and both
-sub-bullets are unchecked. No existing 7.1.4 task PR was found.
+The initial survey used `888a2798c`. On `0c0dad9bf` both roadmap items remain
+unchecked. The current production path starts under
+`ortho_config_macros/src/derive/`.
 
-The production path is:
-
-1. `ortho_config_macros/src/derive/parse/field_attrs.rs` builds `FieldAttrs`.
-   `parse/mod.rs` currently has no general record of an explicit clap flag or
-   explicit parser. `parse/clap_defaults.rs::record_parser_hint` sees parser
-   hints only during default inference, so it cannot be relied on here.
-2. `derive/generate/docs/fields/mod.rs::build_field` resolves the existing
-   `ValueTypeModel`; `build_cli_tokens` calls
-   `fields/tokens.rs::build_possible_values`. That helper currently returns
-   literal values only for `ValueTypeModel::Enum`. `resolve_value_type` gives
-   the OrthoConfig override precedence; `infer_value_type` recursively handles
-   `Option` and `Vec` and otherwise maps unknown types to `Custom`.
+1. `parse/clap_arg/` records custom parsers. Reuse the resolved long and
+   short names, positional, takes-value and custom-parser facts in
+   `generate/docs/fields/clap_surface.rs::ResolvedClapArg`.
+2. `generate/docs/fields/cli.rs::clap_possible_values` returns no values
+   for switches or custom parsers before consulting boolean handling or
+   `tokens.rs::build_possible_values`. Preserve these guards and the separate
+   generated-parser path. Explicit enum types still inform the adapter.
 3. `ortho_config/src/docs/ir/field.rs` owns `CliMetadata.possible_values` and
-   `ValueType`. `ortho_config/src/docs/mod.rs` owns IR version `2.0`.
+   `ValueType`. `ortho_config/src/docs/mod.rs` owns IR version `2.1` on main.
 4. `ortho_config/src/lib.rs::__private` is the existing doc-hidden macro support
    boundary. It is 365 lines at this base, so a dedicated child module is
    preferable to growing the root for anything beyond the small re-export.
@@ -492,16 +575,16 @@ Relevant current tests and fixtures are:
 - Existing hand-built report snapshots under
   `cargo-orthohelp/src/policy/rules/snapshots/` and agent-context goldens under
   `cargo-orthohelp/tests/golden/` must not change merely to accommodate the new
-  producer. IR-version fixtures are reviewed separately for the deliberate 2.1
+  producer. IR-version fixtures are reviewed separately for the deliberate 2.2
   change.
 
-File-size survey: `derive/generate/docs/fields/mod.rs` is about 346 lines,
-`value_types.rs` 342, `derive/parse/clap_attrs.rs` 307,
-`ortho_config/src/lib.rs` 365, `vocabulary_policy_e2e.rs` 287, and
-`global_option_policy_e2e.rs` 384. Put parser-source policy and leaf resolution
-in focused sibling modules, keep the hidden helper in a child of `__private`,
-and split an e2e assertion module by `#[path]` only if the same binary would
-cross 400 lines.
+Initial file-size survey (remeasure at EP-M0):
+`derive/generate/docs/fields/mod.rs` is about 346 lines, `value_types.rs` 342,
+`derive/parse/clap_attrs.rs` 307, `ortho_config/src/lib.rs` 365,
+`vocabulary_policy_e2e.rs` 287, and `global_option_policy_e2e.rs` 384. Put
+parser-source policy and leaf resolution in focused sibling modules, keep the
+hidden helper in a child of `__private`, and split an e2e assertion module by
+`#[path]` only if the same binary would cross 400 lines.
 
 The current Makefile confirms `make check-fmt` (Rustfmt and pinned mdtablefix),
 `make lint` (rustdoc, Clippy, Whitaker, docstring coverage), `make test`
@@ -573,7 +656,7 @@ Trace links:
 RM-values -> DES-gap, DES-ir-fields -> D1, D2 -> EP-M1, EP-M2 -> docs_ir_possible_values, vocabulary_policy_e2e
 RM-no-infer -> DES-no-infer -> D1, D3, D4 -> EP-M1 -> explicit_parser_and_docs_only_compile_pass_controls
 DES-agent-compat, ADR-ownership -> D2, D5 -> EP-M2 -> legacy_ir_and_agent_context_compatibility
-ADR-existing-fields, GAP-cache -> D5 -> EP-M1, EP-M2 -> ir_2_1_cache_separation
+ADR-existing-fields, GAP-cache -> D5, D11 -> EP-M1, EP-M2 -> ir_2_2_cache_separation
 ADR-old-limit, GAP-guidance -> D6 -> EP-M3 -> new ADR, ADR-0008 amendment, users-guide update
 DES-declared-evidence -> D2, D4 -> EP-M2 -> json_present_and_json_absent_policy_cases
 ```
@@ -594,14 +677,15 @@ emission, not recovered in the agent-context adapter.
 
 For a field `f`, let `leaf(f)` recursively remove `Option<T>` and `Vec<T>`.
 Maps and other wrappers have no eligible leaf. Let `eligible(f)` hold exactly
-when `f` is an ordinary CLI field with an explicit clap `long` or `short`, is
-not boolean, has no OrthoConfig value override, has no explicit `value_parser`,
-does not set `hide_possible_values`, and has a supported leaf.
+when `f` is a published value-taking CLI flag with an explicit clap `long` or
+`short`, is not boolean, has no OrthoConfig value override, has no explicit
+`value_parser`, does not set `hide_possible_values`, and has a supported leaf.
 
 The source function is:
 
 ```plaintext
 values(f) =
+  [],                                  if a clap switch or custom parser
   existing_bool_values(f),             if f uses the existing boolean path
   current_override_values(f),          if f has any value(type = ...) override
   [],                                  otherwise, when not eligible(f)
@@ -640,8 +724,8 @@ must remove these values for protected fields.
 - `INV-policy`: an eligible no-override `--output` accepting `json` produces the
   vocabulary finding; a path-typed or explicitly non-JSON declaration does not.
   Adding values never invents a finding for a field with no declared values.
-- `INV-version`: IR is 2.1, agent context is 1, and old payloads remain
-  deserializable. A 2.1 cache key differs from a 2.0 key.
+- `INV-version`: under L, IR advances from 2.1 to 2.2 exactly once.
+  Agent and report stay at 1. Verify D11's old shapes and cache separation.
 - `L-leaf`: recursive `Option`/`Vec` unwrapping terminates at the same scalar
   type clap uses for value selection; unsupported shapes do not reach the macro.
 - `L-source`: the source function is deterministic and has no side effect beyond
@@ -693,7 +777,7 @@ must remove these values for protected fields.
 - `INV-projection`: retain and run the existing custom-type adapter test. Add a
   repeated-enum assertion that checks `multiple` and `value_type`
   independently, rather than assuming `"list"` is preserved. Legacy 2.0 IR with
-  `[]` and agent JSON without `enum_values` must read as empty; populated 2.1
+  `[]` and agent JSON without `enum_values` must read as empty; populated 2.2
   data transforms successfully. Use `pretty_assertions` for scalar equality and
   `googletest` for collection shape.
 - `INV-policy`: extend `vocabulary_policy_e2e.rs` with
@@ -710,8 +794,11 @@ must remove these values for protected fields.
   sentinel is checked only after proving the sibling produced it.
 - `INV-version`: update version-sensitive fixtures deliberately, test cache key
   inequality, and run existing schema and golden suites. A 2.0-shaped payload
-  remains valid and a 2.1 payload needs no new key. Do not rewrite the released
-  v0.12.0 migration guide.
+  remains valid and 2.2 requires no new serialized field. Do not rewrite the
+  released v0.12.0 migration guide. Even when first, verify a fingerprinted
+  source edit misses, then seed a valid stale entry under an unchanged key and
+  prove a fresh run without either cache flag replaces it. Use isolated fixture
+  copies, keeping the shared Cargo cache.
 - Existing multivariant output: run the current `insta` golden and policy
   snapshot suites. No new snapshot is required for one short vector; exact
   semantic assertions are stronger. Accept only the deliberate IR-version or
@@ -727,14 +814,63 @@ Commands and expected results are in `Concrete steps`. Red tests must fail on
 observable missing values or missing findings, not only on missing helper
 symbols. Green requires every named case to pass with warnings denied.
 
+### D11 combined acceptance and handover
+
+At EP-M0 inspect the actual landing base for #732's implementation. A merged
+plan alone does not count. The first implementer records standalone tests,
+fixture location, version and cache evidence in the handover. The second owns
+all combined tests and migration checks. If this is #815, include them in EP-M2
+and EP-M3 within the existing file and line ceilings, reassessing the budget
+before work. If both start separately, refresh the second branch on the first
+implementation and rerun acceptance before landing.
+
+1. Extend `tests/fixtures/orthohelp_fixture/src/vocabulary.rs` on the same
+   `InfoCommand` with the eligible `--output` and a complete approved J
+   declaration. Use `cargo-orthohelp/tests/vocabulary_policy_e2e.rs` in its
+   existing cache group. Run real derive and bridge generation for a fixed
+   locale. Inspect raw cached `DocMetadata` through the schema re-export,
+   localized IR and agent context. Check V order and spelling, J members,
+   existing output fields, positional defaults and override casing. Pair an
+   ordinary value with a protected sentinel and verify redaction removes only
+   protected evidence while J survives. Check roff and PowerShell for visible
+   values and sentinel absence. Exercise schema round trips and snapshots. JSON
+   Schema emission is deferred by §8.2.
+2. Assert the five vocabulary findings and scoped control below. Invoke
+   `check_json_mode` separately in the library. Require a clean complete
+   declaration, then remove a required member to provoke its finding without
+   changing vocabulary. Removing only V must lose the extra flag finding
+   without altering J. Assert `AgentContext.schema_version` and
+   `PolicyReport.version` equal `"1"` and verify summary counts.
+3. Retain 2.0 and pre-feature 2.1 documents with `possible_values: []`,
+   absent J and optional positional data, plus legacy agent and report
+   payloads. Test missing agent `enum_values` and unknown optional members with
+   a prior-shape reader. Check known fields survive. Compare emitted IR with
+   the owner constant and separately with the numeric major/minor expected from
+   the base and matrix. A constant-only comparison cannot catch a downgrade.
+   Check the 2.1 to 2.2 transition here and inheritance in #732. Use the
+   approved base as a numeric floor for ongoing regression tests.
+4. Vary only IR version in `CacheKey` and assert distinct hashes. Vary only a
+   fingerprinted J declaration and demonstrate a miss. With only the old entry
+   present, `--no-build` must fail for the new key. Rebuild, then compare
+   repeated fresh generation and a warm hit byte for byte per deterministic
+   artefact with fixed inputs. Check that the new evidence is present, so
+   identical stale output cannot pass.
+5. Compose the existing output generators with empty and populated visible
+   vectors, J absence and valid member combinations, and protected or ordinary
+   fields. In a bounded in-memory `proptest`, compare each projection with its
+   independent expected fields after Serde round trip, redaction and bridge
+   mapping. Varying one surface must preserve the other. Seed dropped J,
+   dropped V and reverted version defects and require each test to fail. Keep
+   subprocesses outside the generator.
+
 ### Property testing decision
 
-No new property test is required. The source-selection domain is a finite
-matrix that the `rstest` cases enumerate, and clap owns the generated sequence
-semantics. The existing vocabulary/global-option property suites already test
-arbitrary value lists and exceptions; existing agent-context and redaction
-properties test transport/projection. A generator for those same values would
-measure third-party behaviour or duplicate existing coverage.
+No standalone extraction property is required. The source-selection domain is a
+finite matrix that the `rstest` cases enumerate, and clap owns the generated
+sequence semantics. The existing vocabulary/global-option property suites
+already test arbitrary value lists and exceptions; existing agent-context and
+redaction properties test transport/projection. A generator for those same
+values would measure third-party behaviour or duplicate existing coverage.
 
 This is the written scope statement required by the verification-selection
 policy: each new source branch has a concrete positive and negative case, and
@@ -828,11 +964,10 @@ docs-only compile-pass cases so an indiscriminate implementation also fails.
 
 Green:
 
-1. Extend the existing clap attribute parsing path, unconditionally recording
-   whether the field has a clap `long`/`short`, an explicit `value_parser`, and
-   `hide_possible_values`. Reuse the current attribute consumer rather than
-   adding a second incompatible walker. Add parse tests for `#[arg]` and
-   `#[clap]`, with and without a default.
+1. Reuse `ResolvedClapArg` and extend the same attribute consumer only for
+   missing `hide_possible_values` evidence. Test both clap attribute spellings
+   with and without defaults. Retain custom-parser suppression even alongside
+   overrides and check explicit enum projection separately.
 2. Add a docs-specific recursive leaf resolver alongside the existing value
    inference helpers. It returns no leaf for maps/custom wrappers and never
    emits a default-inference diagnostic.
@@ -840,11 +975,10 @@ Green:
    accepts `clap::ValueParser` and returns visible canonical names. Generate
    `ValueParser::from(value_parser!(leaf))`; document the helper with a compile
    checked example.
-4. Change `build_possible_values` to return one `Vec<String>` token expression:
-   existing boolean/override paths remain, explicit-parser/ineligible paths are
-   empty, and eligible paths call the helper. Update `build_cli_tokens` to emit
-   that expression directly instead of a literal repetition list.
-5. Move `ORTHO_DOCS_IR_VERSION` to `2.1` and update directly version-sensitive
+4. Emit one vector expression in `clap_tokens` via `clap_possible_values`.
+   Preserve existing switch, boolean, explicit-parser and override results. Add
+   the fallback only on eligible declarations.
+5. Under L advance `ORTHO_DOCS_IR_VERSION` from `2.1` to `2.2` and update
    tests. Keep file and function sizes within their caps by placing the source
    policy in sibling modules rather than growing the hotspots.
 
@@ -872,20 +1006,23 @@ existing `rstest_bdd` binary and avoid new golden output.
 
 Add the ordinary/protected ValueEnum redaction pair and prove derive,
 agent-context, and human-renderer outcomes. Re-run the existing adapter and
-legacy payload suites, adding only the missing repeated-value, 2.0/2.1, and
+legacy payload suites, adding the missing repeated-value, 2.0/2.1/2.2, and
 cache-key assertions. Keep `global_option_policy_e2e` unchanged where its field
 is outside the explicit-flag gate; if a related fixture is made eligible,
 update its values and expected policy outcome deliberately rather than letting
 the snapshot drift.
 
-Perform the two small seeded mutations specified in `Verification plan` after
-committing the green plateau, confirm the intended failures, restore and verify
-the source, and remove mutation artefacts. Run focused BDD/e2e/redaction tests,
-then full gates and commit any test-only follow-up separately if required.
+Complete the D11 handover or combined checks. Record the first landing in
+`Outcomes & retrospective` with its exact base, versions and test results.
+Perform the two standalone seeded mutations specified in `Verification plan`
+after committing the green plateau, confirm the intended failures, restore and
+verify the source, and remove mutation artefacts. Run focused BDD/e2e/redaction
+tests, then full gates and commit any test-only follow-up separately if
+required.
 
 ### `EP-M3` ADR, migration, design, and roadmap closure
 
-Requirements: `GAP-guidance`, D5-D6, and all trace links.
+Requirements: `GAP-guidance`, D5-D6, D11 and all trace links.
 
 - Add the new ADR using the next free number on the rebased base. Record D1-D5,
   rejected marker-only and indiscriminate alternatives, the supported wrapper
@@ -900,9 +1037,10 @@ Requirements: `GAP-guidance`, D5-D6, and all trace links.
   remain silent, and agent-context 1 can gain values with the documented
   `value_type` projection change.
 - Update `docs/cargo-orthohelp-design.md` §§2.2, 2.3, 3.5, 6.4, 12, and 13 for
-  the producer and IR 2.1. Correct the stale claim that IR 2.0 is unreleased
-  and narrowly reconcile the old `PolicyInputs` bridge statement with the
-  merged separate rule groups; do not reopen that implementation.
+  the producer and IR 2.2 under L. Apply D11 to §12. Verify or correct the
+  stale claim that IR 2.0 is unreleased and narrowly reconcile the old
+  `PolicyInputs` bridge statement with the merged separate rule groups; do not
+  reopen that implementation.
 - Add a `docs/design.md` decision-log entry recording the source and
   no-inference rationale.
 - Update `docs/users-guide.md`: remove the only-override claim, use an ordinary
@@ -914,8 +1052,8 @@ Requirements: `GAP-guidance`, D5-D6, and all trace links.
   coverage, and the prohibition on arbitrary parser evaluation. Note that
   possible values are protocol data, not localized prose; no change to
   `docs/cli-localization-design.md` is needed.
-- Update `docs/unreleased-migration-notes.md` and `CHANGELOG.md`: IR 2.1,
-  possible-value and `value_type` changes, new policy
+- Update `docs/unreleased-migration-notes.md` and `CHANGELOG.md`: IR 2.2 under
+  L, possible-value and `value_type` changes, new policy
   findings/counter-evidence, hidden/alias limits, explicit parser silence,
   cache refresh, and the matching tool/library version recommendation. Do not
   rewrite released guides.
@@ -950,15 +1088,15 @@ one silently.
   schema tests, and full gates. Conformance: no unapproved interface,
   dependency, wire, or trust change; trace links current. Recovery: revert the
   milestone commit; previous IR behaviour is restored. Remaining gaps: real
-  bridge policy and documentation. Compatibility: the intentional IR 2.1
-  semantic widening is approved by A4; no compatibility shim is added.
+  bridge policy and documentation. Compatibility: the proposed IR 2.2 semantic
+  widening requires A4; no compatibility shim is added.
 - `EP-M2`: real agent context, policy, BDD, legacy, cache, and redaction
   behaviour demonstrated. Evidence: `EV-M2` five-finding e2e, exact override
-  control, BDD scenario, redaction siblings, compatibility tests, and mutation
-  failures. Recovery: revert test/producer commits independently if possible;
-  do not delete required tests to make a failure disappear. Remaining gaps:
-  documentation and final delivery. Compatibility: migration notes are still
-  required before closure.
+  control, BDD scenario, redaction siblings, D11 handover or combined tests,
+  and mutation failures. Recovery: revert test/producer commits independently
+  if possible; do not delete required tests to make a failure disappear.
+  Remaining gaps: documentation and final delivery. Compatibility: migration
+  notes are still required before closure.
 - `EP-M3`: accepted contract and roadmap status match the code. Evidence:
   `EV-M3` ADR/design/guide inspection, documentation examples, and all gates.
   Recovery: revert documentation commits or correct stale references; do not
@@ -979,6 +1117,8 @@ Red and focused green loops:
 cargo test -p ortho_config --test docs_ir_possible_values
 cargo test -p ortho_config --test docs_profile_redaction
 cargo test -p ortho_config_macros derive::generate::docs::fields
+cargo test -p cargo-orthohelp --lib schema
+cargo test -p cargo-orthohelp --lib cache
 cargo test -p cargo-orthohelp --lib agent_context
 cargo test -p cargo-orthohelp --lib policy::rules
 cargo test -p cargo-orthohelp --test vocabulary_policy_e2e
@@ -1039,8 +1179,10 @@ The work is accepted when all of these are observable:
   hand-built policy snapshots do not change.
 - Protected fields expose no new values while their ordinary siblings prove
   production occurred at every relevant boundary.
-- IR is 2.1, legacy 2.0 and agent payloads still deserialize, and cache keys
-  differ. Agent context and policy report remain schema 1.
+- D11 matches the approved matrix and the first implementation hands over
+  or the second passes combined acceptance. Under L, IR 2.2 separates 2.1
+  caches. Legacy 2.0, 2.1, agent and report payloads still deserialize. Agent
+  context and policy report remain schema 1.
 - Seeded dropped-value and eligibility mutations fail their named tests and are
   fully reverted before acceptance.
 - `make check-fmt`, `make lint`, `make test`, the focused doctest,
@@ -1120,9 +1262,9 @@ configuration values, the environment, or the filesystem.
 Macro-private interfaces record only syntax facts needed for eligibility:
 presence of a clap `long`/`short`, explicit `value_parser`, and
 `hide_possible_values`. A docs-specific recursive leaf resolver returns the
-inner scalar type or no eligible leaf. `build_possible_values` returns one
-`TokenStream` for a `Vec<String>` expression; `build_cli_tokens` emits it
-directly. These are internal changes with no compatibility shim.
+inner scalar type or no eligible leaf. The declared path in `cli.rs` emits one
+vector expression without changing generated flags. These are internal changes
+with no compatibility shim.
 
 No IR, agent-context, policy-report, configuration, or locale type is added.
 `FieldMetadata.value`, `AgentInput`, `check_vocabulary`,
@@ -1137,10 +1279,14 @@ clap remains an existing non-optional `ortho_config` dependency.
 
 ## Revision note
 
+- 2026-12-26. D11 supersedes the initial version proposal after #753.
+  Added the joint matrix, §12 choice, second-implementer verification and
+  migration duties. The original decision gates remain open.
+
 - 2026-12-09: initial self-contained draft after Wyvern reconnaissance,
   Firecrawl research, and three-pair community-of-experts review. The final
   design replaces marker-only extraction with a type-safe explicit-flag gate,
   suppresses explicit parsers and all OrthoConfig overrides, preserves
   `FieldMetadata.value`, filters hidden values without expanding aliases,
-  selects IR 2.1, and reuses existing test targets. Remaining work is explicit
+  proposed IR 2.1, and reused existing test targets. Remaining work is explicit
   user approval, then EP-M0; no implementation is authorized by this revision.
