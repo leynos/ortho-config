@@ -93,6 +93,7 @@ fn deadline_output_probe() -> Result<()> {
     stdout.flush()?;
     let mut stderr = std::io::stderr().lock();
     writeln!(stderr, "probe-stderr-before-deadline")?;
+    writeln!(stderr, "waiting for a compile slot (17 ahead)")?;
     stderr.flush()?;
     announce_ready(&scratch_directory()?)?;
     std::thread::sleep(PROBE_LIFETIME);
@@ -216,6 +217,7 @@ fn deadline_diagnostic_reports_the_child() -> Result<()> {
         "deadline probe exceeded",
         "probe-stdout-before-deadline",
         "probe-stderr-before-deadline",
+        "at most 17 requests ahead",
     ] {
         ensure!(
             message.contains(expected),

@@ -5,7 +5,7 @@
 //! toolchain identity, so nothing spawns Cargo and nothing reads the process
 //! environment.
 
-use super::{Snapshot, check, invalidate, write};
+use super::{Snapshot, check, write};
 use crate::boundary::package_set::PACKAGED_CRATES;
 use anyhow::{Context, Result, ensure};
 use camino::{Utf8Path, Utf8PathBuf};
@@ -214,7 +214,11 @@ fn a_changed_lockfile_makes_the_record_stale() -> Result<()> {
     let scene = Scene::new()?;
     scene.prepare()?;
     scene.put(Utf8Path::new("Cargo.lock"), b"# another lock\n")?;
-    refusal(scene.check(TOOLCHAIN)).map(|_message| ())
+    ensure!(
+        refusal(scene.check(TOOLCHAIN))?.contains("changed Cargo.lock"),
+        "wrong stale reason for changed Cargo.lock"
+    );
+    Ok(())
 }
 
 /// A different compiler did not verify these packages.
@@ -332,61 +336,22 @@ fn a_replaced_archive_makes_the_record_stale() -> Result<()> {
     Ok(())
 }
 
-/// A replaced unpacked manifest is not the one the verified archive held.
-#[test]
-fn a_replaced_unpacked_manifest_makes_the_record_stale() -> Result<()> {
+/// Every edited or added unpacked input must identify the stale path.
+#[rstest::rstest]
+#[case::manifest("Cargo.toml")]
+#[case::source("src/lib.rs")]
+#[case::added("src/extra.rs")]
+fn changed_unpacked_input_requires_preparation(#[case] path: &str) -> Result<()> {
     let scene = Scene::new()?;
     scene.prepare()?;
-    let root = first_packaged_root()?;
-    scene.put_in_target(&root.join("Cargo.toml"), b"replaced")?;
-    refusal(scene.check(TOOLCHAIN)).map(|_message| ())
-}
-
-/// An unpacked source is what the consumer builds compile, so it is bound too.
-#[test]
-fn a_replaced_unpacked_source_makes_the_record_stale() -> Result<()> {
-    let scene = Scene::new()?;
-    scene.prepare()?;
-    let root = first_packaged_root()?;
-    scene.put_in_target(
-        &root.join("src/lib.rs"),
-        b"// replaced after verification\n",
-    )?;
+    scene.put_in_target(&first_packaged_root()?.join(path), b"replaced")?;
     let message = refusal(scene.check(TOOLCHAIN))?;
     ensure!(
-        message.contains("src/lib.rs") && message.contains("make boundary-prepare"),
-        "an edited unpacked source should be named: {message}",
+        message.contains(path) && message.contains("make boundary-prepare"),
+        "expected a preparation instruction naming {path}: {message}",
     );
     Ok(())
 }
 
-/// A file added to an unpacked root is compiled too, so it is bound as well.
-#[test]
-fn a_file_added_to_an_unpacked_root_makes_the_record_stale() -> Result<()> {
-    let scene = Scene::new()?;
-    scene.prepare()?;
-    let root = first_packaged_root()?;
-    scene.put_in_target(&root.join("src/extra.rs"), b"// added\n")?;
-    refusal(scene.check(TOOLCHAIN)).map(|_message| ())
-}
-
-/// Preparation discards the old record before it replaces anything.
-#[test]
-fn invalidating_removes_the_record() -> Result<()> {
-    let scene = Scene::new()?;
-    scene.prepare()?;
-    invalidate(&scene.target)?;
-    let message = refusal(scene.check(TOOLCHAIN))?;
-    ensure!(
-        message.contains("no record"),
-        "an invalidated record should read as missing: {message}",
-    );
-    Ok(())
-}
-
-/// Invalidating before any packaging has run is not an error.
-#[test]
-fn invalidating_a_target_that_does_not_exist_is_a_no_op() -> Result<()> {
-    let scene = Scene::new()?;
-    invalidate(&scene.repository.join("no-such-target"))
-}
+#[path = "record_fields.rs"]
+mod record_fields;

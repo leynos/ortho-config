@@ -222,6 +222,11 @@ mod tests {
     fn an_overlong_line_is_not_held_without_bound() {
         let mut scanner = QueueScanner::default();
         scanner.feed(&vec![b'x'; 1_000_000]);
+        assert_eq!(
+            scanner.partial_line.len(),
+            super::SCAN_LINE_BYTES,
+            "scanner must retain only the bounded prefix"
+        );
         scanner.feed(b"\nwaiting for a compile slot (1 ahead)\n");
         assert_eq!(
             scanner.queue(),

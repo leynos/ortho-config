@@ -463,24 +463,26 @@ host the compile-admission queue alone outlasted the allowance (the pair took
 assertion held. The timed contracts therefore no longer package.
 
 `make boundary-prepare` runs the two verified `cargo package` invocations
-(patches intact, no `--no-verify`), then builds every consumer shape's tests
-against both sources with `cargo test --no-run --all-targets --all-features`,
-so the shared consumer target holds the dependency closure. It runs under
-`Budget::preparation`, which lifts the per-call caps: preparation is not a
-nextest test body, so there is no allowance to fit under, and a three-hour hang
-guard stands in so a wedged child is still reported with its output. It removes
-any earlier record first, digests every source before packaging starts, and
-writes `target/localization-boundary/packaging-target/prepared.json` last,
-after both invocations and every consumer build have succeeded, so a run that
-stops at any point leaves nothing that vouches for roots being replaced.
-Because the source digests are taken before packaging, a source edited while
-`cargo package` runs is recorded as it was before and the first check refuses
-it as stale. The record is written to a temporary name of the writing process's
-own and renamed, so two runs in one checkout do not write the same file.
+(default features, patches intact, verification enabled), then builds every
+consumer shape's tests against both sources with
+`cargo test --no-run --all-targets --all-features`, so the shared consumer
+target holds the dependency closure. It runs under `Budget::preparation`, which
+lifts the per-call caps: preparation is not a nextest test body, so there is no
+allowance to fit under, and a three-hour hang guard stands in so a wedged child
+is still reported with its output. It removes any earlier record first, digests
+every source before packaging starts, and writes
+`target/localization-boundary/packaging-target/prepared.json` last, after both
+invocations and every consumer build have succeeded, so a run that stops at any
+point leaves nothing that vouches for roots being replaced. Because the source
+digests are taken before packaging, a source edited while `cargo package` runs
+is recorded as it was before and the first check refuses it as stale. The
+record is written to a temporary name of the writing process's own and renamed,
+so two runs in one checkout do not write the same file.
 
-The record names each invocation that verified, and binds that to a SHA-256
-digest per file of: every file Cargo packages for each patched member (hidden
-files included, since Cargo packages a tracked one; `target`, `.git` and
+The record takes its package flags from the command itself. Consumer test flags
+do not enter that recipe. It names each verified invocation and binds it to a
+SHA-256 digest per file of: every file Cargo packages for each patched member
+(hidden files included, since Cargo packages a tracked one; `target`, `.git` and
 `.profraw`/`.profdata` coverage output excluded, the last because an
 instrumented test binary writes it into its member directory after the record
 exists), the workspace manifest and lockfile, `rust-toolchain.toml` and

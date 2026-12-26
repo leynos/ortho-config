@@ -93,6 +93,10 @@ fn a_deadline_reports_only_the_retained_window() -> Result<()> {
         ),
     };
     let message = format!("{error:#}");
+    ensure!(
+        message.contains("no compile-admission queue lines"),
+        "unexpected queue attribution for a silent wait"
+    );
     for marker in [WINDOW_MARKER, TAIL_MARKER] {
         ensure!(
             message.matches(marker).count() == 2,
