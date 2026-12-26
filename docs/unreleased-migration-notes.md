@@ -213,12 +213,11 @@ limit through its Figment error.
 ## Construct YAML options
 
 **This is a breaking change for code that builds
-`ortho_config::serde_saphyr::Options` itself.** The re-exported
-`serde-saphyr` moves from 0.0.6 to 2.2.0, where `Options` is non-exhaustive: a
-struct literal such as `Options { strict_booleans: true,
-..Options::default() }` no longer compiles. Build it with the parser's macros
-instead. Rust 1.89 still supports the library with and without the `yaml`
-feature.
+`ortho_config::serde_saphyr::Options` itself.** The re-exported `serde-saphyr`
+moves from 0.0.6 to 2.2.0, where `Options` is non-exhaustive: a struct literal
+such as `Options { strict_booleans: true, ..Options::default() }` no longer
+compiles. Build it with the parser's macros instead. Rust 1.89 still supports
+the library with and without the `yaml` feature.
 
 ```rust
 use ortho_config::serde_saphyr;
