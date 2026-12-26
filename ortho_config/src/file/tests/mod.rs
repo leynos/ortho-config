@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tempfile::TempDir;
 
+mod byte_limit;
 mod extends_boundary_tests;
 mod extends_chain_builder;
 pub(super) mod extends_tests;

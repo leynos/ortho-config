@@ -222,8 +222,13 @@ relative to the declaring file, to make the target explicit.
 Chains are resolved iteratively and bounded: a single chain may name at most
 `ortho_config::MAX_EXTENDS_DEPTH` files, counting the file you load. A longer
 chain fails with `OrthoError::ExtendsDepthExceeded`, which names the limit and
-the chain resolved so far, before the file that would exceed it is read. The
-bound counts files, not bytes, so each admitted file may still be large.
+the chain resolved so far, before the file that would exceed it is read.
+
+Each file in the chain may contain up to 1 MiB (1,048,576 bytes, exposed as
+`ortho_config::MAX_CONFIG_FILE_BYTES`), including whitespace and any byte order
+mark. A larger file produces an `OrthoError::File` naming that file. The same
+limit applies to the file-backed YAML provider. Inline YAML is unaffected. This
+limit bounds input bytes per file. Parsing and merging can use more memory.
 
 A chain that loops back to a file it already contains is reported as
 `OrthoError::CyclicExtends` with the offending path sequence, including when

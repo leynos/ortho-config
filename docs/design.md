@@ -1017,6 +1017,14 @@ chain resolved so far, before the offending file is read. The cycle check runs
 first, so a loop that closes at the limit is still a `CyclicExtends` diagnosis
 rather than a depth violation.
 
+The file module owns byte admission for both configuration loaders and the
+file-backed YAML provider. Each passes its opened capability handle to
+`read_config_text`. The standard library's `Read::take` bounds consumption to 1
+MiB plus one probe byte even if the file grows. Only EOF at or below the limit
+permits UTF-8 decoding. Read failures propagate, including during the probe.
+Each inherited file has its own allowance. Parser expansion and memory
+consumption are separate concerns.
+
 Precedence across all sources becomes:
 
 1. Base file specified via `extends`

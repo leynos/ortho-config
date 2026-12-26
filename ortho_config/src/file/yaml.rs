@@ -67,7 +67,7 @@ impl SaphyrYaml {
         match &self.input {
             YamlInput::File => {
                 let (dir, file_name) = open_parent_dir_and_name(&self.path)?;
-                dir.read_to_string(file_name)
+                super::io::read_config_text(dir.open(file_name)?)
             }
             YamlInput::Inline(contents) => Ok(contents.clone()),
         }

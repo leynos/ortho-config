@@ -6,6 +6,7 @@
 //! to that handle; the checked path is canonicalised first, so an outward
 //! symlink is resolved before the capability handle is chosen.
 
+use std::io::{Error, ErrorKind, Read};
 use std::path::Path;
 
 use cap_std::{ambient_authority, fs::Dir};
@@ -116,6 +117,30 @@ pub(super) fn read_file_to_string(path: &Path) -> OrthoResult<String> {
     let (parent, name) = parent_dir_and_name(path).map_err(|error| file_error(path, error))?;
     let dir = Dir::open_ambient_dir(parent, ambient_authority())
         .map_err(|error| file_error(path, error))?;
-    dir.read_to_string(name)
+    dir.open(name)
+        .and_then(read_config_text)
         .map_err(|error| file_error(path, error))
+}
+
+/// Maximum logical input bytes in each file, including whitespace and any BOM.
+///
+/// A file containing exactly 1 MiB is accepted if the next read reports EOF.
+pub const MAX_CONFIG_FILE_BYTES: usize = 1024 * 1024;
+
+/// Read one file without relying on metadata that may be stale.
+///
+/// The extra byte distinguishes real EOF at the limit from a valid prefix of
+/// a longer document. Check size before UTF-8 so a split character at the
+/// boundary cannot mask a size error.
+pub(super) fn read_config_text(reader: impl Read) -> std::io::Result<String> {
+    const PROBE_BYTES: u64 = MAX_CONFIG_FILE_BYTES as u64 + 1;
+    let mut bytes = Vec::new();
+    reader.take(PROBE_BYTES).read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_CONFIG_FILE_BYTES {
+        return Err(Error::new(
+            ErrorKind::FileTooLarge,
+            format!("configuration file exceeds {MAX_CONFIG_FILE_BYTES} bytes"),
+        ));
+    }
+    String::from_utf8(bytes).map_err(|error| Error::new(ErrorKind::InvalidData, error.utf8_error()))
 }
