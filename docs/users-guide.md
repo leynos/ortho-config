@@ -2678,6 +2678,14 @@ rejected before the bridge is generated. The default format is `ir`.
 `--format agent-context` writes `agent-context.json` and also emits the same
 compact JSON document to standard output, so a pipeline can consume it directly.
 
+## Diagnose malformed documentation metadata
+
+When `cargo orthohelp` cannot decode a documentation record, the error
+identifies cached or generated input, the line and column, and the structural
+path for a type mismatch. For example, `fields[0].required` identifies the
+first field's required flag. The diagnostic omits the offending value. A second
+JSON document after a complete record also fails decoding.
+
 ## Collect bridge-cache metrics
 
 The optional `metrics` feature enables a counter for `cargo-orthohelp` bridge
