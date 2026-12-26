@@ -51,20 +51,22 @@ calls this an *unannotated clap enum*: it has no OrthoConfig `enum(...)`
 annotation. It does **not** mean that `#[arg(value_enum)]` is required; clap
 4.6.7 auto-detects the enum without that marker.
 
-After this change, the same field produces these existing IR and agent-context
-facts without a new wire field:
+After this change, the documentation IR includes these `CliMetadata` fields.
 
 ```json
 {
+  "multiple": false,
   "possible_values": ["json", "yaml"]
 }
 ```
 
+The corresponding `AgentInput` includes the following fields. Only the IR
+records whether the option accepts repeated values.
+
 ```json
 {
   "value_type": "enum",
-  "enum_values": ["json", "yaml"],
-  "multiple": false
+  "enum_values": ["json", "yaml"]
 }
 ```
 
@@ -142,9 +144,11 @@ A1-A5 or mark the roadmap item complete.
   per-value visibility schema, `hide_in_help` changes, and global-value case
   normalization are out of scope.
 - Do not wire rule groups into `--check-agent-native` or
-  `cargo orthohelp check` as part of 7.1.4. `PolicyInputs`, policy
-  configuration, layered configuration precedence, locale negotiation, and
-  diagnostics are unchanged.
+  `cargo orthohelp check` as part of 7.1.4. The maintainer assigned
+  `check_json_mode` to full-scope check mode. [Decision D20 in #732][peer]
+  assigns integration to whichever of 7.2.4 and 7.2.9 lands second.
+  `PolicyInputs`, policy configuration, layered configuration precedence,
+  locale negotiation, and diagnostics are unchanged.
 - `ORTHO_AGENT_CONTEXT_SCHEMA_VERSION` and
   `ORTHO_POLICY_REPORT_SCHEMA_VERSION` stay `"1"`. `ORTHO_DOCS_IR_VERSION`
   moves to `"2.2"` under L. This item adds or removes no IR field.
@@ -260,8 +264,8 @@ wrong and the work must be re-planned.
 - Risk: `possible_values` changes agent `value_type` from a custom name or
   `"list"` to `"enum"`, affecting consumer comparisons and skill validation.
   Severity: medium. Likelihood: certain for newly populated fields. Mitigation:
-  assert the projection and `multiple` flag separately; document the change; do
-  not silently rewrite the adapter or skill-validation semantics.
+  assert the projection and `CliMetadata.multiple` separately; document the
+  change; do not silently rewrite the adapter or skill-validation semantics.
 - Risk: an old cached IR omits newly available values.
   Severity: high. Likelihood: high without a version change. Mitigation: IR 2.2
   is part of the cache key; test cache separation and retain explicit cache
@@ -339,7 +343,10 @@ wrong and the work must be re-planned.
 - Observation: v0.12.0 emitted 2.0, but #753 (`1acf94fe9`, ADR-0036)
   already moved main to 2.1 for positional metadata and corrected clap
   semantics. Reusing that number cannot separate caches for unchanged packages.
-  D11 supersedes the original 2.0 to 2.1 proposal.
+  D11 supersedes the original 2.0 to 2.1 proposal. Use the tagged
+  `ortho_config/src/docs/mod.rs` for release evidence. On `0c0dad9bf` the later
+  metadata fix appears under 0.12.0 in `CHANGELOG.md`. Correcting that
+  historical placement is separate work.
 - Observation: clap `possible_values()` includes hidden values and canonical
   names but not aliases. Evidence: the resolved parser source and Firecrawl
   extracts. Impact: D4 filters hidden values to preserve the shared human/agent
@@ -374,9 +381,11 @@ wrong and the work must be re-planned.
   evaluation (larger side-effect and compatibility surface).
 - D2. Decision: populate only `CliMetadata.possible_values`; do not change
   `FieldMetadata.value`, `AgentInput`, or policy evaluators. Rationale: the
-  existing adapter already performs the required projection. `multiple` remains
-  the cardinality signal for repeated values, so no adapter change is needed for
-  `Vec<T>` merely because its value type becomes `"enum"`.
+  existing adapter already performs the required projection. Only
+  `CliMetadata.multiple` records repeatability. Schema 1 has no corresponding
+  `AgentInput` field. A consumer using `"list"` to infer repetition loses that
+  signal when a vector projects as `"enum"`. A2 requires accepting this
+  limitation or reopening the agent contract before implementation.
 - D3. Decision: preserve the current switch and custom-parser guards
   before fallback. For remaining flags retain existing boolean handling; any
   explicit OrthoConfig `value(type = ...)`; `hide_possible_values` suppression;
@@ -490,8 +499,9 @@ required IR vector. New Rust fields can break exhaustive literals even when
 wire-compatible (§12.1). #732 owns that migration.
 
 The adapter in `agent_context/input.rs` already projects non-empty values as an
-enum while preserving cardinality, explicit enums and boolean precedence. The
-type name can cease to be the projected value. Recheck skill validation,
+enum while respecting explicit enums and boolean precedence. Consumers that
+need repeatability must consult the IR. Document the loss of the list signal
+and custom type name in migration guidance. Recheck skill validation,
 vocabulary and global-option advice, scoped exceptions and deny-mode outcomes.
 New string rule identifiers and results fit report 1. The stream checker reads
 output declarations independently. Neither a JSON spelling nor a stream
@@ -715,8 +725,8 @@ must remove these values for protected fields.
 - `INV-clap-fidelity`: output order matches parser order; skipped and hidden
   values are absent, canonical renames survive, and aliases are not expanded.
 - `INV-wrappers`: scalar and recursively nested `Option`/`Vec` use the same leaf
-  values. Unsupported shapes remain compilable and empty. `multiple` remains
-  independent of the projected value type.
+  values. Unsupported shapes remain compilable and empty.
+  `CliMetadata.multiple` remains independent of the projected value type.
 - `INV-projection`: non-empty IR possible values reach agent `enum_values`
   unchanged; `value_type` follows the existing adapter, including `"enum"` for
   affected custom/list types. Legacy empty lists stay empty.
@@ -776,11 +786,11 @@ must remove these values for protected fields.
   temporary mutation that removes the hidden filter must fail the hidden case;
   one that drops a value must fail the exact-list assertion.
 - `INV-projection`: retain and run the existing custom-type adapter test. Add a
-  repeated-enum assertion that checks `multiple` and `value_type`
-  independently, rather than assuming `"list"` is preserved. Legacy 2.0 IR with
-  `[]` and agent JSON without `enum_values` must read as empty; populated 2.2
-  data transforms successfully. Use `pretty_assertions` for scalar equality and
-  `googletest` for collection shape.
+  repeated-enum case with `CliMetadata.multiple == true` in IR. Assert that the
+  serialized agent input has `value_type == "enum"`, the same choices and no
+  `multiple` key. Legacy 2.0 IR with `[]` and agent JSON without `enum_values`
+  must read as empty; populated 2.2 data transforms successfully. Use
+  `pretty_assertions` for scalar equality and `googletest` for collection shape.
 - `INV-policy`: extend `vocabulary_policy_e2e.rs` with
   `info.output: Option<ExportFormat>` using `#[arg(long)]`. Before the fix the
   fixture has four findings and empty values; after it has five, with the new
@@ -841,7 +851,10 @@ implementation and rerun acceptance before landing.
    declaration, then remove a required member to provoke its finding without
    changing vocabulary. Removing only V must lose the extra flag finding
    without altering J. Assert `AgentContext.schema_version` and
-   `PolicyReport.version` equal `"1"` and verify summary counts.
+   `PolicyReport.version` equal `"1"` and verify summary counts. Keep these
+   library assertions independent of 7.2.9. D20 owns real-process coverage for
+   the combined check report. Its totals include other rule groups and must not
+   be compared with vocabulary-only counts.
 3. Retain 2.0 and pre-feature 2.1 documents with `possible_values: []`,
    absent J and optional positional data, plus legacy agent and report
    payloads. Test missing agent `enum_values` and unknown optional members with
@@ -1171,8 +1184,9 @@ The work is accepted when all of these are observable:
   eligible scalar/`Option`/`Vec` case and no values for unsupported or explicit
   parser shapes. It compiles the docs-only and custom-parser controls.
 - The vocabulary `info.output` input reports `value_type == "enum"`,
-  `enum_values == ["json", "yaml"]`, and `multiple == false`; vocabulary warn
-  and deny each report five findings, and the scoped exception leaves four.
+  `enum_values == ["json", "yaml"]` and no `multiple` key in agent context. The
+  corresponding IR has `CliMetadata.multiple == false`. Vocabulary warn and
+  deny each report five findings, and the scoped exception leaves four.
 - `export.format` still reports exactly `["Json", "Yaml"]`, and path-typed
   `export.output` earns no finding. The clap-only variant omitted from an
   override never appears through a union.
@@ -1279,6 +1293,9 @@ or parser evaluator in a renderer or rule module. No new dependency is needed;
 clap remains an existing non-optional `ortho_config` dependency.
 
 ## Revision note
+
+- 2026-12-26. Corrected the IR-only repeatability examples and acceptance
+  checks. Linked #732 D20 for the maintainer's check-mode decision.
 
 - 2026-12-26. D11 supersedes the initial version proposal after #753.
   Added the joint matrix, §12 choice, second-implementer verification and
