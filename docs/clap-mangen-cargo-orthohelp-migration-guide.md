@@ -107,10 +107,11 @@ suppression from `build.rs`:
 )]
 ```
 
-Version 0.10.0 changes the generated `compose_layers` and
+Version 0.10.0 changed the generated `compose_layers` and
 `compose_layers_from_iter` helpers from `#[expect(dead_code, ...)]` to
-`#[allow(dead_code, ...)]`. The generated helpers therefore remain valid when
-the build script already allows `dead_code`.
+`#[allow(dead_code, ...)]`. The current derive omits both attributes on
+generated composition and profile methods. Calling these methods or leaving
+them unused requires no change to the build script's lint levels.
 
 The following suppressions apply only because `clap_mangen` compiles the CLI
 types inside `build.rs`:

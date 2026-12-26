@@ -7,4 +7,6 @@
 fn generated_compose_helpers_do_not_expect_dead_code() {
     let test_cases = trybuild::TestCases::new();
     test_cases.pass("tests/trybuild/allow_dead_code.rs");
+    test_cases.pass("tests/trybuild/unused_compose.rs");
+    test_cases.pass("tests/trybuild/used_compose.rs");
 }
