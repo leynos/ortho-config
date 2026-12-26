@@ -33,6 +33,10 @@ impl Pipe {
         }
     }
 
+    #[expect(
+        unsafe_code,
+        reason = "#467: read requires native platform calls with no safe binding in the current dependencies"
+    )]
     pub(super) fn read(&mut self, buffer: &mut [u8]) -> io::Result<ReadProgress> {
         let mut available = 0_u32;
         let handle = HANDLE(self.pipe.as_raw_handle());

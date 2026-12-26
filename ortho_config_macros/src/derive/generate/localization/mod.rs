@@ -58,7 +58,11 @@ pub(crate) fn generate_localization_ids(
     fields: &[syn::Field],
     field_attrs: &[FieldAttrs],
 ) -> syn::Result<LocalizationIds> {
-    debug_assert_eq!(fields.len(), field_attrs.len());
+    debug_assert_eq!(
+        fields.len(),
+        field_attrs.len(),
+        "each field must have a corresponding attribute set"
+    );
 
     let base = resolve_base(struct_attrs, ident);
     let base_segments = normalize_base(&base, ident.span())?;

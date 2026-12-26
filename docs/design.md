@@ -1850,3 +1850,22 @@ generated documentation, generated agent context, and enforceable CLI policy.
 [^design-rstest]: `docs/rust-testing-with-rstest-fixtures.md`.
 [^design-reliable]: `docs/reliable-testing-in-rust-via-dependency-injection.md`.
 [^rstest-bdd-guide]: `docs/rstest-bdd-users-guide.md`.
+
+## Test environment ownership
+
+Tests supply an `EnvSource` or configure a child process. Shared test helpers
+must never change the process environment or working directory. A guard cannot
+coordinate unrelated threads. The removed APIs and their replacements are
+listed in the
+[v0.13.0 migration guide](v0-13-0-migration-guide.md#3-replace-process-wide-test-guards).
+
+The BDD cache lock uses the bridge's `fs4::FileExt::try_lock` on the
+capability-opened file. Only contention retries against the scenario deadline.
+This lock is local to the scenario and does not provide the inherited lease
+required by ADR 0014.
+
+On supported Unix targets the supervisor selects the owned PID with
+`rustix::process::waitid`. The `NOWAIT` flag preserves the root for the final
+wait. The Windows liveness probe uses only WinSafe's `kernel` feature as a test
+dependency. It queries the existing process with a zero-duration wait. A
+missing PID counts as absent and other lookup failures propagate.

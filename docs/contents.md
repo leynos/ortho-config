@@ -219,7 +219,8 @@
   changes, the `PolicyResult` constructors and `replacement` field, and the
   corrected vocabulary advice.
 - [v0.13.0 migration guide](v0-13-0-migration-guide.md): build
-  `cargo_orthohelp::policy::PolicyResult` findings with constructors.
+  `cargo_orthohelp::policy::PolicyResult` findings with constructors and
+  replace removed test guards.
 
 ## Testing and documentation references
 
