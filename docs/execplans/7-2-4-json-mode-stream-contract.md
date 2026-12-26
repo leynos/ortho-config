@@ -248,13 +248,13 @@ release timing.
 
 Surfaces, cache behaviour, and guarantees by state (reading L):
 
-| State                | Serialized surfaces                                                                                                                  | Cache behaviour                                                            | Guarantees                                                                                                                                                     |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `main` at `0c0dad9b` | `possible_values` only from `enum(...)` overrides and value-taking booleans (`true`, `false`); optional `positional`; no `json_mode` | key folds `2.1`                                                            | baseline                                                                                                                                                       |
-| 7.2.4 alone          | adds optional `output.json_mode` to IR and agent context, omitted when undeclared                                                    | no new namespace; fingerprinted declarations miss (`C3`)                   | undeclared documents byte-identical; older readers ignore the member; no new CLI findings, because `check_json_mode` is library-only until the `D20` follow-up |
-| 7.1.4 alone          | eligible visible canonical values fill the existing `possible_values`; affected agent `value_type` moves from custom to enum         | `2.2` separates `2.1` entries                                              | shape unchanged; content changes; extra vocabulary findings; roff and PowerShell list values                                                                   |
-| 7.2.4 then 7.1.4     | both surfaces                                                                                                                        | 7.1.4's bump separates `2.1` entries, including those carrying `json_mode` | 7.1.4 owns the combined fixture                                                                                                                                |
-| 7.1.4 then 7.2.4     | both surfaces                                                                                                                        | this item keeps 7.1.4's namespace                                          | this item owns the combined fixture                                                                                                                            |
+| State                | Serialized surfaces                                                                                                                  | Cache behaviour                                                            | Guarantees                                                                                                                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `main` at `0c0dad9b` | `possible_values` only from `enum(...)` overrides and value-taking booleans (`true`, `false`); optional `positional`; no `json_mode` | key folds `2.1`                                                            | baseline                                                                                                                                                                              |
+| 7.2.4 alone          | adds optional `output.json_mode` to IR and agent context, omitted when undeclared                                                    | no new namespace; fingerprinted declarations miss (`C3`)                   | undeclared documents byte-identical; older readers ignore the member; no new CLI findings, because `check_json_mode` stays library-only and its CLI composition is unassigned (`D20`) |
+| 7.1.4 alone          | eligible visible canonical values fill the existing `possible_values`; affected agent `value_type` moves from custom to enum         | `2.2` separates `2.1` entries                                              | shape unchanged; content changes; extra vocabulary findings; roff and PowerShell list values                                                                                          |
+| 7.2.4 then 7.1.4     | both surfaces                                                                                                                        | 7.1.4's bump separates `2.1` entries, including those carrying `json_mode` | 7.1.4 owns the combined fixture                                                                                                                                                       |
+| 7.1.4 then 7.2.4     | both surfaces                                                                                                                        | this item keeps 7.1.4's namespace                                          | this item owns the combined fixture                                                                                                                                                   |
 
 ## Constraints
 
@@ -299,8 +299,8 @@ Surfaces, cache behaviour, and guarantees by state (reading L):
   path is bridge-free and has no command metadata. Roadmap 7.2.9 builds the
   future `cargo orthohelp check`, but on `main` at `0c0dad9b` it composes only
   the four groups in `docs/cargo-orthohelp-check-gen-design.md` §6.1 and leaves
-  7.2.4 separate. Composing `check_json_mode` there is a follow-up roadmap task
-  that EP-M3 adds, not work for this item or for 7.2.9 (`D20`).
+  7.2.4 separate. Composing `check_json_mode` there is neither this item's work
+  nor 7.2.9's, and this plan leaves it unassigned (`D20`).
 - Do not implement `cargo-orthohelp --json` (roadmap 8.1.1), numeric exit-code
   mappings or diagnostic class/code consistency lints (roadmap 7.2.5), or a
   runtime checker that inspects real process output. This item models and lints
@@ -437,12 +437,13 @@ another.
   leaves `stdout` as semantic purpose; ADR-JM publishes an informative
   purpose-by-framing table (no lint).
 - Risk: adoption ratchet. `check_output`'s remedy text tells authors to add
-  `supports_json = true`; once the `D20` follow-up composes the new rule, that
-  edit produces a deny-mode `json_mode_contract_incomplete` finding. Severity:
-  medium. Likelihood: high. Mitigation: the incomplete message includes a
-  complete, paste-able `json_mode(...)` template; CHANGELOG, the users' guide,
-  and the check-gen design note warn 7.2.3 adopters; the check-gen note
-  recommends that the `D20` follow-up roll the new rule out in warn mode first.
+  `supports_json = true`; once a future, not yet assigned item composes the new
+  rule, that edit produces a deny-mode `json_mode_contract_incomplete` finding.
+  Severity: medium. Likelihood: high. Mitigation: the incomplete message
+  includes a complete, paste-able `json_mode(...)` template; CHANGELOG, the
+  users' guide, and the check-gen design note warn 7.2.3 adopters; the
+  check-gen note recommends that whichever item composes it roll it out in warn
+  mode first.
 - Risk: struct-literal sweep misses a target that compiles only in some
   configurations (7.2.2 missed fixture literals; 7.2.3 missed a doctest).
   Severity: medium. Likelihood: medium. Mitigation: run
@@ -668,9 +669,9 @@ another.
   `supports_json = true` command and change that report, invalidating 7.2.3's
   tables and the 7.2.9 cross-over contract. Matches the
   `check_behaviour`/`check_output` precedent. Consequence: the item that
-  composes `check_json_mode` into `check` (the follow-up task under `D20`, not
-  7.2.9 itself) adds one more call, and its coverage counts need an
-  applicability signal; this plan records that as an interface requirement in
+  composes `check_json_mode` into `check` (unassigned under `D20`; not 7.2.9)
+  adds one more call, and its coverage counts need an applicability signal;
+  this plan records that as an interface requirement in
   `docs/cargo-orthohelp-check-gen-design.md` rather than adding a speculative
   public predicate. Date/Author: 2026-11-23, planning agent; confirmed by
   design review.
@@ -719,18 +720,22 @@ another.
   "inherit, never bump or downgrade".
 - D12. Decision: record the accepted surface in a new ADR,
   `docs/adrs/adr-NNNN-json-mode-stream-contract.md`, written `ADR-JM` in this
-  plan until its number is allocated (ADR-0026 to ADR-0036 and ADR-0038 are
-  taken on `main` at `0c0dad9b`, and open PR #798 claims ADR-0037; allocate the
-  next free number at EP-M1 after checking `main` and open pull requests),
-  drafted in EP-M1 and finalized at the end of EP-M2 once the rule semantics
-  are exercised. Add an `Amended by ADR-NNNN` banner and an `## Amendments`
-  section to ADR-0023 recording that its stream-framing outstanding decision is
-  resolved. ADR-JM states: the scope definitions (`D13`), the token table with
-  outcome-by-member semantics, the `files` reference shape, the
-  purpose-by-framing table, the condition arguments, the rule that a meaning
-  change needs a new token, and the outstanding decisions (A5's mode binding;
-  additional stderr tokens for tools that write human text in JSON mode).
-  Date/Author: 2026-11-23, planning agent; revised after design review.
+  plan until its number is allocated. On 2026-12-26, ADR-0026 to ADR-0036
+  (ADR-0036 is #753's clap-declaration record) and ADR-0038 are on `main` at
+  `0c0dad9b`, open PR #798 claims ADR-0037, and open PR #882 claims ADR-0039,
+  so the next free number is ADR-0040. The 7.1.4 plan (#815) also allocates its
+  ADR at implementation time. Allocate the next free number at EP-M1 after
+  checking `main` and every open pull request's `docs/adrs/` files, and never
+  reuse a number another feature has claimed. The ADR is drafted in EP-M1 and
+  finalized at the end of EP-M2 once the rule semantics are exercised. Add an
+  `Amended by ADR-NNNN` banner and an `## Amendments` section to ADR-0023
+  recording that its stream-framing outstanding decision is resolved. ADR-JM
+  states: the scope definitions (`D13`), the token table with outcome-by-member
+  semantics, the `files` reference shape, the purpose-by-framing table, the
+  condition arguments, the rule that a meaning change needs a new token, and
+  the outstanding decisions (A5's mode binding; additional stderr tokens for
+  tools that write human text in JSON mode). Date/Author: 2026-11-23, planning
+  agent; revised after design review.
 - D13. Decision: define the contract's scope. JSON mode is an invocation that
   requested the command's JSON output (the `--json` capability asserted by
   `supports_json`) and whose arguments parsed. Success is exit status 0;
@@ -798,16 +803,15 @@ another.
   under A6. Date/Author: 2026-12-26, planning agent, agreed with the 7.1.4
   coordinator session.
 - D20. Decision: this item does not wire `check_json_mode` into
-  `cargo orthohelp check`. EP-M3 instead adds a follow-up roadmap task "Compose
-  `check_json_mode` into `cargo orthohelp check`" (requires 7.2.4 and 7.2.9)
-  using the `mapsplice` skill, and leaves 7.2.9's text unchanged. Rationale: on
-  `0c0dad9b` the check/gen item is 7.2.9, and 7.2.8 is now idempotency
-  metadata. The check/gen design composes four named groups, does not wait for
-  7.2.4, and does not "implement or require unfinished rules". Without a task,
-  the new rule would have no owner for CLI composition. Alternative: amend
-  7.2.9 to include the rule, which reopens a scope the check/gen design closed
-  deliberately. Date/Author: 2026-12-26, planning agent; prompted by the 7.1.4
-  coordinator's cross-review.
+  `cargo orthohelp check`. It leaves future integration unassigned and adds no
+  roadmap task for it. Rationale: on `0c0dad9b` the check/gen item is 7.2.9,
+  and #660 made 7.2.8 retry metadata. The check/gen design composes four named
+  groups, does not wait for 7.2.4, and does not "implement or require
+  unfinished rules". Whether to add a later task or widen 7.2.9 is a roadmap
+  decision for the user, not for this plan. This plan records the gap under
+  `Remaining gaps` and the interface requirement in the check/gen design.
+  Date/Author: 2026-12-26, planning agent; revised at the 7.1.4 coordinator's
+  request so that no owner is assumed.
 
 ## Outcomes & retrospective
 
@@ -1670,11 +1674,12 @@ API-guide example `api-guide-json-mode-policy` to
 register it in `documentation_examples_tests.rs` (both inventories),
 `STANDARD_RUST_EXAMPLES` in `documentation_examples_rust_tests.rs`, and
 `simple_runs.rs`; add a paragraph to `docs/cargo-orthohelp-check-gen-design.md`
-§6.1 listing `check_json_mode` as a further group available for composition.
-The paragraph records that the follow-up task under `D20`, not 7.2.9, composes
-it. That task needs an applicability count for coverage without duplicating the
-predicate, and should roll the rule out in warn mode first. 7.2.9's groups and
-acceptance gate stay unchanged.
+§6.1, after its list rather than in it. The paragraph says that
+`check_json_mode` (7.2.4) is also a total function over a compiled agent
+context, that 7.2.9 does not compose it, and that no roadmap item yet owns its
+composition. Whoever composes it later needs an applicability count for
+coverage without duplicating the predicate, and should roll the rule out in
+warn mode first. 7.2.9's groups and acceptance gate stay unchanged.
 
 ### `EP-M3` documentation reconciliation and delivery closure
 
@@ -1703,8 +1708,6 @@ token is chosen, record it instead.
 
 Apply the cross-plan contract (`D19`) on the rebased implementation base.
 
-- Add the `D20` follow-up roadmap task after 7.2.9 with `mapsplice`, without
-  editing 7.2.9 or any other task that has an open pull request.
 - If 7.1.4 (PR #815) has not landed, this item is first under `C7`. It writes
   the user's A6 reading into `docs/cargo-orthohelp-design.md` §12 and removes
   the stale "All these versions are unreleased" sentence. It records in
@@ -1782,9 +1785,9 @@ status to `COMPLETE`.
     preserved.
   - Recovery: revert the documentation commit.
   - Remaining gaps: runtime conformance (8.1.1), numeric exit codes and
-    diagnostic class/code consistency (7.2.5), CLI composition (the `D20`
-    follow-up after 7.2.9), and ADR-JM's outstanding decisions (A5's mode
-    binding; additional stderr tokens).
+    diagnostic class/code consistency (7.2.5), CLI composition of
+    `check_json_mode` (unassigned; `D20`), and ADR-JM's outstanding decisions
+    (A5's mode binding; additional stderr tokens).
   - Compatibility decision: none.
 
 ## Concrete steps
@@ -2004,13 +2007,13 @@ pub(super) fn verdict(view: &JsonModeView) -> JsonModeVerdict;
 Reuse policy: the IR and wire types are owned by their schema modules and
 constructed only by the derive, decoding, and the bridge respectively;
 `cargo_orthohelp::schema` only re-exports. `check_json_mode` is the only owner
-of the two new predicates; 7.2.9 and any CLI must call it rather than
-reimplementing them, and any applicability signal 7.2.9 needs is added to this
-module, not copied. The kernel stays private until a second consumer exists. No
-new helper abstraction is introduced beyond private functions inside these
-modules; existing helpers (`group_is_empty`, `set_once`, `parse_token`,
-`enum_option_tokens`, `deserialize_present`, `PolicyReport::with_details`,
-`Vocabulary::canonical`) are reused.
+of the two new predicates; any future CLI composition must call it rather than
+reimplementing them, and any applicability signal that composition needs is
+added to this module, not copied. The kernel stays private until a second
+consumer exists. No new helper abstraction is introduced beyond private
+functions inside these modules; existing helpers (`group_is_empty`, `set_once`,
+`parse_token`, `enum_option_tokens`, `deserialize_present`,
+`PolicyReport::with_details`, `Vocabulary::canonical`) are reused.
 
 Dependencies: none added.
 
@@ -2052,7 +2055,8 @@ Dependencies: none added.
   only, no `--format`), with negative independence controls, `2.0` and `2.1`
   legacy shapes, and a floor-relative downgrade mutation. The same review found
   that `main` renumbered check/gen to 7.2.9, which excludes 7.2.4. References
-  now name 7.2.9, and `D20` adds a follow-up roadmap task to own composing
-  `check_json_mode` into `check`. Line anchors and near-cap file sizes were
+  now name 7.2.9, and `D20` leaves composing `check_json_mode` into `check`
+  unassigned. ADR allocation is checked against open pull requests: #798 claims
+  ADR-0037 and #882 claims ADR-0039. Line anchors and near-cap file sizes were
   refreshed. Requirements, decisions D1–D18 (except `D11`'s IR half), milestone
   order, and budgets are unchanged.
