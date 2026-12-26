@@ -169,9 +169,13 @@ allocated (`D12`).
   "Additive optional fields bump the minor version", yet 7.2.2 (#591) and 7.2.3
   (#661) rode an unreleased `2.0` and #753 bumped to `2.1` as the first change
   after v0.12.0. Both plans block implementation on this decision. Joint
-  recommendation: reading L — bump the minor once for a change whose output
-  differs for unchanged sources (7.1.4), and let opt-in additions that keep the
-  absent shape ride the inherited minor (this item). Alternatives: reading R —
+  recommendation: reading L. A breaking schema or meaning change bumps the
+  major. A compatible change that alters existing fields or output for
+  unchanged inputs gets its own minor, even while another unreleased minor
+  exists, and is never folded into it (7.1.4). Purely additive optional
+  metadata that is omitted when absent and keeps the prior shape rides the
+  current minor (this item). Under L the IR can therefore advance twice in one
+  release cycle; a once-per-cycle rule is reading R. Alternatives: reading R —
   every change rides the unreleased minor and the first change after a release
   bumps, so both plans stay at `2.1` and 7.1.4's cache gap for unreleased
   `main` and path-dependency users becomes a follow-up item; reading S — every
@@ -220,7 +224,11 @@ Contract clauses:
   external dependency does not change the selected package's fingerprint, so
   ADR-JM and the users' guide advise regenerating without `--cache` or
   `--no-build` after such a change. 7.1.4 tests the fingerprint miss and fresh
-  generation for same-key toolchain or path changes.
+  generation for same-key toolchain or path changes. Under every reading, a
+  later derive-only change reaches path-dependency users only through
+  `ir_version`. The 7.1.4 session recommends a separate follow-up that folds
+  the derive's identity or a source digest into `CacheKey`. This item does not
+  own that follow-up.
 - `C4` (unknown fields). Older readers ignore unknown fields on read; neither
   plan promises that a round trip through an older reader preserves them.
 - `C5` (orthogonality). The `json_mode` rules read only `output.*`, never
