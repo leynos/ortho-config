@@ -7,6 +7,10 @@
 
 use std::fmt;
 
+#[cfg(test)]
+#[path = "schema_tests.rs"]
+mod tests;
+
 /// Whether an absent node is an error, and which layer tolerates it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Activation {
@@ -62,7 +66,8 @@ impl SchemaChildren {
     /// # Errors
     ///
     /// Returns [`RequiredSchemaError::CyclicSchema`] when the child's own
-    /// composition chain reaches the child again.
+    /// composition chain reaches the child again, or
+    /// [`RequiredSchemaError::DepthExceeded`] for excessive nesting.
     ///
     /// # Examples
     ///
@@ -238,7 +243,8 @@ pub trait RequiredConfigSchema {
     /// # Errors
     ///
     /// Returns [`RequiredSchemaError::CyclicSchema`] when the type reappears in
-    /// its own composition chain.
+    /// its own composition chain, or [`RequiredSchemaError::DepthExceeded`]
+    /// when composition exceeds [`MAX_REQUIRED_SCHEMA_DEPTH`].
     fn collect_required_schema(
         stack: &mut RequiredSchemaStack,
     ) -> Result<Vec<SchemaField>, RequiredSchemaError>;
@@ -264,10 +270,20 @@ pub trait RequiredConfigSchema {
     }
 }
 
+/// Maximum active types in a requirement schema, counting the root as one.
+pub const MAX_REQUIRED_SCHEMA_DEPTH: usize = 64;
+
 /// Failure to compose a requirement schema.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RequiredSchemaError {
+    /// A distinct type would exceed the active depth limit.
+    DepthExceeded {
+        /// Inclusive maximum number of active types.
+        limit: usize,
+        /// Ancestors in composition order followed by the refused type.
+        chain: Vec<&'static str>,
+    },
     /// A type reappeared inside its own composition chain.
     CyclicSchema {
         /// Type names in composition order, ending with the repeated type.
@@ -278,6 +294,11 @@ pub enum RequiredSchemaError {
 impl fmt::Display for RequiredSchemaError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::DepthExceeded { limit, chain } => write!(
+                formatter,
+                "required-value schema exceeds depth {limit}: {}",
+                chain.join(" -> ")
+            ),
             Self::CyclicSchema { chain } => {
                 write!(
                     formatter,
@@ -291,12 +312,8 @@ impl fmt::Display for RequiredSchemaError {
 
 impl std::error::Error for RequiredSchemaError {}
 
-/// Guards schema composition against recursive types.
-///
-/// The stack keys on `std::any::type_name`, so it is independent of instanti-
-/// ation details that cannot appear in a name. A type may legitimately appear
-/// twice in a tree at different depths; only an occurrence inside its own
-/// ancestor chain is a cycle.
+/// Tracks up to [`MAX_REQUIRED_SCHEMA_DEPTH`] active type names.
+/// Only an active ancestor is a cycle. Siblings may share a type.
 #[derive(Clone, Debug, Default)]
 pub struct RequiredSchemaStack {
     /// Type names from the root to the innermost type being composed.
@@ -314,7 +331,7 @@ impl RequiredSchemaStack {
     ///
     /// # Errors
     ///
-    /// Returns a cycle error without running `compose` if `T` is active.
+    /// A cycle or depth error prevents `compose` from running.
     /// Otherwise propagates any error from `compose`.
     ///
     /// # Examples
@@ -345,13 +362,22 @@ impl RequiredSchemaStack {
     /// # Errors
     ///
     /// Returns [`RequiredSchemaError::CyclicSchema`] when `T` is already an
-    /// ancestor, because composing it again cannot terminate.
+    /// ancestor. Otherwise returns [`RequiredSchemaError::DepthExceeded`]
+    /// when the root and its active descendants already occupy all slots.
     pub fn enter<T: ?Sized>(&mut self) -> Result<(), RequiredSchemaError> {
         let name = std::any::type_name::<T>();
         if self.chain.contains(&name) {
             let mut chain = self.chain.clone();
             chain.push(name);
             return Err(RequiredSchemaError::CyclicSchema { chain });
+        }
+        if self.chain.len() >= MAX_REQUIRED_SCHEMA_DEPTH {
+            let mut chain = self.chain.clone();
+            chain.push(name);
+            return Err(RequiredSchemaError::DepthExceeded {
+                limit: MAX_REQUIRED_SCHEMA_DEPTH,
+                chain,
+            });
         }
         self.chain.push(name);
         Ok(())

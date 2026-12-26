@@ -48,8 +48,8 @@ mod schema;
 pub(crate) use collect::RouteScope;
 
 pub use schema::{
-    Activation, CliFlagHint, RequiredConfigSchema, RequiredSchemaError, RequiredSchemaStack,
-    RouteHints, SchemaChildren, SchemaField,
+    Activation, CliFlagHint, MAX_REQUIRED_SCHEMA_DEPTH, RequiredConfigSchema, RequiredSchemaError,
+    RequiredSchemaStack, RouteHints, SchemaChildren, SchemaField,
 };
 
 use std::sync::Arc;
