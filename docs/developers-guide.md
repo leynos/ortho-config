@@ -372,12 +372,9 @@ it audits to be a class member, because the raised allowance is written for the
 class and a serialized non-member would fall through to the base tier, while
 the class itself may be raised without being serialized. A binary can drive a
 child `cargo` without touching the shared caches the group protects, so the
-class can be the wider of the two. It is wider by two today: `clap_error_cli`
-builds its fixture into the shared target directory and `clap_error_coverage`
-runs `cargo metadata`, and neither clears `target/orthohelp` nor builds against
-`target/documentation-examples/v2`, so both take the class's raised allowance
-without joining the group. The contract does not require the two sets to keep
-coinciding.
+class can be the wider of the two. `clap_error_coverage` runs `cargo metadata`
+without touching either protected cache, so it takes the raised allowance
+outside the group. The CLI fixture suite uses the base allowance.
 
 `cli_dispatch` is a member of both. Its `.config/nextest.toml` entry places it
 in `orthohelp_cache` and gives it the class's raised allowance, so neither
@@ -2195,26 +2192,13 @@ captured memory grows with whatever the child writes.
 
 ### The CLI suite's fixture build
 
-`ortho_config/tests/clap_error_cli.rs` (target `clap_error_cli`) drives the
-error paths through a built fixture binary rather than `clap`'s in-process API,
-so its assertions cover the process-visible contract: stdout, stderr, and exit
-status. Two details keep that build honest inside nextest:
-
-- nextest runs every case in its own process, so a process-local `OnceLock`
-  serializes nothing. Builds instead take an exclusive advisory `fs4` lock on
-  an empty file beside the test binary — the one path every process of a run
-  already shares — through
-  `ortho_config/tests/support/clap_error_fixture_lock.rs`. A second process
-  waits for the first build to finish instead of nesting Cargo beside it.
-- One 600-second budget covers both the wait for that lock and the build, and
-  the pair fits inside nextest's 960-second allowance for the binary. A lock
-  held by a stuck process therefore fails with a message naming the lock file,
-  rather than consuming the allowance the fixture runs still need.
-
-`fs4` locks a `std::fs::File` and `cap-std` exposes no locking API, so that one
-module steps outside the capability policy. The root `dylint.toml` records the
-exemption under `no_std_fs_operations` as a narrow path, with its rationale;
-the rest of the suite keeps capability-scoped file handling.
+`cargo test -p clap_error_matrix_fixture --test clap_error_cli` builds the CLI
+in the same graph as its integration tests. Cargo supplies the binary path
+through `CARGO_BIN_EXE_clap-error-fixture`. Each case starts only the fixture,
+with its own locale and a 30-second deadline. The binary inherits the selected
+profile, target, linker and compiler flags of the workspace test build. A
+targeted run of `ortho_config` alone omits this separate package. The full
+workspace gate includes it.
 
 ### Troubleshooting a refusal
 

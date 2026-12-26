@@ -118,10 +118,8 @@ targets. Each directory-style suite needs its own `[[test]]` stanza in
   on fallback text, each message renders without Fluent errors for the arguments
   `clap` supplies, an override catalogue takes precedence, and the stock
   diagnostic survives when no translation is available.
-- `ortho_config/tests/clap_error_cli.rs` (target `clap_error_cli`) drives the
-  `clap-error-fixture` binary as a subprocess. Its one-time fixture build is
-  serialized across nextest's processes by the advisory lock in
-  `tests/support/clap_error_fixture_lock.rs`.
+- `tests/fixtures/clap_error_matrix/tests/clap_error_cli.rs` runs the
+  workspace fixture binary through Cargo's integration-test executable path.
 
 Run any target independently with
 `cargo test -p ortho_config --test subcommand`,
@@ -129,7 +127,7 @@ Run any target independently with
 `cargo test -p ortho_config --test clap_error_coverage`,
 `cargo test -p ortho_config --test clap_error_matrix`,
 `cargo test -p ortho_config --test clap_error_translations`, or
-`cargo test -p ortho_config --test clap_error_cli`.
+`cargo test -p clap_error_matrix_fixture --test clap_error_cli`.
 
 ## Behavioural test inventory
 
