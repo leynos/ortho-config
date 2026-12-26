@@ -1,0 +1,34 @@
+exports = ["OrthoConfig", "OrthoConfigSubcommandDocs", "SelectedSubcommandMerge", "RequiredConfigSchema"]
+append = """
+fn probe() {
+    let _ = ServeArgs::merge_from_layers;
+    ServeArgs::
+}
+"""
+
+[[case]]
+name = "Generated merge signature"
+kind = "hover"
+marker = "merge_from_layers;"
+contains = "merge_from_layers"
+
+[[case]]
+name = "Generated merge completion"
+kind = "completion"
+marker = "ServeArgs::\n"
+delta = 11
+label = "merge_from_layers"
+trigger = ":"
+
+[[case]]
+name = "Prefix option"
+kind = "hover"
+marker = "prefix ="
+contains = "Prefixes environment keys"
+
+[[case]]
+name = "Clap default expression"
+kind = "definition"
+marker = "default_port())"
+target_marker = "fn default_port()"
+target_delta = 3

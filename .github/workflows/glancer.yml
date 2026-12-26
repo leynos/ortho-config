@@ -1,0 +1,25 @@
+name: Published derive projection
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/glancer.yml
+      - tools/glancer/**
+      - ortho_config_macros/**
+      - ortho_config/src/lib.rs
+      - rust-toolchain.toml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  published-derive-projection:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the published caller and check editor queries
+        run: bash tools/glancer/check.sh

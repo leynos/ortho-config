@@ -1850,3 +1850,11 @@ generated documentation, generated agent context, and enforceable CLI policy.
 [^design-rstest]: `docs/rust-testing-with-rstest-fixtures.md`.
 [^design-reliable]: `docs/reliable-testing-in-rust-via-dependency-injection.md`.
 [^rstest-bdd-guide]: `docs/rstest-bdd-users-guide.md`.
+
+## Editor projection of published derives
+
+The central Rust Glancer registry owns the declarative rules for all four
+derives. Maintain the differential checks here and propose rule corrections
+upstream. The probe consumes the central bundle without a competing local
+registration. Compiler expansion remains authoritative. See the
+[maintenance instructions](developers-guide.md#check-published-derives-in-rust-glancer).
