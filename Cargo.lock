@@ -314,6 +314,7 @@ dependencies = [
  "fs4",
  "googletest",
  "insta",
+ "memchr",
  "metrics",
  "metrics-util",
  "nix",

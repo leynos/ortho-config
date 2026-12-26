@@ -182,3 +182,61 @@ impl ChunkedReader {
         self.chunk_sizes.get(self.chunk_index).copied().unwrap_or(1)
     }
 }
+
+#[rstest::rstest]
+#[case::split_crlf(vec![MAX_CARGO_RECORD_BYTES + 1, 1, 2])]
+#[case::one_buffer(vec![usize::MAX])]
+#[case::fragmented(vec![1, 7, 19])]
+fn drain_stops_at_first_lf_and_preserves_next_message(#[case] chunks: Vec<usize>) -> Result<()> {
+    let directory = generated_target_directory()?;
+    let target = generated_target(&directory);
+    let mut stream = vec![b'x'; MAX_CARGO_RECORD_BYTES + 1];
+    stream.extend_from_slice(b"\r\n");
+    let boundary = stream.len();
+    stream.extend_from_slice(br#"{"reason":"compiler-message","message":{"rendered":"next"}}"#);
+    let mut reader = ChunkedReader::new(stream.clone(), chunks.clone());
+    let first = super::super::read_record(&mut reader)?.context("expected oversized record")?;
+    ensure!(first.oversized && first.bytes == vec![b'x'; MAX_CARGO_RECORD_BYTES]);
+    ensure!(
+        reader.offset == boundary,
+        "drain consumed {} bytes instead of {boundary}",
+        reader.offset
+    );
+
+    let mut messages_reader = ChunkedReader::new(stream, chunks);
+    let messages = read_cargo_messages(&mut messages_reader, &target)?;
+    ensure!(
+        messages.protocol_error.is_some(),
+        "oversized record was accepted"
+    );
+    ensure!(
+        messages.diagnostics == "next",
+        "final unterminated message was lost"
+    );
+    ensure!(
+        messages_reader.offset == messages_reader.bytes.len(),
+        "stream was not drained"
+    );
+    ensure!(
+        super::super::read_record(&mut messages_reader)?.is_none(),
+        "expected clean EOF"
+    );
+    Ok(())
+}
+
+#[test]
+fn read_failure_during_drain_is_not_eof() -> Result<()> {
+    struct FailedRead;
+    impl Read for FailedRead {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+    }
+    let prefix = Cursor::new(vec![b'x'; MAX_CARGO_RECORD_BYTES + 1]);
+    let mut reader = prefix.chain(io::BufReader::new(FailedRead));
+    let error = super::super::read_record(&mut reader)
+        .err()
+        .context("drain swallowed read failure")?;
+    ensure!(error.kind() == io::ErrorKind::BrokenPipe);
+    Ok(())
+}
