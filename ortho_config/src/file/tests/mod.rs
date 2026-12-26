@@ -22,6 +22,8 @@ pub(super) mod path_tests;
 #[cfg(not(feature = "yaml"))]
 mod yaml_disabled_tests;
 #[cfg(feature = "yaml")]
+mod yaml_budget;
+#[cfg(feature = "yaml")]
 pub(super) mod yaml_tests;
 
 /// Derive a canonical `(root, current)` pair from an arbitrary root path.

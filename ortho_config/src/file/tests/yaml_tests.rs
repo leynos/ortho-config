@@ -87,7 +87,7 @@ fn yaml_loader_reports_parse_errors_with_paths(test_root: Result<TestRoot>) -> R
 
 #[rstest]
 #[case("recipient: first\nrecipient: second", "duplicate mapping key")]
-#[case("recipient: [", "while parsing")]
+#[case("recipient: [", "unclosed bracket")]
 fn yaml_provider_surfaces_errors(#[case] contents: &str, #[case] expected: &str) -> Result<()> {
     let path = Utf8PathBuf::from("config.yaml");
     let figment = Figment::from(SaphyrYaml::string(&path, contents));
