@@ -1,0 +1,957 @@
+# Exact module-tree controls. Shared files are referenced by name.
+[shared]
+shared_0 = '''
+//! The compiled decoy, one variant short of the re-exported inventory.
+
+/// The decoy the parse shows beside the external binding.
+pub enum ErrorKind {
+    Decoy01,
+    Decoy02,
+    Decoy03,
+    Decoy04,
+    Decoy05,
+    Decoy06,
+    Decoy07,
+    Decoy08,
+    Decoy09,
+    Decoy10,
+    Decoy11,
+    Decoy12,
+    Decoy13,
+    Decoy14,
+    Decoy15,
+    Decoy16,
+    Decoy17,
+}
+'''
+shared_1 = '''
+//! The compiled decoy: seventeen variants, the reviewed total.
+//!
+//! Nothing exports this type. It exists to show that a file-level count can
+//! agree with the reviewed constant while the exported inventory has grown.
+
+/// The decoy inventory.
+pub enum ErrorKind {
+    Decoy01,
+    Decoy02,
+    Decoy03,
+    Decoy04,
+    Decoy05,
+    Decoy06,
+    Decoy07,
+    Decoy08,
+    Decoy09,
+    Decoy10,
+    Decoy11,
+    Decoy12,
+    Decoy13,
+    Decoy14,
+    Decoy15,
+    Decoy16,
+    Decoy17,
+}'''
+shared_2 = '''
+//! Declaration the compiler may never see.
+
+/// Fixture error kinds.
+pub(crate) enum ErrorKind {
+    /// First kind.
+    First,
+    /// Second kind.
+    Second,
+}
+'''
+
+[cases.conditional_hop]
+"error.rs" = "shared_2"
+"lib.rs" = '''
+//! Fixture crate root whose module hop is conditional.
+
+#[cfg(feature = "extra")]
+mod error;
+'''
+
+[cases.raw_cfg_hop]
+"error.rs" = "shared_2"
+"lib.rs" = '''
+//! Fixture crate root whose module hop is conditional through a raw spelling.
+//!
+//! `#[r#cfg(..)]` is `#[cfg(..)]`: raw identifiers differ only in spelling, so
+//! the compiler applies the condition. A walk that compares the attribute path
+//! without removing the prefix reads the hop as unconditional and certifies a
+//! file the build may exclude.
+
+#[r#cfg(feature = "extra")]
+mod error;
+'''
+
+[cases.path_override]
+"decoy.rs" = '''
+//! The file the fixture crate root really loads, which declares nothing the
+//! gate inventories.
+
+/// Placeholder so the loaded file is not empty.
+pub(crate) const LOADED: &str = "decoy";'''
+"error.rs" = '''
+//! Declaration the compiler does not compile, because the crate root loads
+//! `decoy.rs` through `#[path]` instead.
+//!
+//! A walk that follows default file names counts these variants as if they
+//! were in the resolved build.
+
+/// Fixture error kinds.
+pub(crate) enum ErrorKind {
+    /// First kind.
+    First,
+    /// Second kind.
+    Second,
+}'''
+"lib.rs" = '''
+//! Fixture crate root that loads a different file from the one its `mod`
+//! declaration names.
+//!
+//! `error.rs` sits beside this file, so a walk that resolves default file names
+//! certifies it; the compiler loads `decoy.rs` instead.
+
+#[path = "decoy.rs"]
+mod error;'''
+
+[cases.raw_path_override]
+"decoy.rs" = '''
+//! The file the fixture crate root really loads, which declares nothing the
+//! gate inventories.
+
+/// Placeholder so the loaded file is not empty.
+pub(crate) const LOADED: &str = "decoy";
+'''
+"error.rs" = '''
+//! Declaration the compiler does not compile, because the crate root loads
+//! `decoy.rs` through a raw-spelled `#[path]` instead.
+//!
+//! A walk that resolves default file names counts these variants as if they
+//! were in the resolved build.
+
+/// Fixture error kinds.
+pub(crate) enum ErrorKind {
+    /// First kind.
+    First,
+    /// Second kind.
+    Second,
+}
+'''
+"lib.rs" = '''
+//! Fixture crate root that redirects its module through a raw spelling.
+//!
+//! `#[r#path = "decoy.rs"]` loads `decoy.rs` exactly as `#[path]` does, and
+//! `error.rs` sits beside this file so a default-name walk certifies it. An
+//! attribute check that needs the plain spelling misses the redirect and counts
+//! the file the build never compiles.
+
+#[r#path = "decoy.rs"]
+mod error;
+'''
+
+[cases.nested_definition]
+"decoy.rs" = "shared_1"
+"lib.rs" = '''
+//! A compiled decoy beside an inventory declared in an inline module.
+//!
+//! A file-level scan finds `decoy.rs`, whose seventeen variants equal the
+//! reviewed total, and never looks inside `mod error`, where the exported
+//! inventory is declared with one variant more. Counting the decoy would report
+//! a total that describes the wrong enum, so the gate must refuse the shape.
+
+mod decoy;
+
+/// The module that really declares the inventory this crate exports.
+pub mod error {
+    /// The exported inventory, one variant longer than the reviewed total.
+    pub enum ErrorKind {
+        Real01,
+        Real02,
+        Real03,
+        Real04,
+        Real05,
+        Real06,
+        Real07,
+        Real08,
+        Real09,
+        Real10,
+        Real11,
+        Real12,
+        Real13,
+        Real14,
+        Real15,
+        Real16,
+        Real17,
+        Real18,
+    }
+}'''
+
+[cases.raw_nested_definition]
+"decoy.rs" = '''
+//! The compiled decoy: seventeen variants, the reviewed total.
+//!
+//! Nothing exports this type. It exists to show that a file-level count can
+//! agree with the reviewed constant while the exported inventory has grown.
+
+/// The decoy inventory.
+pub enum ErrorKind {
+    Decoy01,
+    Decoy02,
+    Decoy03,
+    Decoy04,
+    Decoy05,
+    Decoy06,
+    Decoy07,
+    Decoy08,
+    Decoy09,
+    Decoy10,
+    Decoy11,
+    Decoy12,
+    Decoy13,
+    Decoy14,
+    Decoy15,
+    Decoy16,
+    Decoy17,
+}
+'''
+"lib.rs" = '''
+//! A compiled decoy beside an inventory declared under a raw spelling.
+//!
+//! `r#ErrorKind` and `ErrorKind` are one identifier, so the declaration inside
+//! `mod error` is the inventory this crate exports. A file-level scan counts
+//! the seventeen-variant decoy, and a nested-shape refusal that compares the
+//! rendered spelling misses the declaration it has to refuse.
+
+mod decoy;
+
+/// The module that really declares the inventory this crate exports.
+pub mod error {
+    /// The exported inventory, one variant longer than the reviewed total.
+    pub enum r#ErrorKind {
+        Real01,
+        Real02,
+        Real03,
+        Real04,
+        Real05,
+        Real06,
+        Real07,
+        Real08,
+        Real09,
+        Real10,
+        Real11,
+        Real12,
+        Real13,
+        Real14,
+        Real15,
+        Real16,
+        Real17,
+        Real18,
+    }
+}
+'''
+
+[cases.cfg_attr_nested]
+"error.rs" = '''
+//! Declaration the compiler may never see, reached only through a `cfg_attr`
+//! that applies another `cfg_attr`.
+
+/// Fixture error kinds.
+pub(crate) enum ErrorKind {
+    /// First kind.
+    First,
+    /// Second kind.
+    Second,
+}'''
+"lib.rs" = '''
+//! Fixture crate root whose module hop is conditional only once a nested
+//! `cfg_attr` is expanded.
+//!
+//! The compiler expands a `cfg_attr` that applies another `cfg_attr`, so this
+//! declaration can still remove the module from the build even though no
+//! immediate attribute names `cfg`.
+
+#[cfg_attr(all(), cfg_attr(all(), cfg(any())))]
+mod error;'''
+
+[cases.conditional_nested_definition]
+"decoy.rs" = "shared_1"
+"lib.rs" = '''
+//! A compiled decoy beside an inventory in a conditionally present module.
+//!
+//! The condition is `cfg(all())`, which is always true, so the compiler does
+//! build `mod error` and its eighteen-variant `ErrorKind` is the inventory the
+//! crate exports. A gate that exempted conditional modules would skip the
+//! nested declaration, count the seventeen-variant decoy, and report a total
+//! that describes the wrong enum, so the gate must refuse the shape.
+
+mod decoy;
+
+/// The module that really declares the inventory this crate exports.
+///
+/// `all()` holds, so this module is compiled; the gate cannot evaluate the
+/// condition and must not assume it excludes the declaration.
+#[cfg(all())]
+pub mod error {
+    /// The exported inventory, one variant longer than the reviewed total.
+    pub enum ErrorKind {
+        Real01,
+        Real02,
+        Real03,
+        Real04,
+        Real05,
+        Real06,
+        Real07,
+        Real08,
+        Real09,
+        Real10,
+        Real11,
+        Real12,
+        Real13,
+        Real14,
+        Real15,
+        Real16,
+        Real17,
+        Real18,
+    }
+}'''
+
+[cases.cfg_attr_nested_definition]
+"decoy.rs" = "shared_1"
+"lib.rs" = '''
+//! A compiled decoy beside an inventory gated through a nested `cfg_attr`.
+//!
+//! The module's presence is conditional only after the compiler expands
+//! `cfg_attr(all(), cfg(all()))` into `#[cfg(all())]`, which holds. A reader
+//! that recognises a condition only when it sits directly on the item would
+//! treat this module as unconditional and still have to refuse it; a reader
+//! that resolves one level and then treats the result as unconditional would
+//! not. Either way the exported eighteen-variant inventory must never be
+//! replaced by the seventeen-variant decoy beside it.
+
+mod decoy;
+
+/// The module that really declares the inventory this crate exports.
+///
+/// The nested `cfg(all())` is applied only when `all()` holds, and it always
+/// does, so this module is compiled and its inventory is the exported one.
+#[cfg_attr(all(), cfg(all()))]
+pub mod error {
+    /// The exported inventory, one variant longer than the reviewed total.
+    pub enum ErrorKind {
+        Real01,
+        Real02,
+        Real03,
+        Real04,
+        Real05,
+        Real06,
+        Real07,
+        Real08,
+        Real09,
+        Real10,
+        Real11,
+        Real12,
+        Real13,
+        Real14,
+        Real15,
+        Real16,
+        Real17,
+        Real18,
+    }
+}'''
+
+[cases.renamed_reexport]
+"decoy.rs" = '''
+//! The compiled decoy, one variant short of the exported inventory.
+
+/// The decoy the parse shows, one variant short of the exported inventory.
+pub enum ErrorKind {
+    Decoy01,
+    Decoy02,
+    Decoy03,
+    Decoy04,
+    Decoy05,
+    Decoy06,
+    Decoy07,
+    Decoy08,
+    Decoy09,
+    Decoy10,
+    Decoy11,
+    Decoy12,
+    Decoy13,
+    Decoy14,
+    Decoy15,
+    Decoy16,
+    Decoy17,
+}
+'''
+"lib.rs" = '''
+//! A decoy whose exported inventory is reached through a renamed re-export.
+//!
+//! Rust lets a re-export give an existing item a new name, so
+//! `pub use crate::real::ActualErrorKind as ErrorKind;` makes the exported
+//! `error::ErrorKind` an enum this walk never counts: it is declared as
+//! `ActualErrorKind`, one variant longer than the file-level decoy in
+//! `decoy.rs`. The count is bound to a declaration, not to the path a consumer
+//! resolves, so a gate that only counted the decoy would certify the wrong
+//! total. The gate refuses the renamed re-export instead. The tree is gate
+//! input rather than a compiled program.
+
+mod decoy;
+mod real;
+
+/// The module a consumer reaches the inventory through.
+pub mod error {
+    pub use crate::real::ActualErrorKind as ErrorKind;
+}
+'''
+"real.rs" = '''
+//! The inventory the rename exports under the name `ErrorKind`.
+
+/// The exported inventory, declared under a name the walk does not count.
+pub enum ActualErrorKind {
+    Actual01,
+    Actual02,
+    Actual03,
+    Actual04,
+    Actual05,
+    Actual06,
+    Actual07,
+    Actual08,
+    Actual09,
+    Actual10,
+    Actual11,
+    Actual12,
+    Actual13,
+    Actual14,
+    Actual15,
+    Actual16,
+    Actual17,
+    Actual18,
+}
+'''
+
+[cases.aliased_reexport]
+"decoy.rs" = '''
+//! The compiled decoy, one variant short of the aliased inventory.
+
+/// The decoy the parse shows, one variant short of the aliased inventory.
+pub enum ErrorKind {
+    Decoy01,
+    Decoy02,
+    Decoy03,
+    Decoy04,
+    Decoy05,
+    Decoy06,
+    Decoy07,
+    Decoy08,
+    Decoy09,
+    Decoy10,
+    Decoy11,
+    Decoy12,
+    Decoy13,
+    Decoy14,
+    Decoy15,
+    Decoy16,
+    Decoy17,
+}
+'''
+"lib.rs" = '''
+//! A decoy whose exported inventory is reached through a type alias.
+//!
+//! `pub type ErrorKind = crate::real::ActualErrorKind;` gives the inventory
+//! name to the longer enum without a `use` item, so a gate that refused only
+//! renamed re-exports would still count the file-level decoy in `decoy.rs`.
+//! The alias is refused wherever it appears, conditional or not, because the
+//! gate cannot evaluate a condition that decides whether the compiler sees it.
+//! The tree is gate input rather than a compiled program.
+
+mod decoy;
+mod real;
+
+/// The module a consumer reaches the inventory through.
+pub mod error {
+    pub type ErrorKind = crate::real::ActualErrorKind;
+}
+'''
+"real.rs" = '''
+//! The inventory the alias exposes under the name `ErrorKind`.
+
+/// The exported inventory, declared under a name the walk does not count.
+pub enum ActualErrorKind {
+    Actual01,
+    Actual02,
+    Actual03,
+    Actual04,
+    Actual05,
+    Actual06,
+    Actual07,
+    Actual08,
+    Actual09,
+    Actual10,
+    Actual11,
+    Actual12,
+    Actual13,
+    Actual14,
+    Actual15,
+    Actual16,
+    Actual17,
+    Actual18,
+}
+'''
+
+[cases.struct_reexport]
+"decoy.rs" = '''
+//! The compiled decoy, one variant short of the exported name.
+
+/// The decoy the parse shows, beside the struct that owns the exported name.
+pub enum ErrorKind {
+    Decoy01,
+    Decoy02,
+    Decoy03,
+    Decoy04,
+    Decoy05,
+    Decoy06,
+    Decoy07,
+    Decoy08,
+    Decoy09,
+    Decoy10,
+    Decoy11,
+    Decoy12,
+    Decoy13,
+    Decoy14,
+    Decoy15,
+    Decoy16,
+    Decoy17,
+}
+'''
+"lib.rs" = '''
+//! A decoy whose exported name is a struct rather than the counted enum.
+//!
+//! Any type-namespace declaration of `ErrorKind` that is not the counted enum
+//! makes the exported name lead somewhere the walk never counted. Here a public
+//! module declares `ErrorKind` as a struct carrying the longer inventory's
+//! variants as associated constants, beside a file-level seventeen-variant
+//! enum decoy. The gate refuses the redeclaration instead of counting the
+//! decoy. The tree is gate input rather than a compiled program.
+
+mod decoy;
+
+/// The module a consumer reaches `ErrorKind` through.
+pub mod error {
+    /// The struct that replaces the inventory type.
+    pub struct ErrorKind;
+}
+'''
+
+[cases.external_reexport]
+"decoy.rs" = '''
+//! The compiled decoy, one variant short of the re-exported inventory.
+
+/// The decoy the parse shows, one variant short of the re-exported inventory.
+pub enum ErrorKind {
+    Decoy01,
+    Decoy02,
+    Decoy03,
+    Decoy04,
+    Decoy05,
+    Decoy06,
+    Decoy07,
+    Decoy08,
+    Decoy09,
+    Decoy10,
+    Decoy11,
+    Decoy12,
+    Decoy13,
+    Decoy14,
+    Decoy15,
+    Decoy16,
+    Decoy17,
+}
+'''
+"lib.rs" = '''
+//! A decoy whose exported inventory is re-exported from another crate.
+//!
+//! `pub use inventory_provider::ErrorKind;` makes the exported name resolve to
+//! the dependency's own enum, which the walk never reads, while the file-level
+//! declaration in `decoy.rs` stays countable. Accepting every unrenamed `use`
+//! would therefore certify the wrong inventory. The reviewed
+//! `pub use kind::ErrorKind;` shape stays accepted because `kind` is one of
+//! this crate's modules. The tree is gate input rather than a compiled program,
+//! because the crate it imports is deliberately absent.
+
+mod decoy;
+
+/// The module a consumer reaches the inventory through.
+pub mod error {
+    pub use inventory_provider::ErrorKind;
+}
+'''
+
+[cases.same_name_rename]
+"decoy.rs" = "shared_0"
+"lib.rs" = '''
+//! A decoy whose external inventory is re-exported under its own name.
+//!
+//! `pub use inventory_provider::ErrorKind as ErrorKind;` renames the name to
+//! itself, so a check that asked only whether the binding changed anything
+//! would treat it as the declaration and accept it. The root is what matters:
+//! the path still reaches another crate, so the exported inventory is not the
+//! one this walk counts. The tree is gate input rather than a compiled program.
+
+mod decoy;
+
+/// The module a consumer reaches the inventory through.
+pub mod error {
+    pub use inventory_provider::ErrorKind as ErrorKind;
+}
+'''
+
+[cases.external_glob]
+"decoy.rs" = "shared_0"
+"lib.rs" = '''
+//! A decoy whose external glob may bring in an inventory of its own.
+//!
+//! `pub use inventory_provider::*;` has no leaf called `ErrorKind`, so a check
+//! that read only the leaves would see nothing to refuse. The glob still
+//! reaches whatever the dependency exports, which can include an eighteen-
+//! variant inventory beside the seventeen-variant local decoy. The tree is gate
+//! input rather than a compiled program.
+
+mod decoy;
+
+/// The module a consumer reaches the inventory through.
+pub mod error {
+    pub use inventory_provider::*;
+}
+'''
+
+[cases.absolute_foreign_path]
+"decoy.rs" = "shared_0"
+"lib.rs" = '''
+//! A decoy whose absolute external path collides with a local module name.
+//!
+//! In edition 2018 and later a leading `::` resolves through the extern
+//! prelude, so `pub use ::inventory_provider::ErrorKind;` names the
+//! dependency even when this crate declares a module of the same name. The
+//! unrelated local module exists only to tempt a name-only check; the exported
+//! inventory is the dependency's. The tree is gate input rather than a compiled
+//! program, because the crate it imports is deliberately absent.
+
+mod decoy;
+
+/// An unrelated local module sharing the dependency's name.
+mod inventory_provider {}
+
+/// The module a consumer reaches the inventory through.
+pub mod error {
+    pub use ::inventory_provider::ErrorKind;
+}
+'''
+
+[cases.crate_alias_path]
+"decoy.rs" = "shared_0"
+"lib.rs" = '''
+//! A decoy whose `crate::`-rooted path traverses a dependency alias.
+//!
+//! `use inventory_provider as helper;` binds a name in this crate's type
+//! namespace to another crate, so `pub use crate::helper::ErrorKind;` starts
+//! inside the crate and still ends at the dependency's inventory. A rule that
+//! treated everything after `crate::` as local would accept it and count the
+//! seventeen-variant decoy. The gate instead requires each segment after
+//! `crate::` to name a module the crate declares. The tree is gate input rather
+//! than a compiled program, because the crate it imports is deliberately
+//! absent.
+
+mod decoy;
+
+use inventory_provider as helper;
+
+/// The module a consumer reaches the inventory through.
+pub mod error {
+    pub use crate::helper::ErrorKind;
+}
+'''
+
+[cases.nested_module_collision]
+"decoy.rs" = "shared_0"
+"lib.rs" = '''
+//! A decoy whose `crate::` path traverses an alias inside a nested module.
+//!
+//! `crate::actual::helper` resolves `helper` in `actual`'s scope, where
+//! `pub use std::io as helper;` binds it to another crate. A per-segment name
+//! check cannot see that, so the reviewed crate paths are a closed list and
+//! this one fails closed. The tree is gate input rather than a compiled program.
+
+mod decoy;
+mod helper {}
+
+mod actual {
+    pub use std::io as helper;
+}
+
+pub mod error {
+    pub use crate::actual::helper::ErrorKind;
+}
+'''
+
+[cases.aliased_glob]
+"decoy.rs" = "shared_0"
+"lib.rs" = '''
+//! A decoy whose reviewed glob root is reused as an alias for another crate.
+//!
+//! `extern crate` and `use` aliases bind a name the reviewed glob list trusts
+//! by spelling, so the alias set has to include both routes. The tree is gate
+//! input rather than a compiled program.
+
+mod decoy;
+
+pub mod error {
+    use std::io as anstyle;
+
+    pub use anstyle::*;
+}
+'''
+
+[cases.deep_aliased_glob]
+"decoy.rs" = "shared_0"
+"lib.rs" = '''
+//! A reviewed glob root hidden behind a deep grouped `self` import.
+//!
+//! `use evil::inner::anstyle::{self};` binds the module `anstyle`, the segment
+//! immediately before the braces, not the earlier `inner`. A reader that
+//! recorded the wrong segment would leave the reviewed root unbound, accept the
+//! glob below, and count the seventeen-variant decoy beside it. The tree is
+//! gate input rather than a compiled program.
+
+mod decoy;
+
+pub mod error {
+    use evil::inner::anstyle::{self};
+
+    pub use anstyle::*;
+}
+'''
+
+[cases.extern_crate_aliased_glob]
+"decoy.rs" = "shared_0"
+"lib.rs" = '''
+//! A decoy that borrows a reviewed glob root through `extern crate`.
+//!
+//! `extern crate std as anstyle;` binds the reviewed root spelling to a
+//! different crate, so `pub use anstyle::io::*;` exports whatever that crate
+//! holds. The collector records `extern crate` aliases beside `use` aliases for
+//! exactly this shape. The tree is gate input rather than a compiled program.
+
+mod decoy;
+
+pub mod error {
+    extern crate std as anstyle;
+
+    pub use anstyle::io::*;
+}
+'''
+
+[cases.aliased_module_segment]
+"decoy.rs" = "shared_0"
+"lib.rs" = '''
+//! A decoy whose reviewed path starts at an alias for another crate.
+//!
+//! `pub use std::io as error;` binds the crate-root name `error` to another
+//! crate, so `pub use crate::error::ErrorKind;` matches the reviewed spelling
+//! while exporting `std::io::ErrorKind`. The reviewed path is trusted only when
+//! its first segment after `crate` is a module the crate root declares, which an
+//! alias is not. The tree is gate input rather than a compiled program.
+
+mod decoy;
+
+pub use std::io as error;
+
+pub mod consumer {
+    pub use crate::error::ErrorKind;
+}
+'''
+
+[cases.local_module_glob]
+"decoy.rs" = "shared_0"
+"lib.rs" = '''
+//! A decoy whose reviewed glob root names a local module.
+//!
+//! No `use` or `extern crate` binds `anstyle`, so the imported-name check alone
+//! would trust the glob. A local `mod anstyle` re-exporting `std::io` under
+//! another name reaches a different inventory, so the reviewed root is also
+//! voided when any item list in the crate declares that module. The tree is gate
+//! input rather than a compiled program.
+
+mod decoy;
+
+pub mod error {
+    mod anstyle {
+        pub use std::io as nested;
+    }
+
+    pub use anstyle::nested::*;
+}
+'''
+
+[cases.raw_local_module_glob]
+"decoy.rs" = "shared_0"
+"lib.rs" = '''
+//! A decoy whose reviewed glob root names a local module by raw spelling.
+//!
+//! Rust resolves `r#anstyle` and `anstyle` to the same module, so storing a
+//! module's raw spelling while comparing normalized path segments would let
+//! this local module evade the reviewed-root check. The fixture exists to prove
+//! both sides are normalized through the same helper. The tree is gate input
+//! rather than a compiled program.
+
+mod decoy;
+
+pub mod error {
+    mod r#anstyle {
+        pub use std::io as nested;
+    }
+
+    pub use anstyle::nested::*;
+}
+'''
+
+[cases.nested_local_glob]
+"decoy.rs" = "shared_0"
+"lib.rs" = '''
+//! A decoy whose internal glob descends into a nested module.
+//!
+//! `local::alias` resolves `alias` in `local`'s scope, where it is a `use` alias
+//! for another crate, while this walk checks segments against the enclosing
+//! item list. A one-segment internal glob such as `use super::*;` reaches only
+//! the enclosing module and stays accepted; a deeper one descends into a module
+//! whose own `use` items the walk never reads, so it fails closed. The tree is
+//! gate input rather than a compiled program.
+
+mod decoy;
+
+pub mod error {
+    mod local {
+        pub use std::io as alias;
+    }
+
+    mod alias {}
+
+    pub use self::local::alias::*;
+}
+'''
+
+[cases.nested_local_path]
+"decoy.rs" = "shared_0"
+"lib.rs" = '''
+//! A decoy whose explicit leaf descends through a nested module alias.
+//!
+//! `local::alias` resolves `alias` in `local`'s scope, where it is a `use` alias
+//! for another crate, while this walk checks segments against the enclosing
+//! item list. A one-segment local path reaches only the enclosing module, which
+//! the walk audits; a deeper one descends into a module whose own `use` items it
+//! never reads, so an explicit inventory leaf there fails closed. The tree is
+//! gate input rather than a compiled program.
+
+mod decoy;
+
+pub mod error {
+    mod local {
+        pub use std::io as alias;
+    }
+
+    mod alias {}
+
+    pub use self::local::alias::ErrorKind;
+}
+'''
+
+[cases.grouped_foreign_glob]
+"decoy.rs" = "shared_0"
+"lib.rs" = '''
+//! A decoy whose reviewed path is grouped with a foreign glob.
+//!
+//! `pub use crate::{error::ErrorKind, helper::*};` carries the reviewed path, so
+//! a check that only looked for a reviewed leaf would accept the whole group
+//! while the glob supplies another crate's inventory. Every leaf of a group has
+//! to be reviewed, so the group fails closed. The tree is gate input rather
+//! than a compiled program.
+
+mod decoy;
+
+pub use std::io as helper;
+
+pub mod error {
+    pub use crate::{error::ErrorKind, helper::*};
+}
+'''
+
+[cases.conditional_alias]
+"decoy.rs" = '''
+//! The compiled decoy, one variant short of the aliased inventory.
+
+/// The decoy the parse shows, one variant short of the conditional alias.
+pub enum ErrorKind {
+    Decoy01,
+    Decoy02,
+    Decoy03,
+    Decoy04,
+    Decoy05,
+    Decoy06,
+    Decoy07,
+    Decoy08,
+    Decoy09,
+    Decoy10,
+    Decoy11,
+    Decoy12,
+    Decoy13,
+    Decoy14,
+    Decoy15,
+    Decoy16,
+    Decoy17,
+}
+'''
+"lib.rs" = '''
+//! A decoy whose aliasing re-export is behind a condition that holds.
+//!
+//! `#[cfg(all())]` always evaluates true, so the compiler sees the alias and
+//! the exported name reaches the longer enum. The gate cannot evaluate a
+//! condition, and refusing only unconditional aliases would let a decoy pass
+//! behind one that happens to hold, so the conditional shape is refused too.
+//! The tree is gate input rather than a compiled program.
+
+mod decoy;
+mod real;
+
+/// The module a consumer reaches the inventory through.
+#[cfg(all())]
+pub mod error {
+    pub type ErrorKind = crate::real::ActualErrorKind;
+}
+'''
+"real.rs" = '''
+//! The inventory the conditional alias exposes under the name `ErrorKind`.
+
+/// The exported inventory, declared under a name the walk does not count.
+pub enum ActualErrorKind {
+    Actual01,
+    Actual02,
+    Actual03,
+    Actual04,
+    Actual05,
+    Actual06,
+    Actual07,
+    Actual08,
+    Actual09,
+    Actual10,
+    Actual11,
+    Actual12,
+    Actual13,
+    Actual14,
+    Actual15,
+    Actual16,
+    Actual17,
+    Actual18,
+}
+'''
