@@ -104,7 +104,7 @@ metadata, compatibility, or a predecessor design limitation.
   preserving agent-context and policy-report schema `1`. Accept the changed
   input classifications and potential new deny findings explicitly.
 - A5 (D6). Record the substantive contract in a new ADR allocated from the
-  next free number on the implementation base, and append a short supersession
+  next number free on main and across open PRs. Append a short supersession
   amendment to ADR-0008. ADR-0036 is already allocated on main.
 
 Implementation remains approval-gated. This planning change does not implement
@@ -396,8 +396,9 @@ wrong and the work must be re-planned.
 - D6. Decision: add a new ADR at implementation time and amend ADR-0008's
   limitation. Rationale: activation, precedence, visibility, wrapper, and
   versioning decisions are substantive and likely to outlive the
-  implementation. The ADR number is selected only after rebasing and every
-  reference is updated if `main` claims it first.
+  implementation. Select the number in EP-M3 after checking `docs/adrs/` on the
+  rebased main and in every open PR. For example, on 2026-12-26 #798 and #882
+  already claim ADR-0037 and ADR-0039 respectively outside main.
 - D7. Decision: put the small conversion helper and clap re-export under
   `ortho_config::__private`, not in the stable docs API. Rationale: generated
   code needs one clap instance and one tested conversion boundary. The helper
@@ -474,9 +475,9 @@ this table. Stop and reconcile any unaccounted advance before editing. Never
 reset a later version. The first implementation clarifies §12 and the second
 verifies it. Both feature ADRs and amendments (ADR-0008 for values, ADR-0023
 for streams) reference that rule without redefining it. Allocate distinct
-numbers against the landing base. Leave #732's stderr framing, artefact
-references, preview placement, names and no-inference decisions open, as well
-as A1-A5 here, including parser introspection and visible names.
+numbers following D6. Leave #732's stderr framing, artefact references, preview
+placement, names and no-inference decisions open, as well as A1-A5 here,
+including parser introspection and visible names.
 
 ### Consumer limits and migration
 
@@ -1024,12 +1025,12 @@ required.
 
 Requirements: `GAP-guidance`, D5-D6, D11 and all trace links.
 
-- Add the new ADR using the next free number on the rebased base. Record D1-D5,
+- Add the new ADR using D6’s allocation check. Record D1-D5,
   rejected marker-only and indiscriminate alternatives, the supported wrapper
   matrix, hidden/alias limits, explicit-parser residual gap, and the formal
   verification decision. Index it in `docs/contents.md` and link it from the
-  agent-native and cargo-orthohelp designs. Re-number everywhere if `main`
-  claimed the number.
+  agent-native and cargo-orthohelp designs. Repeat the check before landing and
+  update every reference if another feature has claimed the number.
 - Amend ADR-0008 with a dated note that the old only-override limitation is
   superseded by this ADR; do not edit the historical 7.1.2/7.1.3 ExecPlans.
 - Update `docs/agent-native-cli-design.md` §5 and §8.1: parser-declared values
@@ -1281,7 +1282,8 @@ clap remains an existing non-optional `ortho_config` dependency.
 
 - 2026-12-26. D11 supersedes the initial version proposal after #753.
   Added the joint matrix, §12 choice, second-implementer verification and
-  migration duties. The original decision gates remain open.
+  migration duties. Aligned D6 with #732’s open-PR numbering check. The
+  original decision gates remain open.
 
 - 2026-12-09: initial self-contained draft after Wyvern reconnaissance,
   Firecrawl research, and three-pair community-of-experts review. The final
