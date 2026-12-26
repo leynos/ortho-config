@@ -142,9 +142,9 @@ A1-A5 or mark the roadmap item complete.
   per-value visibility schema, `hide_in_help` changes, and global-value case
   normalization are out of scope.
 - Do not wire rule groups into `--check-agent-native` or
-  `cargo orthohelp check`; 7.2.9 covers check and gen, excluding stream rules.
-  `PolicyInputs`, policy configuration, layered configuration precedence,
-  locale negotiation, and diagnostics are unchanged.
+  `cargo orthohelp check` as part of 7.1.4. `PolicyInputs`, policy
+  configuration, layered configuration precedence, locale negotiation, and
+  diagnostics are unchanged.
 - `ORTHO_AGENT_CONTEXT_SCHEMA_VERSION` and
   `ORTHO_POLICY_REPORT_SCHEMA_VERSION` stay `"1"`. `ORTHO_DOCS_IR_VERSION`
   moves to `"2.2"` under L. This item adds or removes no IR field.
