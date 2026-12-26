@@ -149,7 +149,7 @@ impl ConfigDiscovery {
     ) -> (Option<T>, PartitionedErrors) {
         telemetry::attempt(operation);
         let mut errors = PartitionedErrors::default();
-        let set = self.candidate_set();
+        let set = self.candidate_set(super::AutomaticMode::FirstWins);
         set.decisions.emit();
         for failure in &set.assembly_errors {
             errors.record(

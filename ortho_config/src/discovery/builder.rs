@@ -56,6 +56,8 @@ pub struct ConfigDiscoveryBuilder {
     custom_project_file_name: Option<String>,
     /// Project roots in the order they will be searched.
     project_roots: Vec<PathBuf>,
+    /// Prefer all user locations over system bases in flat discovery.
+    user_first: bool,
     /// Optional explicit candidates searched after required paths.
     explicit_paths: Vec<PathBuf>,
     /// Explicit candidates that must exist before discovery may succeed.
@@ -81,6 +83,7 @@ impl std::fmt::Debug for ConfigDiscoveryBuilder {
             .field("config_file_name", &self.config_file_name)
             .field("custom_dotfile_name", &self.custom_dotfile_name)
             .field("custom_project_file_name", &self.custom_project_file_name)
+            .field("user_first", &self.user_first)
             .field("project_roots", &self.project_roots.len())
             .field("explicit_paths", &self.explicit_paths.len())
             .field(
@@ -107,6 +110,7 @@ impl ConfigDiscoveryBuilder {
             custom_dotfile_name: None,
             custom_project_file_name: None,
             project_roots: Vec::new(),
+            user_first: false,
             explicit_paths: Vec::new(),
             required_explicit_paths: Vec::new(),
             env_source: None,
@@ -357,7 +361,26 @@ impl ConfigDiscoveryBuilder {
             dotfile_name,
             project_file_name,
             project_roots,
+            user_first: self.user_first,
             env_source,
         }
+    }
+}
+
+impl ConfigDiscoveryBuilder {
+    /// Try all user locations before system directories in first-wins discovery.
+    ///
+    /// Explicit paths, selectors and stacked scope order are unchanged.
+    /// The default keeps system XDG entries immediately after XDG home.
+    ///
+    /// ```
+    /// use ortho_config::ConfigDiscovery;
+    /// let discovery = ConfigDiscovery::builder("demo").prefer_user_config().build();
+    /// // A home dotfile now wins over a system XDG file.
+    /// ```
+    #[must_use]
+    pub const fn prefer_user_config(mut self) -> Self {
+        self.user_first = true;
+        self
     }
 }

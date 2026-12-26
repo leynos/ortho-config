@@ -204,6 +204,12 @@ rather than a silent fallback. The `--config-path` option is hidden from
 [make discovery match the application](#make-discovery-match-the-application)
 shows how to rename it and make it visible.
 
+Applications using `ConfigDiscovery::builder("acme").prefer_user_config()` try
+XDG home, application data and home files before system XDG entries. For
+example, `~/.acme.toml` then wins over `/etc/xdg/acme/config.toml`. This opt-in
+applies to first-wins discovery. Explicit paths, required selectors and stacked
+scope order keep their existing precedence.
+
 ### Share settings between files
 
 Configuration files can contain an `extends` entry naming a parent file.
