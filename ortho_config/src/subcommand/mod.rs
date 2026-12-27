@@ -4,52 +4,37 @@
 //! [`SubcmdConfigMerge`] trait for merging them with CLI arguments, and
 //! [`SelectedSubcommandMerge`] for deriving merge behaviour on subcommand enums.
 
-#[cfg(feature = "serde_json")]
 use crate::{
     CliValueExtractor, OrthoMergeExt, OrthoResult, ProcessEnv, SharedScanEnvSource,
     load_config_file, sanitized_provider,
 };
-#[cfg(feature = "serde_json")]
 use clap::{ArgMatches, CommandFactory};
-#[cfg(feature = "serde_json")]
 use figment::providers::Serialized;
-#[cfg(feature = "serde_json")]
 use figment::{Figment, providers::Env};
-#[cfg(feature = "serde_json")]
 use serde::de::DeserializeOwned;
-#[cfg(feature = "serde_json")]
 use std::path::{Path, PathBuf};
-#[cfg(feature = "serde_json")]
 use uncased::Uncased;
 
-#[cfg(feature = "serde_json")]
 mod config_merge;
 
-#[cfg(feature = "serde_json")]
 mod injected_env;
 
 mod paths;
 
-#[cfg(feature = "serde_json")]
 mod selected;
 
-#[cfg(feature = "serde_json")]
 mod sources;
 
 mod types;
 
-#[cfg(feature = "serde_json")]
 pub use config_merge::SubcmdConfigMerge;
-#[cfg(feature = "serde_json")]
 use paths::candidate_paths_at;
 pub use paths::push_stem_candidates;
-#[cfg(feature = "serde_json")]
 pub use selected::{
     LoadGlobalsAndSelectedSubcommandError, SelectedSubcommandMerge, SelectedSubcommandMergeError,
     SelectedSubcommandSources, load_globals_and_merge_selected_subcommand,
     load_globals_and_merge_selected_subcommand_with_sources,
 };
-#[cfg(feature = "serde_json")]
 pub use sources::{
     SubcommandCliMatches, SubcommandFileContext,
     load_and_merge_subcommand_for_with_matches_with_sources,
@@ -73,7 +58,6 @@ pub use types::{CmdName, Prefix};
 /// # Returns
 /// A `Figment` instance containing the merged configuration for the subcommand,
 /// or an error if loading fails.
-#[cfg(feature = "serde_json")]
 fn load_from_files(paths: &[PathBuf], name: &CmdName) -> OrthoResult<Figment> {
     let mut fig = Figment::new();
     for p in paths {
@@ -104,7 +88,6 @@ pub(super) fn subcommand_env_prefix(prefix: &Prefix, name: &CmdName) -> String {
 ///
 /// Returns gathering errors from file loading or from the selected environment
 /// provider without exposing either source's raw values in telemetry.
-#[cfg(feature = "serde_json")]
 pub(super) fn load_file_and_env_defaults<T>(
     prefix: &Prefix,
     merge_source: Option<SharedScanEnvSource>,
@@ -186,8 +169,6 @@ where
 /// # Ok(())
 /// # }
 /// ```
-#[cfg(feature = "serde_json")]
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub fn load_and_merge_subcommand<T>(prefix: &Prefix, cli: &T) -> OrthoResult<T>
 where
     T: serde::Serialize + DeserializeOwned + Default + CommandFactory,
@@ -236,8 +217,6 @@ where
 /// # Ok(())
 /// # }
 /// ```
-#[cfg(feature = "serde_json")]
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub fn load_and_merge_subcommand_for<T>(cli: &T) -> OrthoResult<T>
 where
     T: crate::OrthoConfig
@@ -289,8 +268,6 @@ where
 /// # Ok(())
 /// # }
 /// ```
-#[cfg(feature = "serde_json")]
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub fn load_and_merge_subcommand_with_matches<T>(
     prefix: &Prefix,
     cli: &T,
@@ -318,8 +295,6 @@ where
 /// Returns [`crate::OrthoError::MissingRequiredValues`] when a declared
 /// requirement is absent, or [`crate::OrthoError::Merge`] if CLI values cannot
 /// be merged or deserialisation fails.
-#[cfg(feature = "serde_json")]
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub fn load_and_merge_subcommand_for_with_matches<T>(
     cli: &T,
     matches: &ArgMatches,

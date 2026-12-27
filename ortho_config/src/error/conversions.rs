@@ -6,7 +6,6 @@ use super::OrthoError;
 
 /// Convert JSON encoding or decoding failures into
 /// [`OrthoError::Gathering`].
-#[cfg(feature = "serde_json")]
 impl From<serde_json::Error> for OrthoError {
     fn from(e: serde_json::Error) -> Self {
         let figment_err = <figment::Error as serde::de::Error>::custom(&e);

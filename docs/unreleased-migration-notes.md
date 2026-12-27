@@ -10,6 +10,14 @@ are built and how some YAML documents load. See
 [Construct YAML options](#construct-yaml-options) and
 [Check YAML values that load differently](#check-yaml-values-that-load-differently).
 
+## Check file formats when disabling defaults
+
+`serde_json` is now a required runtime dependency. Existing applications can
+remove `serde_json` from the feature list or leave it as an empty compatibility
+alias. With `default-features = false`, explicitly enable `toml` for TOML files
+and unknown extensions, `json5` for JSON and JSON5, or `yaml` for YAML. Without
+any format features, loading an existing file reports a disabled format.
+
 ## Re-check an override for missing-input help
 
 The next release classifies three `clap` error kinds as display-only:

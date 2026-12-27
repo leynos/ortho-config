@@ -283,11 +283,19 @@ an application rarely declares, rather than `ortho_config`'s. Before 0.10.0 the
 way, and its `not(feature = "serde_json")` arm emitted a `compile_error!` in
 every application without its own `serde_json` feature.
 
-The derive now emits that implementation with no feature test. This is sound
-only because `ortho_config` does not build without its `serde_json` feature:
-although the feature is declared optional, the discovery, file-loading,
-profile, and merge modules use `serde_json` unconditionally. A gate whose
-disabled arm can never be compiled would be untestable dead code.
+The derive now emits that implementation unconditionally. Discovery, profiles
+and merging all use the required `serde_json` dependency. Its deprecated Cargo
+feature is empty. Keep the format features independent.
+
+Linux CI checks the runtime in isolation on the pinned nightly with the
+development flags from `.cargo/config.toml`. Run
+`cargo check --locked -p ortho_config --no-default-features`, then repeat with
+each of `--features toml`, `--features json5`, `--features yaml`,
+`--features metrics` and `--features serde_json`. Selecting the library alone
+prevents other workspace members and development dependencies from enabling
+features that mask missing imports. The separate
+`cargo test --locked -p ortho_config --no-default-features --lib disabled_toml`
+checks that the disabled parser reports the missing feature.
 
 Do not emit `cfg` attributes for `ortho_config` features from the derive. If
 generated code must depend on a feature that `ortho_config` can genuinely be
@@ -3392,13 +3400,11 @@ deliberately leave a selected file absent, such as those in
 discovery and merge roles, both reading that single environment.
 `isolated_home_env` returns a `MapEnv` pinning `HOME`, `XDG_CONFIG_HOME`, and
 `XDG_CONFIG_DIRS` under a supplied root, so subcommand scenarios do not inherit
-the machine's home directory; it is gated on the `serde_json` feature because
-only the subcommand step modules use it. These helpers are owned by the
-behavioural step modules under `behaviour/steps/`, which must use them rather
-than re-implementing temporary-directory, config-file, or
-environment-source-pair boilerplate. Callers must keep the `tempfile::TempDir`
-guard alive until the loader has read the fixture, because dropping it deletes
-the directory.
+the machine's home directory. These helpers are owned by the behavioural step
+modules under `behaviour/steps/`, which must use them rather than
+re-implementing temporary-directory, config-file, or environment-source-pair
+boilerplate. Callers must keep the `tempfile::TempDir` guard alive until the
+loader has read the fixture, because dropping it deletes the directory.
 
 The shared helper crate's coverage module, `test_helpers/src/coverage.rs`, owns
 `resolve_profile_path`. Tests that launch a child process clear its
