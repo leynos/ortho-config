@@ -4,6 +4,8 @@
 #[test]
 fn public_api_contracts_compile_for_downstream_crates() {
     let t = trybuild::TestCases::new();
+    #[cfg(feature = "yaml")]
+    t.pass("tests/trybuild/yaml_options.rs");
     t.pass("tests/trybuild/public_api_contracts.rs");
     t.pass("tests/trybuild/renderer_declaration.rs");
     t.pass("tests/trybuild/required_schema_expression_id.rs");

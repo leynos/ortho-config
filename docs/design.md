@@ -1515,7 +1515,11 @@ implements the model. See [ADR-0026](adrs/adr-0026-profile-field-redaction.md).
     users aren't surprised by silent TOML parsing. When the `yaml` feature is
     active, `serde_saphyr` should be configured with `Options::strict_booleans`
     so YAML 1.1 boolean shorthands (`yes`, `on`, `off`) remain strings and align
-    with the YAML 1.2 specification.
+    with the YAML 1.2 specification. In line with
+    [ADR-0001](adrs/adr-0001-replace-serde-yaml-with-serde-saphyr.md), the
+    same provider applies [parser budgets](developers-guide.md#yaml-parser-limits)
+    to inline and file input. Native accounting covers retained anchor
+    copies and replay without a second traversal.
   - `thiserror`: For ergonomic error type definitions.
 
   The core crate re-exports `figment`, `uncased`, `xdg` (on Unix-like and Redox

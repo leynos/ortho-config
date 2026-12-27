@@ -5612,6 +5612,63 @@ Dependabot proposes the bump. A human reviewing the pull request must:
 6. Run `make install-build-tools` and `make check-build-tools` locally to pick
    up and verify the new channel.
 
+### Configuration file read limit
+
+`read_config_text` in `ortho_config/src/file/io.rs` is the only boundary
+through which a configuration file's contents are read. The loaders and the
+file-backed YAML provider open the file through a capability handle and pass it
+to that function. Route any new configuration-file read through it.
+
+It admits at most `MAX_CONFIG_FILE_BYTES` (1 MiB), reading one probe byte
+beyond the limit, and checks the size before decoding UTF-8. An oversized file
+is reported as `std::io::ErrorKind::FileTooLarge`, and invalid UTF-8 as
+`InvalidData`. Each file in an `extends` chain has its own allowance. Parser
+and memory budgets are separate from this limit; see the YAML parser limits
+below. The regression tests are in `ortho_config/src/file/tests/byte_limit.rs`.
+
+### YAML parser limits
+
+The optional `yaml` feature uses `serde-saphyr` 2.2.0. Its minimum compiler
+matches the runtime's Rust 1.89.0 floor. Check the library in isolation from
+the workspace so other members cannot enable YAML implicitly. The first command
+uses default features without YAML. The second adds YAML. Both use stable code
+generation and override the nightly development flags.
+
+```bash
+RUSTFLAGS="-D warnings" cargo +1.89 build --locked -p ortho_config
+RUSTFLAGS="-D warnings" cargo +1.89 build --locked -p ortho_config --features yaml
+```
+
+The workspace gate below checks all targets. Run the file tests on the pinned
+nightly with and without `--features yaml` to check behaviour.
+
+`SaphyrYaml::parse_value` owns one profile for file and inline input. File
+admission precedes parsing. A parser event budget cannot bound a file read.
+
+| Resource                        | Per-document ceiling |
+| ------------------------------- | -------------------: |
+| Documents per input             | 1                    |
+| Collection depth including root | 32                   |
+| Flow scanner nesting            | 64                   |
+| Nodes                           | 16,384               |
+| Parser events                   | 32,768               |
+| Scalar bytes                    | 2,097,152            |
+| Anchors                         | 64                   |
+| Aliases                         | 256                  |
+| Retained anchor event copies    | 4,096                |
+| Owned anchor payload bytes      | 262,144              |
+| Expansions per anchor           | 32                   |
+| Replayed events                 | 8,192                |
+| Replay stack depth              | 16                   |
+
+Table: Ceilings that the shared YAML parser profile sets for one document.
+
+Borrowed text does not count as an owned payload copy. The event and payload
+counters bound different costs. Other parser defaults can refuse a document
+before an individual ceiling. The alias-to-anchor ratio check is off, because
+it refused documents within the alias ceilings, which already bound expansion.
+The limits do not measure total allocated memory.
+
 ### The MSRV lane
 
 The workspace `rust-version` is 1.89.0 and CI exercises it. The `msrv` job in

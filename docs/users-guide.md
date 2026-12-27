@@ -65,11 +65,11 @@ OrthoConfig re-exports its derive macros, so a separate `ortho_config_macros`
 dependency is not needed.
 
 Depending on the published crate needs no special toolchain; the supported
-minimum Rust version is 1.89.0. Building OrthoConfig from a source checkout has
-extra prerequisites: the checkout pins a dated nightly toolchain, and Linux
-builds also need the `mold` linker. The
-[developers' guide](developers-guide.md#development-build-standard) explains
-how to install and verify them.
+minimum Rust version is 1.89.0 with or without the optional `yaml` feature.
+Building OrthoConfig from a source checkout has extra prerequisites: the
+checkout pins a dated nightly toolchain, and Linux builds also need the `mold`
+linker. The [developers' guide](developers-guide.md#development-build-standard)
+explains how to install and verify them.
 
 ## Build the first layered CLI
 
@@ -813,6 +813,13 @@ for TOML and files without a recognized extension, `yaml` for YAML, and `json5`
 for JSON or JSON5. Loading a file without its format feature returns a file
 error. The runtime always uses `serde_json` to merge layers. Its deprecated
 feature name remains available as a no-op for compatibility.
+
+YAML files and inline documents share parser limits. Keep mappings and
+sequences within 32 levels, including the root, and use at most 64 anchors and
+256 aliases. Each anchor can be expanded at most 32 times. Large anchored
+values can reach the shared replay limit sooner. Reduce nesting or repeated
+references if a budget error names the document. See the
+[parser limits](developers-guide.md#yaml-parser-limits) for details.
 
 ## Give each subcommand its own settings
 

@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Changed (YAML parser) — breaking
+
+- **The YAML parser moves to `serde-saphyr` 2.2.0, and it now limits its
+  work.** `ortho_config::serde_saphyr::Options` is non-exhaustive, so code that
+  builds it with a struct literal must use the parser's macros. Deep or heavily
+  aliased documents may be rejected, and nulls, leading-zero numbers and merge
+  keys load differently. The move also lets the `yaml` feature build on the
+  declared Rust 1.89 for a new resolver-2 project. See:
+  - [Construct YAML options](docs/unreleased-migration-notes.md#construct-yaml-options)
+  - [YAML values that load differently](docs/unreleased-migration-notes.md#check-yaml-values-that-load-differently)
+  - [Parser limits](docs/developers-guide.md#yaml-parser-limits)
+
 ### Added (clap error translations)
 
 - **Complete en-US coverage for `clap` parse errors (roadmap 11.2.1).** The
