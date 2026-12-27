@@ -5953,6 +5953,22 @@ CRANELIFT_FLAGS="-Zthreads=8 -Zcodegen-backend=cranelift -Clink-arg=-fuse-ld=mol
    and all affected tests pass under Cranelift. Coverage must continue using
    LLVM instrumentation.
 
+### The fresh-consumer check
+
+The MSRV lane builds from this repository's lockfile, which a consumer does not
+inherit. `.github/workflows/fresh-consumer.yml` builds each published crate
+from its packaged archive as a new resolver-2 project would, at the declared
+`rust-version`, once per feature selection.
+
+Each crate declares its selections in `[package.metadata.df12.consumer]` and
+keeps its canary in `consumer/canary.rs`. A new feature that enables an
+optional dependency, or forwards to a dependency's feature, needs a selection.
+The `ortho_config` canary names public items that need no Cargo feature, so add
+an item there when it must stay available in every selection.
+
+The check is not required for merging. It also runs weekly, against the
+checkout and the published release, and a failed scheduled run opens an issue.
+
 ## Publish dry run
 
 `make publish-check` runs `lading publish` over the workspace. lading copies

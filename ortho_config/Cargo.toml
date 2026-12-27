@@ -105,3 +105,16 @@ path = "tests/subcommand/mod.rs"
 [[test]]
 name = "clap_integration"
 path = "tests/clap_integration/mod.rs"
+
+[package.metadata.df12.consumer]
+canary = "consumer/canary.rs"
+run = false
+no-default-features = true
+dependencies = { serde = { version = "1", features = ["derive"] }, clap = { version = "4", features = ["derive"] } }
+feature-sets = [
+    { name = "json5-only", features = ["json5"], default-features = false },
+    { name = "yaml-only", features = ["yaml"], default-features = false },
+    { name = "toml-only", features = ["toml"], default-features = false },
+    { name = "metrics", features = ["metrics"], default-features = false },
+    { name = "serde_json-alias", features = ["serde_json"], default-features = false },
+]

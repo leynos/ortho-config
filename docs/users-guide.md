@@ -808,11 +808,11 @@ mode: on
 port: 8080
 ```
 
-With `default-features = false`, enable each file format you use. Select `toml`
-for TOML and files without a recognized extension, `yaml` for YAML, and `json5`
-for JSON or JSON5. Loading a file without its format feature returns a file
-error. The runtime always uses `serde_json` to merge layers. Its deprecated
-feature name remains available as a no-op for compatibility.
+With `default-features = false`, enable each required file format. Select
+`toml` for TOML and files without a recognized extension, `yaml` for YAML, and
+`json5` for JSON or JSON5. Loading a file without its format feature returns a
+file error. The runtime always uses `serde_json` to merge layers. Its
+deprecated feature name remains available as a no-op for compatibility.
 
 YAML files and inline documents share parser limits. Keep mappings and
 sequences within 32 levels, including the root, and use at most 64 anchors and

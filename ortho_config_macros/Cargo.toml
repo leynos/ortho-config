@@ -45,3 +45,10 @@ trybuild = "1"
 # `extra-traits` provides `Debug`/`PartialEq` for `syn::Type`, which the parser
 # unit tests rely on when asserting on parsed types and failed cases.
 syn = { version = "3", features = ["extra-traits"] }
+
+[package.metadata.df12.consumer]
+canary = "consumer/canary.rs"
+run = false
+no-default-features = false
+siblings = ["ortho_config"]
+dependencies = { serde = { version = "1", features = ["derive"] }, clap = { version = "4", features = ["derive"] } }
