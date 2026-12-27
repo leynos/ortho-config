@@ -239,6 +239,39 @@ def _run_real_merger(
     return _run_bash(script, working_directory, path)
 
 
+@pytest.fixture(scope="session")
+def fetched_merger(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """Fetch the pinned merger before any timed run needs it.
+
+    ``bun x`` downloads a package it has not installed. Inside
+    ``MERGER_TIMEOUT_SECONDS`` that download is cold work a test is timed on,
+    and stopping it part way leaves a half-installed package behind. This runs
+    it once, with the same environment as the timed runs and no time limit.
+    """
+    bun_executable = shutil.which("bun")
+    if bun_executable is None:
+        return
+    working_directory = tmp_path_factory.mktemp("fetch-merger")
+    (working_directory / "lcov-fetch.info").write_text(
+        "TN:\nSF:src/fetch.rs\nDA:1,1\nend_of_record\n", encoding="utf-8"
+    )
+    path = os.pathsep.join(
+        (str(pathlib.Path(bun_executable).parent), os.environ.get("PATH", os.defpath))
+    )
+    subprocess.run(
+        [
+            bun_executable,
+            "x",
+            f"lcov-result-merger@{workflow_contract.MERGER_VERSION}",
+            "lcov-*.info",
+            "merged.info",
+        ],
+        cwd=working_directory,
+        env=_child_environment(path, os.environ, is_windows=os.name == "nt"),
+        check=True,
+    )
+
+
 _CHILD_DELAY_SECONDS = 4
 
 
@@ -280,6 +313,7 @@ def test_timeout_kills_descendant_ignoring_sigterm(tmp_path: pathlib.Path) -> No
     "workflow_case", workflow_contract.WORKFLOW_CASES,
     ids=workflow_contract.WORKFLOW_IDS,
 )
+@pytest.mark.usefixtures("fetched_merger")
 def test_real_merger_newline_without_records_fails(
     workflow_case: tuple[str, str], tmp_path: pathlib.Path
 ) -> None:
@@ -309,6 +343,7 @@ def test_real_merger_newline_without_records_fails(
     "workflow_case", workflow_contract.WORKFLOW_CASES,
     ids=workflow_contract.WORKFLOW_IDS,
 )
+@pytest.mark.usefixtures("fetched_merger")
 def test_real_merger_preserves_records_from_both_reports(
     workflow_case: tuple[str, str], tmp_path: pathlib.Path
 ) -> None:
