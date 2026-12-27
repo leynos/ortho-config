@@ -4769,15 +4769,11 @@ Two Rust lanes are outside this, each for its own reason:
   `release` event, so that guard never fires here.
 
 `rust-build-release` and `mutation-cargo` are exempt from the one-SHA
-assertion. Every other reference into the shared-actions tree sits at
-`56b5ee0bdce1` today, where the repin that brought in the two-store coverage
-baseline (`leynos/shared-actions#802`) left them; those two stay at
-`7d751eded578`. The exemption remains an allowance for them to diverge without
-the contract reporting a partial repin, as they did after the CodeScene
-coverage adoption's repin: neither serves a lane this wiring governs,
+assertion. The exemption is an allowance for them to diverge without the
+contract reporting a partial repin: neither serves a lane this wiring governs,
 `rust-build-release` is the release build the action excludes from sccache, and
 `mutation-cargo` is a reusable workflow, which caller job environments cannot
-reach. Moving either is a separate change that needs its own evidence.
+reach.
 
 The allowance is proved in both directions rather than assumed. Moving
 `rust-build-release` to a SHA of its own leaves the contract passing, which is

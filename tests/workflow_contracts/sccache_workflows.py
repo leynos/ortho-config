@@ -112,52 +112,6 @@ NO_BACKEND_EXPECTED: typ.Final[dict[tuple[str, str], str]] = {
 
 SHA = re.compile(r"@([0-9a-f]{40})\b")
 
-#: The developers' guide, which states the pin in prose beside the
-#: contract that holds it.
-GUIDE: typ.Final[Path] = (
-    Path(__file__).resolve().parents[2] / "docs" / "developers-guide.md"
-)
-
-#: Any commit-looking token in that prose. Eight is the shortest
-#: abbreviation this repository writes.
-GUIDE_SHA = re.compile(r"\b[0-9a-f]{8,40}\b")
-
-#: The lengths this repository writes a commit at: an eight-character
-#: abbreviation, or the whole forty.
-PIN_LENGTHS: typ.Final[frozenset[int]] = frozenset({8, 40})
-
-
-def is_commit_like(token: str) -> bool:
-    """Return whether a token in the guide's prose could be a commit.
-
-    An all-decimal token of some other length is a GitHub Actions run
-    identifier, not a commit. The guide cites five of them beside its
-    timeout measurements, and they are eleven digits, which is inside
-    `GUIDE_SHA`'s range and made entirely of characters `[0-9a-f]`
-    accepts. Sweeping them as stale pins reported five commits that do
-    not exist.
-
-    The discrimination is by length rather than by "contains a letter",
-    and the difference matters in the direction that would hurt. An
-    eight-character abbreviation of a real commit is all decimal digits
-    about one time in forty-three, so a letter test would quietly stop
-    sweeping those, which is the class of pin this contract exists to
-    catch. A run identifier is never eight or forty digits long.
-
-    Parameters
-    ----------
-    token : str
-        A token `GUIDE_SHA` matched.
-
-    Returns
-    -------
-    bool
-        True when the token is a length this repository writes a commit
-        at, or carries a hex letter and so cannot be a decimal
-        identifier.
-    """
-    return len(token) in PIN_LENGTHS or not token.isdigit()
-
 #: A same-tree reference, split into the path inside the shared-actions
 #: tree and whatever follows the ``@``. The reference is read as a whole
 #: rather than scanned for a SHA, so the path can be compared exactly and
@@ -213,27 +167,6 @@ def pinned_shas() -> dict[str, set[str]]:
     """
     found, _ = references_by_pin()
     return found
-
-
-def exempt_shas() -> frozenset[str]:
-    """Return the commits the separately pinned references sit at.
-
-    The exemption in `PINNED_SEPARATELY` is from the single-SHA rule,
-    and those references may therefore sit at a commit of their own. The
-    guide is entitled to record which, so the guide sweep has to treat
-    those commits as answers rather than as stale pins; without this it
-    would report a correctly documented exempt revision as a pin nothing
-    uses.
-
-    Returns
-    -------
-    frozenset of str
-        Every commit an exempt reference names. Read from the workflows
-        rather than listed, so a repin of one of them needs no edit
-        here.
-    """
-    _, exempt = references_by_pin()
-    return exempt
 
 
 def references_by_pin() -> tuple[dict[str, set[str]], frozenset[str]]:
