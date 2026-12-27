@@ -101,16 +101,37 @@ fn yaml_provider_surfaces_errors(#[case] contents: &str, #[case] expected: &str)
     Ok(())
 }
 
+/// A YAML spelling of a non-finite float, plain or quoted.
+#[derive(Debug, Clone, Copy)]
+enum NonFinite {
+    Nan,
+    Infinity,
+    NegativeInfinity,
+    QuotedNan,
+}
+
+impl NonFinite {
+    /// Return the text written in the file and the string it must load as.
+    const fn spelling(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Nan => (".nan", ".nan"),
+            Self::Infinity => (".inf", ".inf"),
+            Self::NegativeInfinity => ("-.inf", "-.inf"),
+            Self::QuotedNan => ("\".nan\"", ".nan"),
+        }
+    }
+}
+
 #[rstest]
-#[case::nan(".nan", ".nan")]
-#[case::infinity(".inf", ".inf")]
-#[case::negative_infinity("-.inf", "-.inf")]
-#[case::quoted("\".nan\"", ".nan")]
+#[case::nan(NonFinite::Nan)]
+#[case::infinity(NonFinite::Infinity)]
+#[case::negative_infinity(NonFinite::NegativeInfinity)]
+#[case::quoted(NonFinite::QuotedNan)]
 fn yaml_loader_keeps_non_finite_literals_as_strings(
     test_root: Result<TestRoot>,
-    #[case] literal: &str,
-    #[case] expected: &str,
+    #[case] value: NonFinite,
 ) -> Result<()> {
+    let (literal, expected) = value.spelling();
     let root = test_root?;
     root.dir
         .write("config.yaml", format!("threshold: {literal}"))?;
