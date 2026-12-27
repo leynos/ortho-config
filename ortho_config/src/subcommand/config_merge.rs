@@ -51,7 +51,6 @@ use crate::{
 /// # Ok(())
 /// # }
 /// ```
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub trait SubcmdConfigMerge: OrthoConfig + CommandFactory + Sized {
     /// Merge configuration defaults for this subcommand over CLI arguments.
     ///

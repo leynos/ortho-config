@@ -233,6 +233,7 @@ PLATFORM_CONDITIONS: typ.Final[dict[str, str]] = {
     "Configure MSVC for nested Cargo builds": "${{ matrix.platform == 'windows' }}",
     "Install mdtablefix": LINUX_ONLY,
     "Check formatting": LINUX_ONLY,
+    "Check isolated runtime feature combinations": LINUX_ONLY,
     "Check Rust formatting": "${{ matrix.platform != 'linux' }}",
     "Install Whitaker": LINUX_ONLY,
     "Disk sample (before lint)": "${{ always() && matrix.platform == 'linux' }}",
