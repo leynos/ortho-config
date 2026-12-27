@@ -90,6 +90,9 @@ impl SaphyrYaml {
                     max_aliases: 256,
                     max_recorded_anchor_events: 4096,
                     max_recorded_anchor_bytes: 256 * 1024,
+                    // Off: it refuses documents the alias ceilings admit, and
+                    // those ceilings already bound expansion absolutely.
+                    enforce_alias_anchor_ratio: false,
                 },
                 alias_limits: serde_saphyr::alias_limits! {
                     max_total_replayed_events: 8192,

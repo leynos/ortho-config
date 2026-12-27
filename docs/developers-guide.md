@@ -5656,9 +5656,10 @@ admission precedes parsing. A parser event budget cannot bound a file read.
 | Replay stack depth              | 16                   |
 
 Borrowed text does not count as an owned payload copy. The event and payload
-counters bound different costs. Parser defaults, including the alias ratio
-check, can refuse a document before an individual ceiling. The limits do not
-measure total allocated memory.
+counters bound different costs. Other parser defaults can refuse a document
+before an individual ceiling. The alias-to-anchor ratio check is off, because
+it refused documents within the alias ceilings, which already bound expansion.
+The limits do not measure total allocated memory.
 
 ### The MSRV lane
 

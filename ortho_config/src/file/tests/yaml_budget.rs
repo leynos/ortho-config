@@ -56,3 +56,19 @@ fn yaml_budget_boundaries(
     }
     Ok(())
 }
+
+// serde-saphyr's default ratio check would refuse this document.
+#[test]
+fn many_reuses_of_few_anchors_are_admitted() -> Result<()> {
+    use std::fmt::Write as _;
+    let mut text = String::new();
+    for i in 0..9 {
+        writeln!(text, "key{i}: &a{i} 1")?;
+    }
+    text.push_str("copies:\n");
+    for i in 0..9 {
+        text.push_str(&format!("  - *a{i}\n").repeat(12));
+    }
+    SaphyrYaml::string("budget.yaml", text).data()?;
+    Ok(())
+}
