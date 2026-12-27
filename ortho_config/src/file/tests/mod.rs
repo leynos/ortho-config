@@ -19,6 +19,10 @@ mod extends_chain_builder;
 pub(super) mod extends_tests;
 pub(super) mod normalise_tests;
 pub(super) mod path_tests;
+#[cfg(feature = "yaml")]
+mod yaml_budget;
+#[cfg(feature = "yaml")]
+mod yaml_budget_proptests;
 #[cfg(not(feature = "yaml"))]
 mod yaml_disabled_tests;
 #[cfg(feature = "yaml")]
