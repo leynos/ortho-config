@@ -262,7 +262,7 @@ jobs:
           persist-credentials: false
           ref: ${{ needs.prepare.outputs.tag }}
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@abe4ec50e7ea5d10b51f102f0bdeb4b50c12cb66
+        uses: leynos/shared-actions/.github/actions/setup-rust@56b5ee0bdce16f04c9dab3a401be5a5fdedacd11
       # Resolves the real pkg-url for every target against the published
       # release, so a template that renders an unreachable URL fails here
       # rather than in a consumer's install.

@@ -4770,8 +4770,8 @@ Two Rust lanes are outside this, each for its own reason:
 
 `rust-build-release` and `mutation-cargo` are exempt from the one-SHA
 assertion. Every other reference into the shared-actions tree sits at
-`abe4ec50e7ea` today, where the repin that brought in the runner telemetry
-actions (`leynos/shared-actions#786`) left them; those two stay at
+`56b5ee0bdce1` today, where the repin that brought in the two-store coverage
+baseline (`leynos/shared-actions#802`) left them; those two stay at
 `7d751eded578`. The exemption remains an allowance for them to diverge without
 the contract reporting a partial repin, as they did after the CodeScene
 coverage adoption's repin: neither serves a lane this wiring governs,
@@ -6969,6 +6969,14 @@ What a pull-request lane keeps is the ratchet. `ci.yml` runs
 comparing against the baseline `coverage-main.yml` writes, which applies the
 same "do not go backwards" gate from this repository's own history with no
 token and no second tool.
+
+Each runner provider keeps its own cache store, so the baseline is written
+twice. `coverage-upload`, on a GitHub-hosted runner, saves it to GitHub's
+store, which fork and Dependabot pull requests read, and hands the figure on as
+an artefact. `coverage-baseline`, on Ubicloud, ratchets the same figure and
+saves it to the store the Ubicloud leg reads. With a baseline above the 85%
+floor, a pull request fails only when coverage falls below 85%, and a drop of
+more than one point warns; a baseline at or below 85% is ratcheted.
 
 `build-test` takes the default depth-1 checkout. It used to fetch full history
 only so `cs-coverage check` could diff against the pull request's merge base,
