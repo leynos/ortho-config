@@ -1,7 +1,7 @@
 //! Resource admission at the shared inline and file YAML parser boundary.
 
 use super::{TestRoot, test_root};
-use crate::file::SaphyrYaml;
+use crate::file::{SaphyrYaml, load_config_file};
 use anyhow::{Result, ensure};
 use camino::Utf8PathBuf;
 use figment::Provider;
@@ -96,8 +96,8 @@ fn many_reuses_of_few_anchors_are_admitted() -> Result<()> {
     Ok(())
 }
 
-// The file loader stops at one MiB, so only inline input reaches this ceiling.
-// The key contributes five of the two MiB of scalar text.
+// A single plain scalar this long is inline only, past the loader's one MiB; the
+// key contributes five of the two MiB of scalar text.
 #[rstest]
 #[case::at_ceiling(0, true)]
 #[case::one_over(1, false)]
@@ -114,5 +114,25 @@ fn scalar_bytes_boundary(#[case] excess: usize, #[case] admitted: bool) -> Resul
             );
         }
     }
+    Ok(())
+}
+
+// Replayed scalars are charged again, so a small file can reach the ceiling.
+#[rstest]
+fn aliases_take_a_small_file_over_the_scalar_ceiling(test_root: Result<TestRoot>) -> Result<()> {
+    let root = test_root?;
+    let text = format!(
+        "value: &a {}\ncopies:\n{}",
+        "a".repeat(200_000),
+        "  - *a\n".repeat(11)
+    );
+    root.dir.write("budget.yaml", &text)?;
+    let error =
+        load_config_file(&root.root.join("budget.yaml")).expect_err("accepted excess scalar text");
+    let message = error.to_string();
+    ensure!(
+        message.contains("ScalarBytes"),
+        "unexpected error {message}"
+    );
     Ok(())
 }
