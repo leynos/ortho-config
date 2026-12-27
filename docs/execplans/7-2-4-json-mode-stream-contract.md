@@ -5,10 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT (design review applied; refreshed against `main` at `0c0dad9b`;
-IR-version compatibility contract agreed with the 7.1.4 plan, PR #815, in
-`D19`; the user's decision to compose `check_json_mode` into `check` recorded in
-`D20`; awaiting user approval of the plan and of decisions A1–A6)
+Status: APPROVED by the user on 2026-12-27, including A1–A6 (reading L), D19
+and D20.
 
 Branch: `7-2-4-json-mode-stream-contract`
 
@@ -550,7 +548,7 @@ another.
   7.2.9 lands second composes the group. EP-M2 gains the conditional
   composition step and a `pub(crate)` applicability count, and EP-M3 gains the
   check/gen design and roadmap 7.2.9 edits, with a frozen-task fallback.
-- [ ] Plan and decisions A1–A6 approved by the user.
+- [x] Plan and decisions A1–A6 approved by the user.
 - [ ] `EP-M1` JSON-mode stream contract carried from derive to agent context.
 - [ ] `EP-M2` byte-accounting policy rules delivered as a library API.
 - [ ] `EP-M3` documentation reconciled and roadmap 7.2.4 marked done.
