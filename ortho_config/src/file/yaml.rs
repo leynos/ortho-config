@@ -79,6 +79,9 @@ impl SaphyrYaml {
             serde_saphyr::options! {
                 strict_booleans: true,
                 with_snippet: false,
+                // Untyped `.nan` and `.inf` stay strings, as they did before
+                // the parser upgrade; the newer default rejects them.
+                non_finite_float_policy: serde_saphyr::NonFiniteFloatPolicy::AsString,
                 budget: serde_saphyr::budget! {
                     max_documents: 1,
                     max_depth: 32,

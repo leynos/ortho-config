@@ -3,9 +3,10 @@
 //! `yaml_budget.rs` states each exact threshold. These properties cover counts
 //! around and between them, and ceilings that interact.
 //!
-//! Two configured ceilings have no property of their own, because a lower one
-//! always rejects first: `flow_nesting_limit` (behind `max_depth`) and, for
-//! the documents built here, `max_replay_stack_depth`.
+//! Two configured ceilings cannot be reached and so have no test.
+//! `flow_nesting_limit` sits behind the lower `max_depth`. Recorded anchors
+//! hold expanded events, so a replay never starts a second one and
+//! `max_replay_stack_depth` is not exercised.
 
 use crate::file::SaphyrYaml;
 use figment::Provider;
@@ -107,12 +108,5 @@ proptest! {
         let ceiling = 2 * 1024 * 1024 - "value".len();
         let length = if over { ceiling + 1 + distance } else { ceiling - distance };
         check_verdict(&format!("value: {}\n", "a".repeat(length)), !over)?;
-    }
-
-    // Empty sequences cost two events and one node, so events run out first.
-    #[test]
-    fn events_are_bounded(count in prop_oneof![0_usize..16_000, 16_500_usize..20_000]) {
-        let document = format!("items:\n{}", "  - []\n".repeat(count));
-        check_verdict(&document, count < 16_000)?;
     }
 }

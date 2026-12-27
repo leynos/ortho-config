@@ -4,6 +4,12 @@ These notes describe changes merged after the published v0.12.0 release. They
 are not part of any published crate yet; the next release will fold them into
 its versioned migration guide.
 
+**The next release contains breaking changes, so it needs a breaking version
+number.** The YAML parser upgrade changes how the re-exported parser options
+are built and how some YAML documents load. See
+[Construct YAML options](#construct-yaml-options) and
+[Check YAML values that load differently](#check-yaml-values-that-load-differently).
+
 ## Re-check an override for missing-input help
 
 The next release classifies three `clap` error kinds as display-only:
@@ -231,3 +237,40 @@ let options: serde_saphyr::Options = serde_saphyr::options! {
 Applications using only the configuration loader need no new dependency. Deep
 or heavily aliased documents may now exceed the
 [parser limits](developers-guide.md#yaml-parser-limits).
+
+## Check YAML values that load differently
+
+The newer parser reads some documents differently. Merge keys change a result
+without any error, so check them first. With `a` defining `x: 1` and `b`
+defining `x: 2`:
+
+```yaml
+<<: [*a, *b]  # before: x is 2; now: x is 1, as the merge-key rules say
+```
+
+Then search YAML configuration files for the following spellings.
+
+| Written in YAML                                          | Before                       | Now                              |
+| -------------------------------------------------------- | ---------------------------- | -------------------------------- |
+| one key in two sources of `<<`, or two `<<` keys         | the later value              | the earlier value, with no error |
+| `1:` beside `"1":`                                       | a duplicate-key error        | the later value, with no error   |
+| empty value, `~` or `null` for an `Option`               | the string `"~"` or `"null"` | no value, with no error          |
+| empty value, `~` or `null` for a `String`                | the string `"~"` or `"null"` | an error                         |
+| `010`, `007`, `00` or `09` for an integer                | an integer                   | an error: it reads as a float    |
+| `1__000`, `_1`, `1_` or `0x_1F`                          | an integer                   | a string                         |
+| `null`, `~` or an empty mapping key                      | the string key               | an error                         |
+| flow mapping key over 1,024 characters                   | loaded                       | an error                         |
+| `!!str`, `!!int` or `!!float` tag                        | ignored or rejected          | applied                          |
+| tab after a colon; flow or quoted value on several lines | an error                     | loaded                           |
+
+Table: YAML that loads differently after the parser upgrade, silent changes
+first.
+
+A null in a higher layer replaces the value below it, whether that value came
+from a default or an inherited file: an `Option<String>` field becomes `None`,
+and a plain `String` field reports an error. Remove the key to keep the lower
+value.
+
+For a numeric field, write the number without the leading zero, such as
+`port: 80` instead of `port: 080`. For a text field, write `"null"` or `"~"` to
+keep either as text, and quote them when they are mapping keys.

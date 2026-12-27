@@ -5655,6 +5655,8 @@ admission precedes parsing. A parser event budget cannot bound a file read.
 | Replayed events                 | 8,192                |
 | Replay stack depth              | 16                   |
 
+Table: Ceilings that the shared YAML parser profile sets for one document.
+
 Borrowed text does not count as an owned payload copy. The event and payload
 counters bound different costs. Other parser defaults can refuse a document
 before an individual ceiling. The alias-to-anchor ratio check is off, because

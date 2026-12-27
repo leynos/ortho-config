@@ -28,6 +28,29 @@ use rstest::rstest;
     // Each replay also emits the opening and closing sequence events.
     format!("items: &a\n{}copies:\n{}", "  - 1\n".repeat(n), "  - *a\n".repeat(32))
 })]
+#[case::aliases(256, "Aliases", |n| {
+    use std::fmt::Write as _;
+    let mut text = String::new();
+    for i in 0..9 {
+        writeln!(text, "key{i}: &a{i} 1").expect("writing to a String");
+    }
+    text.push_str("copies:\n");
+    // Each anchor is used at most 32 times, its own expansion ceiling.
+    let uses = (0..9).flat_map(|anchor| std::iter::repeat_n(anchor, 32));
+    for anchor in uses.take(n) {
+        writeln!(text, "  - *a{anchor}").expect("writing to a String");
+    }
+    text
+})]
+// Empty sequences cost two events and one node, so events run out first. The
+// document has nine events besides its items; the scalars make up the count.
+#[case::events(32_768, "Events", |n| {
+    format!(
+        "items:\n{}{}",
+        "  - []\n".repeat(16_379),
+        "  - 0\n".repeat(n - 2 * 16_379 - 9)
+    )
+})]
 fn yaml_budget_boundaries(
     test_root: Result<TestRoot>,
     #[case] limit: usize,
@@ -70,5 +93,26 @@ fn many_reuses_of_few_anchors_are_admitted() -> Result<()> {
         text.push_str(&format!("  - *a{i}\n").repeat(12));
     }
     SaphyrYaml::string("budget.yaml", text).data()?;
+    Ok(())
+}
+
+// The file loader stops at one MiB, so only inline input reaches this ceiling.
+// The key contributes five of the two MiB of scalar text.
+#[rstest]
+#[case::at_ceiling(0, true)]
+#[case::one_over(1, false)]
+fn scalar_bytes_boundary(#[case] excess: usize, #[case] admitted: bool) -> Result<()> {
+    let length = 2 * 1024 * 1024 - "value".len() + excess;
+    let text = format!("value: {}\n", "a".repeat(length));
+    match SaphyrYaml::string("budget.yaml", text).data() {
+        Ok(_) => ensure!(admitted, "accepted excess scalar text"),
+        Err(error) => {
+            let message = error.to_string();
+            ensure!(
+                !admitted && message.contains("ScalarBytes"),
+                "unexpected error {message}"
+            );
+        }
+    }
     Ok(())
 }
