@@ -295,3 +295,13 @@ to validate the new implementation thoroughly.
 By following this comprehensive plan, the migration to `serde-saphyr` can be
 performed efficiently, safely, and with a high degree of confidence, ultimately
 resulting in a more robust and future-proof `ortho-config` library.
+
+### Implementation update (2026-12-20)
+
+The optional parser and Figment adapter remain as decided. Version 2.2.0 adds
+the retained anchor accounting needed by the
+[configuration profile](../developers-guide.md#yaml-parser-limits). The
+provider applies parser-native limits after bounded file admission and uses the
+same profile for inline documents. The re-export changes construction syntax as
+described in the
+[migration notes](../unreleased-migration-notes.md#construct-yaml-options).
