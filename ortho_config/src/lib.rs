@@ -168,10 +168,18 @@ use std::sync::Arc;
 
 #[doc(hidden)]
 pub mod __private {
-    //! Runtime hooks emitted by derive-generated source-aware loading methods.
+    //! Runtime hooks for derive-generated documentation and source-aware loading.
     //!
     //! This boundary keeps macro expansion independent of `tracing` while
     //! ensuring it can record only the merge layer's bounded telemetry fields.
+
+    mod clap_values;
+    pub mod clap {
+        //! Expose only parser construction so unrelated trait diagnostics
+        //! keep their original paths.
+        pub use ::clap::{builder, value_parser};
+    }
+    pub use clap_values::visible_canonical_values;
 
     /// Record the start of a derived configuration load using injected sources.
     pub fn source_aware_derived_load_started() {
