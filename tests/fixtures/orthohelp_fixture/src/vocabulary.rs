@@ -1,12 +1,13 @@
 //! Fixture command surface for the off-policy vocabulary rules.
 //!
-//! The surface is deliberately off policy in the four ways the rule detects,
+//! The surface is deliberately off policy in the five ways the rule detects,
 //! and deliberately silent in the way the design leaves to the project:
 //!
 //! - the leaf commands are named `info` and `ls`;
 //! - `export` declares `--format` with the capitalized `enum(Json, Yaml)`
 //!   override, which exercises the case-insensitive value comparison through
 //!   the real derive rather than a hand-built context;
+//! - `info` declares `--output` with clap values and no override;
 //! - `export` declares `--skip-confirmations`;
 //! - `export` declares `--output` as a path, which must earn no finding.
 //!
@@ -55,14 +56,18 @@ pub enum VocabularyFixtureCommand {
 
 impl Default for VocabularyFixtureCommand {
     fn default() -> Self {
-        Self::Info(InfoCommand {})
+        Self::Info(InfoCommand::default())
     }
 }
 
-/// Options for the `info` command: none, so the finding is the verb alone.
+/// Options for the `info` command exercise automatic value discovery.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Parser, Deserialize, Serialize, OrthoConfig)]
 #[ortho_config(prefix = "VOCABULARY_FIXTURE")]
-pub struct InfoCommand {}
+pub struct InfoCommand {
+    /// Output encoding.
+    #[arg(long)]
+    pub output: Option<ExportFormat>,
+}
 
 /// Options for the `ls` command: none, so the finding is the verb alone.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Parser, Deserialize, Serialize, OrthoConfig)]
