@@ -11,6 +11,13 @@ All notable changes to this project will be documented in this file.
   must use 0.21. See the
   [migration guide](docs/v0-13-0-migration-guide.md#3-match-the-new-cargo_metadata-version).
 
+### Changed (documentation IR)
+
+- Documentation IR 2.2 records visible clap choices for named options.
+  Agent inputs can become enums and vocabulary checks can report new findings.
+  [Refresh generated output](docs/unreleased-migration-notes.md#refresh-clap-choices)
+  before reviewing changes to help and deny-mode results.
+
 ### Changed (YAML parser) — breaking
 
 - **The YAML parser moves to `serde-saphyr` 2.2.0, and it now limits its

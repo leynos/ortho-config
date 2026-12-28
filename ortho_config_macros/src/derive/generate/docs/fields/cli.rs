@@ -133,11 +133,16 @@ fn clap_possible_values(
         let values = build_possible_values(context.value_type);
         return quote! { vec![#(#values),*] };
     }
+    parser_choices(decl, &context.field.ty, krate)
+}
+
+/// Probe only visible named arguments whose scalar parser clap can infer.
+fn parser_choices(decl: &ResolvedClapArg, ty: &syn::Type, krate: &TokenStream) -> TokenStream {
     let has_flag = decl.long.is_some() || decl.short.is_some();
     if decl.hide_possible_values || !has_flag {
         return quote! { vec![] };
     }
-    let Some(leaf) = super::value_types::parser_leaf(&context.field.ty) else {
+    let Some(leaf) = super::value_types::parser_leaf(ty) else {
         return quote! { vec![] };
     };
     quote! {
