@@ -6,6 +6,21 @@ use syn::Type;
 
 use crate::derive::parse::{btree_map_inner, hash_map_inner, option_inner, vec_inner};
 
+/// Finds the scalar parser without imposing bounds on arbitrary containers.
+///
+/// Unlike default inference, metadata can follow several collection layers
+/// without constructing a value of the outer type.
+pub(super) fn parser_leaf(ty: &Type) -> Option<&Type> {
+    if let Some(inner) = option_inner(ty).or_else(|| vec_inner(ty)) {
+        return parser_leaf(inner);
+    }
+    let Type::Path(path) = ty else {
+        return None;
+    };
+    let last = path.path.segments.last()?;
+    (last.ident != "bool" && last.arguments.is_empty()).then_some(ty)
+}
+
 /// Internal description of a field value for generated documentation metadata.
 ///
 /// Container variants retain their inner value model, so nested lists and maps
@@ -337,5 +352,29 @@ fn unwrap_reference(ty: &Type) -> &Type {
         reference.elem.as_ref()
     } else {
         ty
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Collection support here is independent of clap default inference.
+
+    use super::parser_leaf;
+    use rstest::rstest;
+    use syn::{Type, parse_quote};
+
+    #[rstest]
+    #[case::nested_list(parse_quote!(Vec<Vec<Format>>), Some(parse_quote!(Format)))]
+    #[case::nested_option(parse_quote!(Option<Option<Format>>), Some(parse_quote!(Format)))]
+    #[case::boolean(parse_quote!(Vec<bool>), None)]
+    #[case::map(parse_quote!(Option<BTreeMap<String, Format>>), None)]
+    #[case::other(parse_quote!(Custom<Format>), None)]
+    #[case::tuple(parse_quote!((Format, Format)), None)]
+    fn parser_selection(#[case] field: Type, #[case] expected: Option<Type>) {
+        assert_eq!(
+            parser_leaf(&field),
+            expected.as_ref(),
+            "only supported wrappers should yield a non-boolean scalar for {field:?}"
+        );
     }
 }

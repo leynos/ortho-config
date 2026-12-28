@@ -66,6 +66,7 @@ impl ClapArgBuilder {
             takes_value,
             value_optional,
             multiple,
+            hide_possible_values: self.hide_possible_values,
             hide_in_help: self.hide,
             required: resolvers::required(
                 resolvers::RequirednessSignals {

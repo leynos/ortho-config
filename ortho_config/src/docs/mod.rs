@@ -26,7 +26,7 @@ pub use mount_name::MountCommandName;
 pub use profile_redaction::ProfileFieldExposure;
 
 /// Current IR schema version.
-pub const ORTHO_DOCS_IR_VERSION: &str = "2.1";
+pub const ORTHO_DOCS_IR_VERSION: &str = "2.2";
 
 /// Trait implemented for configs that can emit documentation metadata.
 pub trait OrthoConfigDocs {
