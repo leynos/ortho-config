@@ -1,6 +1,6 @@
 //! Derive-level possible-value extraction for clap-backed documentation IR.
 
-use anyhow::{Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use clap::Parser;
 use ortho_config::{OrthoConfig, docs::OrthoConfigDocs};
 use rstest::rstest;
@@ -133,10 +133,21 @@ fn possible_values<T: OrthoConfigDocs>(name: &str) -> Result<Vec<String>> {
         .iter()
         .find(|field| field.name == name)
         .ok_or_else(|| anyhow!("missing field {name}"))?;
-    Ok(field
+    if matches!(name, "skipped" | "map") {
+        ensure!(field.cli.is_none(), "{name} must be skipped");
+        return Ok(Vec::new());
+    }
+    let cli = field
         .cli
         .as_ref()
-        .map_or_else(Vec::new, |cli| cli.possible_values.clone()))
+        .with_context(|| format!("{name} must expose CLI metadata"))?;
+    if name == "explicit_parser" {
+        ensure!(
+            cli.long.as_deref() == Some("explicit-parser"),
+            "the explicit clap parser must remain published despite skip_cli"
+        );
+    }
+    Ok(cli.possible_values.clone())
 }
 
 #[rstest]
