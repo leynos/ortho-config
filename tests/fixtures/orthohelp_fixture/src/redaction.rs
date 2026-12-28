@@ -15,9 +15,31 @@
 //! - [`OrdinaryFixtureConfig`] declares no classification at all, so its
 //!   defaults and examples must survive unchanged.
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use ortho_config::{OrthoConfig, OrthoConfigSubcommandDocs};
 use serde::{Deserialize, Serialize};
+
+/// A public parser enum whose visible name proves ordinary-value retention.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, ValueEnum)]
+pub enum PublicFormat {
+    /// The sentinel used to prove an ordinary enum reaches every renderer.
+    #[default]
+    #[value(name = "PUBLICENUMSENTINEL")]
+    Sentinel,
+    /// A second public value keeps the declaration genuinely multivalued.
+    Other,
+}
+
+/// A protected parser enum whose visible name must be removed at projection.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, ValueEnum)]
+pub enum SecretFormat {
+    /// The sentinel must never appear in generated artefacts.
+    #[default]
+    #[value(name = "PROTECTED-ENUM-SENTINEL")]
+    Sentinel,
+    /// A second protected value exercises the full parser list.
+    Other,
+}
 
 /// Profile-enabled command tree whose protected literals must never be published.
 #[derive(Debug, Clone, PartialEq, Eq, Parser, Deserialize, Serialize, OrthoConfig)]
@@ -150,6 +172,23 @@ pub struct RedactionStatusCommand {
 #[derive(Debug, Clone, PartialEq, Eq, Parser, Deserialize, Serialize, OrthoConfig)]
 #[ortho_config(prefix = "UNSUPPORTED_REDACTION_FIXTURE")]
 pub struct UnsupportedRedactionFixtureConfig {
+    /// Ordinary clap enum values stay visible after profile projection.
+    #[arg(long)]
+    #[ortho_config(
+        help_id = "redaction-fixture-args-mode-help",
+        long_help_id = "redaction-fixture-args-mode-long_help"
+    )]
+    pub public_format: Option<PublicFormat>,
+
+    /// Secret clap enum values are removed after parser metadata is collected.
+    #[arg(long)]
+    #[ortho_config(
+        profile_field = "secret",
+        help_id = "unsupported-redaction-fixture-args-token-help",
+        long_help_id = "unsupported-redaction-fixture-args-token-long_help"
+    )]
+    pub secret_format: Option<SecretFormat>,
+
     /// Confidential token on a document with no profile declaration.
     #[arg(long, default_value = "UNSUPPORTED-DEFAULT-SENTINEL")]
     #[ortho_config(profile_field = "secret")]

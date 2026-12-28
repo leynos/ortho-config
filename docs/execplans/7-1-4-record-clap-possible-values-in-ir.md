@@ -5,7 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: APPROVED by the user on 2026-12-26. Implementation authorized.
+Status: BLOCKED before EP-M3 by the file ceiling. The user approved
+implementation on 2026-12-26.
 
 Branch: `7-1-4-record-clap-possible-values-in-ir`
 
@@ -318,9 +319,15 @@ wrong and the work must be re-planned.
 - [x] (2026-12-28) EP-M1 reproduced five empty-list failures with 11 controls
   passing. After implementing parser selection, all 22 expanded derive cases
   passed, including a custom parser with no default parser bound.
-- [ ] `EP-M1` Record explicit argument/parser metadata and emit eligible clap
+- [x] (2026-12-28) `EP-M1` Record explicit argument/parser metadata and emit
+      eligible clap
   possible values with derive-level Red-Green-Refactor evidence.
-- [ ] `EP-M2` Prove behavioural, end-to-end, compatibility, and redaction
+- [x] (2026-12-28) Completed the EP-M2 focused experiments, including three
+  seeded mutations. Adding the enum fields to the profile-enabled fixture
+  affected three goldens. Moved the pair to the existing unsupported-profile
+  fixture, which exercises the same projections. Retained all goldens.
+- [x] (2026-12-28) `EP-M2` Prove behavioural, end-to-end, compatibility, and
+      redaction
   contracts through existing harnesses.
 - [ ] `EP-M3` Record the ADR, migration, design, guide, and roadmap closure.
 - [ ] `EP-M4` Complete final evidence, diff review, and delivery handoff.
@@ -563,15 +570,45 @@ alone must leave their text unchanged.
 
 ## Outcomes & retrospective
 
-Planning only. No production behaviour has changed and no implementation gate
-is claimed. Reconnaissance corrected three initial assumptions: a clap marker
-is not required, indiscriminate parser probing is not type-safe, and the
-existing IR/agent-context projection already does most of the work.
+EP-M1 landed locally as `7ba9704eb` on the `ed4c98399` main baseline. All seven
+gates passed in sequence (`/tmp/oc714-m1e-result`), including 21 public derive
+cases. CodeRabbit reviewed all 15 changed paths without a finding. Dropping the
+first choice, retaining hidden records, and ignoring the field visibility
+toggle each failed the intended test. Each mutation was reversed and checked
+against HEAD before the next experiment. Logs are
+`/tmp/oc714-mutation-{drop,hidden,eligibility}.log`.
 
-The completed implementation must record the delivered behaviour, gate
-evidence, budget totals, seeded-mutation results, and any departures here
-before becoming `COMPLETE`. A completed plan then becomes historical and is not
-retroactively rewritten for later API changes.
+### D11 standalone handover
+
+On this base the stream contract has not landed. The vocabulary fixture at
+`tests/fixtures/orthohelp_fixture/src/vocabulary.rs` publishes `info.output` as
+a single value with choices `json`, `yaml` in IR 2.2. The agent and policy
+report remain at 1. The real vocabulary test and nine agent scenarios passed
+(`/tmp/oc714-m2-vocab.log`). Warn and deny each saw five findings, the scoped
+exception left four, and the explicit export override kept its casing. The
+projection, cache and schema suites were among 743 passing library tests. Five
+derive and 14 redaction-related behaviour tests passed
+(`/tmp/oc714-m2-tests.log`).
+
+In an isolated tracked-source copy, generate the vocabulary root at `en-US`,
+then rename the JSON variant with `#[value(name = "canonical-json")]`. The
+source change moved the cache key from prefix `8003aa01` to `04878842` and
+`--no-build` reported a miss. After generation, copying the original valid IR
+onto the new entry made `--no-build` reproduce the original choices. A default
+run replaced the stale entry. Both cache flags then reproduced the regenerated
+agent JSON byte for byte (`/tmp/oc714-cache.py` and `/tmp/oc714-cache.log`).
+The second implementation owns combined D11 acceptance.
+
+### Remaining scope
+
+The producer and workflow evidence use 24 non-plan files and about 643 net code
+lines. No configuration or non-plan documentation has changed. Reusing the
+unsupported-profile fixture saved two files. The 11 mandatory EP-M3 files would
+require 35 in total. The 28-file ceiling leaves four. Completing the ADR and
+amendment, contents, three designs, two guides, migration notes, changelog and
+roadmap requires seven more than authorized. Retain all line ceilings.
+Publication also awaits authorization to retry the identity checks. The roadmap
+remains open.
 
 ## Context and orientation
 
