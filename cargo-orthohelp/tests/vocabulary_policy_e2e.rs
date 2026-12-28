@@ -77,12 +77,12 @@ fn the_real_agent_context_reports_the_off_policy_spellings() -> Result<()> {
     assert_scoped_exception_removes_only_its_finding(context)
 }
 
-/// Warn and deny report the same four findings with different severities.
+/// Warn and deny report the same five findings with different severities.
 fn assert_enforcing_modes(context: &AgentContext) -> Result<()> {
     let warn = check_vocabulary(context, PolicyMode::Warn);
     ensure!(
-        warn.results.len() == 4,
-        "the fixture must report the two verbs and the two flags, got {:#?}",
+        warn.results.len() == 5 && warn.summary.warn == 5,
+        "the fixture must report the two verbs and the three flags, got {:#?}",
         warn.results
     );
     ensure!(
@@ -92,14 +92,14 @@ fn assert_enforcing_modes(context: &AgentContext) -> Result<()> {
         "warn mode must label every finding a warning"
     );
     ensure!(
-        replacements_of(&warn) == ["--force", "--json", "get", "list"],
+        replacements_of(&warn) == ["--force", "--json", "--json", "get", "list"],
         "every replacement must be the canonical spelling"
     );
 
     let deny = check_vocabulary(context, PolicyMode::Deny);
     ensure!(
-        deny.summary.deny == 4,
-        "deny mode must count all four findings as failures"
+        deny.summary.deny == 5,
+        "deny mode must count all five findings as failures"
     );
     ensure!(
         deny.results.len() == warn.results.len(),
@@ -118,20 +118,45 @@ fn assert_output_is_left_alone(context: &AgentContext) -> Result<()> {
         .iter()
         .find(|command| command.path.last().is_some_and(|name| name == "export"))
         .context("the fixture must expose an export command")?;
-    let has_output = export
+    let path_output = export
         .inputs
         .iter()
-        .any(|input| input.long.as_deref() == Some("output"));
-    ensure!(has_output, "the fixture must declare `--output`");
+        .find(|input| input.long.as_deref() == Some("output"))
+        .context("export must declare --output")?;
+    ensure!(path_output.enum_values.is_empty(), "a path has no choices");
+
+    let info = context
+        .commands
+        .iter()
+        .find(|command| command.path.last().is_some_and(|name| name == "info"))
+        .context("the fixture must expose info")?;
+    let output = info
+        .inputs
+        .iter()
+        .find(|input| input.long.as_deref() == Some("output"))
+        .context("info must declare --output")?;
+    ensure!(
+        output.value_type.as_deref() == Some("enum") && output.enum_values == ["json", "yaml"],
+        "info must publish the parser's canonical names, got {output:?}"
+    );
 
     let report = check_vocabulary(context, PolicyMode::Deny);
+    let mut findings = report
+        .results
+        .iter()
+        .filter(|finding| finding.message.contains("--output"));
+    let finding = findings.next().context("missing --output advice")?;
+    let info_path = info.path.join(" ");
     ensure!(
-        !report
-            .results
-            .iter()
-            .any(|finding| finding.message.contains("--output")),
-        "a path-typed `--output` must earn no finding, got {:#?}",
+        finding.message.contains(&format!("`{info_path}`"))
+            && finding.replacement.as_deref() == Some("--json")
+            && findings.next().is_none(),
+        "only info --output should earn JSON advice, got {:#?}",
         report.results
+    );
+    ensure!(
+        report.version == "1" && context.schema_version == "1",
+        "the report and agent schemas must remain at version 1"
     );
     Ok(())
 }
@@ -193,7 +218,7 @@ fn assert_scoped_exception_removes_only_its_finding(mut context: AgentContext) -
 
     let report = check_vocabulary(&context, PolicyMode::Deny);
     ensure!(
-        report.results.len() == 3,
+        report.results.len() == 4,
         "the exception must remove exactly the `info` finding, got {:#?}",
         report.results
     );
