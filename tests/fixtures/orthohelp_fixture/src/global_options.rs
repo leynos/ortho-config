@@ -103,9 +103,8 @@ pub enum ColourChoice {
 
 /// Domain report formats, declared without an `enum(...)` override.
 ///
-/// A custom enum without the override reaches agent context as its type name
-/// with no values, which is the projection the near-miss evidence rule must
-/// treat as no evidence.
+/// The declared long flag supplies clap's canonical names to agent context.
+/// Its JSON choice supports the structured-output finding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize, ValueEnum)]
 pub enum ReportFormat {
     /// JSON output.

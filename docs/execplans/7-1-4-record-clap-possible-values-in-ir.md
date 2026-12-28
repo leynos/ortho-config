@@ -150,7 +150,7 @@ compatibility, or a predecessor design limitation.
   moves to `"2.2"` under L. This item adds or removes no IR field.
 - Generated code uses one clap instance through the doc-hidden
   `ortho_config::__private::clap` re-export. The helper accepts that instance's
-  `clap::ValueParser`; no new dependency is authorized.
+  `&clap::builder::ValueParser`; no new dependency is authorized.
 - No new bridge-backed test binary or nextest configuration change is
   authorized. Reuse `rstest_bdd`, `vocabulary_policy_e2e`, and
   `global_option_policy_e2e` where their existing contracts are relevant.
@@ -312,6 +312,12 @@ wrong and the work must be re-planned.
   acceptance under D11 and recheck the companion implementation before landing.
 - [x] (2026-12-27) `EP-M0` confirmed the base and observed the predicted
   parser output. See the probe under Artefacts and notes.
+- [x] (2026-12-28) EP-M0 passed all gates on `ed4c98399` and committed
+  as `7654777d8`. CodeRabbit reported no findings. Publication awaits the
+  identity checks.
+- [x] (2026-12-28) EP-M1 reproduced five empty-list failures with 11 controls
+  passing. After implementing parser selection, all 22 expanded derive cases
+  passed, including a custom parser with no default parser bound.
 - [ ] `EP-M1` Record explicit argument/parser metadata and emit eligible clap
   possible values with derive-level Red-Green-Refactor evidence.
 - [ ] `EP-M2` Prove behavioural, end-to-end, compatibility, and redaction
@@ -320,6 +326,15 @@ wrong and the work must be re-planned.
 - [ ] `EP-M4` Complete final evidence, diff review, and delivery handoff.
 
 ## Surprises & discoveries
+
+- (2026-12-28) The root global fixture actually declares
+  `#[arg(long, value_enum)]` on `output_format`. EP-M1 therefore owns the
+  updated declaration check and fixture comment. The existing JSON finding
+  should remain. The IR behaviour scenario now expects 2.2.
+- (2026-12-28) Re-exporting the whole clap crate changed the compiler's
+  suggested path for an unrelated parser trait in the localized parse test.
+  Restrict the hidden clap re-export to parser construction and preserve the
+  diagnostic fixture. See `/tmp/oc714-m1d-test.log`.
 
 - (2026-12-27) At `c659de178`, formatting, format checks, and lint passed.
   Test warm-up failed before workspace tests. The trybuild child exceeded 900
@@ -380,6 +395,25 @@ wrong and the work must be re-planned.
 
 ## Decision log
 
+- (2026-12-28) Test nested lists and nested options as parsed Rust types
+  in the macro suite. The latter passed through the public derive but Clippy
+  rejects a double option field. The former needs a clap feature outside the
+  dependency budget. Keep the public mixed wrapper case and avoid lint
+  suppression or a feature change.
+
+- (2026-12-28) Borrow the parser in the single hidden helper. Clippy
+  reported needless ownership in `/tmp/oc714-m1a-lint.log` because collecting
+  names only reads the parser. The generated expression owns the temporary.
+
+- (2026-12-28) The public type path in clap 4.6.7 is
+  `clap::builder::ValueParser`. Use that path in the hidden helper and
+  expansion. Keep D3's custom parser guard before CLI overrides. The explicit
+  enum still reaches consumers through the separate field value type.
+- (2026-12-28) EP-M1 currently uses 11 files. With 11 planned documentation
+  files, six remain for EP-M2. The BDD steps module already has 394 lines.
+  Requested a ceiling of 34 files to keep test coverage with its harnesses. The
+  original ceiling applies pending approval.
+
 - D1. Decision: extract values only for eligible explicit clap flags using
   `#krate::__private::clap::value_parser!(leaf)` and its `possible_values()`
   metadata. Explicit custom parsers and OrthoConfig overrides suppress the
@@ -421,7 +455,7 @@ wrong and the work must be re-planned.
 - D7. Decision: put the small conversion helper and clap re-export under
   `ortho_config::__private`, not in the stable docs API. Rationale: generated
   code needs one clap instance and one tested conversion boundary. The helper
-  takes `clap::ValueParser`, with generated `ValueParser::from(...)`
+  takes `&clap::builder::ValueParser`, with generated `ValueParser::from(...)`
   conversion. It is doc-hidden but public because macro expansion executes
   downstream.
 - D8. Decision: reuse existing test targets and exact assertions rather than
@@ -996,9 +1030,9 @@ Green:
    inference helpers. It returns no leaf for maps/custom wrappers and never
    emits a default-inference diagnostic.
 3. Add `ortho_config::__private::clap` and a small hidden child helper that
-   accepts `clap::ValueParser` and returns visible canonical names. Generate
-   `ValueParser::from(value_parser!(leaf))`; document the helper with a compile
-   checked example.
+   accepts `&clap::builder::ValueParser` and returns visible canonical names.
+   Generate `ValueParser::from(value_parser!(leaf))`; document the helper with
+   a compile checked example.
 4. Emit one vector expression in `clap_tokens` via `clap_possible_values`.
    Preserve existing switch, boolean, explicit-parser and override results. Add
    the fallback only on eligible declarations.
@@ -1239,6 +1273,17 @@ assumptions before replaying acceptance evidence.
 
 ## Artefacts and notes
 
+- EP-M0 gate logs are `/tmp/oc714-m0b-*.log` for formatting and lint and
+  `/tmp/oc714-m0d-*.log` for tests, doctests, Markdown and Nixie. Prebuilding
+  the two fixture packages and trybuild child, then using one test thread,
+  resolved nested timeouts. The packaged consumer also timed out in the
+  compiler queue, then passed in 31.7 seconds with the populated cache. No test
+  deadline changed. Review evidence is in `/tmp/oc714-m0-coderabbit.log`.
+- EP-M1 focused evidence is in `/tmp/oc714-red.log`,
+  `/tmp/oc714-green1.log`, and `/tmp/oc714-m1-focused.log`. Parser, field,
+  schema and doctest suites passed. A dead-code warning on the skipped variant
+  prompted a direct check of clap's omission precondition.
+
 ### EP-M0 feasibility probe
 
 The scratch crate used the workspace lockfile and resolved clap 4.6.7. Running
@@ -1327,7 +1372,7 @@ pub use clap;
 // ortho_config/src/__private/clap_values.rs (exact module path may follow
 // the existing private-module convention)
 #[must_use]
-pub fn visible_canonical_values(parser: clap::ValueParser) -> Vec<String>;
+pub fn visible_canonical_values(parser: &clap::builder::ValueParser) -> Vec<String>;
 ```
 
 Its contract is D4, with a Rustdoc example demonstrating a parser with no
@@ -1335,8 +1380,8 @@ values and one with visible values. The generated expression is equivalent to:
 
 ```rust
 let parser = #krate::__private::clap::value_parser!(#leaf_type);
-let parser = #krate::__private::clap::ValueParser::from(parser);
-let values = #krate::__private::visible_canonical_values(parser);
+let parser = #krate::__private::clap::builder::ValueParser::from(parser);
+let values = #krate::__private::visible_canonical_values(&parser);
 ```
 
 The helper owns all `Option`-to-empty conversion, hidden filtering, canonical
