@@ -5,8 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT (reconnaissance and three-pair expert review applied; awaiting
-user approval)
+Status: APPROVED by the user on 2026-12-26. Implementation authorized.
 
 Branch: `7-1-4-record-clap-possible-values-in-ir`
 
@@ -84,10 +83,10 @@ override. Those preconditions mean clap already requires a usable parser for
 the field; the derive does not impose a new parser bound on docs-only or custom
 parser shapes.
 
-## Approval requested
+## Approved decisions
 
-Approving this plan adopts the following decisions. Each affects public
-metadata, compatibility, or a predecessor design limitation.
+The user approved the following decisions. Each affects public metadata,
+compatibility, or a predecessor design limitation.
 
 - A1 (D1). Use clap's type-directed parser metadata for eligible fields.
   Do not require `#[arg(value_enum)]`, do not evaluate arbitrary `value_parser`
@@ -108,9 +107,6 @@ metadata, compatibility, or a predecessor design limitation.
 - A5 (D6). Record the substantive contract in a new ADR allocated from the
   next number free on main and across open PRs. Append a short supersession
   amendment to ADR-0008. ADR-0036 is already allocated on main.
-
-Implementation remains approval-gated. This planning change does not implement
-A1-A5 or mark the roadmap item complete.
 
 ## Constraints
 
@@ -308,9 +304,14 @@ wrong and the work must be re-planned.
   compatibility, and non-vacuity findings are incorporated.
 - [x] (2026-12-26) Compared #732 and #815 against main and agreed D11 with
   the 7.2.4 planner. Both implementations remain gated.
-- [ ] Plan approved by the user.
-- [ ] `EP-M0` Reconfirm the base and falsify the clap API assumption with a
-  minimal probe.
+- [x] (2026-12-26) User approved A1–A5 and authorized implementation.
+- [x] (2026-12-26) Rebased five planning commits onto verified main
+  `0c0dad9bf`. Range-diff matched all five. Tasks 7.1.2 and 7.1.3 are complete.
+  Tasks 7.1.4 and 7.2.4 remain open. The IR is still 2.1 and
+  `clap_possible_values` still has no parser fallback. Proceed with standalone
+  acceptance under D11 and recheck the companion implementation before landing.
+- [x] (2026-12-27) `EP-M0` confirmed the base and observed the predicted
+  parser output. See the probe under Artefacts and notes.
 - [ ] `EP-M1` Record explicit argument/parser metadata and emit eligible clap
   possible values with derive-level Red-Green-Refactor evidence.
 - [ ] `EP-M2` Prove behavioural, end-to-end, compatibility, and redaction
@@ -319,6 +320,15 @@ wrong and the work must be re-planned.
 - [ ] `EP-M4` Complete final evidence, diff review, and delivery handoff.
 
 ## Surprises & discoveries
+
+- (2026-12-27) At `c659de178`, formatting, format checks, and lint passed.
+  Test warm-up failed before workspace tests. The trybuild child exceeded 900
+  seconds and eight golden cases exceeded 480 seconds during generation (see
+  `/tmp/oc714-m0-test.log`). No snapshot mismatch was reported. After checking
+  the owner and process tree had exited, removed only the stale bridge marker
+  under its lock. Replayed all five commits unchanged onto `ed4c98399` after
+  #857. The clap version, task status, and producer remain unchanged. Repeat
+  the gates with the populated build caches and existing deadlines.
 
 - Observation: clap 4.6.7 auto-detects `ValueEnum` even without
   `#[arg(value_enum)]`; the marker is effectively inert for implicit parser
@@ -1228,6 +1238,65 @@ advances, rebase and re-check code, ADR numbering, stale task status, and test
 assumptions before replaying acceptance evidence.
 
 ## Artefacts and notes
+
+### EP-M0 feasibility probe
+
+The scratch crate used the workspace lockfile and resolved clap 4.6.7. Running
+the following command at the workspace root exited zero and printed `json,yaml`
+then `none`. This confirms the conversion and inferred enum parser for the
+tested types. The scratch crate can be removed after the run.
+
+```bash
+cargo run --offline --manifest-path target/oc714-probe/Cargo.toml
+```
+
+The scratch manifest was as follows.
+
+```toml
+[package]
+name = "oc714-probe"
+version = "0.0.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+clap = { version = "4.6.7", features = ["derive"] }
+```
+
+The executable used this source in `src/main.rs`.
+
+```rust
+//! Probe clap's type-directed possible-value metadata for documentation IR.
+
+use clap::builder::ValueParser;
+
+#[derive(Clone, clap::ValueEnum)]
+enum Format {
+    Json,
+    Yaml,
+}
+
+fn main() {
+    let parser = ValueParser::from(clap::value_parser!(Format));
+    let names = parser
+        .possible_values()
+        .into_iter()
+        .flatten()
+        .map(|value| value.get_name().to_owned())
+        .collect::<Vec<_>>();
+    println!("{}", names.join(","));
+    let string_parser = ValueParser::from(clap::value_parser!(String));
+    if string_parser.possible_values().is_none() {
+        println!("none");
+    }
+}
+```
+
+CodeGraph reported 19 direct impacts for `ResolvedClapArg`. The query for
+`clap_possible_values` timed out. Direct inspection confirmed that
+`clap_tokens` calls it and that custom parsers still bypass override values in
+CLI metadata. Explicit enum types remain available to the adapter.
 
 Record evidence by milestone, command, and revision here: the EP-M0 scratch
 manifest/source/output, Red and Green test results, seeded-mutation failures
