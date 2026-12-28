@@ -201,6 +201,27 @@ what else it covers first: a `format` flag exception covers every value, so a
 manifest that also invokes `--format json` would start reporting that finding —
 and could start failing under `deny` — once the exception is gone.
 
+## Refresh clap choices
+
+Documentation IR 2.2 fills the existing `possible_values` array for eligible
+clap flags. See [the example](users-guide.md#lint-off-policy-verbs-and-flags).
+Check consumers that require an exact version. Older 2.0 and 2.1 documents with
+empty choices remain readable. Agent context and policy reports retain schema
+version `1`.
+
+An agent input can now have `value_type` equal to `enum` instead of a custom
+name or `list`. Read `CliMetadata.multiple` in the IR to determine whether an
+option repeats.
+
+Use matching releases of the derive, library and tool. Regenerate localized IR,
+agent JSON, man pages and PowerShell help without `--cache` or `--no-build`.
+The new IR version separates cache keys, but a change outside fingerprinted
+sources can leave a valid stale entry under the same key. Review vocabulary and
+global option findings before enforcing deny mode. A visible `json` choice can
+trigger advice, while a closed list excluding JSON can rule it out. Hidden
+names and aliases remain undisclosed. Custom parsers need explicit metadata to
+publish their choices.
+
 ## New vocabulary rule group
 
 `cargo_orthohelp::policy::rules::vocabulary::check_vocabulary(context, mode)`

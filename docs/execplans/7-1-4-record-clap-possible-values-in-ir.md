@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: BLOCKED before EP-M3 by the file ceiling. The user approved
+Status: BLOCKED during EP-M3 by the file ceiling. The user approved
 implementation on 2026-12-26.
 
 Branch: `7-1-4-record-clap-possible-values-in-ir`
@@ -601,13 +601,25 @@ The second implementation owns combined D11 acceptance.
 
 ### Remaining scope
 
-The producer and workflow evidence use 24 non-plan files and about 643 net code
-lines. No configuration or non-plan documentation has changed. Reusing the
-unsupported-profile fixture saved two files. The 11 mandatory EP-M3 files would
-require 35 in total. The 28-file ceiling leaves four. Completing the ADR and
-amendment, contents, three designs, two guides, migration notes, changelog and
-roadmap requires seven more than authorized. Retain all line ceilings.
-Publication also awaits authorization to retry the identity checks. The roadmap
+EP-M2 passed all seven gates (`/tmp/oc714-m2c-result`) and local review. PR 815
+first published `887194904`. Both required platform checks passed. Replaying
+eight commits onto `0b59bb19b` preserved every patch. Main's unconditional JSON
+dependency did not change parser ownership. The rebased head passed all eight
+gates including type checking.
+
+CodeScene flagged repetition resolution in the long declaration builder and
+branch count in choice selection. Separate private helpers now own those
+decisions. The compile-pass matrix checks that the custom parser actually
+publishes its long flag with no choices. The focused run passed all 21 cases.
+The registered users' guide example now exercises automatic discovery.
+Migration notes, developer guidance and the changelog accompany the review
+repairs.
+
+These four documents and 24 code and test files exhaust the 28-file ceiling.
+Completing EP-M3 needs seven additional files. They are the new ADR, the
+amendment to ADR-0008, the contents index, the agent-native, cargo-orthohelp
+and general design documents, and the roadmap. Stop before editing those files.
+Approval for a total of 35 files would retain every line ceiling. The roadmap
 remains open.
 
 ## Context and orientation

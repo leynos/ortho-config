@@ -2285,6 +2285,23 @@ runtime fallback for an unmapped kind; no consumer build runs or fails this
 check. The gate does not classify variants, does not verify the Fluent
 messages' wording, and does not replace the matrix or translation suites.
 
+## Clap choices in documentation IR
+
+The declaration builder resolves repetition separately from flag spelling. In
+the documentation derive, `clap_possible_values` preserves switch, explicit
+parser, boolean and override precedence. Only its fallback `parser_choices` may
+probe a visible named option. The docs-only `parser_leaf` unwraps `Option` and
+`Vec` recursively without running default inference. Unsupported generic
+containers and boolean leaves stop there.
+
+Generated code uses the hidden clap parser re-exports. Keep canonical name
+collection and hidden-value filtering in
+`ortho_config::__private::visible_canonical_values`. Never evaluate an author's
+explicit parser expression to extract choices. These names are protocol data
+and must survive localization unchanged. Consumers use the existing agent
+adapter and profile projection. The derive matrix, vocabulary fixture and
+agent-context and redaction behaviour scenarios exercise these boundaries.
+
 ## Agent-native architecture boundary
 
 Agent-native CLI assistance is contract modelling work inside OrthoConfig, not
