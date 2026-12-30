@@ -315,17 +315,34 @@ fn closing_the_last_job_handle_terminates_the_tree() {
 
     wait_until_inactive(probe.root, BOUND)
         .expect("the root should be terminated by the last close");
+    // Capture the heartbeat lengths once both processes are observed inactive.
+    // A loaded runner can let a beat land after `root_after_supervisor` was
+    // sampled (just before `wait_until_inactive` returned), so the "stops
+    // beating" assertion must compare against a count taken after termination,
+    // then verify no further growth over several intervals.
+    let root_at_inactive =
+        heartbeat::length(&probe.root_heartbeat).expect("the root heartbeat should be readable");
     wait_until_inactive(probe.nested, BOUND).expect("the nested member should be terminated too");
-    std::thread::sleep(heartbeat::INTERVAL * 4);
+    let nested_at_inactive = heartbeat::length(&probe.nested_heartbeat)
+        .expect("the nested heartbeat should be readable");
+    assert!(
+        root_at_inactive >= root_after_supervisor,
+        "the root heartbeat should not regress across termination ({root_at_inactive} < {root_after_supervisor})",
+    );
+    assert!(
+        nested_at_inactive >= nested_after_supervisor,
+        "the nested heartbeat should not regress across termination ({nested_at_inactive} < {nested_after_supervisor})",
+    );
+    std::thread::sleep(heartbeat::INTERVAL * 6);
     assert_eq!(
         heartbeat::length(&probe.root_heartbeat).expect("the root heartbeat should be readable"),
-        root_after_supervisor,
+        root_at_inactive,
         "the terminated root must stop beating",
     );
     assert_eq!(
         heartbeat::length(&probe.nested_heartbeat)
             .expect("the nested heartbeat should be readable"),
-        nested_after_supervisor,
+        nested_at_inactive,
         "the terminated nested member must stop beating",
     );
 }
