@@ -82,9 +82,9 @@ fn assert_contention(fixture: &ProbeFixture) -> Result<()> {
 
 /// Assert the timeout carries a confirmed supervisor-tree teardown.
 fn assert_teardown_confirmed(error: &anyhow::Error) -> Result<()> {
-    let teardown = error
-        .downcast_ref::<ConfirmedTeardown>()
-        .context("the timeout should carry a confirmed teardown report")?;
+    let teardown = error.downcast_ref::<ConfirmedTeardown>().with_context(|| {
+        format!("the timeout should carry a confirmed teardown report: {error:#}")
+    })?;
     #[cfg(unix)]
     {
         ensure!(

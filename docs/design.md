@@ -1464,7 +1464,11 @@ can close. A failed teardown after the freeze leaves the root stopped and the
 lease held; a root that exited before enumeration is reported after its group
 is signalled and it is reaped, while a root already reaped before the freeze is
 refused without a signal. Recovery must not assume every failed teardown leaves
-a stopped root. The identifier-artefact harness wraps this in
+a stopped root. On Windows, teardown confirms exit only when the retained
+member handle signals within the deadline — a denied `TerminateProcess` from a
+nested job already terminating a member proves nothing — and reports completion
+only after both the wrapped root returns an exit status and the aggregated
+active-process count is zero. The identifier-artefact harness wraps this in
 `Helper::expire_and_teardown`: an expired wait runs the confirmed teardown, and
 `Helper::finish` returns a `FinishFailure` carrying the retained handles as an
 explicit value rather than hiding them in `Drop`. See

@@ -102,22 +102,29 @@ supposed to contain it.
   snapshot finds no unsuspended thread, terminates the job's other processes,
   confirms the job's process list names only the root, then terminates the job
   and polls `QueryInformationJobObject` until the aggregated `ActiveProcesses`
-  count reaches zero. Each enumerated thread is opened once with query,
-  suspension, and context-read rights, its owner is verified with
-  `GetProcessIdOfThread`, and the same retained handle supplies its creation
-  time, the suspension, and the confirmation, so a reused thread ID cannot
-  reach another process. A suspension request is confirmed by reading the
-  suspended thread's control context through `GetThreadContext` with a
+  count reaches zero **and** the wrapped root returns an exit status; an empty
+  count alone can precede the root handle signalling. Each enumerated thread is
+  opened once with query, suspension, and context-read rights, its owner is
+  verified with `GetProcessIdOfThread`, and the same retained handle supplies
+  its creation time, the suspension, and the confirmation, so a reused thread
+  ID cannot reach another process. A suspension request is confirmed by reading
+  the suspended thread's control context through `GetThreadContext` with a
   `CONTEXT` buffer aligned to the 16 bytes the SDK requires; a failed read
   resumes the thread and is reported rather than assumed suspended. A thread
   already at the maximum count is reported. A pass that skipped an entry always
   takes another snapshot before suspension is considered complete. Completion
   ports are deliberately unused because their notifications are not guaranteed.
+  A nested job may already be terminating a member asynchronously; the member
+  pass checks both successful and access-denied `TerminateProcess` requests
+  against the retained member handle, and only a signalled handle within the
+  original deadline confirms the exit, so a denied request is never mistaken
+  for an exited member.
 - Neither the outer job nor any nested job sets `JOB_OBJECT_LIMIT_BREAKAWAY_OK`
   or `JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK`, and spawning passes no
   `CREATE_BREAKAWAY_FROM_JOB` flag.
 - Both mechanisms are bounded by the caller's teardown budget and report
-  survivors or a non-zero active count instead of claiming success.
+  survivors, a non-zero active count, or an unconfirmed root exit instead of
+  claiming success.
 
 ## Options considered
 
@@ -198,25 +205,30 @@ overwritten. The handle's `terminate` operation performs a confirmed teardown:
   signal, because its identifier may name another group.
 - **Windows.** Suspend the root's threads until a fresh snapshot finds no
   unsuspended thread, terminate every other process the job's process list
-  exposes, then terminate the job and poll `ActiveProcesses` to zero. A thread
-  created after an earlier snapshot is seen by the next round and suspended;
-  only a round with no new thread ends the suspension. Each suspension is
-  confirmed by reading the stopped thread's control context through
-  `GetThreadContext`, using a `CONTEXT` buffer over-aligned to the 16 bytes the
-  API requires because the generated binding carries only the alignment of its
-  widest field. Microsoft documents that terminating a nested job hierarchy
-  starts with the child job at the bottom, so the root's own job entry is
-  terminated after the nested build's processes; the fully suspended root keeps
-  its inherited lease until that point. The manual descendant pass is a
-  best-effort drain where the process list exposes nested members, and the
-  final job termination covers any child that appeared after the last list. A
-  failure during suspension leaves the root partially or fully suspended; the
-  parent never terminates a root it could not suspend, so the inherited lease
-  stays held while the helper lives. A thread that remains unsuspended can
-  still exit the helper itself, and no user-mode API prevents that. The helper
-  keeps a job handle alive so `KILL_ON_JOB_CLOSE` does not release the lease
-  until the process exits. Nested assignment is available from Windows 8; on
-  older hosts `AssignProcessToJobObject` fails and the spawn fails closed.
+  exposes, then terminate the job and poll until `ActiveProcesses` reaches zero
+  and the wrapped root has exited. A thread created after an earlier snapshot
+  is seen by the next round and suspended; only a round with no new thread ends
+  the suspension. Each suspension is confirmed by reading the stopped thread's
+  control context through `GetThreadContext`, using a `CONTEXT` buffer
+  over-aligned to the 16 bytes the API requires because the generated binding
+  carries only the alignment of its widest field. Microsoft documents that
+  terminating a nested job hierarchy starts with the child job at the bottom,
+  so the root's own job entry is terminated after the nested build's processes;
+  the fully suspended root keeps its inherited lease until that point. The
+  manual descendant pass is a best-effort drain where the process list exposes
+  nested members, and the final job termination covers any child that appeared
+  after the last list. A nested job may already be terminating a member
+  asynchronously; the member pass checks both successful and access-denied
+  `TerminateProcess` requests against the retained member handle and confirms
+  exit only when that handle signals within the original deadline, because a
+  denied request alone proves nothing. A failure during suspension leaves the
+  root partially or fully suspended; the parent never terminates a root it
+  could not suspend, so the inherited lease stays held while the helper lives.
+  A thread that remains unsuspended can still exit the helper itself, and no
+  user-mode API prevents that. The helper keeps a job handle alive so
+  `KILL_ON_JOB_CLOSE` does not release the lease until the process exits.
+  Nested assignment is available from Windows 8; on older hosts
+  `AssignProcessToJobObject` fails and the spawn fails closed.
 
 The identifier-artefact helper is spawned through the session-isolating
 wrapper. Its `await_exit` expiry and `Drop` both run the teardown before

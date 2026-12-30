@@ -6,8 +6,8 @@
 
 use super::probe::WriterGuard;
 use super::{
-    BUDGET, Command, CommandWrap, Instant, Pid, ProcessId, Signal, killpg, process_is_active,
-    spawn_supervised, supervised_probe, wait_until_inactive, wait_until_stopped,
+    BUDGET, Command, CommandWrap, Instant, Pid, ProcessId, Sentinel, Signal, killpg,
+    process_is_active, supervised_probe, wait_until_inactive, wait_until_stopped,
 };
 #[cfg(target_os = "linux")]
 use super::{Duration, ZOMBIE_LEADER_MARKER, ZOMBIE_LEADER_PROBE, read_marked_pid, spawn_probe};
@@ -78,13 +78,18 @@ fn a_configured_command_refuses_a_second_spawn() {
 
 #[test]
 fn teardown_refuses_a_child_that_is_not_the_recorded_root() {
-    let (mut child, supervisor) = spawn_supervised().expect("the supervised probe should start");
-    let mut other = Command::new("sleep")
-        .arg("60")
-        .spawn()
-        .expect("the unrelated child should start");
-    let error = supervisor
-        .terminate(&mut other, BUDGET)
+    // Wait for the nested writer's readiness marker before stopping its root.
+    // Otherwise the teardown can freeze the probe partway through spawning.
+    let mut probe = supervised_probe();
+    let mut other = Sentinel(
+        Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .expect("the unrelated child should start"),
+    );
+    let error = probe
+        .supervisor
+        .terminate(&mut other.0, BUDGET)
         .expect_err("a different child must be refused before any lookup");
     assert_eq!(
         error.kind(),
@@ -97,15 +102,25 @@ fn teardown_refuses_a_child_that_is_not_the_recorded_root() {
             .contains("does not match the supervised root"),
         "the refusal names the mismatch: {error}",
     );
-    let _kill = other.kill();
-    let _status = other.wait();
-    let report = supervisor
-        .terminate(child.as_mut(), BUDGET)
+    assert!(
+        other
+            .0
+            .try_wait()
+            .expect("query the unrelated child")
+            .is_none(),
+        "the refused teardown must leave the unrelated child running"
+    );
+    let report = probe
+        .supervisor
+        .terminate(probe.child.as_mut(), BUDGET)
         .expect("the recorded child should still be terminable");
     assert!(
         report.survivors().is_empty(),
         "the matching teardown is confirmed: {report}",
     );
+    wait_until_inactive(ProcessId::new(probe.writer), BUDGET)
+        .expect("the recorded writer should have exited");
+    probe.guard.disarm();
 }
 
 #[test]

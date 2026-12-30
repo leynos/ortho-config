@@ -36,9 +36,9 @@ const PRIVATE_LEASE_CONTENDER: &str =
 /// group is signalled; the real-Cargo assertion's two-group requirement does
 /// not apply here.
 fn assert_passive_teardown_confirmed(error: &anyhow::Error) -> Result<()> {
-    let teardown = error
-        .downcast_ref::<ConfirmedTeardown>()
-        .context("the timeout should carry a confirmed teardown report")?;
+    let teardown = error.downcast_ref::<ConfirmedTeardown>().with_context(|| {
+        format!("the timeout should carry a confirmed teardown report: {error:#}")
+    })?;
     #[cfg(unix)]
     {
         ensure!(

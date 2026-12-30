@@ -3113,11 +3113,14 @@ can be stable, and every distinct nested process group is killed and confirmed
 empty. On Windows it suspends the root until no new thread appears, confirms
 each suspension by reading the thread's control context with a 16-byte-aligned
 `CONTEXT`, terminates the job's descendants, then terminates the job and polls
-its aggregated active-process count. The runner's own deadline kill is
-unchanged, so a nested build that outlives its bound still takes its tree with
-it without waiting for the helper to die. A regression kills a helper mid-build
-and proves a second process acquires the lease only after the writer has
-stopped.
+until both its aggregated active-process count is zero and the wrapped root has
+exited. A terminated member whose request is denied because a nested job is
+already tearing it down is confirmed only by its retained handle signalling
+within the budget; denial alone is not treated as exit. The runner's own
+deadline kill is unchanged, so a nested build that outlives its bound still
+takes its tree with it without waiting for the helper to die. A regression
+kills a helper mid-build and proves a second process acquires the lease only
+after the writer has stopped.
 
 The helper's explicit `finish` returns a `FinishFailure` carrying the retained
 handles, and the probe fixture's `finish_retaining` returns the retained tree
