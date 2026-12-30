@@ -233,13 +233,14 @@ PLATFORM_CONDITIONS: typ.Final[dict[str, str]] = {
     "Configure MSVC for nested Cargo builds": "${{ matrix.platform == 'windows' }}",
     "Install mdtablefix": LINUX_ONLY,
     "Check formatting": LINUX_ONLY,
+    "Check isolated runtime feature combinations": LINUX_ONLY,
     "Check Rust formatting": "${{ matrix.platform != 'linux' }}",
     "Install Whitaker": LINUX_ONLY,
     "Disk sample (before lint)": "${{ always() && matrix.platform == 'linux' }}",
     "Lint": LINUX_ONLY,
     "Lint (Clippy only)": "${{ matrix.platform != 'linux' }}",
     "Workflow contract tests": LINUX_ONLY,
-    "Bump confinement tests": LINUX_ONLY,
+    "Script tests": LINUX_ONLY,
     "Disk sample (before discard)": "${{ always() && matrix.platform == 'linux' }}",
     "Discard lint build trees": LINUX_ONLY,
     "Disk sample (before coverage)": "${{ always() && matrix.platform == 'linux' }}",
@@ -248,12 +249,11 @@ PLATFORM_CONDITIONS: typ.Final[dict[str, str]] = {
     "Disk sample (after coverage with serde_saphyr)": (
         "${{ always() && matrix.platform == 'linux' }}"
     ),
-    "Disk sample (after coverage without serde_saphyr)": (
+    "Disk sample (after the build without serde_saphyr)": (
         "${{ always() && matrix.platform == 'linux' }}"
     ),
     "Verify the Windows coverage target root": "${{ matrix.platform == 'windows' }}",
     "Verify the Linux coverage target root": LINUX_ONLY,
-    "Merge coverage results": LINUX_ONLY,
     "Validate PowerShell wrapper": "${{ matrix.platform == 'windows' }}",
 }
 
@@ -348,7 +348,7 @@ def test_windows_nested_cargo_build_pins_msvc_linker_before_coverage(
     assert index < min(coverage), "linker setup must precede Windows coverage"
 
 
-def test_the_discard_follows_lint_and_precedes_both_coverage_passes(ci: WorkflowDocument) -> None:
+def test_the_discard_follows_lint_and_precedes_every_coverage_pass(ci: WorkflowDocument) -> None:
     """The discard can only free the lint output if it runs after lint.
 
     It must also precede both coverage steps, or one pass would build beside
@@ -361,5 +361,5 @@ def test_the_discard_follows_lint_and_precedes_both_coverage_passes(ci: Workflow
     coverage = [
         index for index, step in enumerate(steps) if "/generate-coverage@" in str(step.get("uses", ""))
     ]
-    assert len(coverage) == 2, f"build-test runs {len(coverage)} coverage steps, not two"
-    assert discard < min(coverage), "the discard must run before both coverage passes"
+    assert coverage, "build-test runs no coverage step"
+    assert discard < min(coverage), "the discard must run before every coverage pass"

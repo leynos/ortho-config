@@ -15,6 +15,7 @@ mod path;
 #[cfg(feature = "yaml")]
 mod yaml;
 
+pub use io::MAX_CONFIG_FILE_BYTES;
 pub use loader::{FileLayerChain, MAX_EXTENDS_DEPTH, load_config_file, load_config_file_as_chain};
 pub(crate) use loader::{load_config_file_as_chain_native, to_utf8_path};
 pub use path::canonicalise;

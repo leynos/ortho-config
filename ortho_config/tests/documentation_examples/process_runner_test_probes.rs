@@ -8,8 +8,11 @@ use std::io::Write;
 use std::process::Stdio;
 use std::time::Duration;
 
+/// Written to stdout after both streams are complete and flushed.
+pub(super) const OUTPUT_READY_MARKER: &[u8] = b"OUTPUT_PROBE_READY";
+
 /// Print a head marker, more data than either capture window holds, a tail
-/// marker, and then stall.
+/// marker, report readiness, and then stall.
 ///
 /// The padding exceeds the diagnostic tail as well as the caller's output
 /// limit, so a failure diagnostic that kept only the head and one that kept
@@ -40,6 +43,12 @@ fn output_then_sleep_probe() {
         b"STDERR_TIMEOUT_SENTINEL",
         b"STDERR_TAIL_SENTINEL",
     );
+    let mut stdout = std::io::stdout().lock();
+    stdout
+        .write_all(OUTPUT_READY_MARKER)
+        .and_then(|()| stdout.flush())
+        .expect("report that the timeout probe output is complete");
+    drop(stdout);
     std::thread::sleep(Duration::from_secs(2));
 }
 

@@ -13,11 +13,18 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tempfile::TempDir;
 
+mod byte_limit;
 mod extends_boundary_tests;
 mod extends_chain_builder;
 pub(super) mod extends_tests;
 pub(super) mod normalise_tests;
 pub(super) mod path_tests;
+#[cfg(feature = "yaml")]
+mod yaml_budget;
+#[cfg(feature = "yaml")]
+mod yaml_budget_proptests;
+#[cfg(not(feature = "yaml"))]
+mod yaml_disabled_tests;
 #[cfg(feature = "yaml")]
 pub(super) mod yaml_tests;
 
@@ -267,5 +274,24 @@ fn selected_symlinks_outside_their_directory_are_followed() -> Result<()> {
             layer.value()
         );
     }
+    Ok(())
+}
+
+#[cfg(not(feature = "toml"))]
+#[rstest::rstest]
+#[case("disabled.toml")]
+#[case("fallback.conf")]
+fn disabled_toml_reports_the_required_format(
+    test_root: anyhow::Result<TestRoot>,
+    #[case] file: &str,
+) -> anyhow::Result<()> {
+    let root = test_root?;
+    root.dir.write(file, b"port = 80")?;
+    let error = crate::load_config_file(&root.root.join(file))
+        .expect_err("TOML must be unavailable without its feature");
+    anyhow::ensure!(
+        error.to_string().contains("toml feature disabled"),
+        "unexpected refusal {error}"
+    );
     Ok(())
 }

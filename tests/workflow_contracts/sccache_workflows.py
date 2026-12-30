@@ -73,6 +73,9 @@ PINNED_SEPARATELY: typ.Final[dict[str, str]] = {
         "a reusable workflow that sleeps and compiles nothing, so it moves "
         "with its own fixes rather than with the Rust setup pin"
     ),
+    ".github/actions/report-scheduled-failure": (
+        "opens an issue and compiles nothing, so it moves with its own fixes"
+    ),
 }
 
 #: Pins known to install sccache while exporting neither half. Reverting

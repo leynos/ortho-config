@@ -1017,6 +1017,14 @@ chain resolved so far, before the offending file is read. The cycle check runs
 first, so a loop that closes at the limit is still a `CyclicExtends` diagnosis
 rather than a depth violation.
 
+The file module owns byte admission for both configuration loaders and the
+file-backed YAML provider. Each passes its opened capability handle to
+`read_config_text`. The standard library's `Read::take` bounds consumption to 1
+MiB plus one probe byte even if the file grows. Only EOF at or below the limit
+permits UTF-8 decoding. Read failures propagate, including during the probe.
+Each inherited file has its own allowance. Parser expansion and memory
+consumption are separate concerns.
+
 Precedence across all sources becomes:
 
 1. Base file specified via `extends`
@@ -1446,7 +1454,7 @@ diagnostics in full. The two capture policies are deliberate and neither may be
 described as the other. Both are test-only; the production bridge keeps the
 separate build ownership and helper described above, and neither is a general
 application subprocess API. See
-[ADR-014](adrs/adr-0014-documentation-build-ownership.md).
+[ADR-0014](adrs/adr-0014-documentation-build-ownership.md).
 
 The shared tree owner returns a `Supervisor` from `configure` or
 `configure_session`. The latter makes the root a session leader so a descendant
@@ -1460,7 +1468,7 @@ a stopped root. The identifier-artefact harness wraps this in
 `Helper::expire_and_teardown`: an expired wait runs the confirmed teardown, and
 `Helper::finish` returns a `FinishFailure` carrying the retained handles as an
 explicit value rather than hiding them in `Drop`. See
-[ADR-037](adrs/adr-0037-tie-nested-build-lifetimes-to-the-supervising-helper.md).
+[ADR-0037](adrs/adr-0037-tie-nested-build-lifetimes-to-the-supervising-helper.md).
 
 ### 4.20. Formal verification tooling boundary
 
@@ -1521,7 +1529,11 @@ implements the model. See [ADR-0026](adrs/adr-0026-profile-field-redaction.md).
     users aren't surprised by silent TOML parsing. When the `yaml` feature is
     active, `serde_saphyr` should be configured with `Options::strict_booleans`
     so YAML 1.1 boolean shorthands (`yes`, `on`, `off`) remain strings and align
-    with the YAML 1.2 specification.
+    with the YAML 1.2 specification. In line with
+    [ADR-0001](adrs/adr-0001-replace-serde-yaml-with-serde-saphyr.md), the
+    same provider applies [parser budgets](developers-guide.md#yaml-parser-limits)
+    to inline and file input. Native accounting covers retained anchor
+    copies and replay without a second traversal.
   - `thiserror`: For ergonomic error type definitions.
 
   The core crate re-exports `figment`, `uncased`, `xdg` (on Unix-like and Redox
@@ -1782,15 +1794,20 @@ generated documentation, generated agent context, and enforceable CLI policy.
   ADR-0010 records the attribute shape, the no-inference rule, the pinned
   bypass/dry-run flag grammar, the non-interactive/bypass contradiction rule,
   and the IR version-skew contract.
+- **Require the JSON value model (2026-12-20, #627).** Discovery, file
+  loading, profiles and merging share `serde_json::Value`. Keep this dependency
+  and its re-export unconditional. The deprecated `serde_json` feature remains
+  an empty compatibility alias. Format selection is separate. Disabling `toml`
+  makes the fallback parser report a missing feature, as the JSON5 and YAML
+  branches already do for their formats.
 - **Never test `ortho_config` features in derive output (2026-10-25):**
   Derive output compiles in the caller's crate, so a `#[cfg(feature = ...)]`
   attribute in generated code tests the caller's features, not
   `ortho_config`'s. The `cli_default_as_absent` extractor is therefore emitted
-  unconditionally, which is sound because `ortho_config` does not build without
-  its `serde_json` feature. Generated code that must depend on a feature
-  `ortho_config` can genuinely be built without is selected inside
-  `ortho_config`, with a compile-fail fixture for the disabled state; the
-  developers' guide records the contract and its tests.
+  unconditionally because the runtime requires `serde_json`. Generated code
+  that must depend on a feature `ortho_config` can genuinely be built without
+  is selected inside `ortho_config`, with a compile-fail fixture for the
+  disabled state; the developers' guide records the contract and its tests.
 - **Declare renderer metadata rather than infer it (2026-10-30):** A command's
   human and machine rendering is now declared through a sibling `renderer(...)`
   attribute and carried through both documentation IR owners into agent
