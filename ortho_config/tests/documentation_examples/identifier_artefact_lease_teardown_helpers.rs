@@ -1,12 +1,12 @@
 //! Helpers and child tests for the identifier-artefact lease teardown work.
 //!
-//! The report publisher, the readiness readers, the acknowledgement wait, the
-//! probe warm-up, and the ignored child tests live here so the parent
-//! regression module stays within the length cap. The child tests are still
-//! selected by their qualified names, which now include this module.
+//! The readiness readers, the probe warm-up, and the ignored child tests live
+//! here so the parent regression module stays within the length cap; the
+//! report publisher and acknowledgement wait sit in the `reports` submodule.
+//! The child tests are still selected by their qualified names, which now
+//! include this module.
 
 use super::super::{process_runner, scenario};
-use super::{REPORT_FILE, REPORT_PARTIAL};
 use crate::identifier_artefact_e2e_support::{is_lease_busy, lease, locate_fixture};
 use crate::identifier_artefact_lease_cargo_build_tests::{
     PROBE_PHASE_VARIABLE, PROBE_PID, PROBE_RUN_PHASE, PROBE_WARM_PHASE, apply_probe_environment,
@@ -22,6 +22,11 @@ use cap_std::{ambient_authority, fs::Dir};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+#[path = "identifier_artefact_lease_teardown_reports.rs"]
+mod reports;
+
+use reports::{publish_report, wait_for_acknowledgement};
+
 /// Ten heartbeat periods; an unchanged length after this window is evidence.
 const SAMPLE_WINDOW: Duration = Duration::from_millis(500);
 
@@ -31,43 +36,31 @@ const DEADLINE_CAP: Duration = Duration::from_secs(30);
 /// How long warming the probe target may take.
 const WARMUP_BOUND: Duration = Duration::from_secs(300);
 
-/// How long a helper holds its report open for the parent's acknowledgement.
-const ACK_WINDOW: Duration = Duration::from_secs(60);
-
-/// Publish a complete report under its final name.
-///
-/// `Dir::write` creates the file before writing its contents, so a reader could
-/// observe an empty `report.txt`. Writing under a temporary name and renaming
-/// it publishes the finished report in one step.
-pub(super) fn publish_report(scratch: &Dir, contents: &str) -> Result<()> {
-    scratch
-        .write(REPORT_PARTIAL, contents)
-        .context("write the helper report")?;
-    scratch
-        .rename(REPORT_PARTIAL, scratch, REPORT_FILE)
-        .context("publish the helper report")?;
-    Ok(())
-}
-
 /// Warm the probe target with the build script in its warm phase.
 ///
 /// The script compiles once here and returns at once. The measured run then
 /// changes only the phase environment variable, which the script declared
 /// with `cargo:rerun-if-env-changed`, so Cargo re-runs the already-compiled
 /// script without a compiler invocation inside the short deadline.
+///
+/// The warm-up Cargo process inherits a duplicate of the target lease as its
+/// standard input, as the measured build does, so the target stays refused
+/// while Cargo is alive even if cleanup expires and this helper exits.
 pub(super) fn warm_probe_target(
     scratch_path: &Path,
     target: &Path,
+    lease: &lease::TargetLease,
     deadline: Instant,
 ) -> Result<()> {
     let mut command = probe_build_command(scratch_path, target);
     apply_probe_environment(&mut command, scratch_path, target);
     command.env(PROBE_PHASE_VARIABLE, PROBE_WARM_PHASE);
     let remaining = scenario::remaining(deadline)?.min(WARMUP_BOUND);
-    let output = process_runner::run_with_policy(
+    let output = process_runner::run_with_policy_with_stdin(
         &mut command,
         process_runner::Operation("warm the probe Cargo target"),
         process_runner::Policy::build().bounded_by(remaining),
+        lease.inherited_handle()?,
     )?;
     ensure!(
         output.status.success(),
@@ -90,19 +83,6 @@ pub(super) fn read_writer_pid(scratch: &Dir) -> Result<u32> {
 /// Whether the writer that produced the heartbeat can still run.
 pub(super) fn read_writer_liveness(scratch: &Dir) -> Result<bool> {
     process_is_active(read_writer_pid(scratch)?).context("probe the writer's liveness")
-}
-
-/// Hold the lease until the parent acknowledges the report.
-pub(super) fn wait_for_acknowledgement(scratch: &Dir) -> Result<()> {
-    let deadline = Instant::now() + ACK_WINDOW;
-    while !scratch.exists("ack") {
-        ensure!(
-            Instant::now() < deadline,
-            "the parent did not acknowledge the report within {ACK_WINDOW:?}",
-        );
-        std::thread::sleep(POLL_INTERVAL);
-    }
-    Ok(())
 }
 
 /// The contender's samples around its successful lease acquisition.
@@ -254,19 +234,21 @@ fn deadline_probe_helper() -> Result<()> {
     let scratch_path = required_scratch_path()?;
     let deadline = scenario::deadline().min(Instant::now() + HELPER_WORK_BOUND);
     // The runner's own deadline kill is the behaviour under test, so this
-    // helper needs no shared fixture target and takes no cross-process lease.
-    // A private target whose lifetime is this process keeps two test processes
-    // from contending for the one shared target lease, which would otherwise
-    // fail here with a lease diagnostic instead of exercising the runner.
+    // helper needs no shared fixture target. A private target and lease whose
+    // lifetime is this process keep two test processes from contending for the
+    // one shared target lease, which would otherwise fail here with a lease
+    // diagnostic instead of exercising the runner.
     let target = scratch_path.join("deadline-probe-target");
     Dir::create_ambient_dir_all(&target, ambient_authority())
         .context("create the deadline probe target")?;
+    let target_lease =
+        lease::acquire(&target, deadline).context("lease the private deadline probe target")?;
     scratch
         .write("target.txt", target.display().to_string())
         .context("announce the probe target")?;
     write_probe_project(&scratch, &probe_build_script())?;
     reset_heartbeat(&target)?;
-    warm_probe_target(&scratch_path, &target, deadline)?;
+    warm_probe_target(&scratch_path, &target, &target_lease, deadline)?;
     scratch
         .write("lease_held", b"held")
         .context("announce the held lease")?;
@@ -274,10 +256,11 @@ fn deadline_probe_helper() -> Result<()> {
     apply_probe_environment(&mut command, &scratch_path, &target);
     command.env(PROBE_PHASE_VARIABLE, PROBE_RUN_PHASE);
     let build_cap = DEADLINE_CAP.min(scenario::remaining(deadline)?);
-    let run = process_runner::run_with_policy(
+    let run = process_runner::run_with_policy_with_stdin(
         &mut command,
         process_runner::Operation("run a probe build past its short deadline"),
         process_runner::Policy::build().bounded_by(build_cap),
+        target_lease.inherited_handle()?,
     );
     let error = run
         .err()
