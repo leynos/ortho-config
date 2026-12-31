@@ -1,7 +1,7 @@
 //! Cargo metadata discovery for `cargo-orthohelp`.
 
 use camino::{Utf8Path, Utf8PathBuf};
-use cargo_metadata::{Metadata, MetadataCommand, Package};
+use cargo_metadata::{Metadata, MetadataCommand, Package, TargetKind};
 use serde::Deserialize;
 
 use crate::cli::Args;
@@ -178,7 +178,7 @@ pub fn select_package(
             .ok_or(OrthohelpError::WorkspaceRootMissing)?,
     };
 
-    let package_name = package.name.clone();
+    let package_name = package.name.to_string();
     let package_root = package
         .manifest_path
         .parent()
@@ -247,7 +247,7 @@ fn find_package<'a>(metadata: &'a Metadata, name: &str) -> Result<&'a Package, O
     metadata
         .packages
         .iter()
-        .find(|package| package.name == name)
+        .find(|package| package.name.as_str() == name)
         .ok_or_else(|| OrthohelpError::PackageNotFound(name.to_owned()))
 }
 
@@ -267,11 +267,13 @@ fn ensure_library_target(package: &Package) -> Result<(), OrthohelpError> {
     let has_lib = package
         .targets
         .iter()
-        .any(|target| target.kind.iter().any(|kind| kind == "lib"));
+        .any(|target| target.is_kind(TargetKind::Lib));
     if has_lib {
         Ok(())
     } else {
-        Err(OrthohelpError::MissingLibraryTarget(package.name.clone()))
+        Err(OrthohelpError::MissingLibraryTarget(
+            package.name.to_string(),
+        ))
     }
 }
 
@@ -280,13 +282,13 @@ fn ensure_bin_target(package: &Package, bin: &str) -> Result<(), OrthohelpError>
     let has_bin = package
         .targets
         .iter()
-        .any(|target| target.name == bin && target.kind.iter().any(|kind| kind == "bin"));
+        .any(|target| target.name == bin && target.is_kind(TargetKind::Bin));
     if has_bin {
         return Ok(());
     }
 
     Err(OrthohelpError::MissingBinTarget {
-        package: package.name.clone(),
+        package: package.name.to_string(),
         bin: bin.to_owned(),
     })
 }
@@ -302,7 +304,7 @@ fn find_ortho_config_dependency(
         .dependencies
         .iter()
         .find(|dep| dep.name == "ortho_config")
-        .ok_or_else(|| OrthohelpError::MissingOrthoConfigDependency(package.name.clone()))?;
+        .ok_or_else(|| OrthohelpError::MissingOrthoConfigDependency(package.name.to_string()))?;
 
     Ok(OrthoConfigDependency {
         requirement: dependency.req.to_string(),
