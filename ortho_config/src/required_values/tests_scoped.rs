@@ -1,11 +1,14 @@
 //! Scoped schema traversal must preserve caller-owned ancestors.
 //!
-//! These tests exercise [`RequiredSchemaStack::enter_scoped`] as the runtime
-//! entry point for recursive schema composition. They cover a failed nested
-//! collection and its ordered cycle trace, restoration of displaced ancestors,
-//! cleanup during panic unwinding and shared leaves in a diamond, plus the
-//! invariant that an enclosing scope keeps its own ancestors while nested
-//! scopes succeed, fail, unwind or are rejected.
+//! These tests exercise [`RequiredSchemaStack::enter_scoped`], defined in
+//! `required_values/schema.rs`, as the runtime entry point for recursive schema
+//! composition. They cover a failed nested collection and its ordered cycle
+//! trace (`a_failed_grandchild_does_not_corrupt_the_next_branch`), restoration
+//! of displaced ancestors, cleanup during panic unwinding
+//! (`unwind_restores_the_outer_chain`) and shared leaves in a diamond
+//! (`diamond_allows_the_same_leaf_in_both_branches`), plus the invariant that
+//! an enclosing scope keeps its own ancestors while nested scopes succeed,
+//! fail, unwind or are rejected.
 //!
 //! The module is mounted from `required_values/tests.rs` as the `scoped`
 //! submodule through `#[path = "tests_scoped.rs"]` and uses

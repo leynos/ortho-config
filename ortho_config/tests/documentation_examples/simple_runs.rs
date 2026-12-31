@@ -85,6 +85,11 @@ const SIMPLE_RUNS: &[SimpleRun] = &[
         stdout: "missing=database.host\n",
     },
     SimpleRun {
+        id: "guide-scoped-schema",
+        args: &[],
+        stdout: "fields=1 nested=true ancestors=0\n",
+    },
+    SimpleRun {
         id: "guide-localization",
         args: &[],
         stdout: "verbose=true\n",

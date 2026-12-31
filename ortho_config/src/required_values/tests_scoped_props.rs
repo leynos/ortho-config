@@ -8,7 +8,7 @@
 //! property.
 //!
 //! The module is mounted from `required_values/mod.rs` as
-//! `scoped_prop_tests` and uses the same `super::schema` types as the unit
+//! `tests_scoped_props` and uses the same `super::schema` types as the unit
 //! tests.
 
 use proptest::prelude::*;

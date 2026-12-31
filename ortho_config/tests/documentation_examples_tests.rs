@@ -94,6 +94,7 @@ const EXPECTED_EXAMPLE_IDS: &[&str] = &[
     "guide-profiles-run",
     "guide-renderer-metadata",
     "guide-scoped-discovery",
+    "guide-scoped-schema",
     "guide-selected-subcommand-sources",
     "guide-skill-validation",
     "guide-skill-validation-output",
