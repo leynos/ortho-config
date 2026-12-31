@@ -5954,15 +5954,17 @@ CRANELIFT_FLAGS="-Zthreads=8 -Zcodegen-backend=cranelift -Clink-arg=-fuse-ld=mol
 `make publish-check` runs `lading publish` over the workspace. lading copies
 the workspace, then packages and dry-run publishes each crate in the order
 `lading.toml` declares. That per-crate packaging is the point: `cargo package`
-builds each crate from its own packaged sources, so it is the only thing here
-that sees what a published crate exports. A symbol that is public within the
-workspace but missing from a crate root compiles under the workspace test run
-and under Clippy, and fails only in this step. Issue #414 is this repository's
-own instance: `OrthoConfigSubcommandDocs` is exported by the workspace
+builds each crate from its own packaged sources, so it sees what a published
+crate exports. A symbol that is public within the workspace but missing from a
+crate root compiles under the workspace test run and under Clippy, and fails
+only when the packaged crate is built. Issue #414 is this repository's own
+instance: `OrthoConfigSubcommandDocs` is exported by the workspace
 `ortho_config_macros` but not by its published release of the same version, so
 tarball verification resolves the re-export against the published crate and
-fails with "no `OrthoConfigSubcommandDocs` in the root". Nothing else in CI
-sees that.
+fails with "no `OrthoConfigSubcommandDocs` in the root".
+`make package-workspace` also verifies packaged sources; the difference is
+which sibling copies the verification resolves: the staged archives here, the
+published registry copies in the rehearsal.
 
 Both CI platforms also run `make package-workspace` on pull requests and manual
 dispatches. One locked Cargo invocation selects the publishable members and
@@ -5975,12 +5977,15 @@ dirty tracked inputs for local iteration, inherits Cargo's build configuration
 and does not upload anything.
 
 Each run creates and removes a fresh target directory. Reusing a staged
-registry can hide a changed export when a sibling keeps the same version. The
-recipe assigns no `RUSTFLAGS`, so the flags depend on the caller. In CI the
-job-level `RUSTFLAGS=-D warnings` outranks `.cargo/config.toml`, so the
-verification build uses the default LLVM backend and platform linker. Locally,
-a bare `make package-workspace` inherits `.cargo/config.toml` and takes the
-parallel frontend and, on Linux, the `mold` linker with it.
+registry can hide a changed export when a sibling keeps the same version: a
+target directory that already holds the previous archives has nothing to
+rebuild, so the removed export survives in the cached staged sibling and
+verification passes. The recipe assigns no `RUSTFLAGS`, so the flags depend on
+the caller. In CI the job-level `RUSTFLAGS=-D warnings` outranks
+`.cargo/config.toml`, so the verification build uses the default LLVM backend
+and platform linker. Locally, a bare `make package-workspace` inherits
+`.cargo/config.toml` and takes the parallel frontend and, on Linux, the `mold`
+linker with it.
 
 For a registry rehearsal, run `make publish-check` locally or dispatch the
 `publish-dry-run` job. Both additionally check registry availability through
