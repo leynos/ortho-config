@@ -109,7 +109,8 @@
   framing and numeric exit taxonomy.
 - [ADR-0024: Enumerate missing required configuration values](adrs/adr-0024-enumerate-missing-required-values.md):
   review the typed missing-values payload, the opt-in schema composition
-  contract, the requiredness matrix, and the truthful supply-route rules.
+  contract, the requiredness matrix, the truthful supply-route rules, and the
+  2026-12-31 depth ceiling amendment.
 - [ADR-0025: Enumerate missing required values for selected subcommands](adrs/adr-0025-enumerate-missing-values-for-selected-subcommands.md):
   review the loader-scoped supply routes and the widened subcommand merge
   bounds that extend ADR-0024 to selected subcommands.
