@@ -21,8 +21,7 @@ use super::path::{canonicalise, normalize_cycle_key, resolve_base_path};
 /// starts the chain.
 ///
 /// Resolution is iterative, so this bound caps how many files one chain can
-/// read rather than guarding the process stack. It is a file-count bound, not
-/// a byte or memory budget: each admitted file may still be arbitrarily large.
+/// read. Each file is separately limited by [`crate::MAX_CONFIG_FILE_BYTES`].
 /// A chain that names more files than the limit fails with
 /// [`OrthoError::ExtendsDepthExceeded`] before the extra file is read.
 ///

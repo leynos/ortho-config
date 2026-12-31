@@ -182,7 +182,6 @@ where
 ///
 /// Returns [`crate::OrthoError`] if a selected file, injected environment, or
 /// CLI value cannot be merged into `T`.
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub fn load_and_merge_subcommand_with_sources_at<T>(
     prefix: &Prefix,
     cli: &T,
@@ -206,7 +205,6 @@ where
 ///
 /// Returns [`crate::OrthoError`] if a selected file, injected environment, or
 /// CLI value cannot be merged into `T`.
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub fn load_and_merge_subcommand_for_with_sources_at<T>(
     cli: &T,
     files: SubcommandFileContext<'_>,
@@ -233,7 +231,6 @@ where
 ///
 /// Returns [`crate::OrthoError`] if a selected file, injected environment, or
 /// CLI value cannot be merged into `T`.
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub fn load_and_merge_subcommand_with_matches_with_sources_at<T>(
     prefix: &Prefix,
     cli_matches: &SubcommandCliMatches<'_, T>,
@@ -257,7 +254,6 @@ where
 ///
 /// Returns [`crate::OrthoError`] if a selected file, injected environment, or
 /// CLI value cannot be merged into `T`.
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub fn load_and_merge_subcommand_for_with_matches_with_sources_at<T>(
     cli_matches: &SubcommandCliMatches<'_, T>,
     files: SubcommandFileContext<'_>,
@@ -288,7 +284,6 @@ where
 ///
 /// Returns [`crate::OrthoError::Merge`] if CLI values cannot be merged or the
 /// merged defaults cannot be deserialized.
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub fn load_and_merge_subcommand_with_sources<T>(
     prefix: &Prefix,
     cli: &T,
@@ -313,7 +308,6 @@ where
 ///
 /// Returns [`crate::OrthoError::Merge`] if CLI values cannot be merged or the
 /// merged defaults cannot be deserialized.
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub fn load_and_merge_subcommand_for_with_sources<T>(
     cli: &T,
     merge_source: SharedScanEnvSource,
@@ -342,7 +336,6 @@ where
 ///
 /// Returns [`crate::OrthoError::Merge`] if CLI values cannot be merged or the
 /// merged defaults cannot be deserialized.
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub fn load_and_merge_subcommand_with_matches_with_sources<T>(
     prefix: &Prefix,
     cli: &T,
@@ -368,7 +361,6 @@ where
 ///
 /// Returns [`crate::OrthoError::Merge`] if CLI values cannot be merged or the
 /// merged defaults cannot be deserialized.
-#[cfg_attr(docsrs, doc(cfg(feature = "serde_json")))]
 pub fn load_and_merge_subcommand_for_with_matches_with_sources<T>(
     cli: &T,
     matches: &ArgMatches,

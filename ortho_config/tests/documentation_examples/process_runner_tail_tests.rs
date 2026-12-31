@@ -7,21 +7,48 @@
 //! last reported only its opening bytes, which is how earlier deadline failures
 //! lost the compile-admission queue lines that explained them.
 
-use super::super::{Operation, run_with_policy};
+use super::super::{Operation, RunHooks, Timing, kill_child, poll_child, run_with_timing};
+use super::probes::OUTPUT_READY_MARKER;
 use super::{cleanup_incomplete, deadline_exceeded, execution_policy, probe_command};
 use anyhow::{Context, Result, ensure};
-use std::time::Duration;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+/// Bounds the wait for the probe to report that its output is written.
+const READINESS_LIMIT: Duration = Duration::from_secs(30);
 
 #[test]
 fn timeout_diagnostic_keeps_bounded_output_and_truncation_evidence() -> Result<()> {
     let mut command = probe_command("probes::output_then_sleep_probe")?;
-    let error = run_with_policy(
+    // The deadline starts once the probe has written everything checked below,
+    // so process start-up on a busy host cannot cut the output short.
+    let (ready_sender, ready_receiver) = mpsc::sync_channel(1);
+    let mut became_ready = false;
+    let timing = Timing {
+        policy: execution_policy(Duration::from_millis(150), Duration::from_millis(700), 64),
+        deadline_origin: |_| {
+            became_ready = ready_receiver.recv_timeout(READINESS_LIMIT).is_ok();
+            Instant::now()
+        },
+    };
+    let error = run_with_timing(
         &mut command,
         Operation("capture timeout probe"),
-        execution_policy(Duration::from_millis(150), Duration::from_millis(700), 64),
+        timing,
+        RunHooks {
+            stdin: None,
+            observer: on_marker(OUTPUT_READY_MARKER, ready_sender),
+            poll: poll_child,
+            kill: kill_child,
+        },
     )
     .expect_err("the sleeping output probe should time out");
     let diagnostic = format!("{error:#}");
+
+    ensure!(
+        became_ready,
+        "the probe never reported its output: {diagnostic}"
+    );
 
     ensure!(deadline_exceeded(&error), "timeout lost its typed cause");
     ensure!(
@@ -49,6 +76,19 @@ fn timeout_diagnostic_keeps_bounded_output_and_truncation_evidence() -> Result<(
         "admission telemetry availability missing: {diagnostic}"
     );
     Ok(())
+}
+
+/// Return an output observer that signals once `marker` has passed through it,
+/// even when the marker is split between two chunks.
+fn on_marker(marker: &'static [u8], ready: mpsc::SyncSender<()>) -> impl FnMut(&[u8]) + Send {
+    let mut window = Vec::new();
+    move |chunk: &[u8]| {
+        window.extend_from_slice(chunk);
+        if window.windows(marker.len()).any(|seen| seen == marker) && ready.try_send(()).is_err() {
+            tracing::trace!("readiness was already signalled");
+        }
+        window.drain(..window.len().saturating_sub(marker.len().saturating_sub(1)));
+    }
 }
 
 /// Assert one truncated stream's diagnostic keeps both ends and separates them.

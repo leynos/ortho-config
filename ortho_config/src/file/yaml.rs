@@ -6,7 +6,6 @@ use figment::{
     error::Kind,
     value::{Dict, Value as FigmentValue},
 };
-use serde_saphyr::Options;
 
 use super::helpers::open_parent_dir_and_name;
 
@@ -67,7 +66,7 @@ impl SaphyrYaml {
         match &self.input {
             YamlInput::File => {
                 let (dir, file_name) = open_parent_dir_and_name(&self.path)?;
-                dir.read_to_string(file_name)
+                super::io::read_config_text(dir.open(file_name)?)
             }
             YamlInput::Inline(contents) => Ok(contents.clone()),
         }
@@ -77,9 +76,32 @@ impl SaphyrYaml {
     fn parse_value(contents: &str) -> Result<FigmentValue, serde_saphyr::Error> {
         serde_saphyr::from_str_with_options(
             contents,
-            Options {
+            serde_saphyr::options! {
                 strict_booleans: true,
-                ..Options::default()
+                with_snippet: false,
+                // Untyped `.nan` and `.inf` stay strings, as they did before
+                // the parser upgrade; the newer default rejects them.
+                non_finite_float_policy: serde_saphyr::NonFiniteFloatPolicy::AsString,
+                budget: serde_saphyr::budget! {
+                    max_documents: 1,
+                    max_depth: 32,
+                    flow_nesting_limit: 64,
+                    max_nodes: 16_384,
+                    max_events: 32_768,
+                    max_total_scalar_bytes: 2 * 1024 * 1024,
+                    max_anchors: 64,
+                    max_aliases: 256,
+                    max_recorded_anchor_events: 4096,
+                    max_recorded_anchor_bytes: 256 * 1024,
+                    // Off: it refuses documents the alias ceilings admit, and
+                    // those ceilings already bound expansion absolutely.
+                    enforce_alias_anchor_ratio: false,
+                },
+                alias_limits: serde_saphyr::alias_limits! {
+                    max_total_replayed_events: 8192,
+                    max_replay_stack_depth: 16,
+                    max_alias_expansions_per_anchor: 32,
+                },
             },
         )
     }

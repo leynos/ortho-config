@@ -41,7 +41,6 @@ LINUX_VERIFY_STEP: typ.Final[str] = "Verify the Linux coverage target root"
 #: The coverage actions whose observed environment the verification reads.
 COVERAGE_STEPS: typ.Final[tuple[str, ...]] = (
     "Test and Measure Coverage (with serde_saphyr)",
-    "Test and Measure Coverage (without serde_saphyr)",
 )
 
 #: The variables each chooser publishes, and each verification reads back.

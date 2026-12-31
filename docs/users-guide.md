@@ -65,11 +65,11 @@ OrthoConfig re-exports its derive macros, so a separate `ortho_config_macros`
 dependency is not needed.
 
 Depending on the published crate needs no special toolchain; the supported
-minimum Rust version is 1.89.0. Building OrthoConfig from a source checkout has
-extra prerequisites: the checkout pins a dated nightly toolchain, and Linux
-builds also need the `mold` linker. The
-[developers' guide](developers-guide.md#development-build-standard) explains
-how to install and verify them.
+minimum Rust version is 1.89.0 with or without the optional `yaml` feature.
+Building OrthoConfig from a source checkout has extra prerequisites: the
+checkout pins a dated nightly toolchain, and Linux builds also need the `mold`
+linker. The [developers' guide](developers-guide.md#development-build-standard)
+explains how to install and verify them.
 
 ## Build the first layered CLI
 
@@ -222,8 +222,13 @@ relative to the declaring file, to make the target explicit.
 Chains are resolved iteratively and bounded: a single chain may name at most
 `ortho_config::MAX_EXTENDS_DEPTH` files, counting the file you load. A longer
 chain fails with `OrthoError::ExtendsDepthExceeded`, which names the limit and
-the chain resolved so far, before the file that would exceed it is read. The
-bound counts files, not bytes, so each admitted file may still be large.
+the chain resolved so far, before the file that would exceed it is read.
+
+Each file in the chain may contain up to 1 MiB (1,048,576 bytes, exposed as
+`ortho_config::MAX_CONFIG_FILE_BYTES`), including whitespace and any byte order
+mark. A larger file produces an `OrthoError::File` naming that file. The same
+limit applies to the file-backed YAML provider. Inline YAML is unaffected. This
+limit bounds input bytes per file. Parsing and merging can use more memory.
 
 A chain that loops back to a file it already contains is reported as
 `OrthoError::CyclicExtends` with the offending path sequence, including when
@@ -803,8 +808,18 @@ mode: on
 port: 8080
 ```
 
-The `yaml` feature also requires the `serde_json` feature, which is part of the
-default feature set. If default features are disabled, enable both explicitly.
+With `default-features = false`, enable each file format you use. Select `toml`
+for TOML and files without a recognized extension, `yaml` for YAML, and `json5`
+for JSON or JSON5. Loading a file without its format feature returns a file
+error. The runtime always uses `serde_json` to merge layers. Its deprecated
+feature name remains available as a no-op for compatibility.
+
+YAML files and inline documents share parser limits. Keep mappings and
+sequences within 32 levels, including the root, and use at most 64 anchors and
+256 aliases. Each anchor can be expanded at most 32 times. Large anchored
+values can reach the shared replay limit sooner. Reduce nesting or repeated
+references if a budget error names the document. See the
+[parser limits](developers-guide.md#yaml-parser-limits) for details.
 
 ## Give each subcommand its own settings
 

@@ -14,8 +14,9 @@ name: Coverage (main)
 # `test-workflow-contracts` target) holds the shape.
 #
 # This workflow also advances the coverage ratchet baseline: caches
-# saved on main are readable by every pull-request run, so the baseline
-# written here is the one every pull request's ratchet compares against.
+# saved on main are readable by every pull-request run on the same runner
+# provider, so `coverage-upload` saves it to GitHub's store and
+# `coverage-baseline` to Ubicloud's.
 # ci.yml's generate-coverage selection therefore has to match the legs
 # below field for field.
 
@@ -96,7 +97,7 @@ jobs:
         # on Linux, and the nested trybuild builds the coverage suite runs link
         # with it. `mold-version` is held equal to tools/mold/VERSION by
         # tests/workflow_contracts/build_tools_provisioning_test.py.
-        uses: leynos/shared-actions/.github/actions/setup-rust@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
+        uses: leynos/shared-actions/.github/actions/setup-rust@56b5ee0bdce16f04c9dab3a401be5a5fdedacd11
         with:
           install-mold: 'true'
           mold-version: '2.41.0'
@@ -121,7 +122,7 @@ jobs:
         # Broadest feature set, so this leg carries the coverage ratchet
         # (one baseline per job); it writes the authoritative baseline that
         # pull-request runs compare against.
-        uses: leynos/shared-actions/.github/actions/generate-coverage@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
+        uses: leynos/shared-actions/.github/actions/generate-coverage@56b5ee0bdce16f04c9dab3a401be5a5fdedacd11
         env:
           # The nextest setup script (`make test-warmup-full`) warms the nested
           # builds with the features this leg tests, because trybuild derives
@@ -140,9 +141,14 @@ jobs:
           features: serde_json toml json5 yaml metrics
           artefact-name-suffix: serde-saphyr-main
           with-ratchet: 'true'
+          # This job saves the baseline to GitHub's cache store, which fork and
+          # Dependabot pull requests read. The figure is also handed to
+          # `coverage-baseline` below, for the store the other pull requests
+          # read.
+          baseline-artefact-name: coverage-baseline-handover
 
       - name: Test and Measure Coverage (without serde_saphyr)
-        uses: leynos/shared-actions/.github/actions/generate-coverage@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
+        uses: leynos/shared-actions/.github/actions/generate-coverage@56b5ee0bdce16f04c9dab3a401be5a5fdedacd11
         env:
           WARMUP_FEATURES: --features 'serde_json toml json5'
         with:
@@ -218,7 +224,7 @@ jobs:
         if: >-
           steps.codescene-token.outputs.available == 'true'
           && github.ref == 'refs/heads/main'
-        uses: leynos/shared-actions/.github/actions/upload-codescene-coverage@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
+        uses: leynos/shared-actions/.github/actions/upload-codescene-coverage@56b5ee0bdce16f04c9dab3a401be5a5fdedacd11
         with:
           format: lcov
           # Named rather than left to the action's default, because this
@@ -261,3 +267,25 @@ jobs:
             "${SCCACHE_PATH}" --show-stats
             printf '```\n'
           } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The same figure, ratcheted again for Ubicloud's cache store. Each runner
+  # provider keeps its own, so nothing the job above saves reaches the
+  # pull-request lane on Ubicloud, which without this would find no baseline and
+  # compare its coverage with zero. It runs only if `coverage-upload` passed,
+  # and carries no `if`, as CV-005 requires of a publisher job.
+  coverage-baseline:
+    needs: coverage-upload
+    # The estate's runner expression. This workflow runs on a push only, so it
+    # selects Ubicloud.
+    runs-on: >-
+      ${{ (github.event.pull_request.head.repo.fork
+      || github.event.pull_request.user.login == 'dependabot[bot]')
+      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Publish the ratchet baseline
+        uses: leynos/shared-actions/.github/actions/publish-coverage-baseline@56b5ee0bdce16f04c9dab3a401be5a5fdedacd11
+        with:
+          artefact-name: coverage-baseline-handover

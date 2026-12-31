@@ -234,23 +234,9 @@ def test_windows_chooser_remains_scoped_to_windows() -> None:
         pytest.param(
             "ci.yml",
             BUILD_TEST_JOB,
-            CHOOSER_STEP,
-            WITHOUT_SERDE_COVERAGE_STEP,
-            id="build-test-windows-chooser-before-without-serde",
-        ),
-        pytest.param(
-            "ci.yml",
-            BUILD_TEST_JOB,
             LINUX_CHOOSER_STEP,
             WITH_SERDE_COVERAGE_STEP,
             id="build-test-linux-chooser-before-with-serde",
-        ),
-        pytest.param(
-            "ci.yml",
-            BUILD_TEST_JOB,
-            LINUX_CHOOSER_STEP,
-            WITHOUT_SERDE_COVERAGE_STEP,
-            id="build-test-linux-chooser-before-without-serde",
         ),
         pytest.param(
             "coverage-main.yml",
