@@ -2124,18 +2124,31 @@ build script, writes no `rustc-env` value, and runs in no consumer build.
   `tests/clap_error_matrix.rs` both read it, so the two cannot drift: the
   matrix test's `const_assert_eq!` fails the build when the matrix length and
   the reviewed total disagree.
+- `generated_trees` stages the named conditional, raw identifier, path,
+  nested inventory and re-export cases from `module_cases.toml`. Each case maps
+  relative file paths to source bodies: a body naming an entry in the `shared`
+  table is replaced whole by that entry, while any other body is written
+  literally. Each table keeps its original case name and source bytes. The
+  `staged` module owns temporary directories for these controls and symlink
+  probes only. Plain and raw module chains exercise the real walk. An
+  unreachable duplicate triggers the uniqueness check before the
+  conditional-hop check, so the property checks both trees separately.
 - `ortho_config/tests/fixtures/clap_publication/` holds the lock, target, and
   source fixtures the controls consume. They are data, not compiled targets. Its
-  `module_tree/` trees each drive one refusal of the module walk,
+  `module_tree/` trees are the positive controls and refusal cases that need a
+  committed tree, such as `unconditional` and `inline_hop`;
   `module_tree/custom_library_root/` pairs a moved crate root with an unused
-  default-root decoy, and `module_tree/nested_definition/` pairs a compiled
-  seventeen-variant decoy with an eighteen-variant inventory declared in an
-  inline module. Two more pair the same decoy with the inventory behind a
-  condition: `module_tree/conditional_nested_definition/` uses `#[cfg(all())]`,
-  which always holds, and `module_tree/cfg_attr_nested_definition/` applies it
-  through `#[cfg_attr(all(), cfg(all()))]`. Its `targets/` files are
-  `cargo metadata` target lists, so crate-root selection and both of its
-  refusals are proved against the shape metadata actually emits.
+  default-root decoy. The separate `targets/` directory holds `cargo metadata`
+  target lists for the crate-root selection controls, so the root selection and
+  its refusals are proved against the shape metadata actually emits. The
+  nested-inventory shapes are no longer committed as directories:
+  `module_cases.toml` holds them as the cases `nested_definition`,
+  `raw_nested_definition`, `conditional_nested_definition` and
+  `cfg_attr_nested_definition`. Each pairs a compiled seventeen-variant decoy
+  with an eighteen-variant inventory declared in an inline module; the raw case
+  adds the `r#ErrorKind` spelling, and `conditional_nested_definition` and
+  `cfg_attr_nested_definition` put the inventory behind `#[cfg(all())]` and
+  `#[cfg_attr(all(), cfg(all()))]` respectively.
   `module_tree/macro_generated_definition/` pairs a decoy with an inventory that
   `include!` splices from a contained `inventory.inc`, which the Rust source
   walk does not read. `module_tree/cfg_attr_macro_use/` and
