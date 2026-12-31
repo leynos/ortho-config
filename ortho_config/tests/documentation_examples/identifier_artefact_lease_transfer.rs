@@ -254,11 +254,12 @@ mod platform {
 #[cfg(test)]
 mod tests {
     //! Prove that exclusion survives loss of the source handle alone.
-    use super::{Receiver, offer, spawn};
+    #[path = "../identifier_artefact_lease_transfer_drop_tests.rs"]
+    mod drop_tests;
+    use super::{offer, spawn};
     use crate::identifier_artefact_e2e_support::{acquire, is_lease_busy};
     use crate::identifier_artefact_lease_support::{
-        HELPER_STARTUP, Helper, REFUSAL_WINDOW, TeardownLeaks, required_scratch,
-        required_scratch_path, wait_for_marker,
+        HELPER_STARTUP, REFUSAL_WINDOW, required_scratch, required_scratch_path, wait_for_marker,
     };
     use anyhow::{Result, ensure};
     use cap_std::{ambient_authority, fs::Dir};
@@ -325,67 +326,8 @@ mod tests {
         Ok(())
     }
 
-    /// A failed drop after the source handle closed keeps the duplicate held.
-    ///
-    /// The contention regression relies on `Helper::drop` rather than
-    /// `Helper::finish`. The helper's source handle is gone before the drop,
-    /// so only the helper's `HelperHandles` keeps the target held. Forcing
-    /// the drop-time teardown to fail proves the drop backstop leaks the
-    /// transferred duplicate instead of releasing it with the rest of the
-    /// handles.
-    #[test]
-    fn dropping_a_transferred_lease_after_a_failed_teardown_keeps_it_held() -> Result<()> {
-        let root = TempDir::new()?;
-        let target = root.path().join("target");
-        let scratch = Dir::open_ambient_dir(root.path(), ambient_authority())?;
-        let deadline = Instant::now() + HELPER_STARTUP;
-        scratch.write("interrupt", b"")?;
-        let (mut helper, receiver) = spawn_unconfirmable(
-            "identifier_artefact_e2e_support::lease::transfer::tests::transfer_helper",
-            root.path(),
-        )?;
-        receiver.retain(&mut helper, &scratch, deadline)?;
-        wait_for_marker(
-            &mut helper,
-            &scratch,
-            "source-closed",
-            deadline.saturating_duration_since(Instant::now()),
-        )?;
-        // Unix reaps the root first, which leaves the drop backstop unable to
-        // confirm the tree. Windows hides the root's exit status instead, so
-        // the drop backstop's own Job Object termination cannot confirm it; a
-        // pre-kill there would drain the job and confirm it before the drop.
-        #[cfg(unix)]
-        helper.kill_alone()?;
-        let leaks = TeardownLeaks::new();
-        helper.report_leaks_to(leaks.clone());
-        drop(helper);
-        ensure!(
-            leaks.count() == 1,
-            "an unconfirmed dropped helper must record one leaked handle: {}",
-            leaks.count()
-        );
-        check_exclusion(&target)?;
-        Ok(())
-    }
-
-    /// Start a helper whose drop-time teardown cannot confirm the tree.
-    #[cfg(unix)]
-    fn spawn_unconfirmable(name: &str, scratch: &std::path::Path) -> Result<(Helper, Receiver)> {
-        // The Unix drop-time test kills the helper first; the supervisor
-        // refuses to confirm a reaped root, so the drop backstop takes the
-        // unconfirmed path.
-        spawn(name, scratch)
-    }
-
-    /// Start a helper whose drop-time teardown cannot confirm the tree.
-    #[cfg(windows)]
-    fn spawn_unconfirmable(name: &str, scratch: &std::path::Path) -> Result<(Helper, Receiver)> {
-        super::spawn_with_unconfirmable_root(name, scratch)
-    }
-
     /// Require a genuine lock refusal rather than an unrelated I/O error.
-    fn check_exclusion(target: &std::path::Path) -> Result<()> {
+    pub(super) fn check_exclusion(target: &std::path::Path) -> Result<()> {
         let attempt = acquire(target, Instant::now() + REFUSAL_WINDOW);
         ensure!(
             attempt.as_ref().is_err_and(is_lease_busy),
