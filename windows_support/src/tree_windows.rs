@@ -7,14 +7,14 @@ use std::os::windows::io::{AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHand
 use std::os::windows::process::CommandExt;
 use std::process::{Command, ExitStatus};
 use std::sync::{Arc, Mutex, MutexGuard};
-use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE};
 use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
     QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
 };
-use windows::Win32::System::Threading::CREATE_SUSPENDED;
+use windows::Win32::System::Threading::{CREATE_SUSPENDED, GetCurrentProcess};
 use windows::core::PCWSTR;
 
 #[path = "tree_windows_context.rs"]
@@ -33,6 +33,38 @@ use threads::resume_root_threads;
 
 pub use supervisor::{Supervisor, TreeTermination};
 
+/// The recorded root process identifier and a retained handle to its process.
+///
+/// The handle is duplicated from the spawned child before the child can be
+/// reaped and is owned by the supervisor, so exit observation does not depend
+/// on a caller-supplied wrapper's `try_wait` or `id`.
+#[derive(Debug)]
+pub(super) struct RootHandle {
+    /// The root process identifier observed when the command spawned.
+    pid: u32,
+    /// A retained process handle used to observe exit.
+    handle: OwnedHandle,
+}
+
+impl RootHandle {
+    /// Pair a recorded identifier with its retained process handle.
+    pub(super) const fn new(pid: u32, handle: OwnedHandle) -> Self {
+        Self { pid, handle }
+    }
+
+    /// The recorded root identifier.
+    pub(super) const fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    /// A fresh duplicate of the retained handle, or an error when the handle
+    /// can no longer be duplicated.
+    pub(super) fn handle(&self) -> io::Result<OwnedHandle> {
+        self.handle.try_clone()
+    }
+}
+
+/// Install a private job before the child starts running.
 #[derive(Debug, Clone)]
 struct JobObjectOwner {
     /// The job shared with the supervisor and the child wrapper.
@@ -42,12 +74,17 @@ struct JobObjectOwner {
     /// the child wrapper, and the supervisor have all been dropped, rather
     /// than when any one of them is.
     job: Arc<Mutex<Option<OwnedHandle>>>,
-    /// The root process identifier shared with the supervisor.
-    root: Arc<Mutex<Option<u32>>>,
+    /// The root process identifier and retained handle shared with the
+    /// supervisor.
+    root: Arc<Mutex<Option<RootHandle>>>,
 }
 
 impl JobObjectOwner {
-    const fn new(job: Arc<Mutex<Option<OwnedHandle>>>, root: Arc<Mutex<Option<u32>>>) -> Self {
+    /// Share registration with the supervisor.
+    const fn new(
+        job: Arc<Mutex<Option<OwnedHandle>>>,
+        root: Arc<Mutex<Option<RootHandle>>>,
+    ) -> Self {
         Self { job, root }
     }
 }
@@ -77,6 +114,10 @@ impl CommandWrapper for JobObjectOwner {
         Ok(())
     }
 
+    #[expect(
+        unsafe_code,
+        reason = "AssignProcessToJobObject requires borrowed kernel handles"
+    )]
     fn wrap_child(
         &mut self,
         mut child: Box<dyn ChildWrapper>,
@@ -104,15 +145,23 @@ impl CommandWrapper for JobObjectOwner {
             let _kill_result = child.start_kill();
             return Err(windows_api_error(&error));
         }
+        // Duplicate the root handle while it is still suspended and unreaped,
+        // so it can only refer to the process this spawn created.
+        let retained = match duplicate_root(process_handle) {
+            Ok(retained) => retained,
+            Err(error) => {
+                let _terminate = terminate_job(job);
+                return Err(error);
+            }
+        };
         if let Err(error) = resume_root_threads(ProcessId::new(process_id)) {
             // The root is suspended inside the job. Returning without ending
             // the job would leave it suspended until the supervisor is
             // dropped, so terminate it before reporting the failure.
-            // SAFETY: the retained private job owns only this command's tree.
-            let _terminate = unsafe { TerminateJobObject(as_handle(job), 1) };
+            let _terminate = terminate_job(job);
             return Err(error);
         }
-        *lock_job_state(&self.root) = Some(process_id);
+        *lock_job_state(&self.root) = Some(RootHandle::new(process_id, retained));
         drop(job_guard);
         Ok(Box::new(JobObjectChild {
             child,
@@ -122,6 +171,35 @@ impl CommandWrapper for JobObjectOwner {
             tree_completed: false,
         }))
     }
+}
+
+/// Duplicate the spawned root's process handle for independent observation.
+///
+/// The child is suspended until [`resume_root_threads`] runs, and it has not
+/// been reaped, so the borrowed handle still refers to the spawned root only.
+#[expect(
+    unsafe_code,
+    reason = "DuplicateHandle creates a new owned local handle"
+)]
+fn duplicate_root(process: HANDLE) -> io::Result<OwnedHandle> {
+    let mut local = HANDLE::default();
+    // SAFETY: `GetCurrentProcess` is always valid and the spawned child is
+    // borrowed for the duration of this call. DuplicateHandle writes a fresh
+    // owned local handle on success.
+    unsafe {
+        DuplicateHandle(
+            GetCurrentProcess(),
+            process,
+            GetCurrentProcess(),
+            &raw mut local,
+            0,
+            false,
+            DUPLICATE_SAME_ACCESS,
+        )
+    }
+    .map_err(|error| windows_api_error(&error))?;
+    // SAFETY: successful duplication transferred unique ownership to us.
+    Ok(unsafe { OwnedHandle::from_raw_handle(local.0) })
 }
 
 /// Configure a wrapped command to own a Windows Job Object.
@@ -147,6 +225,7 @@ pub fn configure_session(command: &mut CommandWrap) -> Supervisor {
     configure(command)
 }
 
+/// Recover the retained job even after a panic.
 fn lock_job(job: &Mutex<Option<OwnedHandle>>) -> MutexGuard<'_, Option<OwnedHandle>> {
     job.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -159,6 +238,8 @@ fn lock_job_state<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Create a private job that ends its tree on final close.
+#[expect(unsafe_code, reason = "CreateJobObjectW returns a raw owning handle")]
 fn create_kill_on_close_job() -> io::Result<OwnedHandle> {
     // SAFETY: a null name requests a private unnamed Job Object.
     let raw_job = unsafe { CreateJobObjectW(None, PCWSTR::null()) }
@@ -182,21 +263,28 @@ fn create_kill_on_close_job() -> io::Result<OwnedHandle> {
     Ok(job)
 }
 
+/// Retain the diagnostic returned by the native API.
 pub(super) fn windows_api_error(error: &windows::core::Error) -> io::Error {
     io::Error::other(error.to_string())
 }
 
+/// Borrow a native handle for the duration of a call.
 pub(super) fn as_handle(handle: &OwnedHandle) -> HANDLE {
     HANDLE(handle.as_raw_handle().cast())
 }
 
+/// Retain root status until all descendants have exited.
 #[derive(Debug)]
 struct JobObjectChild {
+    /// Root command managed by process-wrap.
     child: Box<dyn ChildWrapper>,
     /// The job shared with the supervisor that owns the tree.
     job: Arc<Mutex<Option<OwnedHandle>>>,
+    /// Whether the wrapper requested tree shutdown.
     termination_requested: bool,
+    /// Recorded root status while waiting for descendants.
     status: Option<ExitStatus>,
+    /// Whether the job has drained.
     tree_completed: bool,
 }
 
@@ -204,6 +292,10 @@ struct JobObjectChild {
 ///
 /// If the job is nested, Windows aggregates each child job's accounting into
 /// its parent, so this count covers the whole tree beneath the owned job.
+#[expect(
+    unsafe_code,
+    reason = "QueryInformationJobObject writes native accounting data"
+)]
 fn active_processes(job: &OwnedHandle) -> io::Result<u32> {
     let mut information = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
     let information_size = u32::try_from(size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>())
@@ -223,6 +315,7 @@ fn active_processes(job: &OwnedHandle) -> io::Result<u32> {
 }
 
 impl JobObjectChild {
+    /// Query the registered job for remaining members.
     fn active_processes(&self) -> io::Result<u32> {
         let job_guard = lock_job(&self.job);
         let job = job_guard
@@ -231,6 +324,7 @@ impl JobObjectChild {
         active_processes(job)
     }
 
+    /// Terminate surviving descendants after root exit.
     fn terminate_remaining(&mut self) -> io::Result<()> {
         if self.termination_requested {
             return Ok(());
@@ -240,9 +334,7 @@ impl JobObjectChild {
             .as_ref()
             .ok_or_else(|| io::Error::other("the owned Job Object handle is unavailable"))?;
         if active_processes(job)? > 0 {
-            // SAFETY: the retained Job Object handle names only this command's owned tree.
-            unsafe { TerminateJobObject(as_handle(job), 1) }
-                .map_err(|error| windows_api_error(&error))?;
+            terminate_job(job)?;
         }
         drop(job_guard);
         self.termination_requested = true;
@@ -295,4 +387,11 @@ impl ChildWrapper for JobObjectChild {
             "unbounded process-tree wait is unsupported; poll under an operation deadline",
         ))
     }
+}
+
+/// Request termination of the private job retained by the supervisor.
+#[expect(unsafe_code, reason = "TerminateJobObject requires a live job handle")]
+fn terminate_job(job: &OwnedHandle) -> io::Result<()> {
+    // SAFETY: the retained job owns only the supervised command's tree.
+    unsafe { TerminateJobObject(as_handle(job), 1) }.map_err(|error| windows_api_error(&error))
 }

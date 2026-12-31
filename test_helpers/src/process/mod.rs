@@ -25,9 +25,8 @@ pub mod spawn_guard;
 #[doc(hidden)]
 pub mod tree;
 #[cfg(windows)]
-#[path = "tree_windows.rs"]
 #[doc(hidden)]
-pub mod tree;
+pub use ortho_config_windows_support::tree;
 #[cfg(not(any(unix, windows)))]
 #[path = "tree_unsupported.rs"]
 #[doc(hidden)]

@@ -224,14 +224,22 @@ pub(super) fn process_is_active(process_id: u32) -> std::io::Result<bool> {
         Err(co::ERROR::INVALID_PARAMETER) => return Ok(false),
         Err(error) => return Err(std::io::Error::other(error)),
     };
-    classify_wait_result(process.WaitForSingleObject(Some(0)))
+    classify_wait_result(
+        process
+            .WaitForSingleObject(Some(0))
+            .map_err(std::io::Error::other)?,
+    )
 }
 
-/// A failed wait must propagate rather than look like confirmed termination.
+/// Classify one zero-time process wait result.
+///
+/// A timeout means the process is still running, a signalled object means it
+/// has exited, and any other result is an error rather than either outcome.
 #[cfg(windows)]
-fn classify_wait_result(state: winsafe::SysResult<winsafe::co::WAIT>) -> std::io::Result<bool> {
+fn classify_wait_result(state: winsafe::co::WAIT) -> std::io::Result<bool> {
     use winsafe::co::WAIT;
-    match state.map_err(std::io::Error::other)? {
+
+    match state {
         WAIT::TIMEOUT => Ok(true),
         WAIT::OBJECT_0 => Ok(false),
         other => Err(std::io::Error::other(format!(
@@ -244,8 +252,9 @@ fn classify_wait_result(state: winsafe::SysResult<winsafe::co::WAIT>) -> std::io
 #[test]
 #[cfg(windows)]
 fn a_timed_out_wait_is_active() {
-    let active = classify_wait_result(Ok(winsafe::co::WAIT::TIMEOUT))
-        .expect("a timeout should classify as active");
+    use winsafe::co::WAIT;
+
+    let active = classify_wait_result(WAIT::TIMEOUT).expect("a timeout should classify as active");
     assert!(active, "a timeout should mean the process is running");
 }
 
@@ -253,7 +262,9 @@ fn a_timed_out_wait_is_active() {
 #[test]
 #[cfg(windows)]
 fn a_signalled_wait_is_inactive() {
-    let active = classify_wait_result(Ok(winsafe::co::WAIT::OBJECT_0))
+    use winsafe::co::WAIT;
+
+    let active = classify_wait_result(WAIT::OBJECT_0)
         .expect("a signalled object should classify as inactive");
     assert!(!active, "a signalled object should mean the process exited");
 }
@@ -262,8 +273,10 @@ fn a_signalled_wait_is_inactive() {
 #[test]
 #[cfg(windows)]
 fn a_failed_wait_is_an_error() {
+    use winsafe::co::WAIT;
+
     assert!(
-        classify_wait_result(Err(winsafe::co::ERROR::INVALID_HANDLE)).is_err(),
+        classify_wait_result(WAIT::FAILED).is_err(),
         "a failed wait must not be reported as confirmed termination",
     );
 }

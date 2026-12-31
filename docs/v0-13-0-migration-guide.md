@@ -1,9 +1,15 @@
 # Migration guide: v0.12.0 to v0.13.0
 
+Windows test users keep the existing `ortho_config_test_helpers::process`
+imports. Cargo resolves `ortho_config_windows_support` automatically. Mirrors
+must include its v0.13.0 package before building Windows tests. Custom Windows
+pipe readers must implement `AsHandle` so the adapter can borrow a live handle.
+An `AsRawHandle` implementation alone no longer satisfies the reader bound.
+
 ## Who should read this
 
 Read this guide before upgrading an application or library from OrthoConfig
-v0.12.0 to v0.13.0. Most applications need no code changes. Three groups must
+v0.12.0 to v0.13.0. Most applications need no code changes. Four groups must
 read further:
 
 - Library consumers that build `cargo_orthohelp::policy` findings themselves
@@ -12,6 +18,9 @@ read further:
   read section 2, because those previously ignored keys are now rejected.
 - Code that names the `cargo_metadata` error type inside `cargo_orthohelp`'s
   error, or calls `run_policy_check`, must read section 3.
+- Tests importing `ortho_config_test_helpers::env`,
+  `ortho_config_test_helpers::cwd`, or the transitive Figment `Jail` API must
+  migrate using section 4.
 
 ## Impact at a glance
 
@@ -21,6 +30,7 @@ read further:
 | **Required** | `PolicyResult` construction      | Read section 1 when building policy findings directly.                      |
 | **Required** | Retired Cargo wrapper attributes | Read section 2 if a derive carries `cargo_subcommand` or `cargo_bin`.       |
 | **Required** | `cargo_metadata` types           | Read section 3 when naming the wrapped error or calling `run_policy_check`. |
+| **Required** | Test process state               | Replace the removed environment and directory guards using section 4.       |
 
 _Table 1: Application-facing work when moving from v0.12.0 to v0.13.0._
 
@@ -117,3 +127,60 @@ of its public API expose that crate's types:
 - `cargo_orthohelp::policy::check::run_policy_check` takes a
   `&cargo_metadata::Package`. Every caller must obtain that value with
   `cargo_metadata` 0.21, even if it only propagates the returned error.
+
+## 4. Replace process-wide test guards
+
+Version 0.13.0 removes the `env` and `cwd` modules from
+`ortho_config_test_helpers`. Imports of these modules now fail to compile. The
+guards were deprecated in v0.11.0. A lock cannot keep unrelated threads from
+observing changes to the test process, even if a guard restores the previous
+value on drop.
+
+OrthoConfig also stops enabling Figment's `test` feature. Tests that relied on
+`ortho_config::figment::Jail` should use the same replacements below. Cargo may
+still expose `Jail` if another dependency enables that feature.
+
+| Removed API                                                         | Replacement                                                                          |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `env::set_var`, `env::remove_var`, `EnvVarGuard`                    | Start with a fresh `MapEnv`. Supply each value with `with_var` and omit absent keys. |
+| `env::lock`, `env::with_lock`, `EnvVarLock`                         | Give each test its own environment and remove the lock.                              |
+| `env::scope`, `env::scope_with`, `env::scope_from_iter`, `EnvScope` | Build one environment per case and pass it to the loader.                            |
+| `cwd::set_dir`, `CwdGuard`                                          | Pin the fixture directory with `MapEnv::with_current_dir`.                           |
+
+_Table 2: Replacements for the removed process guards._
+
+The example uses the
+[standard dependencies](users-guide.md#install-orthoconfig), including the
+derive features of Clap and Serde.
+
+For a derived configuration, pass the environment to `load_from_iter_with_env`.
+This example reads port 9000 without setting `ACME_PORT` in the test process.
+
+```rust
+use ortho_config::{MapEnv, OrthoConfig, OrthoResult};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+#[derive(Debug, Deserialize, Serialize, OrthoConfig)]
+#[ortho_config(prefix = "ACME_")]
+struct Config {
+    port: u16,
+}
+
+fn main() -> OrthoResult<()> {
+    let environment = MapEnv::new()
+        .with_current_dir("/nonexistent/acme-project")
+        .with_var("ACME_PORT", "9000");
+    let config = Config::load_from_iter_with_env(["acme"], Arc::new(environment))?;
+    assert_eq!(config.port, 9000, "the injected environment should supply the port");
+    Ok(())
+}
+```
+
+For tests of a real executable, use an absolute executable path and configure
+only the child. Call `Command::env_clear` to start with an empty environment,
+`Command::env` to supply required values and `Command::current_dir` to select
+the fixture directory. To inherit the other variables while omitting one, use
+`Command::env_remove` instead of clearing the environment. Run the command with
+the
+[subprocess deadline helpers](users-guide.md#run-test-subprocesses-under-a-deadline).

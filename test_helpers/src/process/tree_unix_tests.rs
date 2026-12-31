@@ -306,3 +306,50 @@ mod linux {
         );
     }
 }
+
+/// A second observation must still see the exit and leave the status for wait.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn observing_an_exit_preserves_the_wait_status() -> std::io::Result<()> {
+    use std::time::{Duration, Instant};
+
+    // The child blocks on stdin until this test closes it, so it is still
+    // running for the first observation and exits successfully afterwards.
+    let mut child = std::process::Command::new("sh")
+        .args(["-c", "cat >/dev/null"])
+        .stdin(std::process::Stdio::piped())
+        .spawn()?;
+    let pid = Pid::from_raw(rustix::process::Pid::from_child(&child).as_raw_pid());
+    // A child that has not exited must not be reported as waitable: this
+    // rejects an implementation that always reports `true`.
+    if super::root_exit_is_waitable(pid)? {
+        let _kill = child.kill();
+        let _status = child.wait();
+        return Err(std::io::Error::other(
+            "a running child was reported as waitable",
+        ));
+    }
+    let stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| std::io::Error::other("the child stdin pipe was not captured"))?;
+    drop(stdin);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let observation = loop {
+        match super::root_exit_is_waitable(pid) {
+            Ok(true) => break super::root_exit_is_waitable(pid),
+            Ok(false) if Instant::now() < deadline => std::thread::yield_now(),
+            result => break result,
+        }
+    };
+    let status = child.wait()?;
+    if !observation? {
+        return Err(std::io::Error::other(
+            "the second observation missed the exit",
+        ));
+    }
+    if !status.success() {
+        return Err(std::io::Error::other(format!("unexpected exit: {status}")));
+    }
+    Ok(())
+}

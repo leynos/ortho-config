@@ -58,6 +58,17 @@ members opted into the workspace lint table. An unavoidable generated-code
 exception must use an item-scoped `#[expect(..., reason = "...")]` that names
 the concrete limitation.
 
+[ADR 0039](adrs/adr-0039-isolate-windows-supervision.md) defines the one
+exception to workspace lint inheritance. The Windows adapter mirrors all lints
+except that it denies unsafe code where the workspace forbids it. Keep
+expectations on individual functions. Verify the portable boundary with
+`make miri-windows-support` after installing the pinned nightly's Miri and Rust
+source components. Run the accounting proof with
+`cargo kani -p ortho_config_windows_support --harness confirmation_requires_two_observations`.
+Miri interprets Rust without the native build flags or linker. Run the native
+suite on Windows as well. Both warmups run the adapter's `compile_time` binary
+before the timed tests, using the caller's feature selection and compiler flags.
+
 ## Kani and Verus verification tools
 
 The repository pins Kani in `tools/kani/VERSION` and Verus in
@@ -486,6 +497,10 @@ Because the source digests are taken before packaging, a source edited while
 it as stale. The record is written to a temporary name of the writing process's
 own and renamed, so two runs in one checkout do not write the same file.
 
+The offline packaging recipe patches the Windows adapter even on Unix. Cargo
+resolves target-specific development dependencies while preparing the archive.
+An edit to the adapter invalidates the prepared record.
+
 The record names each invocation that verified, and binds that to a SHA-256
 digest per file of: every file Cargo packages for each patched member (hidden
 files included, since Cargo packages a tracked one; `target`, `.git` and
@@ -597,7 +612,7 @@ points call them:
 
 - `make test` depends on `test-warmup`, which runs `NESTED_WARM_TESTS`: the
   binaries whose cold nested build is the most expensive and whose warm run is
-  short (`boolean_cli_trybuild`, `compile_fail`, `evidence_trybuild`, the two
+  short (`boolean_cli_trybuild`, `compile_fail`, `evidence_trybuild`, the three
   `compile_time` binaries, and the cargo-orthohelp `golden_tests`). By default
   a contributor's gate warms them under the gate's own compiler flags; a
   `WARMUP_ENV` inherited from the environment or given on the command line
@@ -3036,15 +3051,15 @@ wrappers are provided by `ortho_config_test_helpers`. On Unix the helper enables
 `process-session` and delegates only the pre-spawn hook to `ProcessSession`.
 Registering the whole wrapper would also install another owner for the child.
 The Windows liveness probes use WinSafe's `kernel` feature for a zero-duration
-wait on a scoped process handle. On Windows, `ortho_config_test_helpers` enables
-`Win32_System_Diagnostics_Debug` for `GetThreadContext` and
+wait on a scoped process handle. On Windows, `ortho_config_windows_support`
+enables `Win32_System_Diagnostics_Debug` for `GetThreadContext` and
 `Win32_System_SystemServices` for the thread suspend-count constants the
 suspension tests use. The Windows Job Object probe checks for heartbeat growth
 while owners remain, then samples both files after confirmed exit to check that
 they stay quiet. It writes its heartbeat files with `std::fs` because `cap-std`
-is a Unix-only dependency of `ortho_config_test_helpers`. The heartbeat module
-is therefore listed under `no_std_fs_operations` in `dylint.toml`; it touches
-only the temporary directory its parent created for that probe.
+is absent from the Windows adapter. The heartbeat module is therefore listed
+under `no_std_fs_operations` in `dylint.toml`; it touches only the temporary
+directory its parent created for that probe.
 
 The runner's own failure branches are tested against real children, and the
 deadline cases assert the child's fate rather than only the message: a runner
@@ -3170,16 +3185,17 @@ can be stable, and every distinct nested process group is killed and confirmed
 empty. On Windows it suspends the root until no new thread appears, confirms
 each suspension by reading the thread's control context with a 16-byte-aligned
 `CONTEXT`, terminates the job's descendants, then terminates the job and polls
-until both its aggregated active-process count is zero and the wrapped root has
-exited. Once the job termination request succeeds, a retry resumes confirmation
-instead of suspending the root again, and thread collection and suspension
-check the deadline before each per-thread operation. A terminated member whose
-request is denied because a nested job is already tearing it down is confirmed
-only by its retained handle signalling within the budget; denial alone is not
-treated as exit. The runner's own deadline kill is unchanged, so a nested build
-that outlives its bound still takes its tree with it without waiting for the
-helper to die. A regression kills a helper mid-build and proves a second
-process acquires the lease only after the writer has stopped.
+until both its aggregated active-process count is zero and the root process
+handle retained at spawn has signalled. Once the job termination request
+succeeds, a retry resumes confirmation instead of suspending the root again,
+and thread collection and suspension check the deadline before each per-thread
+operation. A terminated member whose request is denied because a nested job is
+already tearing it down is confirmed only by its retained handle signalling
+within the budget; denial alone is not treated as exit. The runner's own
+deadline kill is unchanged, so a nested build that outlives its bound still
+takes its tree with it without waiting for the helper to die. A regression
+kills a helper mid-build and proves a second process acquires the lease only
+after the writer has stopped.
 
 The helper's explicit `finish` returns a `FinishFailure` carrying the retained
 handles, and the probe fixture's `finish_retaining` returns the retained tree
@@ -3688,8 +3704,18 @@ No test changes the process environment or working directory. Doing so forces
 the whole binary to serialize behind a lock, which leaves runner cores idle,
 and Rust 2024 makes `std::env::set_var` unsafe. `clippy.toml` disallows
 `std::env::set_var`, `std::env::remove_var` and `std::env::set_current_dir`;
-the only `#[expect(clippy::disallowed_methods)]` sites are the deprecated
-`ortho_config_test_helpers` guards, which remain for downstream crates.
+the workspace denies `clippy::disallowed_methods` and
+`clippy::missing_assert_message`. The test helpers no longer expose process
+mutation. The [v0.13.0 migration guide](v0-13-0-migration-guide.md) lists the
+replacements.
+
+The lint comparison with Netsuke retains the workspace rustdoc checks and
+registers the local build selector alongside Kani and Dylint. The workspace
+denies unsafe code. Narrow exceptions remain for Windows Job Objects, thread
+control and pipe inspection. These require safe bindings before #467 can enforce
+`forbid` on every platform. No exception permits environment mutation. Keep
+Figment’s `test` feature off to avoid providing `Jail` through the public
+re-export.
 
 A test controls its inputs in one of two ways:
 
@@ -5087,7 +5113,7 @@ same target Clippy's Windows leg builds, from a Linux runner. Its recipe is:
 
 ```make
 RUSTFLAGS="$(STRICT_RUSTFLAGS)" $(WHITAKER) --all -- \
-	--all-targets --all-features --target $(WINDOWS_TARGET)
+	--workspace --all-targets --all-features --target $(WINDOWS_TARGET)
 ```
 
 Three properties are deliberate:
@@ -5415,8 +5441,12 @@ development standard.*
 Notes on individual rows:
 
 - `make lint-clippy` runs two Cargo commands, `cargo doc` and `cargo clippy`,
-  and the routing contract proves each separately. `make build` omits
+  with explicit workspace and all-feature selection. `make build` omits
   `-D warnings` by design.
+- Both Whitaker gates pass `--workspace --all-targets --all-features` to Cargo.
+  Both CI jobs use the same shared action revision. It pins installer 0.2.12
+  and requires a rolling suite. Update the action revisions together and review
+  their installer defaults. Local gates use the installed wrapper.
 - `make lint-whitaker` assigns `STRICT_RUSTFLAGS` (`-D warnings`) alone.
   Whitaker runs on its installer-managed toolchain and takes none of the
   standard. `make lint-whitaker-windows` makes the same assignment for the same
@@ -6156,7 +6186,11 @@ keeps a narrow exemption for mutually dependent pairs, so a future cycle cannot
 fail the ordering check for a reason no order can fix. Every other edge is
 enforced, including `ortho_config`'s dev dependency on
 `ortho_config_test_helpers`, which is why the helper crate is published before
-it. That edge has already been broken once.
+it. That edge has already been broken once. From v0.13.0, publish
+`ortho_config_windows_support` before both consumers. The order check includes
+target-specific tables on every host. Keep the versioned path in
+`workspace.dependencies`. The pinned release tool rewrites that table but
+leaves inline requirements under `cfg(windows)` unchanged.
 
 Before it packages, lading runs a pre-flight:
 `cargo check --workspace --all-targets`, then `cargo test`, both into a

@@ -181,15 +181,10 @@ mod platform {
     //! Only the parent duplicates the handle, using the supervised child's
     //! process handle. Never adopt a handle number supplied by another process.
     use super::super::File;
-    use anyhow::{Context, Result, ensure};
-    use std::io::{PipeReader, Read, Write};
-    use std::os::windows::io::{AsHandle, AsRawHandle, FromRawHandle, OwnedHandle};
+    use anyhow::Result;
+    use std::io::{PipeReader, Write};
+    use std::os::windows::io::{AsHandle, AsRawHandle};
     use std::process::{Child, Stdio};
-    use windows::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE};
-    use windows::Win32::System::{Pipes::PeekNamedPipe, Threading::GetCurrentProcess};
-
-    /// The fixed frame width: one handle value in 16 hexadecimal digits.
-    pub(super) const HANDLE_FRAME_LEN: usize = 16;
 
     /// A private channel for one child-local handle value.
     pub(super) type Channel = PipeReader;
@@ -209,70 +204,10 @@ mod platform {
     }
 
     /// Read only a complete frame, even when the helper dies mid-transfer.
-    #[expect(
-        unsafe_code,
-        reason = "Win32 requires raw process handles to duplicate the supervised child's lease"
-    )]
-    pub(super) fn receive(mut channel: Channel, child: &Child) -> Result<File> {
-        let mut available = 0;
-        // SAFETY: the reader owns the pipe and the output slot is live.
-        unsafe {
-            PeekNamedPipe(
-                HANDLE(channel.as_raw_handle()),
-                None,
-                0,
-                None,
-                Some(&raw mut available),
-                None,
-            )
-            .map_err(|error| std::io::Error::other(error.to_string()))?;
-        }
-        let mut bytes = [0; HANDLE_FRAME_LEN];
-        ensure!(
-            usize::try_from(available)? == HANDLE_FRAME_LEN,
-            "invalid lease handle frame"
-        );
-        channel.read_exact(&mut bytes)?;
-        let value = decode_handle_frame(&bytes)?;
-        let source = HANDLE(std::ptr::without_provenance_mut(value));
-        let mut duplicate = HANDLE::default();
-        // SAFETY: the child process handle is borrowed from the supervisor.
-        // The kernel resolves the source only in that process's handle table.
-        unsafe {
-            DuplicateHandle(
-                HANDLE(child.as_raw_handle()),
-                source,
-                GetCurrentProcess(),
-                &raw mut duplicate,
-                0,
-                false,
-                DUPLICATE_SAME_ACCESS,
-            )
-            .map_err(|error| std::io::Error::other(error.to_string()))?;
-        }
-        // SAFETY: a successful duplication creates one new local owned handle.
-        Ok(File::from(unsafe {
-            OwnedHandle::from_raw_handle(duplicate.0)
-        }))
-    }
-
-    /// Decode a fixed-width handle frame, refusing every non-hexadecimal byte.
-    ///
-    /// The frame is exactly [`HANDLE_FRAME_LEN`] ASCII hexadecimal digits. The
-    /// digit check is explicit rather than delegated to `from_str_radix`,
-    /// which also accepts a leading `+` and so would admit a frame such as
-    /// `+000000000000001`.
-    pub(super) fn decode_handle_frame(bytes: &[u8]) -> Result<usize> {
-        ensure!(
-            bytes.len() == HANDLE_FRAME_LEN,
-            "invalid lease handle frame"
-        );
-        let text = std::str::from_utf8(bytes).context("invalid lease handle frame")?;
-        ensure!(
-            text.bytes().all(|byte| byte.is_ascii_hexdigit()),
-            "invalid lease handle frame"
-        );
-        usize::from_str_radix(text, 16).context("invalid lease handle frame")
+    pub(super) fn receive(channel: Channel, child: &Child) -> Result<File> {
+        Ok(File::from(ortho_config_windows_support::receive_lease(
+            channel, child,
+        )?))
     }
 }
 

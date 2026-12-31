@@ -5,9 +5,11 @@
 //! removed check fails a test rather than relying on a race. The
 //! acknowledgement-ordering regression lives beside them in its own module.
 
+#[cfg(unix)]
 use proptest::prelude::*;
 
 /// Convert an error into a property-test failure with its context.
+#[cfg(unix)]
 fn fail<E: std::fmt::Display>(what: &'static str) -> impl FnOnce(E) -> TestCaseError {
     move |err| TestCaseError::fail(format!("{what}: {err}"))
 }
@@ -214,9 +216,7 @@ mod unix {
 mod windows {
     //! Malformed handle frames are refused before any handle is duplicated.
     use super::super::super::platform;
-    use super::fail;
     use anyhow::{Context, Result, ensure};
-    use proptest::prelude::*;
     use rstest::rstest;
     use std::io::Write;
     use std::process::{Child, Command};
@@ -259,91 +259,5 @@ mod windows {
             "the {frame:?} frame should be reported as an invalid handle frame: {error:#}"
         );
         Ok(())
-    }
-
-    proptest! {
-        #![proptest_config(ProptestConfig::with_cases(256))]
-
-        /// A frame is accepted exactly when it is 16 hex digits.
-        ///
-        /// The generator mixes valid 16-digit frames with arbitrary byte
-        /// slices of several lengths, so both the accepted and the refused
-        /// branches are exercised. The frame decoder is pure, so each case is
-        /// compared against an independent rule: length 16 and every byte an
-        /// ASCII hexadecimal digit.
-        #[test]
-        fn decode_accepts_exactly_sixteen_hex_digits(
-            frame in prop_oneof![
-                any::<usize>().prop_map(|value| format!("{value:016x}").into_bytes()),
-                prop::collection::vec(any::<u8>(), 0..20),
-            ],
-        ) {
-            let is_hex = frame.len() == platform::HANDLE_FRAME_LEN
-                && frame.iter().all(u8::is_ascii_hexdigit);
-            let expected = if is_hex {
-                std::str::from_utf8(&frame)
-                    .ok()
-                    .and_then(|text| usize::from_str_radix(text, 16).ok())
-            } else {
-                None
-            };
-            let decoded = platform::decode_handle_frame(&frame);
-            match (is_hex, expected, decoded) {
-                (true, Some(value), Ok(actual)) => {
-                    prop_assert_eq!(actual, value, "the decoded value differs");
-                }
-                (true, Some(_), Err(error)) => prop_assert!(
-                    false,
-                    "a valid 16-digit hex frame was refused: {error:#}",
-                ),
-                (true, None, Ok(actual)) => prop_assert!(
-                    false,
-                    "a frame that overflows usize was accepted as {actual:#x}",
-                ),
-                (true, None, Err(error)) => prop_assert!(
-                    format!("{error:#}").contains("invalid lease handle frame"),
-                    "an overflowing frame should be named invalid: {error:#}",
-                ),
-                (false, _, Err(error)) => prop_assert!(
-                    format!("{error:#}").contains("invalid lease handle frame"),
-                    "a refused frame should name the invalid handle frame: {error:#}",
-                ),
-                (false, _, Ok(actual)) => prop_assert!(
-                    false,
-                    "frame {frame:?} was accepted as {actual:#x}",
-                ),
-            }
-        }
-
-        /// Every 16-byte frame containing a non-hex byte is refused.
-        ///
-        /// A `usize` rendered as exactly 16 hexadecimal digits is accepted,
-        /// and replacing one byte with a non-hex byte is refused, so the digit
-        /// check cannot depend on where the bad byte sits.
-        #[test]
-        fn one_bad_byte_in_a_full_frame_is_refused(
-            value in any::<usize>(),
-            position in 0usize..platform::HANDLE_FRAME_LEN,
-            bad in any::<u8>().prop_map(|byte| {
-                if byte.is_ascii_hexdigit() {
-                    b'g'
-                } else {
-                    byte
-                }
-            }),
-        ) {
-            let mut frame = format!("{value:016x}").into_bytes();
-            let decoded = platform::decode_handle_frame(&frame)
-                .map_err(fail("the generated 16-digit frame should decode"))?;
-            prop_assert_eq!(decoded, value, "the value should round-trip");
-            let slot = frame
-                .get_mut(position)
-                .ok_or_else(|| TestCaseError::fail("position is inside the frame"))?;
-            *slot = bad;
-            prop_assert!(
-                platform::decode_handle_frame(&frame).is_err(),
-                "a frame with {bad:#x} at byte {position} was accepted",
-            );
-        }
     }
 }

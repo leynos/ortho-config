@@ -102,13 +102,14 @@ supposed to contain it.
   snapshot finds no unsuspended thread, terminates the job's other processes,
   confirms the job's process list names only the root, then terminates the job
   and polls `QueryInformationJobObject` until the aggregated `ActiveProcesses`
-  count reaches zero **and** the wrapped root returns an exit status; an empty
-  count alone can precede the root handle signalling. Each enumerated thread is
-  opened once with query, suspension, and context-read rights, its owner is
-  verified with `GetProcessIdOfThread`, and the same retained handle supplies
-  its creation time, the suspension, and the confirmation, so a reused thread
-  ID cannot reach another process. A suspension request is confirmed by reading
-  the suspended thread's control context through `GetThreadContext` with a
+  count reaches zero **and** the root process handle retained at spawn signals
+  (see the 2026-12-31 amendment below); an empty count alone can precede the
+  root handle signalling. Each enumerated thread is opened once with query,
+  suspension, and context-read rights, its owner is verified with
+  `GetProcessIdOfThread`, and the same retained handle supplies its creation
+  time, the suspension, and the confirmation, so a reused thread ID cannot
+  reach another process. A suspension request is confirmed by reading the
+  suspended thread's control context through `GetThreadContext` with a
   `CONTEXT` buffer aligned to the 16 bytes the SDK requires; a failed read
   resumes the thread and is reported rather than assumed suspended. A thread
   already at the maximum count is reported. A pass that skipped an entry always
@@ -206,9 +207,10 @@ overwritten. The handle's `terminate` operation performs a confirmed teardown:
 - **Windows.** Suspend the root's threads until a fresh snapshot finds no
   unsuspended thread, terminate every other process the job's process list
   exposes, then terminate the job and poll until `ActiveProcesses` reaches zero
-  and the wrapped root has exited. A thread created after an earlier snapshot
-  is seen by the next round and suspended; only a round with no new thread ends
-  the suspension. Each suspension is confirmed by reading the stopped thread's
+  and the root process handle retained at spawn signals (see the 2026-12-31
+  amendment below). A thread created after an earlier snapshot is seen by the
+  next round and suspended; only a round with no new thread ends the
+  suspension. Each suspension is confirmed by reading the stopped thread's
   control context through `GetThreadContext`, using a `CONTEXT` buffer
   over-aligned to the 16 bytes the API requires because the generated binding
   carries only the alignment of its widest field. Microsoft documents that
@@ -378,4 +380,14 @@ call site.
 
 ## Amendments
 
-None.
+### 2026-12-31: trusted root observation on Windows
+
+The Windows confirmation observes root exit on a process handle the supervisor
+retains at spawn, duplicated from the suspended child before it is resumed or
+reaped, rather than on the `try_wait` result of the caller-supplied
+`ChildWrapper`. The pinned `process-wrap` trait lets a safe implementation
+override `id` and `try_wait`, so a wrapper could report the recorded root PID
+and a fabricated exit while the real root had not signalled. The original
+decision's joint requirement stands: confirmation still needs both a signalled
+root and an aggregated active count of zero. The change is the source of the
+root observation.

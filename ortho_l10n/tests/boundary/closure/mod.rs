@@ -56,6 +56,7 @@ pub(crate) const FORBIDDEN_PACKAGES: &[&str] = &[
     "ortho_config",
     "ortho_config_macros",
     "ortho_config_test_helpers",
+    "ortho_config_windows_support",
 ];
 
 /// Dependency edges the standalone runtime is expected to have.

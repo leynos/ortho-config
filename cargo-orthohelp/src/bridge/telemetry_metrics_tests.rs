@@ -89,17 +89,23 @@ fn assert_bounded_labels(counters: &[(metrics_util::CompositeKey, u64)]) {
 
     for (key, _) in counters {
         let labels = key.key().labels().collect::<Vec<_>>();
-        assert_eq!(key.key().name(), CACHE_EVENT_METRIC);
+        assert_eq!(
+            key.key().name(),
+            CACHE_EVENT_METRIC,
+            "expected the cache event counter"
+        );
         assert_eq!(labels.len(), 2, "metric labels must stay limited: {key:?}");
         assert!(
             labels
                 .iter()
-                .any(|label| { label.key() == "operation" && operations.contains(label.value()) })
+                .any(|label| { label.key() == "operation" && operations.contains(label.value()) }),
+            "cache metric needs a recognized operation: {key:?}"
         );
         assert!(
             labels
                 .iter()
-                .any(|label| label.key() == "outcome" && outcomes.contains(label.value()))
+                .any(|label| label.key() == "outcome" && outcomes.contains(label.value())),
+            "cache metric needs a recognized outcome: {key:?}"
         );
     }
 }

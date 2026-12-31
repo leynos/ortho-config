@@ -1467,25 +1467,31 @@ refused without a signal. Recovery must not assume every failed teardown leaves
 a stopped root. On Windows, teardown confirms exit only when the retained
 member handle signals within the deadline — a denied `TerminateProcess` from a
 nested job already terminating a member proves nothing — and reports completion
-only after both the wrapped root returns an exit status and the aggregated
-active-process count is zero. Once `TerminateJobObject` has succeeded a retry
-records that final termination was requested and resumes confirmation rather
-than suspending an already-exited root; thread collection and suspension also
-check the deadline before each per-thread operation. The identifier-artefact
-harness wraps this in `Helper::expire_and_teardown`: an expired wait runs the
-confirmed teardown, and `Helper::finish` returns a `FinishFailure` carrying the
-retained handles as an explicit value rather than hiding them in `Drop`. A
-failed drop-time teardown is recorded on the helper's own `TeardownLeaks`
-record rather than a process-wide counter, and `Helper::wait_for_exit` and
-`reap_child_status` are observation-only queries. See
+only after both the root process handle retained at spawn signals and the
+aggregated active-process count is zero; a caller-supplied wrapper's reported
+exit status is not trusted for confirmation. Once `TerminateJobObject` has
+succeeded a retry records that final termination was requested and resumes
+confirmation rather than suspending an already-exited root; thread collection
+and suspension also check the deadline before each per-thread operation. The
+identifier-artefact harness wraps this in `Helper::expire_and_teardown`: an
+expired wait runs the confirmed teardown, and `Helper::finish` returns a
+`FinishFailure` carrying the retained handles as an explicit value rather than
+hiding them in `Drop`. A failed drop-time teardown is recorded on the helper's
+own `TeardownLeaks` record rather than a process-wide counter, and
+`Helper::wait_for_exit` and `reap_child_status` are observation-only queries.
+See
 [ADR-0037](adrs/adr-0037-tie-nested-build-lifetimes-to-the-supervising-helper.md).
 
 The Unix supervisor reuses the `process-wrap` session hook before spawning. The
 existing supervisor remains responsible for root registration and non-reaping
 observation. Windows tests observe process exit through WinSafe and keep the
-Job Object as the authority for teardown confirmation. The wait shares the
-original deadline and a failed wait leaves cleanup unconfirmed. The fixture
-retains its lease while either observation is outstanding.
+Job Object as the authority for teardown confirmation.
+[ADR 0039](adrs/adr-0039-isolate-windows-supervision.md) confines native calls
+to `ortho_config_windows_support`. The test helpers re-export its Windows tree
+module. Only the documentation runner consumes the lease transfer API directly.
+Keep runner policy and environment injection outside the adapter. The wait
+shares the original deadline and a failed wait leaves cleanup unconfirmed. The
+fixture retains its lease while either observation is outstanding.
 
 The contention test keeps independent acquisition in the helper. Only the
 identifier-artefact harness uses `lease::transfer`. Its receiver installs the
@@ -1897,3 +1903,22 @@ generated documentation, generated agent context, and enforceable CLI policy.
 [^design-rstest]: `docs/rust-testing-with-rstest-fixtures.md`.
 [^design-reliable]: `docs/reliable-testing-in-rust-via-dependency-injection.md`.
 [^rstest-bdd-guide]: `docs/rstest-bdd-users-guide.md`.
+
+## Test environment ownership
+
+Tests supply an `EnvSource` or configure a child process. Shared test helpers
+must never change the process environment or working directory. A guard cannot
+coordinate unrelated threads. The removed APIs and their replacements are
+listed in the
+[v0.13.0 migration guide](v0-13-0-migration-guide.md#4-replace-process-wide-test-guards).
+
+The BDD cache lock uses the bridge's `fs4::FileExt::try_lock` on the
+capability-opened file. Only contention retries against the scenario deadline.
+This lock is local to the scenario and does not provide the inherited lease
+required by ADR 0014.
+
+On supported Unix targets the supervisor selects the owned PID with
+`rustix::process::waitid`. The `NOWAIT` flag preserves the root for the final
+wait. The Windows liveness probe uses only WinSafe's `kernel` feature as a test
+dependency. It queries the existing process with a zero-duration wait. A
+missing PID counts as absent and other lookup failures propagate.
