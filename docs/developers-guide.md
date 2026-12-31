@@ -3161,15 +3161,16 @@ deadline. The parent charges receipt to its wait budget. A failed transfer
 prevents the rebuild. A failed teardown retains the duplicate with the
 supervisor handles until recovery confirms exclusion is no longer needed. A
 regression closes the source handle before forcing the drop-time teardown to
-fail, then proves the locked target still refuses replacement: Unix reaps the
-root first, and Windows hides the root exit status from the Job Object's
-confirmation while the termination still stops the tree. Ordering and
-validation regressions hold the acknowledgement back to prove the helper waits
-for it, and drive the receiver with wrong, short, descriptor-less and
-over-supplied messages so each receive check fails when removed. Property tests
-compare the receiver's acceptance rule against generated tags, descriptor
-counts and Windows handle frames, so the fixed examples only anchor the rule
-rather than defining it.
+fail, then proves the locked target still refuses replacement. Unix reaps the
+root first; Windows terminates only the root process, outside its Job Object,
+so the supervisor's suspension step fails on the exited root. In either case
+the drop backstop cannot confirm the tree and keeps the transferred duplicate
+held. Ordering and validation regressions hold the acknowledgement back to
+prove the helper waits for it, and drive the receiver with wrong, short,
+descriptor-less and over-supplied messages so each receive check fails when
+removed. Property tests compare the receiver's acceptance rule against
+generated tags, descriptor counts and Windows handle frames, so the fixed
+examples only anchor the rule rather than defining it.
 
 Each nested Cargo invocation also inherits a duplicate of the lease handle as
 its standard input, so the target stays refused while Cargo lives even when the

@@ -21,24 +21,6 @@ pub(crate) fn spawn(name: &str, scratch: &Path) -> Result<(Helper, Receiver)> {
     Ok((helper, Receiver(channel)))
 }
 
-/// Start a helper whose root observation is inverted so any teardown fails.
-///
-/// The inverted observation affects only this helper's root handle. The
-/// teardown's termination still reaches the whole tree, so the helper and any
-/// descendant it started are stopped; only the exit-status confirmation is
-/// denied, which is the unconfirmed failure the drop backstop must retain the
-/// transferred lease for.
-#[cfg(windows)]
-pub(crate) fn spawn_with_unconfirmable_root(
-    name: &str,
-    scratch: &Path,
-) -> Result<(Helper, Receiver)> {
-    let (channel, input) =
-        platform::pair().context("create the lease transfer channel for the inverted root")?;
-    let helper = Helper::spawn_for_with_inverted_stdin(name, scratch, input)?;
-    Ok((helper, Receiver(channel)))
-}
-
 impl Receiver {
     /// Attach the duplicate to the teardown handles before allowing a build.
     pub(crate) fn retain(
