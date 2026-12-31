@@ -40,6 +40,12 @@ excluded_paths = [
     # file the suite creates for itself. The rest of the suite keeps its
     # capability-scoped handling.
     "clap_error_cli::fixture_build_lock",
+    # Windows Job Object probe heartbeat: two test probes and their parent share
+    # heartbeat files in a fresh directory under the system temporary directory,
+    # and cap-std is a Unix-only dependency of `ortho_config_test_helpers`, so
+    # this Windows-only test module uses std::fs on paths the parent created for
+    # the probe. It touches no repository or user file.
+    "ortho_config_test_helpers::process::tree::supervisor::tests::heartbeat",
 ]
 excluded_crates = [
     # Configuration discovery library: its contract is to resolve and read

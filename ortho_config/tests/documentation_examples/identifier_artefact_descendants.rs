@@ -108,6 +108,54 @@ impl Descendants {
     }
 }
 
+/// Owns a recorded descendant snapshot so a failed assertion still removes it.
+///
+/// The probe build script writes until it is killed, so leaving the recorded
+/// tree behind when an assertion fails would leak a compiler-and-writer tree
+/// for the life of the host. The guard terminates the snapshot on drop unless
+/// the caller has already confirmed termination.
+#[cfg(unix)]
+#[derive(Debug)]
+pub(crate) struct DescendantGuard {
+    /// The snapshot, terminated by `terminate` or by drop.
+    descendants: Option<Descendants>,
+}
+
+#[cfg(unix)]
+impl DescendantGuard {
+    /// Take ownership of a recorded snapshot.
+    pub(crate) const fn new(descendants: Descendants) -> Self {
+        Self {
+            descendants: Some(descendants),
+        }
+    }
+
+    /// Whether the snapshot recorded no descendants.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.descendants.as_ref().is_none_or(Descendants::is_empty)
+    }
+
+    /// Terminate the recorded tree and disarm the guard.
+    ///
+    /// # Errors
+    ///
+    /// Returns the termination error; the guard is disarmed either way.
+    pub(crate) fn terminate(&mut self) -> Result<()> {
+        self.descendants
+            .take()
+            .map_or_else(|| Ok(()), |descendants| descendants.terminate())
+    }
+}
+
+#[cfg(unix)]
+impl Drop for DescendantGuard {
+    fn drop(&mut self) {
+        if let Some(descendants) = self.descendants.take() {
+            let _terminated = descendants.terminate();
+        }
+    }
+}
+
 /// Record the descendants of `root` while their parent links still exist.
 ///
 /// # Errors

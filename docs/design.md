@@ -1454,7 +1454,31 @@ diagnostics in full. The two capture policies are deliberate and neither may be
 described as the other. Both are test-only; the production bridge keeps the
 separate build ownership and helper described above, and neither is a general
 application subprocess API. See
-[ADR-014](adrs/adr-0014-documentation-build-ownership.md).
+[ADR-0014](adrs/adr-0014-documentation-build-ownership.md).
+
+The shared tree owner returns a `Supervisor` from `configure` or
+`configure_session`. The latter makes the root a session leader so a descendant
+re-parented after its own parent exits remains inside the teardown boundary.
+Teardown freezes and confirms the nested tree before the root's inherited lease
+can close. A failed teardown after the freeze leaves the root stopped and the
+lease held; a root that exited before enumeration is reported after its group
+is signalled and it is reaped, while a root already reaped before the freeze is
+refused without a signal. Recovery must not assume every failed teardown leaves
+a stopped root. On Windows, teardown confirms exit only when the retained
+member handle signals within the deadline — a denied `TerminateProcess` from a
+nested job already terminating a member proves nothing — and reports completion
+only after both the wrapped root returns an exit status and the aggregated
+active-process count is zero. Once `TerminateJobObject` has succeeded a retry
+records that final termination was requested and resumes confirmation rather
+than suspending an already-exited root; thread collection and suspension also
+check the deadline before each per-thread operation. The identifier-artefact
+harness wraps this in `Helper::expire_and_teardown`: an expired wait runs the
+confirmed teardown, and `Helper::finish` returns a `FinishFailure` carrying the
+retained handles as an explicit value rather than hiding them in `Drop`. A
+failed drop-time teardown is recorded on the helper's own `TeardownLeaks`
+record rather than a process-wide counter, and `Helper::wait_for_exit` and
+`reap_child_status` are observation-only queries. See
+[ADR-0037](adrs/adr-0037-tie-nested-build-lifetimes-to-the-supervising-helper.md).
 
 ### 4.20. Formal verification tooling boundary
 
