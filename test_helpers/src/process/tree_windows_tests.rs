@@ -41,7 +41,6 @@ const ROOT_HEARTBEAT_VARIABLE: &str = "LEASE_JOB_ROOT_HEARTBEAT";
 const NESTED_HEARTBEAT_VARIABLE: &str = "LEASE_JOB_NESTED_HEARTBEAT";
 
 /// Whether `process_id` still names a running process.
-#[expect(unsafe_code, reason = "#467: process_is_active needs native waits")]
 fn process_is_active(process_id: u32) -> io::Result<bool> {
     let access = co::PROCESS::QUERY_LIMITED_INFORMATION | co::PROCESS::SYNCHRONIZE;
     let process = match HPROCESS::OpenProcess(access, false, process_id) {

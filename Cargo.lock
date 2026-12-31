@@ -348,7 +348,6 @@ dependencies = [
  "tracing-subscriber",
  "trybuild",
  "unicode-ident",
- "windows",
 ]
 
 [[package]]
@@ -1611,6 +1610,7 @@ dependencies = [
  "process-wrap",
  "proptest",
  "rstest",
+ "rustix",
  "tracing",
  "trybuild",
  "windows",
