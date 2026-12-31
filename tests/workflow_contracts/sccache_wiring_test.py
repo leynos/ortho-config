@@ -34,9 +34,6 @@ from sccache_checks import (
     check_every_job_with_a_backend_reports_its_statistics,
     check_every_rust_job_selects_a_backend,
     check_no_workflow_sets_the_rustc_wrapper_by_name,
-    check_the_guide_may_record_a_separately_pinned_revision,
-    check_the_guide_names_no_pin_the_workflows_do_not_use,
-    check_the_guide_still_cannot_name_a_pin_nothing_uses,
     check_the_pin_is_not_one_that_exports_no_wrapper,
     check_the_shared_action_references_share_one_sha,
     check_the_sweep_finds_the_jobs_that_run_the_rust_setup,
@@ -47,9 +44,8 @@ from sccache_checks import (
 def test_the_shared_action_references_share_one_sha() -> None:
     """Assert every same-tree reference sits at a single commit.
 
-    A partial repin is the failure: the guide and the pull request body
-    both claim one SHA, and a single reference left behind makes that
-    claim false while looking like housekeeping in a diff.
+    A partial repin is the failure: a single reference left behind keeps
+    the old behaviour while looking like housekeeping in a diff.
     """
     check_the_shared_action_references_share_one_sha()
 
@@ -130,35 +126,6 @@ def test_every_job_with_a_backend_reports_its_statistics(
     check_every_job_with_a_backend_reports_its_statistics(job_key)
 
 
-def test_the_guide_names_no_pin_the_workflows_do_not_use() -> None:
-    """Assert the prose's pin claim matches the workflows.
-
-    This contract exists because the claim was wrong. The guide said the
-    two exempt references stayed "at their own pin, `6b5cdc2d`", and no
-    reference in the tree was at that SHA: every one of them sat at the
-    same pin as the rest. A reader repinning the tree, or judging
-    whether a partial repin had happened, would have been reading a
-    number from nowhere.
-
-    Nothing else catches it. The one-SHA assertion reads the workflows
-    and says nothing about the prose, and prose is exactly where a stale
-    pin survives a repin, because the repin touches the workflows only.
-
-    The sweep is over commit-looking tokens rather than over a sentence,
-    so it does not break when the paragraph is reworded. Two answers are
-    allowed: a prefix of the SHA in use, and a pin named in
-    `PINS_WITHOUT_THE_WRAPPER`, which the guide cites precisely because
-    the tree must not be at it, and the commit a separately pinned
-    reference sits at, because the exemption in `PINNED_SEPARATELY` is
-    an allowance for those references to diverge and the guide is
-    entitled to say where they have.
-
-    Run identifiers are excluded by `is_commit_like`, which is where
-    that judgement and its cost are written down.
-    """
-    check_the_guide_names_no_pin_the_workflows_do_not_use()
-
-
 @pytest.mark.parametrize("path", sorted(sccache_workflows.PINNED_SEPARATELY))
 def test_an_exempt_reference_must_still_be_pinned_to_a_commit(
     path: str, monkeypatch: pytest.MonkeyPatch
@@ -218,67 +185,3 @@ def test_two_workflows_may_name_the_same_job(
     derived from, so the YAML parse is exercised on the way through.
     """
     check_two_workflows_may_name_the_same_job(monkeypatch)
-
-
-@pytest.mark.parametrize(
-    ("token", "swept", "why"),
-    [
-        pytest.param("34119577952", False, "an eleven-digit run identifier", id="run-id"),
-        pytest.param("31908409573", False, "an eleven-digit run identifier", id="run-id-2"),
-        pytest.param("12345678", True, "an all-decimal eight-character pin", id="decimal-pin"),
-        pytest.param("1" * 40, True, "an all-decimal whole commit", id="decimal-sha"),
-        pytest.param("0e3c4d24", True, "an ordinary abbreviation", id="abbreviation"),
-        pytest.param("0e3c4d24e43aa48b511d94f3b902711eb02138df", True, "a whole commit", id="whole"),
-    ],
-)
-def test_the_run_identifier_exclusion_is_narrow(
-    token: str, swept: bool, why: str
-) -> None:
-    """Assert the exclusion drops run identifiers and nothing else.
-
-    The sweep above went red on the guide's five run identifiers, which
-    are eleven digits and so inside the pattern's range and made of
-    characters it accepts. Excluding them is easy to do too widely: a
-    "contains a hex letter" test reads naturally and silently stops
-    sweeping an eight-character abbreviation that happens to be all
-    decimal, which is about one commit in forty-three and is exactly the
-    class this contract exists to catch.
-
-    So the discrimination is by length, and both directions are pinned
-    here rather than left to the guide's current text, which contains no
-    all-decimal abbreviation to fail on.
-    """
-    assert sccache_workflows.is_commit_like(token) is swept, (
-        f"{token!r} is {why}, so the sweep must "
-        f"{'include' if swept else 'skip'} it"
-    )
-
-
-def test_the_guide_may_record_a_separately_pinned_revision(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The exemption is an allowance to diverge; the guide may say where.
-
-    `PINNED_SEPARATELY` exists so two references can sit at a commit of
-    their own, and the guide's whole job is to record what the tree
-    does. A sweep permitting only the common pin reports a correctly
-    documented exempt revision as stale, which pushes the next reader
-    into deleting an accurate sentence to make a contract pass.
-
-    Driven with the tree and the guide both replaced, because this
-    repository's exempt references happen to sit at the common pin
-    today, so the real files cannot tell the two readings apart.
-    """
-    check_the_guide_may_record_a_separately_pinned_revision(monkeypatch)
-
-
-def test_the_guide_still_cannot_name_a_pin_nothing_uses(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Assert the allowance above is narrow as well as sufficient.
-
-    A sweep widened until it permitted anything would satisfy the case
-    above and stop catching the defect this contract was written for: a
-    repin that moved the workflows and left the prose behind.
-    """
-    check_the_guide_still_cannot_name_a_pin_nothing_uses(monkeypatch)

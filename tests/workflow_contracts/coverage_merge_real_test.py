@@ -1,4 +1,18 @@
-"""Exercise the pinned merger's real output and empty-record behaviour."""
+"""Run the pinned ``lcov-result-merger`` for real and check what it emits.
+
+The static contract in ``coverage_merge_test.py`` holds the merge step's
+commands and replaces ``bun`` with a stub. This module takes that module's
+scripts, workflow cases and merger version and runs them with the installed
+Bun, checking that records from both reports survive and that a merge with no
+records fails.
+
+Each timed run is held to ``MERGER_TIMEOUT_SECONDS``, in a bounded
+environment, and its process tree is stopped if it overruns. The session
+fixture ``fetched_merger`` downloads the merger before any timed run, under its
+own longer deadline, so no test is timed on a cold download.
+
+Run via ``make test-workflow-contracts``.
+"""
 
 from __future__ import annotations
 
@@ -17,6 +31,11 @@ import coverage_merge_test as workflow_contract
 
 #: Maximum time allowed for either real merger execution.
 MERGER_TIMEOUT_SECONDS = 180
+
+#: Deadline for downloading the pinned merger, separate from the test limit.
+#: Long enough for a slow registry; it exists so a stalled download cannot hang
+#: the suite.
+FETCH_TIMEOUT_SECONDS = 600
 
 #: Grace period before a timed-out process tree is forcefully stopped.
 PROCESS_TERMINATION_GRACE_SECONDS = 5
@@ -239,6 +258,51 @@ def _run_real_merger(
     return _run_bash(script, working_directory, path)
 
 
+@pytest.fixture(scope="session")
+def fetched_merger(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """Fetch the pinned merger before any timed run needs it.
+
+    ``bun x`` downloads a package it has not installed. Inside
+    ``MERGER_TIMEOUT_SECONDS`` that download is cold work a test is timed on,
+    and stopping it part way leaves a half-installed package behind. This runs
+    it once, with the same environment as the timed runs, under
+    ``FETCH_TIMEOUT_SECONDS``.
+    """
+    bun_executable = shutil.which("bun")
+    if bun_executable is None:
+        return
+    working_directory = tmp_path_factory.mktemp("fetch-merger")
+    (working_directory / "lcov-fetch.info").write_text(
+        "TN:\nSF:src/fetch.rs\nDA:1,1\nend_of_record\n", encoding="utf-8"
+    )
+    path = os.pathsep.join(
+        (str(pathlib.Path(bun_executable).parent), os.environ.get("PATH", os.defpath))
+    )
+    try:
+        subprocess.run(
+            [
+                bun_executable,
+                "x",
+                f"lcov-result-merger@{workflow_contract.MERGER_VERSION}",
+                "lcov-*.info",
+                "merged.info",
+            ],
+            cwd=working_directory,
+            env=_child_environment(path, os.environ, is_windows=os.name == "nt"),
+            check=True,
+            timeout=FETCH_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        temporary_directory = os.environ.get("TMPDIR", "/tmp")
+        pytest.fail(
+            "downloading lcov-result-merger stalled after "
+            f"{FETCH_TIMEOUT_SECONDS} s. Bun's folder for it in "
+            f"{temporary_directory} (bunx-*-lcov-result-merger@*) may be half "
+            "installed and can be deleted.",
+            pytrace=False,
+        )
+
+
 _CHILD_DELAY_SECONDS = 4
 
 
@@ -280,6 +344,7 @@ def test_timeout_kills_descendant_ignoring_sigterm(tmp_path: pathlib.Path) -> No
     "workflow_case", workflow_contract.WORKFLOW_CASES,
     ids=workflow_contract.WORKFLOW_IDS,
 )
+@pytest.mark.usefixtures("fetched_merger")
 def test_real_merger_newline_without_records_fails(
     workflow_case: tuple[str, str], tmp_path: pathlib.Path
 ) -> None:
@@ -309,6 +374,7 @@ def test_real_merger_newline_without_records_fails(
     "workflow_case", workflow_contract.WORKFLOW_CASES,
     ids=workflow_contract.WORKFLOW_IDS,
 )
+@pytest.mark.usefixtures("fetched_merger")
 def test_real_merger_preserves_records_from_both_reports(
     workflow_case: tuple[str, str], tmp_path: pathlib.Path
 ) -> None:
