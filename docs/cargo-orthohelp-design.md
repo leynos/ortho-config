@@ -1263,21 +1263,24 @@ not forward the coverage CLI as `RUSTC_WRAPPER`, because that CLI cannot act as
 the compiler wrapper for a second Cargo process. Coverage flags and profile
 output remain enabled, and configured Cargo wrappers continue to apply. The
 bridge does not sanitize Rust flags to force a separate compiler fingerprint or
-change the default shared Cargo cache. The Cargo JSON reader retains at most 1
-MiB of rendered compiler diagnostics and records when it truncates output. It
-has no presentation sink; `run_cargo` forwards the retained diagnostics to
-stderr after draining the JSON stream and emits a truncation notice when
-needed. IR cache publication remains atomic and skips replacement when the
-existing cache already contains identical content, preserving the established
-path and idempotent-write behaviour. The private `bridge/ir_cache.rs` module
-owns cache-file reads and publication; only bridge orchestration and its
-crate-local tests call it, and it is not a general-purpose filesystem or cache
-abstraction. The unit reports what it did through a closed publish outcome and
-a stage-tagged publish error rather than recording anything itself, so
-persistence and observability are tested at their own boundaries. The
-orchestration boundary in `bridge/mod.rs` names the outcome in tracing, with
-the operation, the outcome, and the write size where applicable, and never
-exposes cache paths.
+change the default shared Cargo cache. The Cargo JSON reader uses `memchr` to
+find line feeds in each borrowed input buffer. It retains at most 128 KiB of
+logical record bytes including the line feed, drains any excess through the
+delimiter or EOF, and continues reading after an oversized record. The separate
+diagnostic limit retains at most 1 MiB of rendered compiler diagnostics and
+records when it truncates output. It has no presentation sink; `run_cargo`
+forwards the retained diagnostics to stderr after draining the JSON stream and
+emits a truncation notice when needed. IR cache publication remains atomic and
+skips replacement when the existing cache already contains identical content,
+preserving the established path and idempotent-write behaviour. The private
+`bridge/ir_cache.rs` module owns cache-file reads and publication; only bridge
+orchestration and its crate-local tests call it, and it is not a
+general-purpose filesystem or cache abstraction. The unit reports what it did
+through a closed publish outcome and a stage-tagged publish error rather than
+recording anything itself, so persistence and observability are tested at their
+own boundaries. The orchestration boundary in `bridge/mod.rs` names the outcome
+in tracing, with the operation, the outcome, and the write size where
+applicable, and never exposes cache paths.
 
 The bridge cache lookup, target lock, Cargo build, executable snapshot, bridge
 execution, and IR publication emit named tracing spans or events. Outcome
