@@ -279,7 +279,7 @@ mod windows {
             ],
         ) {
             let is_hex = frame.len() == platform::HANDLE_FRAME_LEN
-                && frame.iter().all(|byte| byte.is_ascii_hexdigit());
+                && frame.iter().all(u8::is_ascii_hexdigit);
             let expected = if is_hex {
                 std::str::from_utf8(&frame)
                     .ok()
