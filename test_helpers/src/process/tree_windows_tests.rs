@@ -41,10 +41,7 @@ const ROOT_HEARTBEAT_VARIABLE: &str = "LEASE_JOB_ROOT_HEARTBEAT";
 const NESTED_HEARTBEAT_VARIABLE: &str = "LEASE_JOB_NESTED_HEARTBEAT";
 
 /// Whether `process_id` still names a running process.
-#[expect(
-    unsafe_code,
-    reason = "#467: process_is_active requires native platform calls with no safe binding in the current dependencies"
-)]
+#[expect(unsafe_code, reason = "#467: process_is_active needs native waits")]
 fn process_is_active(process_id: u32) -> io::Result<bool> {
     let access = co::PROCESS::QUERY_LIMITED_INFORMATION | co::PROCESS::SYNCHRONIZE;
     let process = match HPROCESS::OpenProcess(access, false, process_id) {
@@ -166,10 +163,7 @@ fn read_nested_pid(reader: &mut impl BufRead) -> io::Result<u32> {
 }
 
 /// Create a private job and assign this process to it.
-#[expect(
-    unsafe_code,
-    reason = "#467: create_nested_job requires native platform calls with no safe binding in the current dependencies"
-)]
+#[expect(unsafe_code, reason = "#467: create_nested_job needs native jobs")]
 fn create_nested_job() -> io::Result<OwnedHandle> {
     use windows::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW};
     use windows::Win32::System::Threading::GetCurrentProcess;

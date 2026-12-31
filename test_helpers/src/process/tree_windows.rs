@@ -25,11 +25,13 @@ mod control;
 mod job;
 #[path = "supervisor_windows.rs"]
 mod supervisor;
+#[path = "tree_windows_thread_enum.rs"]
+mod thread_enum;
 #[path = "tree_windows_threads.rs"]
 mod threads;
 
 use control::ProcessId;
-use threads::resume_root_threads;
+use thread_enum::resume_root_threads;
 
 pub use supervisor::{Supervisor, TreeTermination};
 

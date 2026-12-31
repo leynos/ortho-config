@@ -9,16 +9,13 @@
 
 use super::context::confirm_thread_stopped;
 use super::control::ProcessId;
+use super::thread_enum::{ThreadId, for_each_thread};
 use super::{as_handle, windows_api_error};
 use std::collections::BTreeSet;
 use std::io;
-use std::mem::size_of;
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES, FILETIME};
-use windows::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
-};
+use windows::Win32::Foundation::{ERROR_INVALID_PARAMETER, FILETIME};
 use windows::Win32::System::Threading::{
     GetProcessIdOfThread, GetThreadTimes, OpenThread, ResumeThread, SuspendThread,
     THREAD_GET_CONTEXT, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME,
@@ -27,22 +24,6 @@ use windows::core::HRESULT;
 
 /// How often a failed suspension is retried before the deadline.
 const SUSPEND_POLL: Duration = Duration::from_millis(10);
-
-/// A Windows thread identifier.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct ThreadId(u32);
-
-impl ThreadId {
-    /// Wrap a raw thread identifier.
-    const fn new(raw: u32) -> Self {
-        Self(raw)
-    }
-
-    /// The raw identifier the Windows API expects.
-    const fn raw(self) -> u32 {
-        self.0
-    }
-}
 
 /// A thread's identity: its ID together with its creation time.
 ///
@@ -132,11 +113,11 @@ fn retry_or_timeout(
 }
 
 /// An opened root thread and the identity used to track it.
-struct RootThread {
+pub(super) struct RootThread {
     /// The thread's ID and creation time.
     identity: ThreadIdentity,
     /// The retained handle used to verify and suspend the same thread.
-    handle: OwnedHandle,
+    pub(super) handle: OwnedHandle,
 }
 
 /// Suspend the new threads through their already-open handles, checking the
@@ -202,7 +183,10 @@ fn collect_new_threads(
     unsafe_code,
     reason = "#467: open_root_thread requires native platform calls with no safe binding in the current dependencies"
 )]
-fn open_root_thread(thread_id: ThreadId, owner: ProcessId) -> io::Result<Option<RootThread>> {
+pub(super) fn open_root_thread(
+    thread_id: ThreadId,
+    owner: ProcessId,
+) -> io::Result<Option<RootThread>> {
     // SAFETY: OpenThread requests query and suspension rights for one thread.
     let raw_thread = match unsafe {
         OpenThread(
@@ -300,7 +284,10 @@ fn suspend_handle(thread: &OwnedHandle) -> io::Result<()> {
 }
 
 /// Apply a suspension change to one opened thread.
-fn apply_thread_suspension(thread: &OwnedHandle, change: ThreadSuspension) -> io::Result<()> {
+pub(super) fn apply_thread_suspension(
+    thread: &OwnedHandle,
+    change: ThreadSuspension,
+) -> io::Result<()> {
     let previous_suspend_count = change.apply(thread);
     if previous_suspend_count == u32::MAX {
         Err(io::Error::last_os_error())
@@ -320,63 +307,9 @@ fn sleep_until(deadline: Instant) {
     std::thread::sleep(SUSPEND_POLL.min(remaining));
 }
 
-/// Resume every thread of the suspended root after its spawn.
-pub(super) fn resume_root_threads(process_id: ProcessId) -> io::Result<()> {
-    if for_each_thread(process_id, |thread_id| resume_thread(thread_id, process_id))? {
-        Ok(())
-    } else {
-        Err(io::Error::other(
-            "suspended child has no enumerated thread to resume",
-        ))
-    }
-}
-
-/// Run `action` for every thread owned by `process_id`.
-///
-/// Returns whether at least one thread was found. A snapshot with no threads
-/// at all is the established no-match result.
-#[expect(
-    unsafe_code,
-    reason = "#467: for_each_thread requires native platform calls with no safe binding in the current dependencies"
-)]
-fn for_each_thread(
-    process_id: ProcessId,
-    mut action: impl FnMut(ThreadId) -> io::Result<()>,
-) -> io::Result<bool> {
-    // SAFETY: the Toolhelp snapshot flags request only the system thread list.
-    let raw_snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) }
-        .map_err(|error| windows_api_error(&error))?;
-    // SAFETY: the successful snapshot call returned an owned kernel handle.
-    let snapshot_handle = unsafe { OwnedHandle::from_raw_handle(raw_snapshot.0.cast()) };
-    let mut entry = THREADENTRY32 {
-        dwSize: u32::try_from(size_of::<THREADENTRY32>()).map_err(io::Error::other)?,
-        ..THREADENTRY32::default()
-    };
-    // SAFETY: `entry` is writable and its dwSize is initialized as required.
-    match unsafe { Thread32First(as_handle(&snapshot_handle), &raw mut entry) } {
-        Ok(()) => {}
-        Err(error) if is_no_more_threads(&error) => return Ok(false),
-        Err(error) => return Err(windows_api_error(&error)),
-    }
-    let mut found = false;
-    loop {
-        if entry.th32OwnerProcessID == process_id.raw() {
-            action(ThreadId::new(entry.th32ThreadID))?;
-            found = true;
-        }
-        // SAFETY: `entry` remains writable and initialized for each enumeration step.
-        match unsafe { Thread32Next(as_handle(&snapshot_handle), &raw mut entry) } {
-            Ok(()) => {}
-            Err(error) if is_no_more_threads(&error) => break,
-            Err(error) => return Err(windows_api_error(&error)),
-        }
-    }
-    Ok(found)
-}
-
 /// The suspension change applied to one enumerated thread.
 #[derive(Debug, Clone, Copy)]
-enum ThreadSuspension {
+pub(super) enum ThreadSuspension {
     /// Decrement the thread's suspend count.
     Resume,
     /// Increment the thread's suspend count.
@@ -400,17 +333,4 @@ impl ThreadSuspension {
             }
         }
     }
-}
-
-/// Resume one enumerated thread that still belongs to `owner`.
-fn resume_thread(thread_id: ThreadId, owner: ProcessId) -> io::Result<()> {
-    let Some(thread) = open_root_thread(thread_id, owner)? else {
-        return Ok(());
-    };
-    apply_thread_suspension(&thread.handle, ThreadSuspension::Resume)
-}
-
-/// Whether the Toolhelp thread enumeration reached its end.
-fn is_no_more_threads(error: &windows::core::Error) -> bool {
-    error.code() == HRESULT::from_win32(ERROR_NO_MORE_FILES.0)
 }
