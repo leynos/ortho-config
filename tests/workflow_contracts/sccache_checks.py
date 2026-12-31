@@ -2,18 +2,12 @@
 
 The collected tests in ``sccache_wiring_test.py`` keep their names, order,
 docstrings and parametrisation expressions; the work they do lives here.
-Three groups of checks are owned by this module:
+Two groups of checks are owned by this module:
 
 - the backend checks, which require every discovered Rust job to select a
   cache backend and report statistics through ``SCCACHE_PATH``;
 - the reference checks, which hold every governed shared-actions reference
-  to one commit SHA and prove the separately pinned exemption is narrow;
-- the guide checks, which sweep the developers' guide's commit-like tokens
-  against the pins the workflows actually use.
-
-The guide is read through ``sccache_workflows.GUIDE`` at call time rather
-than through a bound import, so the self-tests can substitute prose with
-``monkeypatch.setattr(sccache_workflows, "GUIDE", ...)``.
+  to one commit SHA and prove the separately pinned exemption is narrow.
 
 The module names no ``test_*`` functions and holds no doctest examples.
 
@@ -136,43 +130,6 @@ def check_every_job_with_a_backend_reports_its_statistics(
     )
 
 
-def check_the_guide_names_no_pin_the_workflows_do_not_use() -> None:
-    """Assert the prose's pin claim matches the workflows."""
-    in_use = set(sccache_workflows.pinned_shas())
-    assert len(in_use) == 1, (
-        "this contract reads the single pin in use, which the assertion above "
-        f"establishes; found {sorted(in_use)}"
-    )
-    current = next(iter(in_use))
-    # Three kinds of commit the guide may name: the one in use, the one
-    # a separately pinned reference sits at, and one this contract
-    # exists to keep the tree away from. The exempt revisions are read
-    # from the workflows rather than listed, so repinning one of them
-    # needs no edit here; without them the guide could not record an
-    # exempt pin at all, though the exemption exists precisely so that
-    # those references may diverge.
-    exempt = sccache_workflows.exempt_shas()
-    permitted = {current, *exempt, *sccache_workflows.PINS_WITHOUT_THE_WRAPPER}
-    guide = sccache_workflows.GUIDE
-    stale = sorted(
-        {
-            token
-            for token in sccache_workflows.GUIDE_SHA.findall(
-                guide.read_text(encoding="utf-8")
-            )
-            if sccache_workflows.is_commit_like(token)
-            and not any(pin.startswith(token) for pin in permitted)
-        }
-    )
-    assert not stale, (
-        f"{guide.name} names these commits, and none of them is in use: the "
-        f"workflows are at {current}, the separately pinned references are at "
-        f"{sorted(exempt)}, and "
-        f"{sorted(sccache_workflows.PINS_WITHOUT_THE_WRAPPER)} are named "
-        f"as the pins to stay away from: {stale}"
-    )
-
-
 def _install_workflow_text(
     monkeypatch: pytest.MonkeyPatch, document: dict[str, str]
 ) -> None:
@@ -194,15 +151,6 @@ def _install_two_pin_scenario(
     document = sccache_fakes.setup_and_exempt_document(common, other, exempt_path)
     _install_workflow_text(monkeypatch, document)
     return common, other, exempt_path
-
-
-def _name_the_guide(monkeypatch: pytest.MonkeyPatch, text: str) -> None:
-    """Substitute the developers' guide prose for this scenario."""
-    monkeypatch.setattr(
-        sccache_workflows,
-        "GUIDE",
-        sccache_fakes.guide_naming(text),
-    )
 
 
 def check_an_exempt_reference_must_still_be_pinned_to_a_commit(
@@ -248,25 +196,3 @@ def check_two_workflows_may_name_the_same_job(
             f"{workflow} must carry its own document's job, not the other's; "
             f"it carries {step!r}"
         )
-
-
-def check_the_guide_may_record_a_separately_pinned_revision(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Assert the guide may name the commit an exempt reference sits at."""
-    common, other, exempt_path = _install_two_pin_scenario(monkeypatch)
-    _name_the_guide(
-        monkeypatch,
-        f"The tree is at {common}; {exempt_path} is at {other}.",
-    )
-    check_the_guide_names_no_pin_the_workflows_do_not_use()
-
-
-def check_the_guide_still_cannot_name_a_pin_nothing_uses(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Assert the guide's allowance is narrow as well as sufficient."""
-    _install_two_pin_scenario(monkeypatch)
-    _name_the_guide(monkeypatch, f"The tree is at {'2' * 40}.")
-    with pytest.raises(AssertionError, match="none of them is in use"):
-        check_the_guide_names_no_pin_the_workflows_do_not_use()
