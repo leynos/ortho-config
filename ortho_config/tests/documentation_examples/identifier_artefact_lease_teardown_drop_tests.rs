@@ -129,22 +129,13 @@ fn dropping_a_live_fixture_stops_the_helper_and_releases_the_parent_lease() -> R
     assert_target_acquirable(&target)
 }
 
-/// The drop path stops a nested writer before releasing the helper's lease.
-///
-/// The helper adopts the private target's lease and starts a nested writer
-/// with no inherited handle, so the writer can still write while the helper
-/// alone holds the lease. A contender waits on that lease before `drop`; its
-/// report samples the writer's liveness at the moment the lease was released.
-/// Only a teardown that kills the nested writer before closing the helper's
-/// inherited handle reaches `writer_alive_at_acquire == false`, and the
-/// heartbeat must stop growing as well.
-#[test]
-#[serial]
-fn dropping_a_live_fixture_stops_the_nested_writer_before_releasing_the_lease() -> Result<()> {
-    let scratch = TempDir::new().context("create the nested drop scratch directory")?;
+/// Set up a nested-writer fixture with its contended lease and announce the target.
+fn start_nested_drop_fixture(
+    scratch: &TempDir,
+    deadline: Instant,
+) -> Result<(ProbeFixture, Dir, std::path::PathBuf)> {
     let scratch_directory = Dir::open_ambient_dir(scratch.path(), ambient_authority())
         .context("open the nested drop scratch directory")?;
-    let deadline = scenario::deadline();
     let target = scratch.path().join("nested-drop-target");
     let lease = lease::acquire(&target, deadline).context("lease the private nested target")?;
     let helper_probe = Helper::spawn_for_with_stdin(
@@ -160,7 +151,7 @@ fn dropping_a_live_fixture_stops_the_nested_writer_before_releasing_the_lease() 
     let reports_directory = scratch_directory
         .try_clone()
         .context("clone the scratch handle")?;
-    let mut fixture = ProbeFixture {
+    let fixture = ProbeFixture {
         probe: Some(helper_probe),
         scratch: scratch_directory,
         target_directory: Some(target_handle),
@@ -168,6 +159,65 @@ fn dropping_a_live_fixture_stops_the_nested_writer_before_releasing_the_lease() 
         private_lease: Some(lease),
         private_target: Some(target.clone()),
     };
+    Ok((fixture, reports_directory, target))
+}
+
+/// Wait until `writer` is inactive after the drop-time teardown.
+fn wait_until_inactive_after_drop(writer: u32, label: &str) -> Result<()> {
+    let settled = Instant::now() + TEARDOWN;
+    while process_is_active(writer)? {
+        ensure!(
+            Instant::now() < settled,
+            "the {label} was still active after its drop-time teardown",
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    Ok(())
+}
+
+/// Wait for the private contender's report, assert the writer was inactive,
+/// acknowledge it, and wait for the contender to exit successfully.
+fn finish_private_contender(
+    contender: &mut Helper,
+    reports: &Dir,
+    writer_label: &str,
+) -> Result<()> {
+    wait_for_marker(contender, reports, REPORT_FILE, HELPER_STARTUP)?;
+    let report = reports
+        .read_to_string(REPORT_FILE)
+        .context("read the private contender's report")?;
+    ensure!(
+        report_field(&report, "writer_alive_at_acquire")? == "false",
+        "the {writer_label} was still active when the contender acquired the released lease:\n{report}",
+    );
+    reports
+        .write("ack", b"ack")
+        .context("acknowledge the private contender's report")?;
+    let status = contender
+        .expire_and_teardown(HELPER_DEADLINE)
+        .context("the private contender did not exit after its report was acknowledged")?;
+    ensure!(
+        status.success(),
+        "the private contender failed with {status:?}",
+    );
+    Ok(())
+}
+
+/// The drop path stops a nested writer before releasing the helper's lease.
+///
+/// The helper adopts the private target's lease and starts a nested writer
+/// with no inherited handle, so the writer can still write while the helper
+/// alone holds the lease. A contender waits on that lease before `drop`; its
+/// report samples the writer's liveness at the moment the lease was released.
+/// Only a teardown that kills the nested writer before closing the helper's
+/// inherited handle reaches `writer_alive_at_acquire == false`, and the
+/// heartbeat must stop growing as well.
+#[test]
+#[serial]
+fn dropping_a_live_fixture_stops_the_nested_writer_before_releasing_the_lease() -> Result<()> {
+    let scratch = TempDir::new().context("create the nested drop scratch directory")?;
+    let deadline = scenario::deadline();
+    let (mut fixture, reports_directory, target) = start_nested_drop_fixture(&scratch, deadline)?;
     let probe_handle = fixture
         .probe
         .as_mut()
@@ -178,37 +228,8 @@ fn dropping_a_live_fixture_stops_the_nested_writer_before_releasing_the_lease() 
     let mut contender = Helper::spawn_for(PRIVATE_LEASE_CONTENDER, scratch.path())?;
     wait_for_marker(&mut contender, &fixture.scratch, "waiting", HELPER_STARTUP)?;
     drop(fixture);
-    let settled = Instant::now() + TEARDOWN;
-    while process_is_active(writer)? {
-        ensure!(
-            Instant::now() < settled,
-            "the nested writer was still active after its drop-time teardown",
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    wait_for_marker(
-        &mut contender,
-        &reports_directory,
-        REPORT_FILE,
-        HELPER_STARTUP,
-    )?;
-    let report = reports_directory
-        .read_to_string(REPORT_FILE)
-        .context("read the private contender's report")?;
-    ensure!(
-        report_field(&report, "writer_alive_at_acquire")? == "false",
-        "the nested writer was still active when the contender acquired the released lease:\n{report}",
-    );
-    reports_directory
-        .write("ack", b"ack")
-        .context("acknowledge the private contender's report")?;
-    let status = contender
-        .expire_and_teardown(HELPER_DEADLINE)
-        .context("the private contender did not exit after its report was acknowledged")?;
-    ensure!(
-        status.success(),
-        "the private contender failed with {status:?}",
-    );
+    wait_until_inactive_after_drop(writer, "nested writer")?;
+    finish_private_contender(&mut contender, &reports_directory, "nested writer")?;
     let reopened_target =
         Dir::open_ambient_dir(&target, ambient_authority()).context("reopen the nested target")?;
     let settled_heartbeat = heartbeat_length(&reopened_target)?;
