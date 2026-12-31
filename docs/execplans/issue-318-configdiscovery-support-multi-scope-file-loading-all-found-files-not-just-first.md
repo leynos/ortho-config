@@ -245,9 +245,11 @@ is an *error* row, and it points at code that is still exactly as described at
 names the helper directly, and that identifier is one this repository's
 spellcheck gate rejects wherever it appears in Markdown.
 
-    `record_first_canonical_path` resolves each layer path through the
-    fallible helper in `file/path.rs` (which returns `OrthoResult<PathBuf>`)
-    and converts any error to `true` with `map_or(true, ...)`
+```text
+`record_first_canonical_path` resolves each layer path through the
+fallible helper in `file/path.rs` (which returns `OrthoResult<PathBuf>`)
+and converts any error to `true` with `map_or(true, ...)`
+```
 
 That is `scoped.rs:211-213` — a fallible path resolution feeding
 `map_or(true, ...)` on the same expression, so a filesystem error is silently
@@ -496,10 +498,12 @@ had been aborting before it.
 
 CodeScene reports one finding against this branch, in a file this branch adds:
 
-    ❌ New issue: Bumpy Road Ahead
-    trybuild_binaries has 2 blocks with nested conditional logic. Any nesting of
-    2 or deeper is considered. Threshold is 2 blocks per function
-    tests/workflow_contracts/trybuild_tier.py  line 122
+```text
+❌ New issue: Bumpy Road Ahead
+trybuild_binaries has 2 blocks with nested conditional logic. Any nesting of
+2 or deeper is considered. Threshold is 2 blocks per function
+tests/workflow_contracts/trybuild_tier.py  line 122
+```
 
 The function is `trybuild_binaries` (`trybuild_tier.py:84`), whose loop body
 carries three nested levels: `for crate` → `if not tests.is_dir(): continue` →
@@ -544,7 +548,9 @@ finding turns into a permanent one.
 **It was verified rather than assumed.** `cs check` is installed locally and
 reproduces the hosted finding exactly before the change:
 
-    warn: tests/workflow_contracts/trybuild_tier.py:91: Bumpy Road Ahead (bumps = 2)
+```text
+warn: tests/workflow_contracts/trybuild_tier.py:91: Bumpy Road Ahead (bumps = 2)
+```
 
 The per-crate walk moved to `_crate_test_binaries(base, crate)`, whose two
 guards — the crate may have no `tests/`, and most files there carry no trybuild
@@ -1234,18 +1240,18 @@ contributes once, at the lowest-precedence position it occupies.
       Pushed `69aae8de` with lease bound to `2e6cfbf7`; CI run `36070786646`.
       The failing run this replaces was `34212392891` at head `2e6cfbf7`.
 
-      That run timed out `must_use_compile_tests` at 600.224s. The failure is
-      the Windows lane's alone: Ubuntu finished 1,322/1,322 and 1,294/1,294,
-      and all three packaging jobs succeeded. Within that lane the fail-fast
-      left 521 of 1,316 tests unrun — 795 ran plus 521 not run is exactly the
-      1,316 the green run completes — and the Windows coverage artefact went
-      unproduced, so the run uploaded two Linux lcov files where the green run
-      uploads four. Two independent defects were behind it: the filter named
-      two binaries of seven, and the override's 120s x 5 was the same 600s
-      product as the base 60s x 10, so adding a binary to it bought nothing.
-      Both are now fixed and both are contracted against. Run `36068184976`,
-      which finished, shows the old figure was already too small rather than
-      unlucky: `crate_path_trybuild` passed at 572.5s of 600s.
+  That run timed out `must_use_compile_tests` at 600.224s. The failure is the
+  Windows lane's alone: Ubuntu finished 1,322/1,322 and 1,294/1,294, and all
+  three packaging jobs succeeded. Within that lane the fail-fast left 521 of
+  1,316 tests unrun — 795 ran plus 521 not run is exactly the 1,316 the green
+  run completes — and the Windows coverage artefact went unproduced, so the run
+  uploaded two Linux lcov files where the green run uploads four. Two
+  independent defects were behind it: the filter named two binaries of seven,
+  and the override's 120s x 5 was the same 600s product as the base 60s x 10,
+  so adding a binary to it bought nothing. Both are now fixed and both are
+  contracted against. Run `36068184976`, which finished, shows the old figure
+  was already too small rather than unlucky: `crate_path_trybuild` passed at
+  572.5s of 600s.
 - [x] Suite green on Windows at `ce8f4621`. Run `36079995528`, all five jobs
       success. Both coverage lanes ran to completion with no fail-fast: 1,316
       passed of 1,316 (18 slow) and 1,292 of 1,292 (13 slow), 10 skipped each,
@@ -1264,9 +1270,9 @@ contributes once, at the lowest-precedence position it occupies.
       deprecation notice emitted by GitHub's own "Complete job" step, and a
       cache-reservation race between concurrent jobs.
 
-      Note the run id and head: the first push of this work was `69aae8de`
-      (run `36070786646`, failure), and the fix above is `ce8f4621` (run
-      `36079995528`, success).
+  Note the run id and head: the first push of this work was `69aae8de` (run
+  `36070786646`, failure), and the fix above is `ce8f4621` (run `36079995528`,
+  success).
 
 - [x] Final head green on Windows. Run `36084362402` at `fd9459d1`, the head
       the plan file's own last commit produced, all five jobs success. This run
@@ -1278,13 +1284,12 @@ contributes once, at the lowest-precedence position it occupies.
       including `compose_layers_remains_first_wins` four times over, which is the
       Windows assertion this work began from.
 
-      The same two `##[warning]` lines appear, and the log names the source
-      precisely enough to settle the question of whose they are: both are
-      emitted by the "Complete job" step, which is the runner's own, and the
-      action it complains about is reached only through
-      `leynos/shared-actions`' coverage actions. This repository's `ci.yml`
-      names no upload action of its own at all, so the deprecation is
-      inherited rather than owned, and cannot be fixed here.
+  The same two `##[warning]` lines appear, and the log names the source
+  precisely enough to settle the question of whose they are: both are emitted
+  by the "Complete job" step, which is the runner's own, and the action it
+  complains about is reached only through `leynos/shared-actions`' coverage
+  actions. This repository's `ci.yml` names no upload action of its own at all,
+  so the deprecation is inherited rather than owned, and cannot be fixed here.
 
 - [x] Green again after this plan's own commits. Run `36087864052` at
       `4ca6483e`, all five jobs success. Four suites, all passing:
@@ -1490,9 +1495,11 @@ The `#[expect]` cleared the dead-code error and CI advanced past `Lint` for the
 first time — into `Test and Measure Coverage (with serde_saphyr)`, where it
 failed on **both** legs on one test:
 
-    policy_telemetry::a_failing_selected_file_reports_the_mode_outcome::case_2_optional
-    left: "not_found"
-    right: "optional_failure"
+```text
+policy_telemetry::a_failing_selected_file_reports_the_mode_outcome::case_2_optional
+left: "not_found"
+right: "optional_failure"
+```
 
 Identical failures on `ubuntu-latest` and `windows-latest` rule out flake and
 platform asymmetry, and the sibling `case_1_required` passed. **The test's
