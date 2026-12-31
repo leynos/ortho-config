@@ -19,10 +19,6 @@ use to_anyhow::ToAnyhow as _;
 #[derive(Debug, Deserialize, OrthoConfig)]
 #[ortho_config(prefix = "HOOK_TEST_", post_merge_hook)]
 struct HookSample {
-    #[expect(
-        dead_code,
-        reason = "Required for JSON deserialization but not read in tests"
-    )]
     name: String,
     preamble: Option<String>,
 }
@@ -45,10 +41,6 @@ impl PostMergeHook for HookSample {
 #[derive(Debug, Deserialize, OrthoConfig)]
 #[ortho_config(prefix = "CTX_TEST_", post_merge_hook)]
 struct ContextAwareSample {
-    #[expect(
-        dead_code,
-        reason = "Required for JSON deserialization but not read in tests"
-    )]
     value: String,
     cli_was_present: bool,
     file_count: usize,
@@ -83,6 +75,11 @@ fn post_merge_hook_normalizes_preamble(
     composer.push_defaults(json!({ "name": "Test", "preamble": input_preamble }));
 
     let config = merge_hook_sample(composer)?;
+    ensure!(
+        config.name == "Test",
+        "the hook should leave the unrelated name field intact, got {:?}",
+        config.name
+    );
     ensure!(
         config.preamble.as_deref() == expected,
         "{error_msg}, got {:?}",
@@ -136,21 +133,29 @@ fn setup_context_aware_composer(layer_config: LayerConfig) -> MergeComposer {
 #[case::with_cli(
     LayerConfig::CliOnly,
     true,
+    "from_cli",
     "cli_was_present should be true when CLI layer is added"
 )]
 #[case::without_cli(
     LayerConfig::EnvOnly,
     false,
+    "from_env",
     "cli_was_present should be false when no CLI layer is added"
 )]
 fn post_merge_context_detects_cli_input(
     #[case] layer_config: LayerConfig,
     #[case] expected: bool,
+    #[case] expected_value: &str,
     #[case] error_msg: &str,
 ) -> Result<()> {
     let composer = setup_context_aware_composer(layer_config);
     let config = merge_context_aware_sample(composer)?;
     ensure!(config.cli_was_present == expected, "{error_msg}");
+    ensure!(
+        config.value == expected_value,
+        "{error_msg}; the merged value should reflect the winning layer, got {:?}",
+        config.value
+    );
     Ok(())
 }
 
@@ -158,16 +163,19 @@ fn post_merge_context_detects_cli_input(
 #[case::two_files(
     LayerConfig::TwoFiles,
     2,
+    "file2",
     "file_count should be 2 when two files are loaded"
 )]
 #[case::zero_files(
     LayerConfig::EnvAndCli,
     0,
+    "cli",
     "file_count should be 0 when no files are loaded"
 )]
 fn post_merge_context_counts_file_layers(
     #[case] layer_config: LayerConfig,
     #[case] expected: usize,
+    #[case] expected_value: &str,
     #[case] error_msg: &str,
 ) -> Result<()> {
     let composer = setup_context_aware_composer(layer_config);
@@ -176,6 +184,11 @@ fn post_merge_context_counts_file_layers(
         config.file_count == expected,
         "{error_msg}, got {}",
         config.file_count
+    );
+    ensure!(
+        config.value == expected_value,
+        "{error_msg}; the merged value should reflect the winning layer, got {:?}",
+        config.value
     );
     Ok(())
 }

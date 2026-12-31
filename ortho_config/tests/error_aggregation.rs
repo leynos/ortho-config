@@ -51,10 +51,6 @@ fn fixture_env(root: &Utf8Path) -> MapEnv {
 
 #[derive(Debug, Deserialize, OrthoConfig)]
 struct AggConfig {
-    #[expect(
-        dead_code,
-        reason = "Field is read via deserialization only in this test"
-    )]
     port: u32,
 }
 
@@ -68,10 +64,6 @@ struct AggConfig {
     )
 )]
 struct DiscoveryErrorConfig {
-    #[expect(
-        dead_code,
-        reason = "These cases assert discovery errors without inspecting the merged value"
-    )]
     #[ortho_config(default = 0)]
     port: u32,
 }
@@ -95,7 +87,12 @@ fn aggregates_cli_file_env_errors(fixture: Result<Fixture>) -> Result<()> {
     let discovery: SharedEnvSource = source.clone();
     let merge: SharedScanEnvSource = source;
     let err = match AggConfig::load_from_iter_with_sources(["prog", "--bogus"], discovery, merge) {
-        Ok(cfg) => return Err(anyhow!("expected aggregated error, got config {cfg:?}")),
+        Ok(cfg) => {
+            return Err(anyhow!(
+                "expected aggregated error, got config with port {}",
+                cfg.port
+            ));
+        }
         Err(err) => err,
     };
     let agg = match &*err {
@@ -155,7 +152,12 @@ fn selector_errors_surface_even_with_fallback(fixture: Result<Fixture>) -> Resul
     let discovery: SharedEnvSource = source.clone();
     let merge: SharedScanEnvSource = source;
     let err = match DiscoveryErrorConfig::load_from_iter_with_sources(["prog"], discovery, merge) {
-        Ok(cfg) => return Err(anyhow!("expected selector error, got config {cfg:?}")),
+        Ok(cfg) => {
+            return Err(anyhow!(
+                "expected selector error, got config with port {}",
+                cfg.port
+            ));
+        }
         Err(err) => err,
     };
     ensure!(
@@ -185,7 +187,12 @@ fn required_path_errors_surface_even_with_fallback(fixture: Result<Fixture>) -> 
         discovery,
         merge,
     ) {
-        Ok(cfg) => return Err(anyhow!("expected missing config path error, got {cfg:?}")),
+        Ok(cfg) => {
+            return Err(anyhow!(
+                "expected missing config path error, got config with port {}",
+                cfg.port
+            ));
+        }
         Err(err) => err,
     };
     ensure!(
@@ -215,7 +222,12 @@ fn discovery_errors_surface_when_all_candidates_fail(fixture: Result<Fixture>) -
     let discovery: SharedEnvSource = source.clone();
     let merge: SharedScanEnvSource = source;
     let err = match DiscoveryErrorConfig::load_from_iter_with_sources(["prog"], discovery, merge) {
-        Ok(cfg) => return Err(anyhow!("expected discovery error, got {cfg:?}")),
+        Ok(cfg) => {
+            return Err(anyhow!(
+                "expected discovery error, got config with port {}",
+                cfg.port
+            ));
+        }
         Err(err) => err,
     };
     ensure!(
