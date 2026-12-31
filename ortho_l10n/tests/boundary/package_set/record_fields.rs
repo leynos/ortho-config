@@ -1,4 +1,11 @@
-//! Reject tampered record fields even with identical sources and archives.
+//! Refusal and invalidation cases for the preparation record.
+//!
+//! A record must be refused when one of its fields changes, when a packaged
+//! file is removed, or when it is invalidated, even if the sources and
+//! archives still match. This module is included by `prepared_tests.rs`
+//! through a `#[path]` attribute. It tests the `Record` type and the
+//! `invalidate` and `read_record` helpers from `prepared.rs`, and it uses the
+//! `Scene`, `TOOLCHAIN` and `refusal` helpers from `package_set/mod.rs`.
 
 use super::super::{RECORD_FILE, Record, invalidate, read_record};
 use super::{Scene, TOOLCHAIN, refusal};
