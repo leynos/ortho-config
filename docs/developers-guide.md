@@ -5976,7 +5976,11 @@ and does not upload anything.
 
 Each run creates and removes a fresh target directory. Reusing a staged
 registry can hide a changed export when a sibling keeps the same version. The
-pinned nightly uses the workspace backend and linker settings.
+recipe assigns no `RUSTFLAGS`, so the flags depend on the caller. In CI the
+job-level `RUSTFLAGS=-D warnings` outranks `.cargo/config.toml`, so the
+verification build uses the default LLVM backend and platform linker. Locally,
+a bare `make package-workspace` inherits `.cargo/config.toml` and takes the
+parallel frontend and, on Linux, the `mold` linker with it.
 
 For a registry rehearsal, run `make publish-check` locally or dispatch the
 `publish-dry-run` job. Both additionally check registry availability through

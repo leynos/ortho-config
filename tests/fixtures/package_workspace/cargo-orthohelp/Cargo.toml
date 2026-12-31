@@ -1,0 +1,10 @@
+[package]
+name = "cargo-orthohelp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Fixture CLI consumer of the packaged facade."
+
+[dependencies]
+ortho_config = { path = "../ortho_config", version = "9.9.9" }

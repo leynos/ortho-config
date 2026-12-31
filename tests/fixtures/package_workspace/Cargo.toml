@@ -1,0 +1,22 @@
+# A publishable-shaped workspace for the `package-workspace` regression tests.
+# It is standalone so it never joins the real workspace, and its five members
+# carry the real publish list at a version crates.io cannot hold. The two
+# dependency edges mirror the real graph: `ortho_config` consumes
+# `ortho_config_macros`, and `cargo-orthohelp` consumes `ortho_config`. The
+# tests copy this directory into a temporary tree and break one edge at a time
+# to show the packaging check notices.
+[workspace]
+members = [
+  "ortho_l10n",
+  "ortho_config_macros",
+  "ortho_config_test_helpers",
+  "ortho_config",
+  "cargo-orthohelp",
+]
+resolver = "2"
+
+[workspace.package]
+version = "9.9.9"
+edition = "2021"
+license = "ISC"
+repository = "https://example.invalid/package-workspace-fixture"

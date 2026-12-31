@@ -11,15 +11,28 @@ Both halves are pinned here: the CI step that runs it on every pull request
 and both platforms, and the Make target behind that step. Naming only one
 would let the other move out from under the gate.
 
+The text assertions are joined by a behavioural regression test that runs the
+real target against the isolated workspace in
+``tests/fixtures/package_workspace``. Its five members mirror the publish
+list, but no registry holds version 9.9.9, so verification can pass only by
+resolving each packaged sibling from the archives the target stages. Removing
+the export either dependent crate imports makes the verification fail with
+E0432, which is the same-version API drift the gate exists to catch.
+
 Run via ``make test-workflow-contracts``.
 """
 
 from __future__ import annotations
 
+import os
 import shlex
+import shutil
+import subprocess
+import sys
 import typing as typ
 from pathlib import Path
 
+import pytest
 import tomllib
 from makefile_support import recipe_lines
 from workflow_reading import read_workflows, workflow_jobs
@@ -28,6 +41,17 @@ REPOSITORY_ROOT: typ.Final[Path] = Path(__file__).resolve().parents[2]
 WORKFLOWS: typ.Final[Path] = REPOSITORY_ROOT / ".github" / "workflows"
 MAKEFILE_PATH: typ.Final[Path] = REPOSITORY_ROOT / "Makefile"
 LADING_PATH: typ.Final[Path] = REPOSITORY_ROOT / "lading.toml"
+FIXTURE_WORKSPACE: typ.Final[Path] = (
+    REPOSITORY_ROOT / "tests" / "fixtures" / "package_workspace"
+)
+
+#: The synthetic version the fixture workspace declares.
+FIXTURE_VERSION: typ.Final[str] = "9.9.9"
+
+#: How long one packaging run may take. A cold compile-admission queue can
+#: stall the five tiny verification builds for minutes; hosted CI runs them in
+#: seconds. The bound still stops a hung Cargo call.
+PACKAGE_TIMEOUT_SECONDS: typ.Final[int] = 1800
 
 #: The job and step that run the pull-request verification.
 BUILD_TEST_JOB: typ.Final[str] = "build-test"
@@ -144,4 +168,186 @@ def test_the_target_uses_a_fresh_temporary_target_directory() -> None:
     )
     assert '--target-dir "$$staging"' in recipe, (
         "the packaging does not use the temporary staging directory"
+    )
+
+
+@pytest.fixture(name="package_make")
+def package_make_fixture() -> str:
+    """Return the make executable for the behavioural tests.
+
+    The recipe is POSIX shell and the fixture is a real Cargo workspace, so
+    the behavioural cases skip only when the host cannot run them. The text
+    contracts above still run everywhere.
+    """
+    if sys.platform == "win32":
+        pytest.skip("the package-workspace recipe is a POSIX shell recipe")
+    make = shutil.which("make")
+    if make is None:
+        pytest.skip("make is not available in this environment")
+    if shutil.which("cargo") is None:
+        pytest.skip("cargo is not available in this environment")
+    return make
+
+
+def _copy_fixture_workspace(tmp_path: Path) -> Path:
+    """Copy the tracked fixture workspace into *tmp_path* and return the copy.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        The test's temporary directory.
+
+    Returns
+    -------
+    Path
+        The writable workspace copy that the target runs in.
+    """
+    destination = tmp_path / "package_workspace"
+    shutil.copytree(FIXTURE_WORKSPACE, destination)
+    return destination
+
+
+def _run_package_workspace(
+    make: str, workspace: Path
+) -> subprocess.CompletedProcess[str]:
+    """Run the repository's ``package-workspace`` target against *workspace*.
+
+    ``CARGO_NET_OFFLINE`` keeps the fixture independent of any registry, and
+    ``CARGO_TERM_COLOR`` makes the diagnostics the assertions read plain text.
+    The outer Make's job-server variables are removed so the nested run does
+    not inherit them.
+
+    Parameters
+    ----------
+    make : str
+        The resolved make executable.
+    workspace : Path
+        The workspace copy to package.
+
+    Returns
+    -------
+    subprocess.CompletedProcess
+        The finished make process with both streams captured as text.
+    """
+    environment = {
+        **os.environ,
+        "CARGO_NET_OFFLINE": "true",
+        "CARGO_TERM_COLOR": "never",
+    }
+    for variable in ("MAKEFLAGS", "MFLAGS", "CARGO_TARGET_DIR"):
+        environment.pop(variable, None)
+    return subprocess.run(  # noqa: S603 - resolved executable, fixed argv, no shell.
+        [
+            make,
+            "--no-print-directory",
+            "--file",
+            str(MAKEFILE_PATH),
+            VERIFY_TARGET,
+        ],
+        cwd=workspace,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=PACKAGE_TIMEOUT_SECONDS,
+    )
+
+
+def test_the_fixture_workspace_mirrors_the_publish_order() -> None:
+    """The fixture must name the crates the target selects.
+
+    The target passes one ``-p`` per publishable member. A fixture that drifts
+    from the publish order would fail packaging for the wrong reason.
+    """
+    order = tomllib.loads(LADING_PATH.read_text(encoding="utf-8"))["publish"]["order"]
+    manifest = tomllib.loads(
+        (FIXTURE_WORKSPACE / "Cargo.toml").read_text(encoding="utf-8")
+    )
+    assert manifest["workspace"]["members"] == order, (
+        f"the fixture members {manifest['workspace']['members']} do not match "
+        f"the publish order {order}"
+    )
+
+
+def test_the_target_verifies_new_exports_from_staged_siblings(
+    package_make: str, tmp_path: Path
+) -> None:
+    """Same-version exports between packaged siblings verify successfully.
+
+    No registry holds version 9.9.9 of these crates, so the dependent crates
+    can compile only against the sibling archives staged in Cargo's temporary
+    registry. Reaching both dependent verifications proves the staged siblings
+    carry the new export.
+    """
+    workspace = _copy_fixture_workspace(tmp_path)
+    completed = _run_package_workspace(package_make, workspace)
+    output = completed.stdout + completed.stderr
+    assert completed.returncode == 0, f"package-workspace failed:\n{output}"
+    for dependent in ("ortho_config", "cargo-orthohelp"):
+        assert f"Verifying {dependent} v{FIXTURE_VERSION}" in output, (
+            f"Cargo did not verify {dependent} against its packaged siblings:\n"
+            f"{output}"
+        )
+
+
+#: Each case removes one required export: the macro export the facade imports,
+#: then the facade re-export the CLI imports.
+EXPORT_REMOVALS: typ.Final[tuple[object, ...]] = (
+    pytest.param(
+        "ortho_config_macros/src/lib.rs",
+        'pub fn new_export() -> &\'static str {\n    "new"\n}\n',
+        "// The new export is missing from this packaged sibling.\n",
+        "ortho_config",
+        "ortho_config_macros::new_export",
+        id="macros-to-facade",
+    ),
+    pytest.param(
+        "ortho_config/src/lib.rs",
+        "pub use ortho_config_macros::new_export;\n\n",
+        "",
+        "cargo-orthohelp",
+        "ortho_config::new_export",
+        id="facade-to-cli",
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    ("relative_path", "removed", "replacement", "dependent", "unresolved"),
+    EXPORT_REMOVALS,
+)
+def test_the_target_rejects_a_missing_export_between_packaged_siblings(
+    package_make: str,
+    tmp_path: Path,
+    relative_path: str,
+    removed: str,
+    replacement: str,
+    dependent: str,
+    unresolved: str,
+) -> None:
+    """Removing either required export fails verification with E0432.
+
+    The failure must occur while Cargo verifies the dependent crate against
+    the staged sibling archive, and must name the unresolved import, not fail
+    earlier for an unrelated packaging reason.
+    """
+    workspace = _copy_fixture_workspace(tmp_path)
+    source = workspace / relative_path
+    original = source.read_text(encoding="utf-8")
+    assert removed in original, f"fixture {relative_path} no longer holds: {original!r}"
+    source.write_text(original.replace(removed, replacement), encoding="utf-8")
+
+    completed = _run_package_workspace(package_make, workspace)
+    output = completed.stdout + completed.stderr
+    assert completed.returncode != 0, (
+        f"package-workspace passed without the required export:\n{output}"
+    )
+    assert f"Verifying {dependent} v{FIXTURE_VERSION}" in output, (
+        f"expected failure while verifying {dependent}:\n{output}"
+    )
+    assert "error[E0432]" in output, (
+        f"expected an E0432 unresolved import:\n{output}"
+    )
+    assert unresolved in output, (
+        f"expected the diagnostic to name {unresolved!r}:\n{output}"
     )
