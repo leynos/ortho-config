@@ -256,6 +256,8 @@ mod tests {
     //! Prove that exclusion survives loss of the source handle alone.
     #[path = "../identifier_artefact_lease_transfer_drop_tests.rs"]
     mod drop_tests;
+    #[path = "../identifier_artefact_lease_transfer_validation_tests.rs"]
+    mod validation_tests;
     use super::{offer, spawn};
     use crate::identifier_artefact_e2e_support::{acquire, is_lease_busy};
     use crate::identifier_artefact_lease_support::{

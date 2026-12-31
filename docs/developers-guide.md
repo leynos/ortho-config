@@ -3116,7 +3116,10 @@ supervisor handles until recovery confirms exclusion is no longer needed. A
 regression closes the source handle before forcing the drop-time teardown to
 fail, then proves the locked target still refuses replacement: Unix reaps the
 root first, and Windows hides the root exit status from the Job Object's
-confirmation while the termination still stops the tree.
+confirmation while the termination still stops the tree. Ordering and
+validation regressions hold the acknowledgement back to prove the helper waits
+for it, and drive the receiver with wrong, short, descriptor-less and
+over-supplied messages so each receive check fails when removed.
 
 Each nested Cargo invocation also inherits a duplicate of the lease handle as
 its standard input, so the target stays refused while Cargo lives even when the
