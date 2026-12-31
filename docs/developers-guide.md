@@ -2126,11 +2126,11 @@ build script, writes no `rustc-env` value, and runs in no consumer build.
   the reviewed total disagree.
 - `generated_trees` stages the named conditional, raw identifier, path,
   nested inventory and re-export cases from `module_cases.toml`. Each case maps
-  relative file paths to source bodies: a body naming an entry in the
-  `shared` table is replaced whole by that entry, while any other body is
-  written literally. Each table keeps its original case name and source bytes.
-  The `staged` module owns temporary directories for these controls and
-  symlink probes only. Plain and raw module chains exercise the real walk. An
+  relative file paths to source bodies: a body naming an entry in the `shared`
+  table is replaced whole by that entry, while any other body is written
+  literally. Each table keeps its original case name and source bytes. The
+  `staged` module owns temporary directories for these controls and symlink
+  probes only. Plain and raw module chains exercise the real walk. An
   unreachable duplicate triggers the uniqueness check before the
   conditional-hop check, so the property checks both trees separately.
 - `ortho_config/tests/fixtures/clap_publication/` holds the lock, target, and
