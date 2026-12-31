@@ -37,7 +37,7 @@ pub(super) fn format_failure_diagnostic(
         concat!(
             "documentation subprocess evidence: operation={:?}, kind={}, ",
             "workspace={}, process_id={}, elapsed_ms={}, ",
-            "effective_deadline_ms={}, cleanup_deadline_ms={}, ",
+            "effective_deadline_ms={}, work_deadline_ms={}, cleanup_limit_ms={}, ",
             "output_limit_bytes_per_stream={}, {}; ",
             "correlated admission telemetry=unavailable; ",
             "structured compiler progress=unavailable at this process boundary"
@@ -48,6 +48,7 @@ pub(super) fn format_failure_diagnostic(
         context.process_id,
         elapsed.as_millis(),
         context.policy.timeout().as_millis(),
+        context.policy.work_timeout().as_millis(),
         context.policy.cleanup_timeout().as_millis(),
         context.policy.output_limit(),
         context.environment

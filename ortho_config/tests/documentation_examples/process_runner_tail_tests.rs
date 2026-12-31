@@ -21,11 +21,12 @@ const READINESS_LIMIT: Duration = Duration::from_secs(30);
 fn timeout_diagnostic_keeps_bounded_output_and_truncation_evidence() -> Result<()> {
     let mut command = probe_command("probes::output_then_sleep_probe")?;
     // The deadline starts once the probe has written everything checked below,
-    // so process start-up on a busy host cannot cut the output short.
+    // so process start-up on a busy host cannot cut the output short. The
+    // 850 ms budget spends 425 ms on cleanup, leaving a 425 ms work window.
     let (ready_sender, ready_receiver) = mpsc::sync_channel(1);
     let mut became_ready = false;
     let timing = Timing {
-        policy: execution_policy(Duration::from_millis(150), Duration::from_millis(700), 64),
+        policy: execution_policy(Duration::from_millis(850), Duration::from_millis(700), 64),
         deadline_origin: |_| {
             became_ready = ready_receiver.recv_timeout(READINESS_LIMIT).is_ok();
             Instant::now()

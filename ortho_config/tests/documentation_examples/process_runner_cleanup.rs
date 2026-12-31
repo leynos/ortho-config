@@ -42,11 +42,15 @@ where
 {
     let cleanup_deadline = Instant::now()
         .checked_add(process.context.policy.cleanup_timeout())
-        .unwrap_or_else(Instant::now);
+        .map_or(process.context.deadline, |end| {
+            end.min(process.context.deadline)
+        });
     let mut observation = CleanupObservation::default();
     record_termination_failure(&mut process, &mut observation);
+    // On short budgets leave time for ordinary EOF before cancelling readers.
+    let remaining = cleanup_deadline.saturating_duration_since(Instant::now());
     let reader_stop_deadline = cleanup_deadline
-        .checked_sub(Duration::from_millis(50))
+        .checked_sub(Duration::from_millis(50).min(remaining / 2))
         .unwrap_or_else(Instant::now);
     wait_for_cleanup_completion(&mut process, &mut observation, reader_stop_deadline);
     request_open_readers_to_stop(&mut process);

@@ -55,6 +55,20 @@ impl Policy {
         }
     }
 
+    /// Time held back from polling so cleanup can finish inside the budget.
+    ///
+    /// A short operation keeps at least half of its budget for the child to
+    /// make progress.
+    pub(crate) fn cleanup_reservation(self) -> Duration {
+        self.cleanup_timeout.min(self.timeout / 2)
+    }
+
+    /// Leave at least half of a short operation for the child to make progress.
+    /// For example, a 30-second discovery reserves two seconds for cleanup.
+    pub(crate) fn work_timeout(self) -> Duration {
+        self.timeout.saturating_sub(self.cleanup_reservation())
+    }
+
     pub(crate) const fn timeout(self) -> Duration {
         self.timeout
     }

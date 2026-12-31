@@ -267,13 +267,19 @@ where
     Poll: FnMut(&mut dyn ChildWrapper) -> io::Result<Option<ExitStatus>>,
     Kill: FnMut(&mut dyn ChildWrapper) -> io::Result<()>,
 {
+    // The work window keeps the operation's own origin, so a readiness-based
+    // deadline still grants its full allowance after the child reports ready.
+    let work_deadline = context
+        .deadline
+        .checked_sub(context.policy.cleanup_reservation())
+        .unwrap_or(context.started);
     match wait_for_exit(
         WaitProcess {
             child: process.child.as_mut(),
             readers: &mut process.readers,
             operation: &context.operation,
-            deadline: context.deadline,
-            timeout: context.policy.timeout(),
+            deadline: work_deadline,
+            timeout: context.policy.work_timeout(),
             status: None,
         },
         poll,
