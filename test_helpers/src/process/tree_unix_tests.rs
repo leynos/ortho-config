@@ -313,17 +313,33 @@ mod linux {
 fn observing_an_exit_preserves_the_wait_status() -> std::io::Result<()> {
     use std::time::{Duration, Instant};
 
-    let mut child = std::process::Command::new("true").spawn()?;
+    // The child blocks on stdin until this test closes it, so it is still
+    // running for the first observation and exits successfully afterwards.
+    let mut child = std::process::Command::new("sh")
+        .args(["-c", "cat >/dev/null"])
+        .stdin(std::process::Stdio::piped())
+        .spawn()?;
     let pid = Pid::from_raw(rustix::process::Pid::from_child(&child).as_raw_pid());
+    // A child that has not exited must not be reported as waitable: this
+    // rejects an implementation that always reports `true`.
+    if super::root_exit_is_waitable(pid)? {
+        let _kill = child.kill();
+        let _status = child.wait();
+        return Err(std::io::Error::other(
+            "a running child was reported as waitable",
+        ));
+    }
+    let stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| std::io::Error::other("the child stdin pipe was not captured"))?;
+    drop(stdin);
     let deadline = Instant::now() + Duration::from_secs(5);
     let observation = loop {
         match super::root_exit_is_waitable(pid) {
             Ok(true) => break super::root_exit_is_waitable(pid),
             Ok(false) if Instant::now() < deadline => std::thread::yield_now(),
-            result => {
-                let _kill = child.kill();
-                break result;
-            }
+            result => break result,
         }
     };
     let status = child.wait()?;
