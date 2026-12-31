@@ -237,20 +237,30 @@ mod tests {
         budget
     }
 
+    /// Require `error` to name the preparation guard, its duration, the
+    /// invocation, and the phase that exhausted the guard.
+    fn assert_preparation_guard_names(error: &anyhow::Error, invocation: &str, phase: &str) {
+        let message = error.to_string();
+        let seconds = PREPARATION_HANG_GUARD.as_secs();
+        assert!(
+            message.contains("preparation hang guard")
+                && message.contains(&format!("{seconds} seconds"))
+                && message.contains(invocation)
+                && message.contains(phase),
+            "the error should name the preparation guard and {phase}: {message}"
+        );
+    }
+
     /// The preparation guard names itself when a call starts with none left.
     #[test]
     fn an_exhausted_preparation_guard_names_the_guard_and_invocation() {
         let error = spent_preparation()
             .bound(Duration::from_secs(5), "cargo package for ortho_l10n")
             .expect_err("a spent preparation guard cannot bound an invocation");
-        let message = error.to_string();
-        let seconds = PREPARATION_HANG_GUARD.as_secs();
-        assert!(
-            message.contains("preparation hang guard")
-                && message.contains(&format!("{seconds} seconds"))
-                && message.contains("cargo package for ortho_l10n")
-                && message.contains("before cargo package for ortho_l10n could start"),
-            "the error should name the preparation guard and invocation: {message}"
+        assert_preparation_guard_names(
+            &error,
+            "cargo package for ortho_l10n",
+            "before cargo package for ortho_l10n could start",
         );
     }
 
@@ -258,14 +268,10 @@ mod tests {
     #[test]
     fn an_exhausted_preparation_guard_names_a_sibling_wait() {
         let error = spent_preparation().expired_while_waiting("cargo package for ortho_l10n");
-        let message = error.to_string();
-        let seconds = PREPARATION_HANG_GUARD.as_secs();
-        assert!(
-            message.contains("preparation hang guard")
-                && message.contains(&format!("{seconds} seconds"))
-                && message.contains("cargo package for ortho_l10n")
-                && message.contains("waited for a sibling nested Cargo invocation"),
-            "the error should name the preparation guard and sibling wait: {message}"
+        assert_preparation_guard_names(
+            &error,
+            "cargo package for ortho_l10n",
+            "waited for a sibling nested Cargo invocation",
         );
     }
 }
