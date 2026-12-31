@@ -135,6 +135,10 @@ impl Supervisor {
     /// suspended, a descendant cannot be terminated, the job cannot be
     /// terminated or queried, the root cannot be reaped, or the budget expires
     /// with descendants, the root still active, or the root exit unconfirmed.
+    #[expect(
+        unsafe_code,
+        reason = "#467: terminate requires native platform calls with no safe binding in the current dependencies"
+    )]
     pub fn terminate(
         &self,
         child: &mut dyn ChildWrapper,

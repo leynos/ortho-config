@@ -25,6 +25,10 @@ use windows::core::HRESULT;
 ///
 /// The next suspension request then fails, which lets the regression force an
 /// unconfirmable suspension without injecting a fake API.
+#[expect(
+    unsafe_code,
+    reason = "#467: saturate_suspensions requires native platform calls with no safe binding in the current dependencies"
+)]
 fn saturate_suspensions(process_id: u32) -> io::Result<()> {
     // SAFETY: the Toolhelp snapshot flags request only the system thread list.
     let raw_snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) }
@@ -64,6 +68,10 @@ fn saturate_suspensions(process_id: u32) -> io::Result<()> {
 }
 
 /// Suspend one thread until its suspend count reaches the maximum.
+#[expect(
+    unsafe_code,
+    reason = "#467: saturate_thread requires native platform calls with no safe binding in the current dependencies"
+)]
 fn saturate_thread(thread_id: u32) -> io::Result<()> {
     // SAFETY: the handle is used only to suspend the enumerated thread.
     let raw_thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, false, thread_id) }

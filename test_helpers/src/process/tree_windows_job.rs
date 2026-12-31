@@ -33,6 +33,10 @@ use windows::core::{BOOL, HRESULT};
 const JOB_PROCESS_CAPACITY: usize = 4096;
 
 /// The process identifiers currently assigned to `job`.
+#[expect(
+    unsafe_code,
+    reason = "#467: job_process_ids requires native platform calls with no safe binding in the current dependencies"
+)]
 pub(super) fn job_process_ids(job: &OwnedHandle) -> io::Result<Vec<ProcessId>> {
     let header_size = size_of::<JOBOBJECT_BASIC_PROCESS_ID_LIST>();
     let slot_size = size_of::<usize>();
@@ -95,6 +99,10 @@ pub(super) fn job_process_ids(job: &OwnedHandle) -> io::Result<Vec<ProcessId>> {
 /// nested job may already be terminating the member asynchronously, in which
 /// case `TerminateProcess` is denied; only a signalled retained handle before
 /// the original deadline confirms the exit.
+#[expect(
+    unsafe_code,
+    reason = "#467: terminate_and_wait_process requires native platform calls with no safe binding in the current dependencies"
+)]
 pub(super) fn terminate_and_wait_process(
     job: &OwnedHandle,
     process_id: ProcessId,
@@ -137,6 +145,10 @@ fn confirm_member_exit(
 }
 
 /// Open one job-reported process for termination and waiting.
+#[expect(
+    unsafe_code,
+    reason = "#467: open_job_process requires native platform calls with no safe binding in the current dependencies"
+)]
 fn open_job_process(process_id: ProcessId) -> io::Result<Option<OwnedHandle>> {
     // SAFETY: OpenProcess requests terminate, query, and wait rights for a PID
     // the job has just reported as its own member.
@@ -159,6 +171,10 @@ fn open_job_process(process_id: ProcessId) -> io::Result<Option<OwnedHandle>> {
 }
 
 /// Wait for a terminated process object to signal within the budget.
+#[expect(
+    unsafe_code,
+    reason = "#467: wait_for_process_exit requires native platform calls with no safe binding in the current dependencies"
+)]
 fn wait_for_process_exit(process: &OwnedHandle, deadline: Instant) -> io::Result<()> {
     let remaining = deadline.saturating_duration_since(Instant::now());
     // The maximum DWORD is INFINITE, never a valid bound for this wait.
@@ -180,6 +196,10 @@ fn wait_for_process_exit(process: &OwnedHandle, deadline: Instant) -> io::Result
 }
 
 /// Whether the process handle still names a member of `job`.
+#[expect(
+    unsafe_code,
+    reason = "#467: is_job_member requires native platform calls with no safe binding in the current dependencies"
+)]
 fn is_job_member(process: &OwnedHandle, job: &OwnedHandle) -> io::Result<bool> {
     let mut member = BOOL(0);
     // SAFETY: both handles are valid for the duration of the query and the

@@ -198,6 +198,10 @@ fn collect_new_threads(
 /// The creation time and the suspension both use this retained handle, so a
 /// thread that exits and whose ID is reused cannot be mistaken for the
 /// enumerated thread or suspended in another process.
+#[expect(
+    unsafe_code,
+    reason = "#467: open_root_thread requires native platform calls with no safe binding in the current dependencies"
+)]
 fn open_root_thread(thread_id: ThreadId, owner: ProcessId) -> io::Result<Option<RootThread>> {
     // SAFETY: OpenThread requests query and suspension rights for one thread.
     let raw_thread = match unsafe {
@@ -237,6 +241,10 @@ fn open_root_thread(thread_id: ThreadId, owner: ProcessId) -> io::Result<Option<
 }
 
 /// The creation time of an open thread handle.
+#[expect(
+    unsafe_code,
+    reason = "#467: thread_creation_time requires native platform calls with no safe binding in the current dependencies"
+)]
 fn thread_creation_time(thread: &OwnedHandle) -> io::Result<Option<u64>> {
     let mut creation = FILETIME::default();
     let mut exit = FILETIME::default();
@@ -327,6 +335,10 @@ pub(super) fn resume_root_threads(process_id: ProcessId) -> io::Result<()> {
 ///
 /// Returns whether at least one thread was found. A snapshot with no threads
 /// at all is the established no-match result.
+#[expect(
+    unsafe_code,
+    reason = "#467: for_each_thread requires native platform calls with no safe binding in the current dependencies"
+)]
 fn for_each_thread(
     process_id: ProcessId,
     mut action: impl FnMut(ThreadId) -> io::Result<()>,
@@ -374,6 +386,10 @@ enum ThreadSuspension {
 impl ThreadSuspension {
     /// Apply this change to `thread`, returning the previous suspend count or
     /// `u32::MAX` on failure.
+    #[expect(
+        unsafe_code,
+        reason = "#467: apply requires native platform calls with no safe binding in the current dependencies"
+    )]
     fn apply(self, thread: &OwnedHandle) -> u32 {
         // SAFETY: the handle names an enumerated thread and remains valid for
         // the duration of the selected call.
