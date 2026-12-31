@@ -5,22 +5,25 @@
 //! each module keeps one concern.
 
 use super::probe::WriterGuard;
+use super::probe::require_marked_pid;
 use super::{
     BUDGET, Command, CommandWrap, Instant, Pid, ProcessId, Sentinel, Signal, killpg,
     process_is_active, supervised_probe, wait_until_inactive, wait_until_stopped,
 };
 #[cfg(target_os = "linux")]
-use super::{Duration, ZOMBIE_LEADER_MARKER, ZOMBIE_LEADER_PROBE, read_marked_pid, spawn_probe};
+use super::{Duration, ZOMBIE_LEADER_MARKER, ZOMBIE_LEADER_PROBE, spawn_probe};
 use super::{process_group_of, read_orphan_pid, spawn_isolated};
 use crate::process::tree::configure;
+use rstest::rstest;
 
 /// How long the zombie-leader probe may take to reach its folded state.
 #[cfg(target_os = "linux")]
 const ZOMBIE_STARTUP: Duration = Duration::from_secs(30);
 
-#[test]
-fn an_expired_budget_reports_the_nested_group_and_leaves_the_root_stopped() {
-    let mut probe = supervised_probe();
+#[rstest]
+fn an_expired_budget_reports_the_nested_group_and_leaves_the_root_stopped(
+    #[from(supervised_probe)] mut probe: super::probe::SupervisedProbe,
+) {
     probe.supervisor.suppress_nested_kill();
     let error = probe
         .supervisor
@@ -76,11 +79,12 @@ fn a_configured_command_refuses_a_second_spawn() {
     let _status = first.try_wait();
 }
 
-#[test]
-fn teardown_refuses_a_child_that_is_not_the_recorded_root() {
+#[rstest]
+fn teardown_refuses_a_child_that_is_not_the_recorded_root(
+    #[from(supervised_probe)] mut probe: super::probe::SupervisedProbe,
+) {
     // Wait for the nested writer's readiness marker before stopping its root.
     // Otherwise the teardown can freeze the probe partway through spawning.
-    let mut probe = supervised_probe();
     let mut other = Sentinel(
         Command::new("sleep")
             .arg("60")
@@ -231,8 +235,7 @@ fn wait_for_zombie_leader(process_id: u32, limit: Duration) -> std::io::Result<(
 fn teardown_reaches_a_zombie_leader_with_a_live_thread() {
     let (mut child, supervisor) =
         spawn_probe(ZOMBIE_LEADER_PROBE, configure).expect("the zombie-leader probe should start");
-    let worker = read_marked_pid(child.as_mut(), ZOMBIE_LEADER_MARKER)
-        .expect("the probe should report its python worker");
+    let worker = require_marked_pid(child.as_mut(), &supervisor, ZOMBIE_LEADER_MARKER);
     let mut guard = WriterGuard::new(worker);
     wait_for_zombie_leader(worker, ZOMBIE_STARTUP)
         .expect("the worker should become a zombie leader");

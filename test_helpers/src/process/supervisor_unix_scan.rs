@@ -3,6 +3,9 @@
 //! Enumeration happens while the supervisor's group is frozen. Linux reads
 //! `/proc/<pid>/stat`; other supported Unix targets take `ps` snapshots. Both
 //! answer which groups are beneath the root and which still have a live member.
+//! Identifiers and the process-state model live in the `ids` submodule, and
+//! root-stop waiting lives in `stop`; both are re-exported here so callers keep
+//! using the `scan` facade.
 
 #[cfg(target_os = "linux")]
 use cap_std::ambient_authority;
@@ -17,6 +20,8 @@ use std::time::Instant;
 
 #[path = "supervisor_unix_forest.rs"]
 mod forest;
+#[path = "supervisor_unix_ids.rs"]
+mod ids;
 #[path = "supervisor_unix_members.rs"]
 mod members;
 #[cfg(any(not(target_os = "linux"), test))]
@@ -25,120 +30,17 @@ mod parse;
 #[cfg(any(not(target_os = "linux"), test))]
 #[path = "supervisor_unix_ps.rs"]
 mod ps;
+#[path = "supervisor_unix_stop.rs"]
+mod stop;
 #[cfg(target_os = "linux")]
 #[path = "supervisor_unix_threads.rs"]
 mod threads;
 
 use forest::{ProcessEntry, descendants};
+use ids::nested_group_number;
 
-use super::exit::sleep_until;
-
-/// A process identifier used by the scans.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(super) struct ProcessId(u32);
-
-impl ProcessId {
-    /// Wrap a raw process identifier.
-    pub(super) const fn new(raw: u32) -> Self {
-        Self(raw)
-    }
-
-    /// The raw identifier the process table reports.
-    pub(super) const fn raw(self) -> u32 {
-        self.0
-    }
-}
-
-/// A process-group identifier signalled by teardown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(super) struct GroupId(i32);
-
-impl GroupId {
-    /// Wrap a raw process-group identifier.
-    pub(super) const fn new(raw: i32) -> Self {
-        Self(raw)
-    }
-
-    /// The raw identifier the process table reports.
-    const fn raw(self) -> i32 {
-        self.0
-    }
-
-    /// A positive group number fit for a report.
-    fn number(self) -> Option<u32> {
-        u32::try_from(self.0).ok()
-    }
-}
-
-/// One process-table state character.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct ProcessState(char);
-
-impl ProcessState {
-    /// Wrap a state character from the process table.
-    const fn new(state: char) -> Self {
-        Self(state)
-    }
-
-    /// Whether the process can still run and write.
-    ///
-    /// On Linux a thread-group leader can be a zombie while other threads in
-    /// its group still run. Every row read from `/proc` is therefore folded
-    /// with its thread group by [`linux_process_fields`] before this predicate
-    /// sees it, so a zombie leader is reported as live whenever any thread in
-    /// the group remains live.
-    pub(super) const fn is_live(self) -> bool {
-        !matches!(self.0, 'Z' | 'X')
-    }
-
-    /// Whether the process is stopped.
-    pub(super) const fn is_stopped(self) -> bool {
-        matches!(self.0, 'T' | 't')
-    }
-
-    /// Whether the process has exited but has not been reaped.
-    const fn is_dead(self) -> bool {
-        matches!(self.0, 'Z' | 'X')
-    }
-
-    /// Whether the process could still start another descendant.
-    pub(super) const fn is_running(self) -> bool {
-        !self.is_stopped() && !self.is_dead()
-    }
-}
-
-/// What the freeze step observed about the supervised root.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum RootState {
-    /// `SIGSTOP` was delivered; the root can no longer start descendants.
-    Stopped,
-    /// The root exited before the stop took effect; its children are gone from
-    /// the parent links that enumeration depends on.
-    Exited,
-}
-
-/// Wait until `SIGSTOP` has taken effect on `root`, or report its exit.
-///
-/// Confirming the stop closes the window in which the root could exit between
-/// the pre-check and enumeration: once the root is stopped, its children keep
-/// their parent links until the teardown kills them.
-pub(super) fn await_stopped(root: ProcessId, deadline: Instant) -> io::Result<RootState> {
-    loop {
-        match process_state(root, deadline)? {
-            Some(state) if state.is_stopped() => return Ok(RootState::Stopped),
-            Some(state) if state.is_dead() => return Ok(RootState::Exited),
-            None => return Ok(RootState::Exited),
-            Some(_) => {}
-        }
-        if Instant::now() >= deadline {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "the supervised root did not stop before the teardown budget expired",
-            ));
-        }
-        sleep_until(deadline);
-    }
-}
+pub(super) use ids::{GroupId, ProcessId, ProcessState};
+pub(super) use stop::{RootState, await_stopped};
 
 /// One Linux process row with its thread group folded in.
 ///
@@ -331,25 +233,6 @@ fn process_is_in_session(process_id: i32, session: i32) -> io::Result<bool> {
         Err(Errno::ESRCH) => Ok(false),
         Err(error) => Err(io::Error::from(error)),
     }
-}
-
-/// The group number when `group` is a signallable nested group.
-///
-/// Groups 0 and 1 are never signalled, members of the supervisor's own group
-/// die with it rather than with a nested-group kill, and the caller's own
-/// group is never signalled.
-fn nested_group_number(
-    group: GroupId,
-    supervisor_group: GroupId,
-    caller_group: GroupId,
-) -> Option<u32> {
-    if group.raw() <= 1 {
-        return None;
-    }
-    if group == supervisor_group || group == caller_group {
-        return None;
-    }
-    group.number()
 }
 
 /// Read the process table while the supervisor is frozen.

@@ -15,7 +15,14 @@
 //! writer re-parented after its own parent exits is still reachable; a
 //! parent-link supervisor is bounded by the root's descendants. Enumeration
 //! ends only after a scan taken when every recorded member is stopped adds no
-//! new group, so a running descendant cannot slip a new group past the kill.
+//! new group, so no running member can create a new group that the next scan
+//! misses before stability. Without a ptrace-style freeze a member forked
+//! during the first `SIGSTOP` can still call `setpgid` after the final scan
+//! and leave the recorded set; re-freezing running supervisor-group members
+//! before stability narrows that window but does not eliminate it. The
+//! session boundary covers a `setpgid` that stays within the session, and the
+//! inherited lease protects the target only while its holder remains. ADR-0037
+//! records that remaining race.
 //!
 //! A supervisor left stopped by a failed teardown keeps its inherited lease.
 //! That is deliberate: a replacement cannot acquire the target while an

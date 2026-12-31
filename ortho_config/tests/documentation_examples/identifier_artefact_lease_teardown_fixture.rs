@@ -199,5 +199,8 @@ pub(super) fn start_contender(scratch: &TempDir, fixture: &ProbeFixture) -> Resu
 }
 
 #[cfg(test)]
+#[path = "identifier_artefact_lease_teardown_drop_tests.rs"]
+mod drop_tests;
+#[cfg(test)]
 #[path = "identifier_artefact_lease_teardown_fixture_tests.rs"]
 mod tests;

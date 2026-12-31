@@ -29,6 +29,10 @@ use serial_test::serial;
 use std::time::Duration;
 use tempfile::TempDir;
 
+#[path = "identifier_artefact_lease_boundary_tests.rs"]
+mod boundary_tests;
+#[path = "identifier_artefact_lease_teardown_child_tests.rs"]
+mod child_tests;
 #[path = "identifier_artefact_lease_handoff_tests.rs"]
 mod handoff_tests;
 #[path = "identifier_artefact_lease_teardown_helpers.rs"]
@@ -252,7 +256,7 @@ fn the_runner_deadline_kill_stops_the_writer_before_the_helper_reports() -> Resu
     // the marker also proves the helper was still running when it appeared.
     wait_for_marker(&mut helper, &scratch_directory, REPORT_FILE, REPORT_WINDOW)?;
     ensure!(
-        helper.reap_status()?.is_none(),
+        helper.reap_child_status()?.is_none(),
         "the helper should still be running when its report appears",
     );
     let report = scratch_directory

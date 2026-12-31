@@ -1,30 +1,115 @@
 //! Fixed-point behaviour of the descendant freeze.
 //!
-//! The scan, freeze and stability steps are scripted so convergence and
-//! the expired-budget path are deterministic and signal no real process.
+//! The scan, freeze, stability and clock steps are scripted so convergence and
+//! the expired-budget path are deterministic and signal no real process. The
+//! scripted clock makes budget exhaustion independent of scheduling delay.
 
-use super::{freeze_groups_until_stable, freeze_new_groups, stable_after, wait_for_members};
-use proptest::prelude::*;
+use super::signals::wait_for_members;
+use super::{FreezeSteps, MonotonicClock, freeze_groups_until_stable, stable_after};
+use std::cell::Cell;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::io;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
+
+/// A monotonic clock a test can advance by a scripted amount.
+struct ScriptedClock {
+    /// The clock's current reading.
+    now: Rc<Cell<Instant>>,
+}
+
+impl ScriptedClock {
+    /// Create a clock starting at `start`.
+    fn starting_at(start: Instant) -> Self {
+        Self {
+            now: Rc::new(Cell::new(start)),
+        }
+    }
+
+    /// A handle that advances this clock.
+    fn handle(&self) -> Hand {
+        Hand {
+            now: Rc::clone(&self.now),
+        }
+    }
+}
+
+impl super::MonotonicClock for ScriptedClock {
+    fn now(&self) -> Instant {
+        self.now.get()
+    }
+}
+
+/// The controllable handle for a [`ScriptedClock`].
+struct Hand {
+    /// The clock's current reading.
+    now: Rc<Cell<Instant>>,
+}
+
+impl Hand {
+    /// Advance the clock past `deadline` by `margin`.
+    fn exhaust(&self, deadline: Instant, margin: Duration) {
+        self.now.set(deadline + margin);
+    }
+}
+
+/// The scripted clock's current readings returned by each callback.
+fn clock() -> ScriptedClock {
+    ScriptedClock::starting_at(Instant::now())
+}
+
+/// The inputs to one scripted freeze run.
+struct Script<'a, C, Scan, Freeze, Stable> {
+    /// The clock used to judge the deadline.
+    clock: &'a C,
+    /// The deadline for the whole run.
+    deadline: Instant,
+    /// One scan of the observed groups.
+    scan: Scan,
+    /// The signal that freezes one group.
+    freeze: Freeze,
+    /// Whether the recorded set is stable.
+    stable: Stable,
+}
+
+/// Run the driver with the three scripted callbacks supplied by a test.
+fn run_scripted<C, Scan, Freeze, Stable>(
+    script: Script<'_, C, Scan, Freeze, Stable>,
+) -> io::Result<BTreeSet<u32>>
+where
+    C: MonotonicClock,
+    Scan: FnMut(Instant) -> io::Result<Vec<u32>>,
+    Freeze: FnMut(u32) -> io::Result<()>,
+    Stable: FnMut(&BTreeSet<u32>, Instant) -> io::Result<bool>,
+{
+    let mut steps = FreezeSteps {
+        clock: script.clock,
+        deadline: script.deadline,
+        scan: script.scan,
+        freeze: script.freeze,
+        stable: script.stable,
+    };
+    freeze_groups_until_stable(&mut steps)
+}
 
 /// A group first seen on a later pass is frozen and included.
 #[test]
 fn a_newly_observed_group_is_frozen_on_the_next_pass() {
+    let clock = clock();
     let scans = RefCell::new(vec![vec![10], vec![10, 20], vec![10, 20]]);
     let stable = RefCell::new(vec![false, false, true]);
     let frozen = RefCell::new(Vec::new());
-    let result = freeze_groups_until_stable(
-        Instant::now() + Duration::from_secs(5),
-        |_| Ok(scans.borrow_mut().remove(0)),
-        |group| {
+    let result = run_scripted(Script {
+        clock: &clock,
+        deadline: clock.now() + Duration::from_secs(5),
+        scan: |_| Ok(scans.borrow_mut().remove(0)),
+        freeze: |group| {
             frozen.borrow_mut().push(group);
             Ok(())
         },
-        |_, _| Ok(stable.borrow_mut().remove(0)),
-    )
+        stable: |_: &BTreeSet<u32>, _| Ok(stable.borrow_mut().remove(0)),
+    })
     .expect("the scripted scan should converge");
 
     assert_eq!(
@@ -42,12 +127,15 @@ fn a_newly_observed_group_is_frozen_on_the_next_pass() {
 /// A set that never stabilises reports the teardown timeout.
 #[test]
 fn an_expired_budget_is_reported() {
-    let error = freeze_groups_until_stable(
-        Instant::now(),
-        |_| Ok(Vec::new()),
-        |_| Ok(()),
-        |_, _| Ok(false),
-    )
+    let clock = clock();
+    let start = clock.now();
+    let error = run_scripted(Script {
+        clock: &clock,
+        deadline: start,
+        scan: |_| Ok(Vec::new()),
+        freeze: |_| Ok(()),
+        stable: |_: &BTreeSet<u32>, _| Ok(false),
+    })
     .expect_err("a set that never stabilises must time out");
 
     assert_eq!(
@@ -57,37 +145,30 @@ fn an_expired_budget_is_reported() {
     );
 }
 
-/// Sleep until a margin past `deadline`, so the next check must fail.
-///
-/// Waiting on the monotonic clock rather than a fixed duration keeps the test
-/// independent of scheduling delay: however late this closure runs, it returns
-/// only after the shared deadline has passed.
-fn sleep_past(deadline: Instant) {
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    std::thread::sleep(remaining + Duration::from_millis(5));
-}
-
 /// A scan that consumes the budget stops the loop before any freeze signal.
 ///
-/// The scan closure advances the clock past the deadline it was given; the
-/// post-scan deadline check must then report the timeout without calling the
-/// freeze closure.
+/// The scan closure advances the scripted clock past the deadline it was
+/// given; the post-scan deadline check must then report the timeout without
+/// calling the freeze closure.
 #[test]
 fn a_scan_that_exhausts_the_budget_prevents_freezing() {
-    let deadline = Instant::now() + Duration::from_millis(10);
+    let clock = clock();
+    let deadline = clock.now() + Duration::from_millis(10);
+    let hand = clock.handle();
     let frozen = RefCell::new(Vec::new());
-    let error = freeze_groups_until_stable(
+    let error = run_scripted(Script {
+        clock: &clock,
         deadline,
-        |limit| {
-            sleep_past(limit);
+        scan: |limit| {
+            hand.exhaust(limit, Duration::from_millis(5));
             Ok(vec![10])
         },
-        |group| {
+        freeze: |group| {
             frozen.borrow_mut().push(group);
             Ok(())
         },
-        |_, _| Ok(true),
-    )
+        stable: |_: &BTreeSet<u32>, _| Ok(true),
+    })
     .expect_err("a scan past the deadline must time out");
 
     assert_eq!(
@@ -109,20 +190,23 @@ fn a_scan_that_exhausts_the_budget_prevents_freezing() {
 /// identified, and leave the second group un-frozen.
 #[test]
 fn a_freeze_that_exhausts_the_budget_prevents_later_signals() {
-    let deadline = Instant::now() + Duration::from_millis(10);
+    let clock = clock();
+    let deadline = clock.now() + Duration::from_millis(10);
+    let hand = clock.handle();
     let frozen = RefCell::new(Vec::new());
-    let error = freeze_groups_until_stable(
+    let error = run_scripted(Script {
+        clock: &clock,
         deadline,
-        |_| Ok(vec![10, 20]),
-        |group| {
+        scan: |_| Ok(vec![10, 20]),
+        freeze: |group| {
             frozen.borrow_mut().push(group);
             if group == 10 {
-                sleep_past(deadline);
+                hand.exhaust(deadline, Duration::from_millis(5));
             }
             Ok(())
         },
-        |_, _| Ok(true),
-    )
+        stable: |_: &BTreeSet<u32>, _| Ok(true),
+    })
     .expect_err("a freeze past the deadline must time out");
 
     assert_eq!(
@@ -138,6 +222,64 @@ fn a_freeze_that_exhausts_the_budget_prevents_later_signals() {
     assert!(
         error.to_string().contains("identified groups: {10}"),
         "the timeout names the group frozen before expiry: {error}",
+    );
+}
+
+/// Exhausting the budget during the last freeze skips the stability check.
+#[test]
+fn a_last_freeze_that_exhausts_the_budget_does_not_start_the_stability_check() {
+    let clock = clock();
+    let deadline = clock.now() + Duration::from_millis(10);
+    let hand = clock.handle();
+    let stability_ran = Cell::new(false);
+    let error = run_scripted(Script {
+        clock: &clock,
+        deadline,
+        scan: |_| Ok(vec![10]),
+        freeze: |_| {
+            hand.exhaust(deadline, Duration::from_millis(5));
+            Ok(())
+        },
+        stable: |_: &BTreeSet<u32>, _| {
+            stability_ran.set(true);
+            Ok(true)
+        },
+    })
+    .expect_err("a final freeze past the deadline must time out");
+
+    assert!(
+        !stability_ran.get(),
+        "the stability check must not start after the budget expired",
+    );
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::TimedOut,
+        "the error is the teardown timeout: {error}",
+    );
+}
+
+/// A stability scan that crosses the deadline cannot return success.
+#[test]
+fn a_stable_result_after_the_budget_expired_is_rejected() {
+    let clock = clock();
+    let deadline = clock.now() + Duration::from_millis(10);
+    let hand = clock.handle();
+    let error = run_scripted(Script {
+        clock: &clock,
+        deadline,
+        scan: |_| Ok(vec![10]),
+        freeze: |_| Ok(()),
+        stable: |_: &BTreeSet<u32>, _| {
+            hand.exhaust(deadline, Duration::from_millis(5));
+            Ok(true)
+        },
+    })
+    .expect_err("a stable result observed after expiry must time out");
+
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::TimedOut,
+        "the error is the teardown timeout: {error}",
     );
 }
 
@@ -193,164 +335,5 @@ fn an_expired_wait_reports_the_current_survivors() {
     );
 }
 
-proptest! {
-        /// The stability decision is exactly "nothing runs and nothing is new".
-        #[test]
-        fn stability_holds_exactly_when_nothing_runs_or_is_unseen(
-            frozen in proptest::collection::btree_set(0u32..32, 0..8),
-            running in proptest::collection::vec(0u32..32, 0..4),
-            observed in proptest::collection::vec(0u32..32, 0..4),
-        ) {
-            let expected = running.is_empty()
-                && observed.iter().all(|group| frozen.contains(group));
-            prop_assert_eq!(
-                stable_after(&frozen, &running, &observed),
-                expected,
-                "stability must match the running-and-new-group predicate",
-            );
-        }
-
-        /// Repeated freezing reaches a fixed point, grows monotonically, and
-        /// freezes each group at most once.
-        #[test]
-        fn repeated_freezing_reaches_a_fixed_point(
-            observed_sets in proptest::collection::vec(
-                proptest::collection::btree_set(0u32..64, 0..8),
-                0..8,
-            ),
-        ) {
-            let mut frozen = BTreeSet::new();
-            let mut calls = Vec::new();
-            let deadline = Instant::now() + Duration::from_secs(5);
-            for observed in &observed_sets {
-                freeze_new_groups(
-                    &mut frozen,
-                    observed.iter().copied().collect(),
-                    deadline,
-                    &mut |group| {
-                        calls.push(group);
-                        Ok(())
-                    },
-                )
-                .expect("the injected freeze cannot fail");
-            }
-
-            let after_all = frozen.clone();
-            let final_scan = observed_sets.last().cloned().unwrap_or_default();
-            freeze_new_groups(
-                &mut frozen,
-                final_scan.iter().copied().collect(),
-                deadline,
-                &mut |_| Ok(()),
-            )
-            .expect("the injected freeze cannot fail");
-            prop_assert_eq!(&frozen, &after_all, "a repeated final scan adds nothing");
-
-            for observed in &observed_sets {
-                prop_assert!(
-                    observed.is_subset(&frozen),
-                    "every observed group reaches the frozen set",
-                );
-            }
-            let mut unique = calls.clone();
-            unique.sort_unstable();
-            unique.dedup();
-            prop_assert_eq!(unique.len(), calls.len(), "no group is frozen twice");
-        }
-
-        /// Freezing only adds groups and freezes each new group once.
-        #[test]
-        fn freezing_only_grows_and_freezes_once(
-            frozen in proptest::collection::btree_set(0u32..64, 0..20),
-            observed in proptest::collection::btree_set(0u32..64, 0..20),
-        ) {
-            let mut set = frozen.clone();
-            let mut calls = BTreeSet::new();
-            freeze_new_groups(
-                &mut set,
-                observed.iter().copied().collect(),
-                Instant::now() + Duration::from_secs(5),
-                &mut |group| {
-                    assert!(calls.insert(group), "group {group} was frozen twice");
-                    Ok(())
-                },
-            )
-            .expect("the injected freeze cannot fail");
-
-            prop_assert!(frozen.is_subset(&set), "the frozen set never shrinks");
-            prop_assert!(observed.is_subset(&set), "every observed group is recorded");
-            let expected: BTreeSet<u32> = observed.difference(&frozen).copied().collect();
-            prop_assert_eq!(calls, expected, "only new groups are frozen");
-        }
-}
-
-/// A running member of the supervisor's group is stopped again before the set
-/// can be reported stable.
-///
-/// This is the state left by a member forked during the first `SIGSTOP`: it
-/// still runs in the supervisor's group and can call `setpgid` after the
-/// nested scan unless the stability check re-freezes it.
-#[cfg(unix)]
-#[test]
-fn a_running_supervisor_group_member_is_refrozen_before_stability() {
-    use super::super::scan::{self, GroupId, ProcessId};
-    use super::{TreeScan, TreeScope, freeze_descendant_groups};
-    use nix::sys::signal::{Signal, killpg};
-    use nix::unistd::{Pid, getpgrp};
-    use std::os::unix::process::CommandExt;
-    use std::process::{Child, Command};
-
-    /// Kill the test's dedicated group even when an assertion fails.
-    struct GroupGuard {
-        /// The dedicated process group to kill.
-        group: Pid,
-        /// The spawned group leader, reaped after the kill.
-        child: Option<Child>,
-    }
-
-    impl Drop for GroupGuard {
-        fn drop(&mut self) {
-            let _kill = killpg(self.group, Signal::SIGKILL);
-            if let Some(mut child) = self.child.take() {
-                let _wait = child.wait();
-            }
-        }
-    }
-
-    let child = Command::new("sleep")
-        .arg("60")
-        .process_group(0)
-        .spawn()
-        .expect("the supervised group should start");
-    let root = child.id();
-    let group = Pid::from_raw(i32::try_from(root).expect("the child PID fits a Unix pid"));
-    let _guard = GroupGuard {
-        group,
-        child: Some(child),
-    };
-    let caller_group = GroupId::new(getpgrp().as_raw());
-    let tree = TreeScan::new(
-        ProcessId::new(root),
-        TreeScope::Descendants {
-            supervisor_group: group,
-            caller_group,
-        },
-    );
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let frozen = freeze_descendant_groups(&tree, deadline)
-        .expect("a running supervisor-group member should be re-frozen and converge");
-    assert!(
-        frozen.is_empty(),
-        "no nested group was observed: {frozen:?}",
-    );
-    let state = scan::process_state(
-        ProcessId::new(root),
-        Instant::now() + Duration::from_secs(5),
-    )
-    .expect("the supervised member should be observable")
-    .expect("the supervised member should still exist");
-    assert!(
-        state.is_stopped(),
-        "the supervisor-group member must be stopped before stability: {state:?}",
-    );
-}
+#[path = "supervisor_unix_groups_prop_tests.rs"]
+mod prop_tests;

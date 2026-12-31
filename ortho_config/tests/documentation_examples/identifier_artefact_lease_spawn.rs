@@ -76,6 +76,7 @@ impl Helper {
             teardown_attempts: 0,
             confirmed_teardown: None,
             tree_drained: false,
+            leaks: None,
         })
     }
 }

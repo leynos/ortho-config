@@ -29,6 +29,7 @@ use process_wrap::std::ChildWrapper;
 use std::fmt;
 use std::io;
 use std::os::windows::io::OwnedHandle;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use windows::Win32::System::JobObjects::TerminateJobObject;
@@ -82,6 +83,13 @@ pub struct Supervisor {
     job: Arc<Mutex<Option<OwnedHandle>>>,
     /// The root process recorded when the wrapped command spawned.
     root: Arc<Mutex<Option<u32>>>,
+    /// Whether a previous attempt already called `TerminateJobObject`.
+    ///
+    /// A retry after a failed confirmation must resume confirmation rather
+    /// than suspend an already-exited root again: `suspend_root_threads`
+    /// rejects a root with no enumerated threads, which would make a completed
+    /// termination impossible to confirm.
+    termination_requested: Arc<AtomicBool>,
 }
 
 impl Supervisor {
@@ -154,31 +162,34 @@ impl Supervisor {
                 ),
             ));
         }
-        // The suspended root cannot start another process and still holds
-        // its lease, so no replacement can acquire the target while its
-        // descendants are being terminated.
-        suspend_root_threads(root, deadline).map_err(|error| {
-            io::Error::new(error.kind(), format!("suspending the root failed: {error}"))
-        })?;
-        wait_for_descendants(&job, root, budget, deadline).map_err(|error| {
-            io::Error::new(
-                error.kind(),
-                format!("draining descendants failed: {error}"),
-            )
-        })?;
-        if Instant::now() >= deadline {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                concat!(
-                    "the supervised root remains suspended with its lease; ",
-                    "the teardown budget expired before the job was terminated",
-                ),
-            ));
+        if !self.termination_requested.load(Ordering::Acquire) {
+            // The suspended root cannot start another process and still holds
+            // its lease, so no replacement can acquire the target while its
+            // descendants are being terminated.
+            suspend_root_threads(root, deadline).map_err(|error| {
+                io::Error::new(error.kind(), format!("suspending the root failed: {error}"))
+            })?;
+            wait_for_descendants(&job, root, budget, deadline).map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!("draining descendants failed: {error}"),
+                )
+            })?;
+            if Instant::now() >= deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    concat!(
+                        "the supervised root remains suspended with its lease; ",
+                        "the teardown budget expired before the job was terminated",
+                    ),
+                ));
+            }
+            // SAFETY: the recorded handle names the private job that owns this
+            // command's tree, and termination needs only that handle.
+            unsafe { TerminateJobObject(as_handle(&job), 1) }
+                .map_err(|error| windows_api_error(&error))?;
+            self.termination_requested.store(true, Ordering::Release);
         }
-        // SAFETY: the recorded handle names the private job that owns this
-        // command's tree, and termination needs only that handle.
-        unsafe { TerminateJobObject(as_handle(&job), 1) }
-            .map_err(|error| windows_api_error(&error))?;
         loop {
             let root_exited = child.try_wait()?.is_some();
             let active = active_processes(&job)?;

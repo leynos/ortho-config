@@ -1,14 +1,11 @@
 //! Windows thread suspension for supervisor-tree teardown.
 //!
 //! The teardown suspends every thread of the supervised root before killing
-//! the root's descendants. A suspended thread cannot create another thread,
-//! so repeated snapshots converge on a fully suspended set; a snapshot taken
-//! after that stable pass cannot miss a new thread. Each thread is identified
-//! by its ID and creation time because a thread ID can be reused. Suspension
-//! is confirmed by reading the suspended thread's control context, not merely
-//! requested; a thread that reached the maximum suspend count is reported
-//! rather than assumed stopped. A failed suspension is retried with a fresh
-//! snapshot until the teardown deadline.
+//! the root's descendants so repeated snapshots converge on a suspended set.
+//! Threads are identified by ID and creation time (IDs can be reused), and
+//! suspension is confirmed through the thread's control context; a thread at
+//! the maximum suspend count is reported rather than assumed stopped. Failed
+//! suspensions retry with fresh snapshots until the deadline.
 
 use super::context::confirm_thread_stopped;
 use super::control::ProcessId;
@@ -90,9 +87,9 @@ fn next_suspension_step(
     if Instant::now() >= deadline {
         return Err(suspension_timeout());
     }
-    let collected = collect_new_threads(process_id, known)?;
+    let collected = collect_new_threads(process_id, known, deadline)?;
     let had_new_threads = !collected.threads.is_empty();
-    let suspension_error = suspend_new_threads(collected.threads, known);
+    let suspension_error = suspend_new_threads(collected.threads, known, deadline);
     if collected.skipped {
         return retry_or_timeout(
             suspension_error,
@@ -142,33 +139,43 @@ struct RootThread {
     handle: OwnedHandle,
 }
 
-/// Suspend the new threads through their already-open handles.
+/// Suspend the new threads through their already-open handles, checking the
+/// deadline before each per-thread suspension.
+///
+/// Already-suspended threads stay suspended on expiry; remaining identities
+/// are forgotten so the caller receives an unconfirmed timeout.
 fn suspend_new_threads(
     new_threads: Vec<RootThread>,
     known: &mut BTreeSet<ThreadIdentity>,
+    deadline: Instant,
 ) -> Option<io::Error> {
-    let failures: Vec<(ThreadIdentity, io::Error)> = new_threads
-        .into_iter()
-        .filter_map(|thread| {
-            suspend_handle(&thread.handle)
-                .err()
-                .map(|error| (thread.identity, error))
-        })
-        .collect();
-    for (identity, _) in &failures {
-        known.remove(identity);
+    let mut last_error = None;
+    for thread in new_threads {
+        if Instant::now() >= deadline {
+            known.remove(&thread.identity);
+            return Some(suspension_timeout());
+        }
+        if let Err(error) = suspend_handle(&thread.handle) {
+            known.remove(&thread.identity);
+            last_error = Some(error);
+        }
     }
-    failures.into_iter().map(|(_, error)| error).next_back()
+    last_error
 }
 
-/// Collect root threads not yet in `known`, recording each identity.
+/// Collect root threads not yet in `known`, checking the deadline before each
+/// open so a large thread set cannot start more work after the budget expires.
 fn collect_new_threads(
     process_id: ProcessId,
     known: &mut BTreeSet<ThreadIdentity>,
+    deadline: Instant,
 ) -> io::Result<CollectedThreads> {
     let mut threads = Vec::new();
     let mut skipped = false;
     let found = for_each_thread(process_id, |thread_id| {
+        if Instant::now() >= deadline {
+            return Err(suspension_timeout());
+        }
         let Some(thread) = open_root_thread(thread_id, process_id)? else {
             skipped = true;
             return Ok(());

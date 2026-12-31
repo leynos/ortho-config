@@ -13,21 +13,21 @@
 //! orphaned by its exited Cargo stays in the helper's session.
 
 use crate::identifier_artefact_e2e_support::FixtureCargo;
-use anyhow::{Context, Result, anyhow, ensure};
-use process_wrap::std::ChildWrapper;
-use std::fmt;
+use anyhow::{Result, anyhow};
 use std::process::ExitStatus;
-use std::time::{Duration, Instant};
-use test_helpers::process::{Supervisor, TreeTermination};
+use std::time::Duration;
+use test_helpers::process::TreeTermination;
 
 use super::process_runner;
 
 #[path = "identifier_artefact_lease_helper_state.rs"]
 mod helper_state;
 
-pub(crate) use helper_state::{RetainedTree, leaked_handle_count};
+pub(crate) use helper_state::{RetainedTree, TeardownLeaks};
 #[path = "identifier_artefact_lease_spawn.rs"]
 mod spawn;
+#[path = "identifier_artefact_lease_teardown.rs"]
+mod teardown;
 
 #[path = "identifier_artefact_lease_paths.rs"]
 mod paths;
@@ -37,6 +37,8 @@ mod waits;
 pub(super) use paths::{
     announced_target, child_test_command, required_scratch, required_scratch_path,
 };
+pub(super) use teardown::is_wait_timeout;
+pub(crate) use teardown::{ConfirmedTeardown, HelperHandles, TeardownState};
 pub(super) use waits::{
     heartbeat_after, heartbeat_length, report_field, wait_for_heartbeat, wait_for_marker,
 };
@@ -113,7 +115,7 @@ pub(super) const HEARTBEAT_INTERVAL: Duration = Duration::from_millis(50);
 /// harness cannot enumerate them afterwards. The target lease still protects
 /// a holder, and the supervisor-tree teardown covers every path this harness
 /// initiates.
-pub(super) struct Helper {
+pub(crate) struct Helper {
     /// The helper's kernel handles, taken when a failed finish retains them.
     ///
     /// A `None` value means the handles were released or deliberately kept by
@@ -121,34 +123,20 @@ pub(super) struct Helper {
     handles: Option<HelperHandles>,
     /// Set once the child has been reaped, so teardown does not signal a
     /// process group whose leader's identifier the kernel may have reused.
-    status: Option<ExitStatus>,
+    pub(super) status: Option<ExitStatus>,
     /// How far supervisor-tree teardown has progressed.
-    teardown: TeardownState,
+    pub(super) teardown: TeardownState,
     /// How many teardown attempts have run, for retry regressions.
-    teardown_attempts: usize,
+    pub(super) teardown_attempts: usize,
     /// The confirmation recorded by the last successful teardown.
-    confirmed_teardown: Option<TreeTermination>,
+    pub(super) confirmed_teardown: Option<TreeTermination>,
     /// Whether a Windows kill alone drained the whole job.
-    tree_drained: bool,
-}
-
-/// The handles that own the helper and its supervised tree.
-pub(super) struct HelperHandles {
-    /// The helper and the platform tree wrapper that owns its group or job.
-    pub(super) child: Box<dyn ChildWrapper>,
-    /// The handle that terminates the helper's whole supervised tree.
-    pub(super) tree: Supervisor,
-}
-
-/// How far the helper's supervisor-tree teardown has progressed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TeardownState {
-    /// No teardown has run yet.
-    NotAttempted,
-    /// Teardown confirmed that the whole tree was empty.
-    Confirmed,
-    /// The most recent teardown could not confirm completion.
-    Failed,
+    pub(super) tree_drained: bool,
+    /// The leak record this helper reports a failed drop-time teardown to.
+    ///
+    /// Tests that need to observe a leaked handle subscribe before the drop;
+    /// every other helper leaks without instrumenting a shared counter.
+    leaks: Option<TeardownLeaks>,
 }
 
 impl Helper {
@@ -171,225 +159,19 @@ impl Helper {
             .ok_or_else(|| anyhow!("the second test process was already released"))
     }
 
-    /// Reap the child if it has exited, remembering the result.
-    ///
-    /// Once supervisor-tree teardown has run there is no status left to
-    /// cache, so this reports the cached value rather than asking the wrapper
-    /// to reap an identifier that is no longer its child.
-    pub(super) fn reap_status(&mut self) -> Result<Option<ExitStatus>> {
-        if self.teardown != TeardownState::NotAttempted {
-            return Ok(self.status);
-        }
-        if self.status.is_none() {
-            let status = self.handles_mut()?.child.try_wait()?;
-            self.status = status;
-        }
-        Ok(self.status)
-    }
-
-    /// Wait for the child, refusing to wait unboundedly for a wedged one.
-    ///
-    /// This only observes: an expired wait returns a [`WaitTimeout`] error and
-    /// sends no signal. Use [`expire_and_teardown`](Self::expire_and_teardown)
-    /// when the caller must tear the tree down after the bound.
-    pub(super) fn wait_for_exit(&mut self, limit: Duration) -> Result<ExitStatus> {
-        let deadline = Instant::now() + limit;
-        loop {
-            if let Some(status) = self.reap_status()? {
-                return Ok(status);
-            }
-            if Instant::now() >= deadline {
-                return Err(anyhow::Error::new(WaitTimeout { limit }));
-            }
-            std::thread::sleep(POLL_INTERVAL);
-        }
-    }
-
-    /// Wait for the child, tearing the whole tree down on expiry.
-    ///
-    /// A confirmed teardown is carried as [`ConfirmedTeardown`], so a caller
-    /// can assert that the target was released only after the tree stopped. A
-    /// teardown that could not confirm completion keeps its evidence and is
-    /// marked through the runner's cleanup-incomplete convention.
-    pub(super) fn expire_and_teardown(&mut self, limit: Duration) -> Result<ExitStatus> {
-        if let Some(report) = self.confirmed_teardown.as_ref() {
-            // `TreeTermination` is `Copy` on Windows and owns its group lists
-            // on Unix, so each platform takes the stored report its own way.
-            #[cfg(windows)]
-            let stored = *report;
-            #[cfg(not(windows))]
-            let stored = TreeTermination::clone(report);
-            return Err(
-                anyhow!("the second test process tree was already torn down")
-                    .context(ConfirmedTeardown(stored)),
-            );
-        }
-        match self.wait_for_exit(limit) {
-            Ok(status) => Ok(status),
-            Err(error) if is_wait_timeout(&error) => {
-                let timeout = anyhow!("the second test process did not exit within {limit:?}");
-                match self.terminate_tree() {
-                    Ok(report) => Err(timeout.context(ConfirmedTeardown(report))),
-                    Err(teardown) => Err(process_runner::incomplete_cleanup(timeout.context(
-                        format!("supervisor-tree teardown was not confirmed: {teardown:#}"),
-                    ))),
-                }
-            }
-            Err(error) => Err(error),
-        }
-    }
-
-    /// Terminate the helper's whole supervised tree and report the confirmation.
-    ///
-    /// A confirmed teardown is not repeated. A failed one stays retryable so
-    /// [`Drop`] can make one recovery attempt while the platform still holds
-    /// the lease. The root must still be unreaped, which is the state
-    /// [`expire_and_teardown`](Self::expire_and_teardown) is in when its bound
-    /// expires.
-    pub(super) fn terminate_tree(&mut self) -> Result<TreeTermination> {
-        ensure!(
-            self.teardown != TeardownState::Confirmed,
-            "supervisor-tree teardown was already confirmed for the second test process",
-        );
-        self.teardown_attempts = self.teardown_attempts.saturating_add(1);
-        let handles = self.handles_mut()?;
-        let outcome = handles
-            .tree
-            .terminate(handles.child.as_mut(), TEARDOWN)
-            .context("terminate the second test process tree");
-        match outcome {
-            Ok(report) => {
-                self.teardown = TeardownState::Confirmed;
-                // `TreeTermination` is `Copy` on Windows and owns its group lists on
-                // Unix, so each platform stores the report its own way.
-                #[cfg(windows)]
-                let stored = report;
-                #[cfg(not(windows))]
-                let stored = report.clone();
-                self.confirmed_teardown = Some(stored);
-                Ok(report)
-            }
-            Err(error) => {
-                self.teardown = TeardownState::Failed;
-                Err(error)
-            }
-        }
-    }
-
-    /// Kill the helper without waiting for the tree it may have started.
-    ///
-    /// On Unix the helper leads its own process group, so this reaches the
-    /// helper alone; its nested build survives. On Windows the shared wrapper's
-    /// Job Object owns the hierarchy, so terminating the job reaches the
-    /// nested build too.
-    pub(super) fn kill_alone(&mut self) -> Result<()> {
-        ensure!(
-            self.status.is_none(),
-            "the second test process had already exited before it was killed",
-        );
-        self.handles_mut()?
-            .child
-            .start_kill()
-            .context("kill the second test process")?;
-        let _status = self.wait_for_exit(TEARDOWN)?;
-        // On Windows the shared Job Object terminates every process beneath
-        // the root, so a completed wait has already drained the whole tree.
-        #[cfg(windows)]
-        {
-            self.tree_drained = true;
-        }
-        Ok(())
+    /// Record leaked handles with `leaks` when this helper's drop fails.
+    pub(crate) fn report_leaks_to(&mut self, leaks: TeardownLeaks) {
+        self.leaks = Some(leaks);
     }
 
     /// Whether the helper has nothing left for the drop backstop to stop.
     ///
     /// A confirmed teardown, a Windows kill that drained the job, or a
     /// successful exit all prove no supervised process can still be running.
-    fn is_finished(&self) -> bool {
+    pub(super) fn is_finished(&self) -> bool {
         if self.is_confirmed() || self.tree_drained {
             return true;
         }
         self.status.is_some_and(|status| status.success())
     }
-}
-
-impl Drop for Helper {
-    fn drop(&mut self) {
-        // A successful helper has finished its own supervised work. An
-        // unsuccessful one may have exited while its nested tree was still
-        // unconfirmed, so it still needs the backstop teardown (which reports
-        // that the reaped root cannot be confirmed).
-        if self.handles.is_none() {
-            return;
-        }
-        if self.is_finished() {
-            return;
-        }
-        let root = self.handles.as_ref().map(|handles| handles.child.id());
-        if let Err(error) = self.terminate_tree() {
-            report_teardown_failure(root, &error);
-            // Drop has no caller to receive an explicit retained value, so the
-            // handles are leaked deliberately: dropping them would close the
-            // inherited lease while an unconfirmed descendant may still write.
-            self.leak_handles();
-        }
-    }
-}
-
-/// A timeout error that also carries a confirmed supervisor-tree teardown.
-#[derive(Debug)]
-pub(super) struct ConfirmedTeardown(pub(super) TreeTermination);
-
-impl fmt::Display for ConfirmedTeardown {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "supervisor-tree teardown confirmed: {}", self.0)
-    }
-}
-
-impl std::error::Error for ConfirmedTeardown {}
-
-/// The second process did not exit within its wait bound.
-#[derive(Debug)]
-pub(super) struct WaitTimeout {
-    /// The bound that expired.
-    limit: Duration,
-}
-
-impl fmt::Display for WaitTimeout {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "the second test process did not exit within {:?}",
-            self.limit,
-        )
-    }
-}
-
-impl std::error::Error for WaitTimeout {}
-
-/// Whether `error` is an expired wait rather than another failure.
-pub(super) fn is_wait_timeout(error: &anyhow::Error) -> bool {
-    error
-        .chain()
-        .any(|cause| cause.downcast_ref::<WaitTimeout>().is_some())
-}
-
-/// Say on standard error why a drop-time teardown could not be confirmed.
-///
-/// A failure during drop has no caller left to return to, and the target lease
-/// still protects the build. Reporting it keeps the leftover visible instead of
-/// silently claiming a clean teardown.
-#[expect(
-    clippy::print_stderr,
-    reason = "a failure during drop has no caller left to report it to"
-)]
-fn report_teardown_failure(root: Option<u32>, error: &anyhow::Error) {
-    let category = error
-        .chain()
-        .find_map(|cause| cause.downcast_ref::<std::io::Error>())
-        .map_or_else(
-            || "unconfirmed teardown".to_owned(),
-            |io| format!("{:?}", io.kind()),
-        );
-    eprintln!("failed to terminate the second test process tree (root {root:?}): {category}");
 }

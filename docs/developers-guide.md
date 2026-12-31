@@ -3114,19 +3114,24 @@ empty. On Windows it suspends the root until no new thread appears, confirms
 each suspension by reading the thread's control context with a 16-byte-aligned
 `CONTEXT`, terminates the job's descendants, then terminates the job and polls
 until both its aggregated active-process count is zero and the wrapped root has
-exited. A terminated member whose request is denied because a nested job is
-already tearing it down is confirmed only by its retained handle signalling
-within the budget; denial alone is not treated as exit. The runner's own
-deadline kill is unchanged, so a nested build that outlives its bound still
-takes its tree with it without waiting for the helper to die. A regression
-kills a helper mid-build and proves a second process acquires the lease only
-after the writer has stopped.
+exited. Once the job termination request succeeds, a retry resumes confirmation
+instead of suspending the root again, and thread collection and suspension
+check the deadline before each per-thread operation. A terminated member whose
+request is denied because a nested job is already tearing it down is confirmed
+only by its retained handle signalling within the budget; denial alone is not
+treated as exit. The runner's own deadline kill is unchanged, so a nested build
+that outlives its bound still takes its tree with it without waiting for the
+helper to die. A regression kills a helper mid-build and proves a second
+process acquires the lease only after the writer has stopped.
 
 The helper's explicit `finish` returns a `FinishFailure` carrying the retained
 handles, and the probe fixture's `finish_retaining` returns the retained tree
 and the parent lease so the caller decides when the target is released. The
 drop path is only a backstop; an unconfirmed teardown there is reported on
-standard error and its handles are retained.
+standard error and its handles are retained. A helper's failed drop-time
+teardown is counted on the fixture-owned `TeardownLeaks` record it subscribes
+to rather than a process-wide counter; `reap_child_status` and `wait_for_exit`
+are observation-only queries that never signal or start teardown.
 
 If a teardown cannot confirm the tree, its state depends on the failure. After
 the Unix supervisor has been frozen, an unconfirmed scan, a group that cannot

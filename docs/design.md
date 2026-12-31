@@ -1468,10 +1468,16 @@ a stopped root. On Windows, teardown confirms exit only when the retained
 member handle signals within the deadline — a denied `TerminateProcess` from a
 nested job already terminating a member proves nothing — and reports completion
 only after both the wrapped root returns an exit status and the aggregated
-active-process count is zero. The identifier-artefact harness wraps this in
-`Helper::expire_and_teardown`: an expired wait runs the confirmed teardown, and
-`Helper::finish` returns a `FinishFailure` carrying the retained handles as an
-explicit value rather than hiding them in `Drop`. See
+active-process count is zero. Once `TerminateJobObject` has succeeded a retry
+records that final termination was requested and resumes confirmation rather
+than suspending an already-exited root; thread collection and suspension also
+check the deadline before each per-thread operation. The identifier-artefact
+harness wraps this in `Helper::expire_and_teardown`: an expired wait runs the
+confirmed teardown, and `Helper::finish` returns a `FinishFailure` carrying the
+retained handles as an explicit value rather than hiding them in `Drop`. A
+failed drop-time teardown is recorded on the helper's own `TeardownLeaks`
+record rather than a process-wide counter, and `Helper::wait_for_exit` and
+`reap_child_status` are observation-only queries. See
 [ADR-0037](adrs/adr-0037-tie-nested-build-lifetimes-to-the-supervising-helper.md).
 
 ### 4.20. Formal verification tooling boundary

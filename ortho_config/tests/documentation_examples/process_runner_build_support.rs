@@ -21,7 +21,7 @@ pub(super) use implementation::{
 };
 pub(crate) use implementation::{
     cleanup_incomplete, deadline_exceeded, finish_wrapped_spawn, incomplete_cleanup,
-    run_with_policy,
+    run_with_policy, spawn_owned,
 };
 
 /// Run a command whose child must inherit `stdin`.

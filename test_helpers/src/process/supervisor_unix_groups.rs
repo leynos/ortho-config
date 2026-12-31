@@ -1,26 +1,29 @@
-//! Freezing, signalling, and confirming a supervised Unix tree's groups.
+//! Freezing and stabilising a supervised Unix tree's groups.
 //!
 //! Teardown freezes groups before it kills anything. A stopped process cannot
 //! start another descendant, so repeated scans converge on a stable set: the
 //! supervisor's group is stopped first, and every group a running descendant
 //! creates is seen by the next scan and stopped in turn. Only a scan taken
 //! after every recorded member is stopped can prove that no further group can
-//! appear; the caller kills that stable set.
+//! appear; the caller kills that stable set. Signalling and survivor polling
+//! live in the `signals` submodule.
 
-use nix::errno::Errno;
-use nix::sys::signal::{Signal, killpg};
+#[path = "supervisor_unix_signals.rs"]
+mod signals;
+
 use nix::unistd::Pid;
 use std::collections::BTreeSet;
 use std::io;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use super::exit::sleep_until;
 use super::scan::{self, GroupId, ProcessId};
+use signals::freeze_group_number;
 
-/// Send `SIGSTOP` to the supervisor's group.
-pub(super) fn freeze(group: Pid) -> io::Result<()> {
-    signal_group_with(group, Signal::SIGSTOP)
-}
+pub(super) use signals::{
+    confirm_supervisor_group, freeze, group_number, signal_group, signal_groups, survivor_error,
+    wait_for_groups,
+};
 
 /// The boundary one supervisor teardown scans.
 #[derive(Debug, Clone, Copy)]
@@ -86,6 +89,40 @@ impl TreeScan {
     }
 }
 
+/// A monotonic clock used to judge teardown deadlines.
+///
+/// The production path reads the system clock. Tests inject a scripted clock
+/// so budget exhaustion is deterministic and cannot depend on how promptly a
+/// closure starts after a short deadline is set.
+trait MonotonicClock {
+    /// The current instant on this clock.
+    fn now(&self) -> Instant;
+}
+
+/// The system's monotonic clock.
+struct SystemClock;
+
+impl MonotonicClock for SystemClock {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+}
+
+/// Refuse to start another step once the teardown budget has expired.
+fn ensure_remaining(
+    clock: &impl MonotonicClock,
+    deadline: Instant,
+    operation: &str,
+) -> io::Result<()> {
+    if clock.now() >= deadline {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            format!("{operation} exceeded the teardown budget"),
+        ));
+    }
+    Ok(())
+}
+
 /// Freeze every distinct nested group beneath the stopped supervisor.
 ///
 /// The scan repeats until a pass adds no new group and every recorded group
@@ -97,12 +134,15 @@ impl TreeScan {
 /// Returns an error when a scan cannot be read, a group cannot be stopped, or
 /// the set has not stabilised within `deadline`.
 pub(super) fn freeze_descendant_groups(tree: &TreeScan, deadline: Instant) -> io::Result<Vec<u32>> {
-    let frozen = freeze_groups_until_stable(
+    let clock = SystemClock;
+    let mut steps = FreezeSteps {
+        clock: &clock,
         deadline,
-        |limit| tree.descendant_groups(limit),
-        freeze_group_number,
-        |frozen, limit| is_frozen_stable(tree, frozen, limit),
-    )?;
+        scan: |limit| tree.descendant_groups(limit),
+        freeze: freeze_group_number,
+        stable: |frozen: &BTreeSet<u32>, limit| is_frozen_stable(tree, frozen, limit),
+    };
+    let frozen = freeze_groups_until_stable(&mut steps)?;
     Ok(frozen.into_iter().collect())
 }
 
@@ -110,31 +150,67 @@ pub(super) fn freeze_descendant_groups(tree: &TreeScan, deadline: Instant) -> io
 ///
 /// The scan, freeze, and stability steps are injected so the fixed-point
 /// behaviour can be tested without signalling real process groups. The
-/// deadline is checked on entry, again after each scan, and before every
-/// freeze signal, so a scan or signal that consumes the remaining budget
-/// cannot start further work.
-fn freeze_groups_until_stable(
+/// deadline is checked on entry, again after each scan, before the stability
+/// check, and again before accepting a stable result, so a scan, signal, or
+/// stability pass that consumes the remaining budget cannot report success or
+/// start further work.
+/// The injected steps and clock for one freeze-to-stability run.
+///
+/// Grouping them keeps the driver's argument list small while letting tests
+/// script the scan, freeze, and stability callbacks deterministically.
+struct FreezeSteps<'a, C, Scan, Freeze, Stable> {
+    /// The clock used to judge the deadline.
+    clock: &'a C,
+    /// The deadline for the whole freeze run.
     deadline: Instant,
-    mut scan: impl FnMut(Instant) -> io::Result<Vec<u32>>,
-    mut freeze: impl FnMut(u32) -> io::Result<()>,
-    mut stable: impl FnMut(&BTreeSet<u32>, Instant) -> io::Result<bool>,
-) -> io::Result<BTreeSet<u32>> {
+    /// One scan of the observed groups.
+    scan: Scan,
+    /// The signal that freezes one group.
+    freeze: Freeze,
+    /// Whether the recorded set is stable.
+    stable: Stable,
+}
+
+/// Repeat a scan until the observed groups add nothing and the set is stable.
+///
+/// The scan, freeze, and stability steps are injected so the fixed-point
+/// behaviour can be tested without signalling real process groups. The
+/// deadline is checked on entry, again after each scan, before the stability
+/// check, and again before accepting a stable result, so a scan, signal, or
+/// stability pass that consumes the remaining budget cannot report success or
+/// start further work.
+fn freeze_groups_until_stable<C, Scan, Freeze, Stable>(
+    steps: &mut FreezeSteps<'_, C, Scan, Freeze, Stable>,
+) -> io::Result<BTreeSet<u32>>
+where
+    C: MonotonicClock,
+    Scan: FnMut(Instant) -> io::Result<Vec<u32>>,
+    Freeze: FnMut(u32) -> io::Result<()>,
+    Stable: FnMut(&BTreeSet<u32>, Instant) -> io::Result<bool>,
+{
     let mut frozen = BTreeSet::new();
     loop {
-        scan::ensure_time_remaining(deadline, "freezing the supervised tree")
+        ensure_remaining(steps.clock, steps.deadline, "freezing the supervised tree")
             .map_err(|error| with_identified_groups(error, &frozen))?;
-        let observed = scan(deadline).map_err(|error| with_identified_groups(error, &frozen))?;
-        scan::ensure_time_remaining(deadline, "freezing the supervised tree")
+        let observed =
+            (steps.scan)(steps.deadline).map_err(|error| with_identified_groups(error, &frozen))?;
+        ensure_remaining(steps.clock, steps.deadline, "freezing the supervised tree")
             .map_err(|error| with_identified_groups(error, &frozen))?;
-        freeze_new_groups(&mut frozen, observed, deadline, &mut freeze)
+        freeze_new_groups(steps, &mut frozen, observed)
             .map_err(|error| with_identified_groups(error, &frozen))?;
-        if stable(&frozen, deadline).map_err(|error| with_identified_groups(error, &frozen))? {
+        ensure_remaining(steps.clock, steps.deadline, "freezing the supervised tree")
+            .map_err(|error| with_identified_groups(error, &frozen))?;
+        let is_stable = (steps.stable)(&frozen, steps.deadline)
+            .map_err(|error| with_identified_groups(error, &frozen))?;
+        ensure_remaining(steps.clock, steps.deadline, "freezing the supervised tree")
+            .map_err(|error| with_identified_groups(error, &frozen))?;
+        if is_stable {
             return Ok(frozen);
         }
-        if Instant::now() >= deadline {
+        if steps.clock.now() >= steps.deadline {
             return Err(with_identified_groups(freeze_timeout(), &frozen));
         }
-        sleep_until(deadline);
+        sleep_until(steps.deadline);
     }
 }
 
@@ -142,19 +218,24 @@ fn freeze_groups_until_stable(
 ///
 /// The deadline is checked before each signal so an earlier signal or scan
 /// cannot let a later freeze start after the budget is spent.
-fn freeze_new_groups(
+fn freeze_new_groups<C, Scan, Freeze, Stable>(
+    steps: &mut FreezeSteps<'_, C, Scan, Freeze, Stable>,
     frozen: &mut BTreeSet<u32>,
     observed: Vec<u32>,
-    deadline: Instant,
-    freeze: &mut impl FnMut(u32) -> io::Result<()>,
-) -> io::Result<()> {
+) -> io::Result<()>
+where
+    C: MonotonicClock,
+    Scan: FnMut(Instant) -> io::Result<Vec<u32>>,
+    Freeze: FnMut(u32) -> io::Result<()>,
+    Stable: FnMut(&BTreeSet<u32>, Instant) -> io::Result<bool>,
+{
     let new_groups: Vec<u32> = observed
         .into_iter()
         .filter(|group| !frozen.contains(group))
         .collect();
     for group in new_groups {
-        scan::ensure_time_remaining(deadline, "freezing the supervised tree")?;
-        freeze(group)?;
+        ensure_remaining(steps.clock, steps.deadline, "freezing the supervised tree")?;
+        (steps.freeze)(group)?;
         frozen.insert(group);
     }
     Ok(())
@@ -225,104 +306,10 @@ fn freeze_timeout() -> io::Error {
     )
 }
 
-/// Send `SIGSTOP` to one nested group.
-fn freeze_group_number(group: u32) -> io::Result<()> {
-    let raw = i32::try_from(group)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid nested group"))?;
-    signal_group_with(Pid::from_raw(raw), Signal::SIGSTOP)
-}
-
-/// Send `signal` to one group, treating an already-absent group as success.
-fn signal_group_with(group: Pid, signal: Signal) -> io::Result<()> {
-    match killpg(group, signal) {
-        Ok(()) | Err(Errno::ESRCH) => Ok(()),
-        Err(error) => Err(io::Error::from(error)),
-    }
-}
-
-/// Send `SIGKILL` to one group, treating an already-absent group as success.
-pub(super) fn signal_group(group: Pid) {
-    let _ignored = signal_group_with(group, Signal::SIGKILL);
-}
-
-/// Send `SIGKILL` to every recorded nested group while the budget remains.
-///
-/// A group that is not reached before the deadline is left stopped and is
-/// reported by the survivor check instead. That keeps every phase of the
-/// teardown inside the caller's budget.
-pub(super) fn signal_groups(groups: &[u32], deadline: Instant) {
-    for group in groups {
-        if Instant::now() >= deadline {
-            return;
-        }
-        if let Ok(raw) = i32::try_from(*group) {
-            signal_group(Pid::from_raw(raw));
-        }
-    }
-}
-
-/// The timeout diagnostic for groups that still had live members.
-pub(super) fn survivor_error(budget: Duration, scope: &str, survivors: &[u32]) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::TimedOut,
-        format!("{scope} still had live members after {budget:?}: {survivors:?}"),
-    )
-}
-
-/// Confirm the supervisor group has no live member before its root is reaped.
-///
-/// The unreaped root reserves the group identifier, so this check cannot read
-/// an unrelated group that reused it.
-pub(super) fn confirm_supervisor_group(
-    supervisor_group: Pid,
-    budget: Duration,
-    deadline: Instant,
-) -> io::Result<()> {
-    let survivors = wait_for_groups(&[group_number(supervisor_group)], deadline)?;
-    if survivors.is_empty() {
-        Ok(())
-    } else {
-        Err(survivor_error(
-            budget,
-            "the supervisor process group",
-            &survivors,
-        ))
-    }
-}
-
-/// Poll the recorded groups until none has a live member or the budget ends.
-pub(super) fn wait_for_groups(groups: &[u32], deadline: Instant) -> io::Result<Vec<u32>> {
-    match wait_for_members(deadline, |limit| {
-        scan::groups_with_live_members(groups, limit)
-    }) {
-        Ok(survivors) => Ok(survivors),
-        // If the budget expires before a final scan can run, the recorded
-        // groups are the conservative survivor set: none of them may be
-        // treated as confirmed empty without an observation.
-        Err(error) if error.kind() == io::ErrorKind::TimedOut => Ok(groups.to_vec()),
-        Err(error) => Err(error),
-    }
-}
-
-/// Poll an injected survivor query until it reports none or the budget ends.
-fn wait_for_members(
-    deadline: Instant,
-    mut survivors: impl FnMut(Instant) -> io::Result<Vec<u32>>,
-) -> io::Result<Vec<u32>> {
-    loop {
-        let remaining = survivors(deadline)?;
-        if remaining.is_empty() || Instant::now() >= deadline {
-            return Ok(remaining);
-        }
-        sleep_until(deadline);
-    }
-}
-
-/// Convert a process identifier to the numeric group form reported to callers.
-pub(super) fn group_number(group: Pid) -> u32 {
-    u32::try_from(group.as_raw()).unwrap_or(0)
-}
-
 #[cfg(test)]
 #[path = "supervisor_unix_groups_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "supervisor_unix_groups_live_tests.rs"]
+mod live_tests;

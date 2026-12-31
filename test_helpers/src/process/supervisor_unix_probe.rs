@@ -5,7 +5,7 @@
 //! regressions so they read as a sequence of observed facts.
 
 use super::{
-    BUDGET, ChildWrapper, Pid, Signal, Supervisor, killpg, read_writer_pid, spawn_supervised,
+    BUDGET, ChildWrapper, Pid, Signal, Supervisor, killpg, read_marked_pid, spawn_supervised,
 };
 use std::process::Child;
 
@@ -67,31 +67,46 @@ pub(super) struct SupervisedProbe {
     pub(super) guard: WriterGuard,
 }
 
-/// Spawn the probe and take its writer under an armed guard.
-pub(super) fn supervised_probe() -> SupervisedProbe {
-    let (mut child, supervisor) = spawn_supervised().expect("the supervised probe should start");
-    let root = child.id();
-    let writer = match read_writer_pid(child.as_mut()) {
-        Ok(writer) => writer,
+/// Read a probe's marked PID, tearing the tree down before unwinding on failure.
+///
+/// A failed PID wait leaves the probe root and its nested group running. The
+/// wrapper's own drop kills only the root group, so this tears the whole tree
+/// down with the supervisor and reports a failed teardown alongside the wait
+/// error rather than hiding a leaked tree behind the missing output.
+pub(super) fn require_marked_pid(
+    child: &mut dyn ChildWrapper,
+    supervisor: &Supervisor,
+    marker: &str,
+) -> u32 {
+    match read_marked_pid(child, marker) {
+        Ok(pid) => pid,
         Err(error) => {
-            // The probe's stdout did not identify its nested writer in time.
-            // Tear the whole tree down before unwinding: the wrapper's own
-            // group kill cannot reach a nested group. Report a failed
-            // teardown as well so a leaked tree is not hidden behind the
-            // missing output.
-            match supervisor.terminate(child.as_mut(), BUDGET) {
-                Ok(_report) => panic!("the probe should report its writer: {error}"),
+            let teardown = supervisor.terminate(child, BUDGET);
+            match teardown {
+                Ok(_report) => panic!("the probe should report {marker}: {error}"),
                 Err(teardown_error) => panic!(
                     concat!(
-                        "the probe should report its writer: {error}; ",
+                        "the probe should report {marker}: {error}; ",
                         "the fallback teardown also failed: {teardown_error}",
                     ),
+                    marker = marker,
                     error = error,
                     teardown_error = teardown_error,
                 ),
             }
         }
-    };
+    }
+}
+
+/// Spawn the probe and take its writer under an armed guard.
+///
+/// A `supervised_probe` failure tears down the probe's tree before the test
+/// fixture can use it, so an unwinding spawn does not leave a nested group
+/// behind.
+pub(super) fn spawn_supervised_probe() -> SupervisedProbe {
+    let (mut child, supervisor) = spawn_supervised().expect("the supervised probe should start");
+    let root = child.id();
+    let writer = require_marked_pid(child.as_mut(), &supervisor, super::WRITER_PID_MARKER);
     let guard = WriterGuard::new(writer);
     SupervisedProbe {
         child,
@@ -100,4 +115,10 @@ pub(super) fn supervised_probe() -> SupervisedProbe {
         writer,
         guard,
     }
+}
+
+/// The `rstest` fixture providing a freshly spawned supervised probe.
+#[rstest::fixture]
+pub(super) fn supervised_probe() -> SupervisedProbe {
+    spawn_supervised_probe()
 }

@@ -347,6 +347,21 @@ fn wait_while_private_lease_busy(
     Ok(())
 }
 
+/// Whether the writer the drop regression announced can still run.
+///
+/// The private drop regressions announce the writer they care about in
+/// `writer_pid` rather than Cargo's probe record, so this contender reads that
+/// announcement instead of [`read_writer_pid`].
+fn read_contender_writer_liveness(scratch: &Dir) -> Result<bool> {
+    let writer_pid = scratch
+        .read_to_string("writer_pid")
+        .context("read the announced writer PID")?
+        .trim()
+        .parse()
+        .context("parse the announced writer PID")?;
+    process_is_active(writer_pid).context("probe the announced writer's liveness")
+}
+
 /// Wait for the announced private target, then report the writer state.
 ///
 /// Ignored so an ordinary run never starts it; the drop regression selects it
@@ -361,7 +376,7 @@ fn private_lease_contender() -> Result<()> {
     let deadline = scenario::deadline().min(Instant::now() + HELPER_WORK_BOUND);
     let target = announced_target(&scratch)?;
     let (_lease, lease_wait) = acquire_private_lease(&scratch, &target, deadline)?;
-    let writer_alive_at_acquire = read_writer_liveness(&scratch)?;
+    let writer_alive_at_acquire = read_contender_writer_liveness(&scratch)?;
     publish_report(
         &scratch,
         &format!(
@@ -371,11 +386,4 @@ fn private_lease_contender() -> Result<()> {
     )?;
     wait_for_acknowledgement(&scratch)?;
     Ok(())
-}
-
-/// Wait to be killed so a fixture can force an unconfirmed teardown.
-#[test]
-#[ignore = "executed as a passive helper by the failed-teardown regression"]
-pub(super) fn passive_helper() {
-    std::thread::sleep(std::time::Duration::from_secs(60));
 }

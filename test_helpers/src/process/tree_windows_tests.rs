@@ -371,8 +371,8 @@ fn an_unrecorded_job_is_an_error() {
     let _status = child.try_wait();
 }
 
-#[path = "tree_windows_suspension_tests.rs"]
-mod suspension_tests;
+#[path = "tree_windows_retry_tests.rs"]
+mod retry_tests;
 
 /// A zero count during root shutdown cannot release a waiting contender.
 #[test]

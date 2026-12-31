@@ -3,19 +3,16 @@
 //! These operations read the helper's private teardown state and give a
 //! caller the explicit fallible finish that [`Helper`]'s drop backstop cannot
 //! provide. A failed finish returns the retained handles as a value, so the
-//! caller decides how long the inherited lease stays held.
+//! caller decides how long the inherited lease stays held. A failed drop-time
+//! teardown is reported on the helper's own leak record rather than through a
+//! process-wide counter; the record exists only because its subscriber was
+//! created before the drop.
 
-use super::{Helper, HelperHandles, TeardownState};
+use super::teardown::HelperHandles;
+use super::{Helper, TeardownState};
 use anyhow::Result;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-
-/// How many failed drop-time teardowns have leaked their handles.
-pub(crate) static LEAKED_HANDLES: AtomicUsize = AtomicUsize::new(0);
-
-/// The number of failed drop-time teardowns that leaked their handles.
-pub(crate) fn leaked_handle_count() -> usize {
-    LEAKED_HANDLES.load(Ordering::Relaxed)
-}
 
 /// A finish that could not confirm the tree.
 ///
@@ -45,6 +42,35 @@ impl RetainedTree {
     }
 }
 
+/// One test's record of the handles its failed drop-time teardowns leaked.
+///
+/// The record is an injected, fixture-owned value: a test subscribes its own
+/// record to a helper before the drop, and only that helper writes to it.
+/// Other helpers never touch it, so tests can count leaks without process-wide
+/// shared state.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct TeardownLeaks {
+    /// The shared counter for this record's subscribers.
+    count: Arc<AtomicUsize>,
+}
+
+impl TeardownLeaks {
+    /// Create a record that no helper has reported to yet.
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    /// The number of failed drop-time teardowns that reported to this record.
+    pub(crate) fn count(&self) -> usize {
+        self.count.load(Ordering::Relaxed)
+    }
+
+    /// Record one leaked handle on this record.
+    fn record(&self) {
+        self.count.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 impl Helper {
     /// Whether supervisor-tree teardown confirmed the whole tree empty.
     pub(crate) fn is_confirmed(&self) -> bool {
@@ -67,6 +93,10 @@ impl Helper {
     /// Any other state attempts the confirmed teardown once; the error is
     /// returned rather than hidden, and the state remains visible through
     /// [`teardown_failed`](Self::teardown_failed).
+    ///
+    /// # Errors
+    ///
+    /// Returns the teardown error when the supervisor cannot confirm the tree.
     pub(crate) fn ensure_teardown(&mut self) -> Result<()> {
         if self.is_confirmed() || self.status.is_some_and(|status| status.success()) {
             return Ok(());
@@ -80,6 +110,11 @@ impl Helper {
     /// handles normally. Any other failed teardown returns both the error and
     /// the handles as an explicit value; the caller owns that value and can
     /// keep the lease held for as long as it needs.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`FinishFailure`] carrying the teardown error and the retained
+    /// handles when teardown could not confirm the tree.
     pub(crate) fn finish(mut self) -> std::result::Result<(), FinishFailure> {
         if self.handles.is_none() {
             return Ok(());
@@ -111,10 +146,14 @@ impl Helper {
     /// Drop cannot return a retained value, so this deliberately leaks the
     /// handles instead of closing the inherited lease. The explicit
     /// `Box::leak` records that the lifetime is the process, not the value.
+    /// The leak is reported to this helper's own record, when one is
+    /// subscribed, so a fixture can count it without shared global state.
     pub(super) fn leak_handles(&mut self) {
         if let Some(handles) = self.handles.take() {
             let _retained: &'static mut HelperHandles = Box::leak(Box::new(handles));
-            LEAKED_HANDLES.fetch_add(1, Ordering::Relaxed);
+            if let Some(leaks) = self.leaks.as_ref() {
+                leaks.record();
+            }
         }
     }
 }

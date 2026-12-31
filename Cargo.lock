@@ -1611,6 +1611,7 @@ dependencies = [
  "parking_lot",
  "process-wrap",
  "proptest",
+ "rstest",
  "tracing",
  "trybuild",
  "windows",

@@ -314,6 +314,13 @@ tree; it does not replace the deadline path.
   group in a parent-link-only scan can leave the enumerated set. The lease
   helper uses the session boundary, where a `setpgid` within the session
   remains covered.
+- A child forked during the supervisor-group `SIGSTOP` can call `setpgid`
+  after the final scan and leave the recorded group set; the stability check
+  re-freezes observed running supervisor-group members before reporting
+  stability, which narrows but cannot close this race without a ptrace-style
+  freeze. The session boundary still covers a `setpgid` that remains in the
+  session, and the inherited lease protects the target only while a holder
+  remains.
 - A helper that exits unsuccessfully can be reaped before the parent's
   backstop runs. Its descendants then have no lease holder; the parent reports
   the unconfirmed tree by root identifier and stable failure category rather
@@ -351,7 +358,8 @@ non-Linux-only, so their platform integration is not exercised by hosted CI.
 
 The remaining invariants are covered only by real-process probes because they
 depend on kernel state or Windows handles: freeze convergence against running
-descendants, survivor confirmation after `SIGKILL`, Windows suspension
+descendants, a member that forks and calls `setpgid` into a new group before
+stability, survivor confirmation after `SIGKILL`, Windows suspension
 confirmation through `GetThreadContext`, and job drain. The Windows suite also
 terminates a running nested-probe tree and asserts the confirmed empty job. No
 bounded-model or deductive proof is claimed; the properties above are samples

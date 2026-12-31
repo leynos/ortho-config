@@ -153,11 +153,6 @@ fn spawn_isolated() -> std::io::Result<(Box<dyn ChildWrapper>, Supervisor)> {
     spawn_probe(ORPHANED_WRITER_PROBE, configure_session)
 }
 
-/// Read the nested writer's PID from the probe's marked output line.
-fn read_writer_pid(child: &mut dyn ChildWrapper) -> std::io::Result<u32> {
-    read_marked_pid(child, WRITER_PID_MARKER)
-}
-
 /// Read the orphaned writer's PID from the probe's marked output line.
 fn read_orphan_pid(child: &mut dyn ChildWrapper) -> std::io::Result<u32> {
     read_marked_pid(child, ORPHAN_PID_MARKER)
@@ -232,11 +227,11 @@ fn process_group_of(process_id: u32) -> std::io::Result<u32> {
 #[path = "supervisor_unix_probe.rs"]
 mod probe;
 
-use probe::{Sentinel, supervised_probe};
+use probe::{Sentinel, spawn_supervised_probe, supervised_probe};
 
 #[test]
 fn teardown_kills_a_nested_process_group() {
-    let mut probe = supervised_probe();
+    let mut probe = spawn_supervised_probe();
     assert!(
         writer_leads_its_own_group(probe.writer).expect("the writer's group should be observable"),
         "the nested writer should lead the group it names",
@@ -273,7 +268,7 @@ fn teardown_kills_a_nested_process_group() {
 
 #[test]
 fn teardown_kills_a_stopped_nested_writer() {
-    let mut probe = supervised_probe();
+    let mut probe = spawn_supervised_probe();
     let raw = i32::try_from(probe.writer).expect("the writer PID fits a Unix process ID");
     kill(Pid::from_raw(raw), Signal::SIGSTOP).expect("the nested writer should stop");
     wait_until_stopped(ProcessId::new(probe.writer), BUDGET)
@@ -301,7 +296,7 @@ fn teardown_leaves_an_unrelated_process_running() {
         .expect("the unrelated sentinel should start");
     let sentinel_guard = Sentinel(sentinel);
     let sentinel_id = sentinel_guard.0.id();
-    let mut probe = supervised_probe();
+    let mut probe = spawn_supervised_probe();
 
     let _report = probe
         .supervisor
@@ -320,7 +315,7 @@ fn teardown_leaves_an_unrelated_process_running() {
 
 #[test]
 fn a_per_tree_kill_does_not_reach_a_nested_group() {
-    let mut probe = supervised_probe();
+    let mut probe = spawn_supervised_probe();
 
     probe
         .child
