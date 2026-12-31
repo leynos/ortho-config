@@ -336,19 +336,43 @@ fn a_replaced_archive_makes_the_record_stale() -> Result<()> {
     Ok(())
 }
 
-/// Every edited or added unpacked input must identify the stale path.
+/// Every edited, added, or removed unpacked input must identify the stale path.
 #[rstest::rstest]
-#[case::manifest("Cargo.toml")]
-#[case::source("src/lib.rs")]
-#[case::added("src/extra.rs")]
-fn changed_unpacked_input_requires_preparation(#[case] path: &str) -> Result<()> {
+#[case::manifest("Cargo.toml", "changed")]
+#[case::source("src/lib.rs", "changed")]
+#[case::added("src/extra.rs", "added")]
+fn changed_unpacked_input_requires_preparation(
+    #[case] path: &str,
+    #[case] verb: &str,
+) -> Result<()> {
     let scene = Scene::new()?;
     scene.prepare()?;
-    scene.put_in_target(&first_packaged_root()?.join(path), b"replaced")?;
+    let root = first_packaged_root()?;
+    let root_name = root.file_name().context("the packaged root has no name")?;
+    scene.put_in_target(&root.join(path), b"replaced")?;
     let message = refusal(scene.check(TOOLCHAIN))?;
+    let expected = format!("{verb} {root_name}/{path}");
     ensure!(
-        message.contains(path) && message.contains("make boundary-prepare"),
-        "expected a preparation instruction naming {path}: {message}",
+        message.contains(&expected) && message.contains("make boundary-prepare"),
+        "expected a preparation instruction naming {expected}: {message}",
+    );
+    Ok(())
+}
+
+/// Removing a file from an unpacked root is reported as a stale input.
+#[test]
+fn removing_an_unpacked_input_requires_preparation() -> Result<()> {
+    let scene = Scene::new()?;
+    scene.prepare()?;
+    let root = first_packaged_root()?;
+    let root_name = root.file_name().context("the packaged root has no name")?;
+    let directory = Dir::open_ambient_dir(&scene.target, cap_std::ambient_authority())?;
+    directory.remove_file(root.join("src/lib.rs"))?;
+    let message = refusal(scene.check(TOOLCHAIN))?;
+    let expected = format!("removed {root_name}/src/lib.rs");
+    ensure!(
+        message.contains(&expected) && message.contains("make boundary-prepare"),
+        "expected a preparation instruction naming {expected}: {message}",
     );
     Ok(())
 }

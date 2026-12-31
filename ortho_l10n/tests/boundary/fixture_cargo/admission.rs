@@ -221,11 +221,23 @@ mod tests {
     #[test]
     fn an_overlong_line_is_not_held_without_bound() {
         let mut scanner = QueueScanner::default();
-        scanner.feed(&vec![b'x'; 1_000_000]);
+        scanner.feed(&vec![b'x'; super::SCAN_LINE_BYTES]);
         assert_eq!(
             scanner.partial_line.len(),
             super::SCAN_LINE_BYTES,
             "scanner must retain only the bounded prefix"
+        );
+        scanner.feed(b"more non-queue bytes");
+        scanner.feed(b" waiting for a compile slot (99 ahead)");
+        assert_eq!(
+            scanner.partial_line.len(),
+            super::SCAN_LINE_BYTES,
+            "later bytes must not grow the bounded prefix"
+        );
+        assert_eq!(
+            scanner.queue(),
+            AdmissionQueue::default(),
+            "a queue marker beyond the scan bound must not be counted",
         );
         scanner.feed(b"\nwaiting for a compile slot (1 ahead)\n");
         assert_eq!(

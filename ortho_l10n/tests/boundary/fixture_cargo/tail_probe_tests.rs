@@ -6,12 +6,15 @@
 //! which a head-only capture would also retain, so it cannot distinguish a tail
 //! from a head. This probe writes a stream several times the retained window,
 //! with markers at the very start, in the middle, exactly at the first byte the
-//! window keeps, and at the very end.
+//! window keeps, and at the very end. Queue lines at the start of each stream
+//! are evicted with the head, so the diagnostic must count them across the
+//! whole stream rather than read them from the retained window.
 //!
 //! The deadline error must contain the two markers inside the window and must
 //! not contain the two that fell out of it, on both streams. A capture that
 //! kept only the head would fail the first assertion; one that kept everything
-//! would fail the second.
+//! would fail the second. It must also report all three evicted queue waits
+//! with the deepest queue from stdout.
 
 use super::probe_support::{
     announce_ready, scratch_directory, spawn_owned_probe, wait_for_ready_in,
@@ -54,6 +57,15 @@ const TAIL_MARKER: &str = "<TAIL-MARKER>";
 /// Where the middle marker sits, well before the retained window.
 const MIDDLE_OFFSET: usize = 10_000;
 
+/// Queue lines written on stdout before its retained stream begins.
+const STDOUT_QUEUE_PREFIX: &str = "waiting for a compile slot (12 ahead)\n";
+
+/// Queue lines written on stderr before its retained stream begins.
+const STDERR_QUEUE_PREFIX: &str = concat!(
+    "waiting for a compile slot (3 ahead)\n",
+    "waiting for a compile slot (7 ahead)\n",
+);
+
 /// Announce readiness, write a stream larger than the retained window, sleep.
 ///
 /// Ignored so an ordinary run never waits for it; the regression selects it by
@@ -69,9 +81,11 @@ fn tail_output_probe() -> Result<()> {
     let stream = tail_fixture();
     announce_ready(&scratch_directory()?)?;
     let mut stdout = std::io::stdout().lock();
+    stdout.write_all(STDOUT_QUEUE_PREFIX.as_bytes())?;
     stdout.write_all(&stream)?;
     stdout.flush()?;
     let mut stderr = std::io::stderr().lock();
+    stderr.write_all(STDERR_QUEUE_PREFIX.as_bytes())?;
     stderr.write_all(&stream)?;
     stderr.flush()?;
     std::thread::sleep(PROBE_LIFETIME);
@@ -94,9 +108,21 @@ fn a_deadline_reports_only_the_retained_window() -> Result<()> {
     };
     let message = format!("{error:#}");
     ensure!(
-        message.contains("no compile-admission queue lines"),
-        "unexpected queue attribution for a silent wait"
+        message.contains("3 compile-admission queue lines")
+            && message.contains("at most 12 requests ahead"),
+        "the Cause line should count all three queue waits and retain stdout's depth:\n{message}",
     );
+    for raw in [
+        "waiting for a compile slot",
+        "(12 ahead)",
+        "(3 ahead)",
+        "(7 ahead)",
+    ] {
+        ensure!(
+            !message.contains(raw),
+            "the error should not retain the evicted raw queue line {raw:?}:\n{message}",
+        );
+    }
     for marker in [WINDOW_MARKER, TAIL_MARKER] {
         ensure!(
             message.matches(marker).count() == 2,

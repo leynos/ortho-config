@@ -149,22 +149,7 @@ pub(super) fn package_sources(
     invocation: &PackageInvocation,
     budget: Budget,
 ) -> Result<()> {
-    // The subcommand comes first: `--manifest-path` is a per-command flag.
-    let mut args = vec![String::from("package")];
-    args.push(String::from("--manifest-path"));
-    args.push(repository.join("Cargo.toml").into_string());
-    args.extend(PACKAGE_FLAGS.map(String::from));
-    for crate_name in invocation.crates {
-        args.push(String::from("-p"));
-        args.push((*crate_name).to_owned());
-    }
-    for (package, directory) in invocation.patched {
-        args.push(String::from("--config"));
-        args.push(format!(
-            "patch.crates-io.{package}.path={}",
-            toml_string(&sibling_path(repository, directory)?),
-        ));
-    }
+    let args = package_arguments(repository, invocation)?;
 
     let mut command = Command::new(cargo_binary());
     command
@@ -183,6 +168,33 @@ pub(super) fn package_sources(
         );
     }
     Ok(())
+}
+
+/// The arguments one `cargo package` invocation passes to Cargo.
+///
+/// Kept separate from spawning Cargo so a regression can compare the flags the
+/// persisted recipe names with the flags the invocation actually passes.
+pub(super) fn package_arguments(
+    repository: &Utf8Path,
+    invocation: &PackageInvocation,
+) -> Result<Vec<String>> {
+    // The subcommand comes first: `--manifest-path` is a per-command flag.
+    let mut args = vec![String::from("package")];
+    args.push(String::from("--manifest-path"));
+    args.push(repository.join("Cargo.toml").into_string());
+    args.extend(PACKAGE_FLAGS.map(String::from));
+    for crate_name in invocation.crates {
+        args.push(String::from("-p"));
+        args.push((*crate_name).to_owned());
+    }
+    for (package, directory) in invocation.patched {
+        args.push(String::from("--config"));
+        args.push(format!(
+            "patch.crates-io.{package}.path={}",
+            toml_string(&sibling_path(repository, directory)?),
+        ));
+    }
+    Ok(args)
 }
 
 /// Spell `directory` as a path relative to the repository, for a Cargo patch.

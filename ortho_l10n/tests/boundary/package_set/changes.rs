@@ -71,3 +71,71 @@ fn summarize_by_pattern(changes: &[(&str, &str)]) -> String {
         .collect::<Vec<_>>()
         .join("; ")
 }
+
+#[cfg(test)]
+mod tests {
+    //! Which changes are named, and how the remainder is summarized.
+
+    use super::describe_changes;
+    use anyhow::{Result, ensure};
+    use std::collections::BTreeMap;
+
+    /// Build a digest map from `(path, digest)` pairs.
+    fn digests(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(path, digest)| ((*path).to_owned(), (*digest).to_owned()))
+            .collect()
+    }
+
+    /// Unchanged paths are omitted; added, changed and removed paths are named.
+    #[test]
+    fn changed_paths_are_named_with_their_verb() -> Result<()> {
+        let recorded = digests(&[
+            ("unchanged", "same"),
+            ("changed", "before"),
+            ("removed", "gone"),
+        ]);
+        let current = digests(&[
+            ("added", "new"),
+            ("changed", "after"),
+            ("unchanged", "same"),
+        ]);
+        let described = describe_changes(&recorded, &current);
+        ensure!(
+            described == "added added, changed changed, removed removed",
+            "unexpected change description: {described}",
+        );
+        Ok(())
+    }
+
+    /// A long list caps the summary at five kinds, ordered by count then name.
+    #[test]
+    fn a_long_list_summarizes_at_most_five_kinds_deterministically() -> Result<()> {
+        let mut current = BTreeMap::new();
+        for index in 0..8 {
+            current.insert(format!("00-named/file-{index}.txt"), String::from("new"));
+        }
+        for name in ["one", "two"] {
+            current.insert(format!("a-many/{name}.txt"), String::from("new"));
+        }
+        for index in 1..=6 {
+            current.insert(format!("b-{index}/one.txt"), String::from("new"));
+        }
+        let described = describe_changes(&BTreeMap::new(), &current);
+        let named = (0..8)
+            .map(|index| format!("added 00-named/file-{index}.txt"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let expected = format!(
+            "{named}, and 8 more: 2 x added a-many/*.txt; \
+             1 x added b-1/*.txt; 1 x added b-2/*.txt; \
+             1 x added b-3/*.txt; 1 x added b-4/*.txt"
+        );
+        ensure!(
+            described == expected,
+            "unexpected bounded summary:\nexpected: {expected}\nactual:   {described}",
+        );
+        Ok(())
+    }
+}
