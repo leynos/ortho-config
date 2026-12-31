@@ -36,6 +36,35 @@ type ThirtyTwo<T> = Sixteen<Sixteen<T>>;
 type BeforeRoot<T> = ThirtyTwo<Sixteen<Eight<Four<Two<Layer<T>>>>>>;
 type BeforeFlatten<T> = ThirtyTwo<Sixteen<Eight<Four<Two<T>>>>>;
 
+/// Expected active-type names for a test composition, outermost first.
+///
+/// Deriving the expectation from the type structure checks that admission
+/// records every wrapper in nesting order, without hard-coding 64 names.
+trait ActiveNames {
+    /// Names from the outermost active type to the innermost one.
+    fn active_names() -> Vec<&'static str>;
+}
+
+impl ActiveNames for Database {
+    fn active_names() -> Vec<&'static str> {
+        vec![type_name::<Self>()]
+    }
+}
+
+impl ActiveNames for NestedRoot {
+    fn active_names() -> Vec<&'static str> {
+        vec![type_name::<Self>()]
+    }
+}
+
+impl<T: ActiveNames> ActiveNames for Layer<T> {
+    fn active_names() -> Vec<&'static str> {
+        let mut names = vec![type_name::<Self>()];
+        names.extend(T::active_names());
+        names
+    }
+}
+
 /// A generated root whose child composes by flattening, not by a wrapper key.
 #[derive(Debug, Deserialize, Serialize, OrthoConfig)]
 #[ortho_config(prefix = "MDF_")]
@@ -44,6 +73,12 @@ struct FlattenedRoot {
     #[serde(flatten)]
     #[ortho_config(nested, skip_cli)]
     database: Database,
+}
+
+impl ActiveNames for FlattenedRoot {
+    fn active_names() -> Vec<&'static str> {
+        vec![type_name::<Self>()]
+    }
 }
 
 /// A generated loader whose child makes composition one level too deep.
@@ -59,7 +94,13 @@ struct DeepLoaderRoot {
 }
 
 /// Assert the structured depth refusal and the ordered chain it carries.
-fn assert_depth_refusal(error: &RequiredSchemaError, expected_refused: &'static str) -> Result<()> {
+///
+/// `Composed` names the outermost composed type; its expected active
+/// ancestors are compared in order, followed by the refused type.
+fn assert_depth_refusal<Composed: ActiveNames>(
+    error: &RequiredSchemaError,
+    expected_refused: &'static str,
+) -> Result<()> {
     let RequiredSchemaError::DepthExceeded { limit, chain } = error else {
         anyhow::bail!("expected DepthExceeded, got {error:?}");
     };
@@ -72,10 +113,11 @@ fn assert_depth_refusal(error: &RequiredSchemaError, expected_refused: &'static 
         "the chain must hold 64 active types and the refused type, got {}",
         chain.len()
     );
+    let mut expected = Composed::active_names();
+    expected.push(expected_refused);
     ensure!(
-        chain.last().copied() == Some(expected_refused),
-        "the refused type must be last, got {:?}",
-        chain.last()
+        chain.as_slice() == expected.as_slice(),
+        "the chain must list the ancestors outermost first, expected {expected:?}, got {chain:?}"
     );
     Ok(())
 }
@@ -85,7 +127,7 @@ fn generated_child_exceeds_the_limit_but_a_leaf_fits() -> Result<()> {
     let mut stack = RequiredSchemaStack::new();
     let error = BeforeRoot::<NestedRoot>::collect_required_schema(&mut stack)
         .expect_err("the generated Database child would be entry 65");
-    assert_depth_refusal(&error, type_name::<Database>())?;
+    assert_depth_refusal::<BeforeRoot<NestedRoot>>(&error, type_name::<Database>())?;
     ensure!(error.to_string().contains("64"), "missing limit in {error}");
     ensure!(stack.chain().is_empty(), "rejection leaked an ancestor");
     let fields = BeforeRoot::<Database>::collect_required_schema(&mut stack)?;
@@ -111,7 +153,7 @@ fn generated_flatten_at_64_fits_and_65_is_refused() -> Result<()> {
 
     let error = BeforeRoot::<FlattenedRoot>::collect_required_schema(&mut stack)
         .expect_err("the flattened Database child would be entry 65");
-    assert_depth_refusal(&error, type_name::<Database>())?;
+    assert_depth_refusal::<BeforeRoot<FlattenedRoot>>(&error, type_name::<Database>())?;
     ensure!(stack.chain().is_empty(), "refusal leaked an ancestor");
     Ok(())
 }
