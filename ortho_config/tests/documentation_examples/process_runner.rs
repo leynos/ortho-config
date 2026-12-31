@@ -4,7 +4,7 @@
 //! Callers remain responsible for command construction and environment policy.
 
 #[path = "process_runner_cleanup.rs"]
-mod cleanup;
+pub(crate) mod cleanup;
 
 #[path = "process_runner_diagnostics.rs"]
 mod diagnostics;

@@ -43,6 +43,11 @@ fn safe_environment_presence_does_not_expose_secret_values() -> Result<()> {
         "diagnostic omitted safe cache presence metadata: {diagnostic}"
     );
     ensure!(
+        diagnostic
+            .contains("effective_deadline_ms=1000, work_deadline_ms=950, cleanup_limit_ms=50"),
+        "diagnostic omitted the bounded work and cleanup budgets: {diagnostic}"
+    );
+    ensure!(
         !diagnostic.contains("API_TOKEN_DIAGNOSTIC_SENTINEL")
             && !diagnostic.contains("AWS_SECRET_DIAGNOSTIC_SENTINEL")
             && !diagnostic.contains("/private/cache")

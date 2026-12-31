@@ -36,23 +36,41 @@ impl CleanupObservation {
     }
 }
 
+/// Cap a cleanup allowance at the operation deadline that still owns it.
+pub(crate) fn bounded_cleanup_deadline(
+    now: Instant,
+    allowance: Duration,
+    operation_deadline: Instant,
+) -> Instant {
+    now.checked_add(allowance)
+        .map_or(operation_deadline, |end| end.min(operation_deadline))
+}
+
+/// Start cancelling readers late enough to leave them time to reach EOF.
+///
+/// A short cleanup window spends at most half its remaining time before
+/// readers are asked to stop, instead of consuming it all as a fixed offset.
+pub(crate) fn reader_stop_deadline(cleanup_deadline: Instant, now: Instant) -> Instant {
+    let remaining = cleanup_deadline.saturating_duration_since(now);
+    cleanup_deadline
+        .checked_sub(Duration::from_millis(50).min(remaining / 2))
+        .unwrap_or(now)
+}
+
 pub(super) fn finish_failure<Kill>(primary: Error, mut process: CleanupProcess<'_, Kill>) -> Error
 where
     Kill: FnMut(&mut dyn ChildWrapper) -> io::Result<()>,
 {
-    let cleanup_deadline = Instant::now()
-        .checked_add(process.context.policy.cleanup_timeout())
-        .map_or(process.context.deadline, |end| {
-            end.min(process.context.deadline)
-        });
+    let cleanup_deadline = bounded_cleanup_deadline(
+        Instant::now(),
+        process.context.policy.cleanup_timeout(),
+        process.context.deadline,
+    );
     let mut observation = CleanupObservation::default();
     record_termination_failure(&mut process, &mut observation);
     // On short budgets leave time for ordinary EOF before cancelling readers.
-    let remaining = cleanup_deadline.saturating_duration_since(Instant::now());
-    let reader_stop_deadline = cleanup_deadline
-        .checked_sub(Duration::from_millis(50).min(remaining / 2))
-        .unwrap_or_else(Instant::now);
-    wait_for_cleanup_completion(&mut process, &mut observation, reader_stop_deadline);
+    let stop_deadline = reader_stop_deadline(cleanup_deadline, Instant::now());
+    wait_for_cleanup_completion(&mut process, &mut observation, stop_deadline);
     request_open_readers_to_stop(&mut process);
     wait_for_cleanup_completion(&mut process, &mut observation, cleanup_deadline);
     record_unfinished_process_tree(&mut observation);

@@ -1,5 +1,7 @@
 //! Deterministic regressions for documentation subprocess supervision.
 
+#[path = "process_runner_budget_proptest.rs"]
+mod budget_proptest;
 #[path = "process_runner_capture_tests.rs"]
 mod capture_tests;
 #[path = "process_runner_deadline_tests.rs"]
