@@ -217,3 +217,5 @@ pub fn program_label_from_args(args: &[std::ffi::OsString]) -> Option<String> {
 mod prop_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_scoped_props;

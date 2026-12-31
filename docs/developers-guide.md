@@ -868,6 +868,14 @@ restores the original chain after success, error or panic unwinding. The manual
 `enter` and `leave` methods remain available for existing callers, which must
 balance them on every exit.
 
+`enter_scoped` is the runtime's public entry for recursive composition, so
+generated consumers depend only on `ortho_config`; `scopeguard` stays a private
+implementation detail of the runtime. The guard snapshots the active type names
+on entry, which costs a copy proportional to depth, and restores that snapshot
+rather than truncating to a length. Truncation would lose an ancestor that a
+handwritten child displaced. The regression and invariants are covered by
+`ortho_config/src/required_values/tests_scoped.rs` and `tests_scoped_props.rs`.
+
 `SchemaField::optional_subtree` demotes the node and every descendant to
 `Activation::Optional`. A flattened `Option<Child>` is all-or-nothing to Serde:
 if any part fails to deserialize, the whole child resolves to `None`, so
