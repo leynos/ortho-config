@@ -13,12 +13,16 @@ use crate::identifier_artefact_lease_support::{
     HELPER_STARTUP, Helper, TeardownLeaks, required_scratch, required_scratch_path, wait_for_marker,
 };
 use anyhow::{Context, Result, ensure};
+use cap_std::{ambient_authority, fs::Dir};
 use std::time::Instant;
 use tempfile::TempDir;
 
 /// The qualified name of the ignored drop-time assertion helper.
 const DROP_LEASE_HELPER: &str =
     "identifier_artefact_e2e_support::lease::transfer::tests::drop_tests::transfer_drop_helper";
+
+/// Marker the child writes after proving the transferred lease is held.
+const DROP_COMPLETION_MARKER: &str = "drop-assertions-complete";
 
 /// Child half: force a failed drop and assert the transferred lease stays held.
 ///
@@ -60,6 +64,7 @@ fn transfer_drop_helper() -> Result<()> {
         leaks.count()
     );
     check_exclusion(&target)?;
+    scratch.write(DROP_COMPLETION_MARKER, b"")?;
     Ok(())
 }
 
@@ -74,12 +79,34 @@ fn transfer_drop_helper() -> Result<()> {
 /// The assertion runs in a child process because a deliberate leak lives until
 /// that process exits. The parent owns the scratch directory and removes it
 /// after the child is gone, so the leaked handle cannot keep the leased target
-/// open and block deletion on Windows.
+/// open and block deletion on Windows. The parent also requires the child's
+/// completion marker, because an `--exact` filter that matches no test makes
+/// libtest exit successfully with zero tests run.
 #[test]
 fn dropping_a_transferred_lease_after_a_failed_teardown_keeps_it_held() -> Result<()> {
+    run_drop_helper(DROP_LEASE_HELPER)
+}
+
+/// A non-matching exact name must be reported, not treated as a pass.
+#[test]
+fn a_drop_helper_that_runs_no_tests_is_refused() -> Result<()> {
+    let error = run_drop_helper(
+        "identifier_artefact_e2e_support::lease::transfer::tests::drop_tests::missing_drop_helper",
+    )
+    .err()
+    .context("a helper name that matches no test should be refused")?;
+    ensure!(
+        format!("{error:#}").contains("without completing its assertions"),
+        "the zero-test result should name the missing completion marker: {error:#}"
+    );
+    Ok(())
+}
+
+/// Run the named helper test and verify its completion marker.
+fn run_drop_helper(test_name: &str) -> Result<()> {
     let root = TempDir::new()?;
     let deadline = Instant::now() + HELPER_STARTUP;
-    let mut helper = Helper::spawn_for(DROP_LEASE_HELPER, root.path())?;
+    let mut helper = Helper::spawn_for(test_name, root.path())?;
     let status = helper
         .wait_for_exit(deadline.saturating_duration_since(Instant::now()))
         .context("the drop-time lease helper did not exit in time")?;
@@ -88,8 +115,25 @@ fn dropping_a_transferred_lease_after_a_failed_teardown_keeps_it_held() -> Resul
         "the drop-time lease helper failed: {status}"
     );
     helper.finish().map_err(|failure| failure.error)?;
+    verify_child_assertions(root.path())?;
     root.close()
         .context("remove the drop-time scratch directory")?;
+    Ok(())
+}
+
+/// Require the child's completion marker and report a zero-test run.
+///
+/// A non-zero exit with the marker absent is a failed assertion. A zero exit
+/// with the marker absent means the exact filter matched nothing, so the
+/// parent refuses it rather than treating an empty run as a pass.
+fn verify_child_assertions(scratch_path: &std::path::Path) -> Result<()> {
+    let scratch = Dir::open_ambient_dir(scratch_path, ambient_authority())
+        .context("open the drop-time scratch directory for verification")?;
+    ensure!(
+        scratch.exists(DROP_COMPLETION_MARKER),
+        "the drop-time helper exited without completing its assertions; \
+         the exact test name may match nothing"
+    );
     Ok(())
 }
 
