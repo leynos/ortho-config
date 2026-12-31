@@ -65,6 +65,7 @@ mod unix {
     //! Malformed descriptor messages are refused by the receiver.
     use super::super::super::platform;
     use anyhow::{Context, Result, ensure};
+    use rstest::rstest;
     use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
     use std::io::IoSlice;
     use std::os::fd::AsFd;
@@ -148,16 +149,21 @@ mod unix {
         Ok(())
     }
 
-    /// A wrong tag with a valid descriptor is refused.
-    #[test]
-    fn a_wrong_tag_is_refused() -> Result<()> {
+    /// A wrong or truncated tag is refused as an invalid lease message.
+    ///
+    /// Each case carries a valid descriptor so the refusal is caused by the
+    /// tag bytes rather than by a missing descriptor.
+    #[rstest]
+    #[case::wrong_tag(b"X")]
+    #[case::short_message(b"LL")]
+    fn an_invalid_tag_is_refused(#[case] tag: &[u8]) -> Result<()> {
         let descriptor = Descriptor::new()?;
-        let error = receive_with(b"X", &[&descriptor])
+        let error = receive_with(tag, &[&descriptor])
             .err()
-            .context("a wrong tag should be refused")?;
+            .with_context(|| format!("the {tag:?} message should be refused"))?;
         ensure!(
             format!("{error:#}").contains("invalid lease message"),
-            "a wrong tag should be reported as invalid: {error:#}"
+            "the {tag:?} message should be reported as invalid: {error:#}"
         );
         Ok(())
     }
@@ -175,20 +181,6 @@ mod unix {
             text.contains("unexpected additional lease handles")
                 || text.contains("invalid lease message"),
             "the extra descriptors should be refused: {error:#}"
-        );
-        Ok(())
-    }
-
-    /// A short message is refused even with a valid descriptor.
-    #[test]
-    fn a_short_message_is_refused() -> Result<()> {
-        let descriptor = Descriptor::new()?;
-        let error = receive_with(b"LL", &[&descriptor])
-            .err()
-            .context("a two-byte message should be refused")?;
-        ensure!(
-            format!("{error:#}").contains("invalid lease message"),
-            "a two-byte message should be reported as invalid: {error:#}"
         );
         Ok(())
     }
