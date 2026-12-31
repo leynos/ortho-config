@@ -161,14 +161,36 @@ def test_the_gate_target_runs_whitaker_at_the_windows_target(
 
     ``--all`` is asserted because a scoped invocation that selects no library
     exits zero without checking anything, which is the failure mode that makes
-    a clean run meaningless.
+    a clean run meaningless. ``--workspace`` arrives after the ``--`` separator
+    so it reaches Cargo, not the selector; a selector token before the
+    separator would let Cargo fall back to the virtual manifest's implicit
+    member set.
     """
     command = " ".join(gate_recipe)
     assert command, f"{LINT_TARGET} has no recipe"
-    assert "$(WHITAKER) --all" in command, command
-    assert "--target $(WINDOWS_TARGET)" in command, command
-    assert "--all-targets" in command, command
-    assert "--all-features" in command, command
+    selector, separator, cargo_args = command.partition(" -- ")
+    assert separator, f"{LINT_TARGET} has no `--` Cargo pass: {command}"
+    assert "--workspace" not in selector, f"`--workspace` is not a selector: {command}"
+    assert "$(WHITAKER) --all" in selector, command
+    assert "--workspace" in cargo_args, f"Cargo args lack `--workspace`: {command}"
+    assert "--target $(WINDOWS_TARGET)" in cargo_args, command
+    assert "--all-targets" in cargo_args, command
+    assert "--all-features" in cargo_args, command
+
+
+def test_the_gate_target_refuses_a_recipe_without_workspace_selection() -> None:
+    """Dropping ``--workspace`` from the Cargo pass must fail the contract.
+
+    The host pass's dry-run contract covers `make lint`; this is the only
+    check that guards the Windows recipe's workspace selector, so it is
+    exercised against a recipe that omits it.
+    """
+    without_workspace = [
+        'RUSTFLAGS="$(STRICT_RUSTFLAGS)" $(WHITAKER) --all -- \\',
+        "--all-targets --all-features --target $(WINDOWS_TARGET)",
+    ]
+    with pytest.raises(AssertionError, match="--workspace"):
+        test_the_gate_target_runs_whitaker_at_the_windows_target(without_workspace)
 
 
 def test_the_gate_target_takes_no_development_flags(gate_recipe: list[str]) -> None:
