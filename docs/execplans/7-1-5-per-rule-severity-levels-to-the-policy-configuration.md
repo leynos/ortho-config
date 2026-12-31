@@ -1,0 +1,422 @@
+# 7.1.5 Add per-rule severity levels to the policy configuration
+
+Status: DRAFT
+
+## Purpose and big picture
+
+A package author should be able to make a redundant exception block a deny-mode
+build while keeping a duplicated exception advisory. A library caller should be
+able to select different levels for two findings on the same command. Today the
+strict parser rejects the reserved key. After approval, use this example with
+an existing redundant exception in a fixture manifest.
+
+```toml
+[package.metadata.ortho_config.policy]
+mode = "deny"
+
+[package.metadata.ortho_config.policy.rules]
+"agent-native.config.redundant-exception" = "deny"
+"agent-native.config.duplicate-exception" = "warn"
+"agent-native.vocabulary.noncanonical-verb" = "off"
+```
+
+The current command checks configuration only. The vocabulary entry affects the
+library evaluation of a compiled command tree. A successful parse does not
+certify that every configured rule ran.
+
+## Constraints
+
+Only this plan changes during planning. Leave [7.1.5](../roadmap.md) open. The
+owner must explicitly approve this plan, including the proposed suppression and
+exit semantics and Rust source breaks below, before implementation. Record
+approval here. No owner-only installation, proof run or manual test is needed.
+Release and merge decisions remain with the owner.
+
+Deliver all groups together. Preserve application defaults, file, environment
+and command-line precedence, locale negotiation, diagnostic channels, report
+and agent-context schema version 1, and the no-build check. Exclude new rules,
+wildcard or group selectors, workspace inheritance, new CLI switches, new
+output fields, bridge work, skill validation changes, translations of
+diagnostics and changes to derive or facade behaviour.
+
+## Context and orientation
+
+The planning base is `origin/7-2-5-exit-code-taxonomy-metadata` at
+`11e9069e18413e43995bf0cf2272c2d67928867c`. Its planning stack does not supply
+an exit taxonomy dependency. Recheck the target tree before starting. 7.1.1 and
+prerequisite 7.1.2 are checked. So are 7.1.3, 7.2.1 and 7.2.3. Reuse their
+configuration, exception scopes, tables and detectors. The 2026-11-30 amendment
+supersedes the original expectation that 7.1.2 would implement levels and pass
+bridge data through `PolicyInputs`. Leave clap possible values (7.1.4) and
+explicit check and generation commands (7.2.9) to their own tasks. If another
+change has delivered any part, reconcile its evidence and narrow this plan
+before proceeding.
+
+Paths below are relative to `cargo-orthohelp/src/` unless qualified.
+`policy/config/mod.rs` holds strict metadata, two conversions to `PolicyConfig`
+and an empty non-exhaustive `PolicyInputs`.
+`policy/check/mod.rs::run_policy_check` currently passes default inputs.
+`policy/evaluate/mod.rs::evaluate` ignores them. The four functions under
+`policy/rules/` take a compiled `AgentContext` and mode separately.
+`generation.rs` consumes a borrowed configuration projection. The caller survey
+found 25 group-related files including property oracles, negative controls,
+behavioural steps and executable integration tests.
+
+The [7.1.2 plan](7-1-2-lint-off-policy-verbs-and-flags.md) records 7.1.1
+growing from 1,200 to 1,400 lines and 7.2.1 landing at 2,838 against 1,500.
+Test and oracle costs drove contingency there. No repeated increase for this
+specific change was found. Reuse those suites and their fixtures.
+
+## Conformance basis
+
+At the base above, map
+[ADR-0008](../adrs/adr-0008-agent-native-policy-configuration.md) D1, D7 and
+the November amendment to strict parsing and all-group resolution (A and B
+below). Map D5, D6, D11 and amended D14 to reporting and isolation (C and D).
+Follow [agent-native CLI design](../agent-native-cli-design.md) sections 5 and
+8.1 and [cargo-orthohelp design](../cargo-orthohelp-design.md). Update the
+future composition signatures in the
+[check and gen design](../cargo-orthohelp-check-gen-design.md) section 6.1
+without implementing it.
+
+Use [core design](../design.md), [dispatch integration][dispatch] and
+[localization](../cli-localization-design.md) for untouched public boundaries.
+Follow [dependency injection][injection], [rstest fixtures][fixtures],
+[doctest guidance][doctests] and [complexity guidance][complexity]. Use
+[documentation style](../documentation-style-guide.md) for ADR amendments.
+
+[dispatch]: ../clap-dispatch-and-ortho-config-integration.md
+[injection]: ../reliable-testing-in-rust-via-dependency-injection.md
+[fixtures]: ../rust-testing-with-rstest-fixtures.md
+[doctests]: ../rust-doctest-dry-guide.md
+[complexity]: ../complexity-antipatterns-and-refactoring-strategies.md
+
+## Verification plan
+
+### Abstract model and obligations
+
+A. The domain is a partial function from exact stable rule identifiers to `off`,
+`warn` or `deny`. Missing and empty tables denote the empty function. Prefix
+each suffix below with `agent-native.` and its group plus a dot.
+
+- `config` has `malformed-exception`, `redundant-exception` and
+  `duplicate-exception`.
+- `behaviour` has `destructive-bypass`, `prompt-bypass`, `bypass-unknown`
+  and `undeclared`.
+- `output` has `json-missing`.
+- `vocabulary` has `noncanonical-verb` and `noncanonical-flag`.
+- `global-options` has `near-miss` and `value`.
+
+Validate the whole table before mode selection, even for inactive groups.
+Reject unknown identifiers, codes in place of identifiers, wrong case,
+whitespace variants, nulls, numbers, arrays, nested objects and unknown levels.
+Keep strict sibling keys. Quote the full key because
+[TOML dotted keys](https://toml.io/en/v1.0.0#keys) create nested tables.
+Duplicate keys fail upstream in TOML. A materialized JSON object cannot recover
+duplicates. Never silently fall back on malformed input.
+
+B. The effective mode is the explicit report override when supplied, otherwise
+the package mode, otherwise off. Off yields no findings irrespective of levels.
+For enabled modes take the ordered sequence of eligible findings after existing
+rule predicates and applicable exceptions. A malformed exception defaults to
+deny, redundant and duplicate exceptions to warn. The four command groups
+default to the effective mode. Substitute the exact identifier's configured
+level where present. Omit off rows. Keep every other occurrence in order with
+only severity changed. Preserve codes, messages, locations, replacements,
+vocabulary and exception details. Do not add exception support to a group. A
+level can suppress a semantic malformed exception finding, never a parse
+failure.
+
+C. Count the resulting rows by severity. Total equals warn plus deny and the
+off count is zero for these evaluators. Keep the report mode global. Given
+successful I/O, policy failure occurs exactly when the effective mode is deny
+and a deny row survives. Explicit deny under warn changes counts but still
+exits 0. Denial exits 1 after report emission. A positive deny count alone is
+insufficient to predict status. Usage errors remain 2. Preserve operational
+failures independently.
+
+D. A configuration-only invocation never evaluates command rules. Generation
+advertises the same configured mode, scope and vocabulary as before, including
+the existing absent-table distinction. Neither levels, report mode overrides
+nor exception reasons leak into agent context.
+
+### Proof sketch and verification choice
+
+The representation must preserve exactly the validated keys and values. For a
+fixed eligible row, split on global off, missing key and the three explicit
+levels. These cases imply identity for an empty map, locality of a single-key
+change and independence from key order. For an empty sequence there are no rows
+or counts. Appending one eligible occurrence either leaves the prefix unchanged
+or adds exactly one matching row and increments exactly its bucket. Thus
+repeated identifiers retain multiplicity and suppression cannot revive an
+excluded row. The failure predicate follows from the surviving deny bucket and
+mode. These are provisional reasoning steps.
+
+Exercise A and B exhaustively at the finite decision boundary and sample
+sequence composition with proptest. Reuse existing traversal and summary code.
+There is no new recursive algorithm, unsafe state or unbounded merge kernel to
+justify Verus or Kani. No formal milestone or host-only proof command applies.
+Tests of C and D observe real adapters. Trust Cargo's TOML conversion, Serde
+object decoding and the host's process and filesystem semantics, checking those
+boundaries with fixtures. Sampling does not prove all sequences. If a new
+unbounded transformation becomes necessary, stop and revise the model,
+production refinement and pinned Verus acceptance command before
+implementation. No admissions or trusted proof substitutes.
+
+### Suggested behavioural features
+
+Add `cargo-orthohelp/tests/features/policy_rule_levels.feature` and bind it to
+a proposed `cargo-orthohelp/tests/policy_rule_levels.rs` with `rstest-bdd`,
+reusing the existing policy steps. These scenarios cover A–D in the single
+milestone below.
+
+```gherkin
+Feature: Select a level for one policy rule
+  Scenario: Promote a redundant exception
+    Given a warn package with one redundant exception set to deny
+    When the configuration check runs
+    Then the report contains one denial and the process succeeds
+
+  Scenario: Enforce the reported denial
+    Given a warn package with one redundant exception set to deny
+    When the configuration check runs with mode deny
+    Then the report is written before exit 1
+
+  Scenario: A typo cannot disable enforcement
+    Given an off package with an unknown rule identifier
+    When the configuration check runs
+    Then metadata parsing fails without a report
+
+  Scenario: Keep a sibling finding
+    Given an interactive delete command without a bypass
+    When only the destructive bypass rule is off in deny mode
+    Then the prompt bypass denial remains
+```
+
+## Plan of work and interfaces
+
+Use one implementation milestone, EP-M1. The following review checkpoints
+belong in one green change so no intermediate release accepts ignored levels.
+
+1. Capture the old no-rules reports. Write failing parser, evaluator and
+   process cases first. Demonstrate rejection of a valid map, then the
+   incorrect unchanged severity with the parser enabled. A compile error alone
+   does not demonstrate either failure.
+2. In `policy/config/` add a default-empty strict map on
+   `PolicyConfigMetadata`. Reuse `PolicySeverity` with exact wire spellings and
+   existing rule identifiers. Check existing constants before extracting a
+   private shared inventory. Validate on deserialization through both
+   `metadata.rs::parse_ortho_config_metadata` and `from_package_metadata`. Keep
+   the validated map opaque to direct construction and provide checked
+   construction for Rust callers. Keep `PolicyInputs` non-exhaustive with empty
+   default and private storage. Reject accidental unknown keys without echoing
+   raw values in new diagnostics.
+3. Replace both lossy `From` paths with explicit consuming resolution to
+   `(PolicyConfig, PolicyInputs)` and a narrowly named borrowed advertisement
+   projection for `generation.rs::build_agent_context`. Migrate all callers.
+   Apply the CLI override only to the resolved mode. Pass the paired inputs into
+   `evaluate`. For compiled contexts preserve the existing
+   `apply_policy_to_context` step where applicable.
+4. Add a trailing `&PolicyInputs` to `check_behaviour`, `check_output`,
+   `check_vocabulary` and `check_global_options` together. Keep mode explicit.
+   Route all five sets of eligible rows through one private policy helper before
+   `PolicyReport::with_details`. Retain global off fast paths and reuse
+   summary construction. Keep raw report constructors independent of
+   configuration. Never match on messages or codes. Keep resolution out of
+   renderers and the skill validator.
+5. Update struct literals, conversion users, examples and group calls.
+   Document source breaks for downstream Rust callers, including the migration
+   from two arguments to three with `&PolicyInputs::default()` for callers
+   without levels. Configured callers must use the resolved inputs. Older tools
+   reject the new key, so upgrade tools before enabling it. Keep old manifests
+   and wire formats working.
+
+## Milestones and plateaus
+
+### EP-M1 validation and acceptance
+
+Run the following checks from the repository root before edits for existing
+targets and after edits for the complete set. Introduce the new target before
+its red run. Use the existing pinned toolchain and shared Cargo cache. Run
+`make check-build-tools`, `cargo fetch --locked` and `make test-warmup` before
+focused tests. Keep nested builds offline and warm any additional target with
+matching flags, features and profile before timed execution. Use the full Make
+gate for bridge and trybuild runs.
+
+```bash
+cargo test --locked --offline -p cargo-orthohelp --all-features --lib policy
+cargo test --locked --offline -p cargo-orthohelp --all-features --test policy_rule_levels
+cargo test --locked --offline -p cargo-orthohelp --all-features --test policy_report_contract
+cargo test --locked --offline -p cargo-orthohelp --all-features --doc
+```
+
+- A. Extend `policy/config/tests.rs` with `rstest` cases for every shape
+  above, a mixed valid and invalid table, valid inactive rules, and equivalence
+  of inline and subtable TOML. Check both metadata paths. Distinguish invalid
+  TOML at Cargo from valid TOML rejected by the policy parser. Replace only the
+  obsolete blanket rejection of `rules`. Check unchanged failures for misspelt
+  sibling keys and invalid mode. Assert error category and safe context,
+  including no secret sentinel in new diagnostics.
+- B. In policy unit modules use a positive witness per ID before varying
+  levels. Cross 12 identifiers with three effective modes and four settings
+  (absent plus three levels), 144 decisions. Use independent expected rows,
+  `googletest` matchers and `pretty_assertions` for ordered comparisons.
+  Exercise invalid bypass references, undeclared behaviour, missing JSON, `ls`,
+  a noncanonical flag, a global near miss and boolean `--progress`. Preserve
+  scoped suppression, wrong-scope findings and previous ordering. Extend
+  proptest generators with valid subsets, shuffled key insertion, repeated
+  findings and conflicting siblings. Compare the entire sequence and counts
+  with a test-only oracle derived from witnessed default rows. Assert input
+  immutability. Dropping every repeated ID, using a sibling's level or counting
+  before filtering must fail these checks.
+- C. Run all four scenarios above and extend `policy_report_contract`.
+  Reuse isolated copies of the warn, deny and adoption manifests under
+  `tests/fixtures/orthohelp_policy_{warn,deny,adoption}_fixture/` from the
+  repository root. Invoke the built binary through `assert_cmd` with
+  `--check-agent-native` and fresh output directories. Check the warn promotion
+  twice as specified above. Downgrade the sole malformed denial under deny to
+  warn and expect status 0 and counts (1 warn, 0 deny). Suppress it and expect
+  zero rows. Override to off and expect the existing non-evaluation message.
+  Reject invalid levels with status 1 and no report or generation. Test a bad
+  CLI mode separately for status 2. Compare stdout JSON with
+  `policy-report.json`, stderr counts and exact status. Exercise report write
+  failure and combined generation blocked by denial. Use `insta` for mixed and
+  filtered report JSON and normalized stderr, retaining semantic assertions.
+  Review every snapshot diff, preserving old defaults.
+- D. In `make test`, require the existing vocabulary and global-option
+  end-to-end binaries and behaviour and output suites to pass with projected
+  contexts. Validate compiled derive and facade fixtures separately from wire
+  snapshots. Compare generated agent context with and without levels for
+  identical configured mode and exceptions, including combined successful
+  generation with an overriding report mode. Verify adoption without a root or
+  bridge. Retain locale fallback and layered configuration regressions.
+  Exercise the public API through the downstream pass fixture and preserve
+  `cargo-orthohelp/tests/ui/policy_inputs_non_exhaustive.rs` failing for
+  construction outside the crate. Use injected environment or child-only
+  variables. No process-global mutation.
+
+Before closing EP-M1 amend ADR-0008 through the documented process, preserving
+its history. Link the amendment from both component designs. Record the
+decision table, representation, private helper ownership and allowed reuse by
+policy evaluators only. Update [users' guide](../users-guide.md), maintained
+translations, API examples and migration guidance, and
+[developers' guide](../developers-guide.md) with the inventory and the test
+procedure for future rules. Verify the guide example against a real manifest.
+Reconcile stale deferrals without editing completed plans. Only after all
+evidence passes mark 7.1.5 complete, refresh this record and revalidate the
+final diff.
+
+## Concrete steps and evidence
+
+Run each command separately in order. Use this Bash wrapper for focused
+commands too, with distinct action names for baseline, red and green runs.
+Record the candidate revision and working diff, command, status, actual test
+counts, failing case or snapshot and log path in the execution record. Require
+named cases to run. A zero-test filter, interrupted run or timeout cannot
+discharge an obligation.
+
+```bash
+set -eo pipefail
+run_severity_gate() {
+    local action=$1
+    shift
+    "$@" 2>&1 | tee "/tmp/$action-$(get-project)-$(git branch --show-current | tr / -).out"
+}
+run_severity_gate fmt make fmt
+run_severity_gate check-fmt make check-fmt
+run_severity_gate markdownlint make markdownlint
+run_severity_gate nixie make nixie
+run_severity_gate lint make lint
+run_severity_gate test make test
+run_severity_gate diff git diff --check
+```
+
+Expect zero exits on the final candidate. Inspect formatter changes before
+continuing. The planning-only change uses the documentation gates through Nixie
+and a whitespace check. EP-M1 also requires lint and test. `make check-fmt`
+checks Rust and pinned Markdown formatting. `make markdownlint` includes
+spelling. Nixie checks diagrams. Lint runs rustdoc, Clippy, Whitaker and Python
+documentation coverage. Test warms nested builds, prepares boundary fixtures,
+fetches locked dependencies and runs all targets and features without
+fail-fast, then pytest. It excludes Rust doctests, hence the separate command.
+Delegate sequential repository gates to scrutineer. Keep the approved branch
+and push each gated commit. Use the repository checkpoint convention if
+splitting work at a green boundary. Trigger full CI on milestone completion.
+
+## Tolerances (exception triggers)
+
+Exclude all ExecPlans from file and net-line counts. Relative to the approved
+starting tree, track additions less deletions separately by purpose using
+`git diff --numstat` against that commit, including staged new files. No
+category can borrow another's allowance.
+
+- Code estimate 1,200 net lines (300 parser and resolution, 200 group and
+  caller edits, 400 tables and properties, 300 behavioural and process tests).
+  Allow 1,700 including caller and negative-control contingency.
+- Configuration estimate 45 net lines for fixture manifests, ceiling 80 for
+  isolation cases. Reuse existing test dependencies. No new dependencies,
+  toolchain, build-standard or workflow changes.
+- Documentation estimate 350 net lines for ADR, designs, guides, migration
+  and examples. Allow 550 including maintained translations and evidence
+  snapshots counted here. Keep code files within 400 lines.
+
+Before exceeding a limit, changing a schema or public surface beyond the listed
+breaks, or after three failed attempts at the same defect, stop. Set status to
+BLOCKED, record evidence, alternatives, trade-offs and affected references,
+then obtain explicit owner direction.
+
+## Risks
+
+A default input at one caller silently ignores policy. Test configured
+resolution through both paths and every group. A permissive typo could disable
+enforcement. Reject the entire table. A suppressed malformed exception can hide
+a configuration mistake. Require owner acceptance of that choice and explain
+its consequences in migration notes. If source compatibility is required,
+return for API redesign before editing code.
+
+## Idempotence and recovery
+
+Use a fresh fixture copy and output directory per process case. Preserve failed
+evidence and proptest seeds. Restore temporary negative controls before green
+runs. Correct failures at source and rerun affected checks and sequential
+gates. Revert the coherent milestone commit with
+`git revert <milestone-commit>` on a repair branch and gate it. Remove `rules`
+from consumer manifests before downgrading. No persisted data needs conversion.
+A plan-only rollback reverts just the planning commit.
+
+## Progress
+
+- [x] 2026-12-31 23:00 UTC. Verified the requested base and planning branch.
+- [x] 2026-12-31 UTC. Reconciled the roadmap and reviewed the design.
+- [ ] Obtain explicit owner approval.
+- [ ] Deliver EP-M1, record evidence and close the roadmap entry.
+
+## Surprises and discoveries
+
+The CLI can already report deny rows under warn without failing. Configuration
+rules have intrinsic defaults. Both metadata conversions would lose a map added
+only to raw metadata. The rule groups consume compiled contexts outside the
+configuration-only command.
+
+## Decision log
+
+- 2026-12-31 UTC. Wyvern reconnaissance and independent API, contract and
+  verification reviews led to explicit paired resolution, separate generation
+  projection and paired exit-status tests. Preserve global gating to avoid
+  changing existing warn-mode automation. Treat semantic findings uniformly so
+  individual rules can be disabled. These choices await owner approval.
+- Loaded CodeGraph MCP, Rust Router, Rust Verification, Kani, Verus and
+  ExecPlans guidance. Use CodeGraph MCP for repository exploration. Firecrawl
+  confirmed the quoted-key distinction. No verifier ran.
+
+## Outcomes and retrospective
+
+Planning identifies one atomic delivery and the decisions needed to approve it.
+No runtime, test, design record or roadmap change has been made. Record actual
+costs, residual gaps and any upstream amendments here at completion.
+
+## Revision note
+
+Initial draft incorporates review findings about lossy conversions, independent
+severity and exit decisions, and positive rule witnesses. Implementation
+remains pending explicit approval.
