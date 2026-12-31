@@ -1,7 +1,12 @@
-//! Built by the fresh-consumer check from the packaged crate; never run.
+//! Proves that a new project can derive and load an `ortho_config`
+//! configuration, and that the public items named below need no Cargo feature:
+//! each must exist in every feature selection.
+//!
+//! The `fresh-consumer` workflow builds this file in a new project against the
+//! packaged crate, once for each selection in the
+//! `[package.metadata.df12.consumer]` table of this crate's `Cargo.toml`. The
+//! workspace build and its lockfile don't cover that. The result is never run.
 
-// These exist in every feature selection, so naming them here proves that
-// none of them needs a Cargo feature.
 pub use ortho_config::{
     Activation, CliFlagHint, CliValueExtractor, DeclarativeMerge,
     LoadGlobalsAndSelectedSubcommandError, MergeComposer, MergeLayer, MergeProvenance,
