@@ -13,10 +13,6 @@ pub use super::stack::RequiredSchemaStack;
 #[path = "schema_tests.rs"]
 mod tests;
 
-#[cfg(test)]
-#[path = "depth_prop_tests.rs"]
-mod depth_prop_tests;
-
 /// Whether an absent node is an error, and which layer tolerates it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Activation {

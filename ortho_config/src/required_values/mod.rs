@@ -217,6 +217,9 @@ pub fn program_label_from_args(args: &[std::ffi::OsString]) -> Option<String> {
 }
 
 #[cfg(test)]
+#[path = "depth_prop_tests.rs"]
+mod depth_prop_tests;
+#[cfg(test)]
 mod prop_tests;
 #[cfg(test)]
 mod tests;

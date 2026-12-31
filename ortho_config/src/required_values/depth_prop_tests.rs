@@ -9,7 +9,7 @@
 
 use proptest::prelude::*;
 
-use super::{MAX_REQUIRED_SCHEMA_DEPTH, RequiredSchemaError, RequiredSchemaStack};
+use super::schema::{MAX_REQUIRED_SCHEMA_DEPTH, RequiredSchemaError, RequiredSchemaStack};
 
 /// Generate a probe type per index. Each `[u8; N]` has a distinct type name,
 /// so the chain can be filled with genuinely distinct active ancestors.
@@ -219,13 +219,16 @@ proptest! {
     }
 
     /// Any sequence of direct and scoped entries and exits keeps the chain
-    /// within the ceiling and consistent with the model.
+    /// within the ceiling and consistent with the model. The sequence starts
+    /// from a generated prefix of up to 64 distinct ancestors, so it also
+    /// exercises operations at and beyond the ceiling.
     #[test]
     fn scoped_sequence_never_exceeds_the_ceiling(
-        ops in prop::collection::vec(op_strategy(), 0..=48),
+        prefix_len in 0usize..=MAX_REQUIRED_SCHEMA_DEPTH,
+        ops in prop::collection::vec(op_strategy(), 0..=32),
     ) {
-        let mut stack = RequiredSchemaStack::new();
-        let mut model: Vec<usize> = Vec::new();
+        let mut model: Vec<usize> = (0..prefix_len).collect();
+        let mut stack = enter_prefix(&model)?;
         for op in ops {
             apply_op(&mut stack, &mut model, op)?;
             let expected_chain = chain_names(&model);
