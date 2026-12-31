@@ -9,12 +9,14 @@
 //! `named_control` reads that catalogue and stages a case into a temporary
 //! directory through `staged_tree`, so `module_tree` walks the real
 //! filesystem; a name absent from the catalogue returns `None` and leaves
-//! dedicated trees to the original walker. `exercise_chain` renders a clean
-//! module chain and then the conditional-hop and duplicate-declaration
-//! refusals, and the `raw_and_plain_chains_agree` property varies the chain
-//! depth, hop, variant count and `cfg_attr` nesting for both plain and `r#`
-//! spellings. Refusal text and error-kind counts come from `controls` and
-//! `source`; `mod.rs` wires this module into the gate.
+//! dedicated trees to the original walker. Each case maps relative file paths
+//! to source bodies; a body that names an entry in `shared` is replaced whole
+//! by that entry, and any other body is written literally. `exercise_chain`
+//! renders a clean module chain and then the conditional-hop and
+//! duplicate-declaration refusals, and the `raw_and_plain_chains_agree`
+//! property varies the chain depth, hop, variant count and `cfg_attr` nesting
+//! for both plain and `r#` spellings. Refusal text and error-kind counts come
+//! from `controls` and `source`; `mod.rs` wires this module into the gate.
 
 use super::controls::refusal;
 use super::source::count_error_kinds_under;
@@ -25,9 +27,15 @@ use proptest::prelude::*;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
+/// The `module_cases.toml` catalogue: reusable bodies and named cases.
 #[derive(Deserialize)]
 struct Trees {
+    /// Reusable source bodies keyed by name, so cases that share most of a
+    /// tree can refer to one copy instead of repeating it.
     shared: BTreeMap<String, String>,
+    /// Case name to relative file path to source body. A body that matches a
+    /// key in `shared` is replaced whole by that shared source; otherwise it
+    /// is written literally.
     cases: BTreeMap<String, BTreeMap<String, String>>,
 }
 
