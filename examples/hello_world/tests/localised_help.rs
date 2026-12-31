@@ -38,8 +38,8 @@ fn run_with_env(locale_env: &[(&str, &str)], args: &[&str]) -> String {
 
     cmd.args(args);
 
-    #[expect(clippy::expect_used, reason = "test panics are acceptable")]
-    let output = cmd.output().expect("command should execute");
+    let result = cmd.assert();
+    let output = result.get_output();
 
     // For help output, clap writes to stdout on success
     // For errors, clap writes to stderr
@@ -77,8 +77,8 @@ fn assert_display_request_succeeds(locale: &str, args: &[&str]) {
     cmd.env("RUST_BACKTRACE", "0");
     cmd.args(args);
 
-    #[expect(clippy::expect_used, reason = "test panics are acceptable")]
-    let output = cmd.output().expect("command should execute");
+    let result = cmd.assert();
+    let output = result.get_output();
 
     assert!(
         output.status.success(),
@@ -201,16 +201,16 @@ fn command_tree_long_help_noop_matches_stock() {
         "  <rust-src>/library/core/src/ops/function.rs:10:9\n",
     )
 )]
-#[expect(
-    clippy::used_underscore_binding,
-    reason = "The test case label parameter is intentionally named `_desc`."
-)]
 fn normalise_rust_src_paths_works_correctly(
-    #[case] _desc: &str,
+    #[case] description: &str,
     #[case] input: &str,
     #[case] expected: &str,
 ) {
-    assert_eq!(normalise_rust_src_paths(input), expected);
+    assert_eq!(
+        normalise_rust_src_paths(input),
+        expected,
+        "path normalization failed for {description}"
+    );
 }
 
 // =============================================================================

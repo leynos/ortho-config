@@ -14,16 +14,12 @@ type DemoInput = (Vec<syn::Field>, Vec<FieldAttrs>, StructAttrs);
 
 /// Assert that collecting strategies for the provided input emits the expected
 /// validation error.
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "helper must take ownership so tests exercise move-only parse semantics"
-)]
 fn assert_collection_strategy_error(
-    input: syn::DeriveInput,
+    input: &syn::DeriveInput,
     expected_error_substring: &str,
     context: &str,
 ) -> Result<()> {
-    let (_, fields, _, field_attrs) = parse_input(&input)?;
+    let (_, fields, _, field_attrs) = parse_input(input)?;
     let result = collect_collection_strategies(&fields, &field_attrs, None);
     let Err(err) = result else {
         return Err(anyhow!("{context}"));
@@ -186,7 +182,7 @@ fn collect_collection_strategies_rejects_invalid_strategy_usage(
     #[case] expected_error: &str,
     #[case] context: &str,
 ) -> Result<()> {
-    assert_collection_strategy_error(input, expected_error, context)
+    assert_collection_strategy_error(&input, expected_error, context)
 }
 
 #[test]

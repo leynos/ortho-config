@@ -133,11 +133,7 @@ pub struct LayerComposition {
 impl LayerComposition {
     /// Create a new composition from `layers` and `errors`.
     #[must_use]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "Constructing Vec-based compositions requires allocation"
-    )]
-    pub fn new(layers: Vec<MergeLayer<'static>>, errors: Vec<Arc<OrthoError>>) -> Self {
+    pub const fn new(layers: Vec<MergeLayer<'static>>, errors: Vec<Arc<OrthoError>>) -> Self {
         Self {
             layers,
             errors,
@@ -169,11 +165,7 @@ impl LayerComposition {
 
     /// Indicates whether any errors were captured while composing layers.
     #[must_use]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "Borrowing the error buffer is not const in stable Rust"
-    )]
-    pub fn has_errors(&self) -> bool {
+    pub const fn has_errors(&self) -> bool {
         !self.errors.is_empty()
     }
 

@@ -320,11 +320,7 @@ const fn float_type_name(bits: u8) -> &'static str {
 ///
 /// Missing value metadata deliberately falls back to `String`; non-value CLI
 /// flags are represented as `SwitchParameter` without a parameter value node.
-#[expect(
-    clippy::missing_const_for_fn,
-    reason = "runtime-only call sites intentionally keep this helper unconstrained"
-)]
-fn parameter_value_type(field: &LocalizedFieldMetadata) -> (&'static str, bool) {
+const fn parameter_value_type(field: &LocalizedFieldMetadata) -> (&'static str, bool) {
     let Some(cli) = field.cli.as_ref() else {
         return ("String", false);
     };

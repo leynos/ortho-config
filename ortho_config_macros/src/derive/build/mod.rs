@@ -28,10 +28,3 @@ pub(crate) use env::{
 };
 pub(crate) use merge_plan::{AliasSupersession, MergePlan, collect_alias_supersessions};
 pub(crate) use r#override::{CollectionStrategies, collect_collection_strategies};
-
-#[cfg(test)]
-#[expect(
-    unused_imports,
-    reason = "Collection override helpers are exercised only in macro tests"
-)]
-pub(crate) use r#override::{build_collection_logic, build_override_struct};

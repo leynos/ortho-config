@@ -17,7 +17,6 @@ mod layer_assertions;
 
 use hermetic_env::hermetic;
 #[path = "support/scoped_fixtures.rs"]
-#[expect(dead_code, reason = "write_config serves sibling suites")]
 mod scoped_fixtures;
 
 mod discovery_compose_layers {
@@ -41,7 +40,7 @@ mod discovery_compose_layers {
     use ortho_config::OrthoError;
 
     use crate::layer_assertions::{assert_layer_path, merge_layers};
-    use crate::scoped_fixtures::write_body;
+    use crate::scoped_fixtures::write_config;
 
     /// One file to write into a test's temporary directory.
     ///
@@ -271,8 +270,8 @@ mod discovery_compose_layers {
         // value together are what distinguish first-wins from stacking here.
         let preferred = home.join(".config/demo/config.toml");
         let fallback = home.join(".demo.toml");
-        write_body(&preferred, "value = 1\n")?;
-        write_body(&fallback, "value = 2\n")?;
+        write_config(&preferred, 1)?;
+        write_config(&fallback, 2)?;
 
         // `env_source` replaces rather than merges, so the isolation variable
         // has to travel in the same map as `HOME`; a second `env_source` call
