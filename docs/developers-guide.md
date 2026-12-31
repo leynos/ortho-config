@@ -3112,7 +3112,11 @@ dedicated pipe conveys the child handle value. The parent calls
 local handle. The helper waits for acknowledgement within its existing
 deadline. The parent charges receipt to its wait budget. A failed transfer
 prevents the rebuild. A failed teardown retains the duplicate with the
-supervisor handles until recovery confirms exclusion is no longer needed.
+supervisor handles until recovery confirms exclusion is no longer needed. A
+regression closes the source handle before forcing the drop-time teardown to
+fail, then proves the locked target still refuses replacement: Unix reaps the
+root first, and Windows hides the root exit status from the Job Object's
+confirmation while the termination still stops the tree.
 
 Each nested Cargo invocation also inherits a duplicate of the lease handle as
 its standard input, so the target stays refused while Cargo lives even when the
