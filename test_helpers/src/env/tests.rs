@@ -12,25 +12,21 @@ fn spawn_env_worker(
     iterations: usize,
 ) -> thread::JoinHandle<()> {
     let barrier_wait = Arc::clone(barrier);
-    thread::spawn(move || run_env_worker(barrier_wait, key, iterations))
+    thread::spawn(move || run_env_worker(&barrier_wait, &key, iterations))
 }
 
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "thread closure requires owned Arc and String to satisfy 'static"
-)]
-fn run_env_worker(barrier: Arc<Barrier>, key: String, iterations: usize) {
+fn run_env_worker(barrier: &Barrier, key: &str, iterations: usize) {
     barrier.wait();
     for iter in 0..iterations {
         let value = format!("value-{key}-{iter}");
-        let guard = set_var(&key, &value);
-        let observed = match env_value(&key) {
+        let guard = set_var(key, &value);
+        let observed = match env_value(key) {
             Ok(temporary_value) => temporary_value,
             Err(error) => panic!("worker environment value should be readable: {error:#}"),
         };
         assert_eq!(observed, value);
         drop(guard);
-        let restored = match env_value(&key) {
+        let restored = match env_value(key) {
             Ok(restored_value) => restored_value,
             Err(error) => panic!("worker original environment value should be readable: {error:#}"),
         };
