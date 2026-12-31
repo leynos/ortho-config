@@ -188,7 +188,7 @@ cargo test --locked -p ortho_config --all-features --doc
 
 Use `ortho_config/tests/` with each new target name plus `.rs`. Require
 non-zero relevant cases and zero failures. Pair a derived parser fixture with
-direct facade calls and a hand-written `FromArgMatches` fixture that
+direct facade calls and a handwritten `FromArgMatches` fixture that
 deliberately fails on valid matches. Assert conversion counts of zero after
 parse failure and one after successful parsing. Exercise each helper, the
 cloned closure and the parse entry point separately. Type-check existing caller
@@ -201,7 +201,7 @@ decisions. Record typed arguments and the trace before rendering, then check
 the trace remains unchanged. Force missing keys and malformed Fluent patterns
 through the actual catalogue path as well as testing a no-op localizer.
 
-- Supply `--colur` near `--colour` and `buid` near `build`. Require the
+- Supply `--colur` near `--colour` and `built` near `build`. Require the
   correct unknown-argument and invalid-subcommand kinds and real suggestions.
 - Define conflicting `--quiet --verbose` and repeat a single-use `--port`.
   Check both offending names where present, usage and ordered context.
