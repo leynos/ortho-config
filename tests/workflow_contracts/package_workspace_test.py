@@ -24,6 +24,7 @@ Run via ``make test-workflow-contracts``.
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import shlex
 import shutil
@@ -290,40 +291,62 @@ def test_the_target_verifies_new_exports_from_staged_siblings(
         )
 
 
+@dataclasses.dataclass(frozen=True)
+class ExportRemoval:
+    """One required export removed from the fixture for a negative control.
+
+    Attributes
+    ----------
+    relative_path : str
+        The fixture source file that carries the export.
+    removed : str
+        The exact text that provides the export.
+    replacement : str
+        The text that replaces it.
+    dependent : str
+        The crate whose verification must fail.
+    unresolved : str
+        The import path the E0432 diagnostic must name.
+    """
+
+    relative_path: str
+    removed: str
+    replacement: str
+    dependent: str
+    unresolved: str
+
+
 #: Each case removes one required export: the macro export the facade imports,
 #: then the facade re-export the CLI imports.
 EXPORT_REMOVALS: typ.Final[tuple[object, ...]] = (
     pytest.param(
-        "ortho_config_macros/src/lib.rs",
-        'pub fn new_export() -> &\'static str {\n    "new"\n}\n',
-        "// The new export is missing from this packaged sibling.\n",
-        "ortho_config",
-        "ortho_config_macros::new_export",
+        ExportRemoval(
+            relative_path="ortho_config_macros/src/lib.rs",
+            removed='pub fn new_export() -> &\'static str {\n    "new"\n}\n',
+            replacement="// The new export is missing from this packaged sibling.\n",
+            dependent="ortho_config",
+            unresolved="ortho_config_macros::new_export",
+        ),
         id="macros-to-facade",
     ),
     pytest.param(
-        "ortho_config/src/lib.rs",
-        "pub use ortho_config_macros::new_export;\n\n",
-        "",
-        "cargo-orthohelp",
-        "ortho_config::new_export",
+        ExportRemoval(
+            relative_path="ortho_config/src/lib.rs",
+            removed="pub use ortho_config_macros::new_export;\n\n",
+            replacement="",
+            dependent="cargo-orthohelp",
+            unresolved="ortho_config::new_export",
+        ),
         id="facade-to-cli",
     ),
 )
 
 
-@pytest.mark.parametrize(
-    ("relative_path", "removed", "replacement", "dependent", "unresolved"),
-    EXPORT_REMOVALS,
-)
+@pytest.mark.parametrize("case", EXPORT_REMOVALS)
 def test_the_target_rejects_a_missing_export_between_packaged_siblings(
     package_make: str,
     tmp_path: Path,
-    relative_path: str,
-    removed: str,
-    replacement: str,
-    dependent: str,
-    unresolved: str,
+    case: ExportRemoval,
 ) -> None:
     """Removing either required export fails verification with E0432.
 
@@ -332,22 +355,26 @@ def test_the_target_rejects_a_missing_export_between_packaged_siblings(
     earlier for an unrelated packaging reason.
     """
     workspace = _copy_fixture_workspace(tmp_path)
-    source = workspace / relative_path
+    source = workspace / case.relative_path
     original = source.read_text(encoding="utf-8")
-    assert removed in original, f"fixture {relative_path} no longer holds: {original!r}"
-    source.write_text(original.replace(removed, replacement), encoding="utf-8")
+    assert case.removed in original, (
+        f"fixture {case.relative_path} no longer holds: {original!r}"
+    )
+    source.write_text(
+        original.replace(case.removed, case.replacement), encoding="utf-8"
+    )
 
     completed = _run_package_workspace(package_make, workspace)
     output = completed.stdout + completed.stderr
     assert completed.returncode != 0, (
         f"package-workspace passed without the required export:\n{output}"
     )
-    assert f"Verifying {dependent} v{FIXTURE_VERSION}" in output, (
-        f"expected failure while verifying {dependent}:\n{output}"
+    assert f"Verifying {case.dependent} v{FIXTURE_VERSION}" in output, (
+        f"expected failure while verifying {case.dependent}:\n{output}"
     )
     assert "error[E0432]" in output, (
         f"expected an E0432 unresolved import:\n{output}"
     )
-    assert unresolved in output, (
-        f"expected the diagnostic to name {unresolved!r}:\n{output}"
+    assert case.unresolved in output, (
+        f"expected the diagnostic to name {case.unresolved!r}:\n{output}"
     )

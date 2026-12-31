@@ -5984,9 +5984,10 @@ parallel frontend and, on Linux, the `mold` linker with it.
 
 For a registry rehearsal, run `make publish-check` locally or dispatch the
 `publish-dry-run` job. Both additionally check registry availability through
-lading's per-crate dry runs. Between releases that check can fail when registry
-siblings lack new exports, as in #414. Keep the registry check for release
-preparation.
+lading's per-crate dry runs. The local target runs at the workspace version, so
+between releases it can fail when registry siblings lack new exports, as in
+issue #414. The dispatched job first bumps to an unpublished version, which is
+what keeps the registry check meaningful; keep it for release preparation.
 
 The order is a claim about the workspace graph, so it is checked against the
 graph rather than restated beside it.
