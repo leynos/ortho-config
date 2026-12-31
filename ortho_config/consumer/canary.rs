@@ -19,8 +19,6 @@ pub use ortho_config::{
     load_globals_and_merge_selected_subcommand_with_sources, sanitize_value, sanitized_provider,
     serde_json, serialize_agent_context, serialize_agent_context_pretty, value_without_nones,
 };
-// Deliberately broken for one run: `SaphyrYaml` needs the `yaml` feature.
-pub use ortho_config::file::SaphyrYaml;
 
 #[derive(Debug, serde::Deserialize, serde::Serialize, ortho_config::OrthoConfig)]
 struct Config {
