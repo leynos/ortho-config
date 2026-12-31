@@ -290,11 +290,28 @@ pub(super) fn spawn_owned(mut command: Command) -> Result<Box<dyn ChildWrapper>>
         .map_err(|error| anyhow::Error::new(error).context("start the process tree"))
 }
 
+/// Check, without blocking, whether the tree's leader has exited.
+///
+/// `process-wrap` reports a Job Object child as running until every process in
+/// the job has exited, so a server a build leaves behind, such as `mspdbsrv`,
+/// would turn a successful build into a deadline failure. The layer beneath the
+/// job wrapper reports the leader alone.
+#[cfg(windows)]
+fn leader_status(child: &mut dyn ChildWrapper) -> std::io::Result<Option<ExitStatus>> {
+    child.inner_mut().try_wait()
+}
+
+/// Check, without blocking, whether the tree's leader has exited.
+#[cfg(not(windows))]
+fn leader_status(child: &mut dyn ChildWrapper) -> std::io::Result<Option<ExitStatus>> {
+    child.try_wait()
+}
+
 /// Poll `child` until it exits or the deadline passes.
 fn wait_until(child: &mut dyn ChildWrapper, deadline: Duration) -> Result<Option<ExitStatus>> {
     let limit = Instant::now() + deadline;
     loop {
-        if let Some(status) = child.try_wait()? {
+        if let Some(status) = leader_status(child)? {
             return Ok(Some(status));
         }
         let now = Instant::now();

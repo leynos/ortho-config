@@ -77,7 +77,7 @@ metrics-util = { version = "0.20", features = ["debugging"] }
 # binary through the shared `test_helpers` tree wrappers, so this crate needs
 # only the base `CommandWrap` surface; the process-group and job-object
 # wrappers live in `ortho_config_test_helpers`.
-process-wrap = { version = "9.0.1", default-features = false, features = ["std"] }
+process-wrap = { version = "11.1.0", default-features = false, features = ["std"] }
 fs4 = { version = "1.1.0", default-features = false, features = ["sync"] }
 # The pre-publication clap coverage gate (ADR-0033) reads workspace metadata,
 # parses the resolved `ErrorKind` source, and asserts the matrix length at

@@ -58,8 +58,11 @@ impl Receiver {
             handles.transferred.is_none(),
             "the helper already transferred a lease"
         );
-        let file = platform::receive(self.0, handles.child.inner_child())
-            .context("receive the helper's target lease")?;
+        let child = handles
+            .child
+            .try_inner_child()
+            .context("the helper exposes no native child")?;
+        let file = platform::receive(self.0, child).context("receive the helper's target lease")?;
         handles.transferred = Some(TargetLease { file });
         scratch
             .write("lease-retained", b"")
