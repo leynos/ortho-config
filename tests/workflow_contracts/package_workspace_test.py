@@ -318,31 +318,31 @@ class ExportRemoval:
 
 #: Each case removes one required export: the macro export the facade imports,
 #: then the facade re-export the CLI imports.
-EXPORT_REMOVALS: typ.Final[tuple[object, ...]] = (
-    pytest.param(
-        ExportRemoval(
-            relative_path="ortho_config_macros/src/lib.rs",
-            removed='pub fn new_export() -> &\'static str {\n    "new"\n}\n',
-            replacement="// The new export is missing from this packaged sibling.\n",
-            dependent="ortho_config",
-            unresolved="ortho_config_macros::new_export",
-        ),
-        id="macros-to-facade",
+EXPORT_REMOVALS: typ.Final[tuple[ExportRemoval, ...]] = (
+    ExportRemoval(
+        relative_path="ortho_config_macros/src/lib.rs",
+        removed='pub fn new_export() -> &\'static str {\n    "new"\n}\n',
+        replacement="// The new export is missing from this packaged sibling.\n",
+        dependent="ortho_config",
+        unresolved="ortho_config_macros::new_export",
     ),
-    pytest.param(
-        ExportRemoval(
-            relative_path="ortho_config/src/lib.rs",
-            removed="pub use ortho_config_macros::new_export;\n\n",
-            replacement="",
-            dependent="cargo-orthohelp",
-            unresolved="ortho_config::new_export",
-        ),
-        id="facade-to-cli",
+    ExportRemoval(
+        relative_path="ortho_config/src/lib.rs",
+        removed="pub use ortho_config_macros::new_export;\n\n",
+        replacement="",
+        dependent="cargo-orthohelp",
+        unresolved="ortho_config::new_export",
     ),
 )
 
+#: The case IDs, in the order of :data:`EXPORT_REMOVALS`.
+EXPORT_REMOVAL_IDS: typ.Final[tuple[str, ...]] = (
+    "macros-to-facade",
+    "facade-to-cli",
+)
 
-@pytest.mark.parametrize("case", EXPORT_REMOVALS)
+
+@pytest.mark.parametrize("case", EXPORT_REMOVALS, ids=EXPORT_REMOVAL_IDS)
 def test_the_target_rejects_a_missing_export_between_packaged_siblings(
     package_make: str,
     tmp_path: Path,
