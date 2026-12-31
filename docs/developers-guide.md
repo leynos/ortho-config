@@ -2135,18 +2135,31 @@ build script, writes no `rustc-env` value, and runs in no consumer build.
   `tests/clap_error_matrix.rs` both read it, so the two cannot drift: the
   matrix test's `const_assert_eq!` fails the build when the matrix length and
   the reviewed total disagree.
+- `generated_trees` stages the named conditional, raw identifier, path,
+  nested inventory and re-export cases from `module_cases.toml`. Each case maps
+  relative file paths to source bodies: a body naming an entry in the `shared`
+  table is replaced whole by that entry, while any other body is written
+  literally. Each table keeps its original case name and source bytes. The
+  `staged` module owns temporary directories for these controls and symlink
+  probes only. Plain and raw module chains exercise the real walk. An
+  unreachable duplicate triggers the uniqueness check before the
+  conditional-hop check, so the property checks both trees separately.
 - `ortho_config/tests/fixtures/clap_publication/` holds the lock, target, and
   source fixtures the controls consume. They are data, not compiled targets. Its
-  `module_tree/` trees each drive one refusal of the module walk,
+  `module_tree/` trees are the positive controls and refusal cases that need a
+  committed tree, such as `unconditional` and `inline_hop`;
   `module_tree/custom_library_root/` pairs a moved crate root with an unused
-  default-root decoy, and `module_tree/nested_definition/` pairs a compiled
-  seventeen-variant decoy with an eighteen-variant inventory declared in an
-  inline module. Two more pair the same decoy with the inventory behind a
-  condition: `module_tree/conditional_nested_definition/` uses `#[cfg(all())]`,
-  which always holds, and `module_tree/cfg_attr_nested_definition/` applies it
-  through `#[cfg_attr(all(), cfg(all()))]`. Its `targets/` files are
-  `cargo metadata` target lists, so crate-root selection and both of its
-  refusals are proved against the shape metadata actually emits.
+  default-root decoy. The separate `targets/` directory holds `cargo metadata`
+  target lists for the crate-root selection controls, so the root selection and
+  its refusals are proved against the shape metadata actually emits. The
+  nested-inventory shapes are no longer committed as directories:
+  `module_cases.toml` holds them as the cases `nested_definition`,
+  `raw_nested_definition`, `conditional_nested_definition` and
+  `cfg_attr_nested_definition`. Each pairs a compiled seventeen-variant decoy
+  with an eighteen-variant inventory declared in an inline module; the raw case
+  adds the `r#ErrorKind` spelling, and `conditional_nested_definition` and
+  `cfg_attr_nested_definition` put the inventory behind `#[cfg(all())]` and
+  `#[cfg_attr(all(), cfg(all()))]` respectively.
   `module_tree/macro_generated_definition/` pairs a decoy with an inventory that
   `include!` splices from a contained `inventory.inc`, which the Rust source
   walk does not read. `module_tree/cfg_attr_macro_use/` and
@@ -3011,15 +3024,19 @@ Windows. None of these helpers is for production code.
 
 The build boundary follows that ownership. `ortho_config` depends on
 `process-wrap` with only its `std` feature; the process-group and Job Object
-wrappers are provided by `ortho_config_test_helpers`, not by that dependency.
-On Windows, `ortho_config_test_helpers` enables
+wrappers are provided by `ortho_config_test_helpers`. On Unix the helper enables
+`process-session` and delegates only the pre-spawn hook to `ProcessSession`.
+Registering the whole wrapper would also install another owner for the child.
+The Windows liveness probes use WinSafe's `kernel` feature for a zero-duration
+wait on a scoped process handle. On Windows, `ortho_config_test_helpers` enables
 `Win32_System_Diagnostics_Debug` for `GetThreadContext` and
 `Win32_System_SystemServices` for the thread suspend-count constants the
-suspension tests use. The Windows Job Object probe writes its heartbeat files
-with `std::fs` because `cap-std` is a Unix-only dependency of
-`ortho_config_test_helpers`. The heartbeat module is therefore listed under
-`no_std_fs_operations` in `dylint.toml`; it touches only the temporary
-directory its parent created for that probe.
+suspension tests use. The Windows Job Object probe checks for heartbeat growth
+while owners remain, then samples both files after confirmed exit to check that
+they stay quiet. It writes its heartbeat files with `std::fs` because `cap-std`
+is a Unix-only dependency of `ortho_config_test_helpers`. The heartbeat module
+is therefore listed under `no_std_fs_operations` in `dylint.toml`; it touches
+only the temporary directory its parent created for that probe.
 
 The runner's own failure branches are tested against real children, and the
 deadline cases assert the child's fate rather than only the message: a runner
@@ -3109,6 +3126,27 @@ test without saying which wait it was in. A two-process regression drives a
 second copy of the test binary: it proves the second process blocks on a held
 lease, sees the first process's artefact intact, and rebuilds it after the
 lease is released.
+
+After independent acquisition the contention helper sends its parent a
+duplicate before starting Cargo. On Unix the test uses the existing `rustix`
+crate with its `net` feature as a development dependency of `ortho_config`. A
+private datagram socket carries one descriptor via `SCM_RIGHTS`. On Windows a
+dedicated pipe conveys the child handle value. The parent calls
+`DuplicateHandle` against the supervised process, so only the kernel supplies a
+local handle. The helper waits for acknowledgement within its existing
+deadline. The parent charges receipt to its wait budget. A failed transfer
+prevents the rebuild. A failed teardown retains the duplicate with the
+supervisor handles until recovery confirms exclusion is no longer needed. A
+regression closes the source handle before forcing the drop-time teardown to
+fail, then proves the locked target still refuses replacement: Unix reaps the
+root first, and Windows hides the root exit status from the Job Object's
+confirmation while the termination still stops the tree. Ordering and
+validation regressions hold the acknowledgement back to prove the helper waits
+for it, and drive the receiver with wrong, short, descriptor-less and
+over-supplied messages so each receive check fails when removed. Property tests
+compare the receiver's acceptance rule against generated tags, descriptor
+counts and Windows handle frames, so the fixed examples only anchor the rule
+rather than defining it.
 
 Each nested Cargo invocation also inherits a duplicate of the lease handle as
 its standard input, so the target stays refused while Cargo lives even when the

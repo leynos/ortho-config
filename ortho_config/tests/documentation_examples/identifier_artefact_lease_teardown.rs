@@ -17,6 +17,8 @@ use test_helpers::process::TreeTermination;
 
 /// The handles that own the helper and its supervised tree.
 pub(crate) struct HelperHandles {
+    /// Parent duplicate retained on unconfirmed teardown.
+    pub(crate) transferred: Option<crate::identifier_artefact_e2e_support::TargetLease>,
     /// The helper and the platform tree wrapper that owns its group or job.
     pub(crate) child: Box<dyn process_wrap::std::ChildWrapper>,
     /// The handle that terminates the helper's whole supervised tree.

@@ -14,13 +14,10 @@
 //! skipped, whether the declaration carrying it is conditional or sits below a
 //! conditional inline module.
 
-use anyhow::{Context, Result, ensure};
-use camino::Utf8Path;
-use cap_std::ambient_authority;
-use cap_std::fs_utf8::Dir;
-use tempfile::TempDir;
-
+use super::controls::refusal;
 use super::source::count_error_kinds_under;
+use super::staged::{staged_root, staged_tree};
+use anyhow::{Context, Result, ensure};
 
 /// The declaring module the alias control points at.
 const ALIASED_ERROR_KIND: &str = concat!(
@@ -50,32 +47,6 @@ const CONTAINED_ERROR_KIND: &str = concat!(
     "    ValueValidation,\n",
     "}\n",
 );
-
-/// A tree staged in a fresh temporary directory.
-///
-/// The directory handle owns the temporary directory for as long as the test
-/// needs it, so the tree is removed even when an assertion fails.
-fn staged_tree() -> Result<(TempDir, Dir)> {
-    let directory = TempDir::new().context("create a directory for a symlink tree")?;
-    let root = Utf8Path::from_path(directory.path())
-        .context("the temporary directory should be valid UTF-8")?;
-    let tree = Dir::open_ambient_dir(root, ambient_authority())
-        .with_context(|| format!("open {root} to stage a symlink tree"))?;
-    Ok((directory, tree))
-}
-
-/// The directory the staged tree sits in, for a walk that needs a path.
-fn staged_root(directory: &TempDir) -> Result<&Utf8Path> {
-    Utf8Path::from_path(directory.path()).context("the temporary directory should be valid UTF-8")
-}
-
-/// The refusal message, or an empty string when the check passed.
-fn refusal(result: Result<()>) -> String {
-    match result {
-        Ok(()) => String::new(),
-        Err(error) => error.to_string(),
-    }
-}
 
 /// Stages a compiled decoy beside an inventory hidden behind `alias`.
 ///

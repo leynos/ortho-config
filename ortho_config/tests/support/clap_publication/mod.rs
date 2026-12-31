@@ -13,11 +13,13 @@
 //! item-macro refusals, `tokens` reads the rendered token streams they inspect,
 //! `transcription_attrs` bounds the attributes a transcription applies,
 //! `symlinks` stages the trees that prove which symlinks the walk may ignore and
-//! which it must refuse, `module_tree` holds the committed trees that prove
-//! which module shapes the walk follows and which it refuses, and `files`
-//! confines the reads to capability handles. `tests/clap_error_coverage.rs`
-//! wires them together in the published order: metadata, lock, identity, edge,
-//! count.
+//! which it must refuse, `staged` owns the temporary module trees shared by
+//! generated controls and symlink probes, `generated_trees` holds the named
+//! catalogue controls and generated chains, `module_tree` holds the trees
+//! proving which module shapes the walk follows and which it refuses, and
+//! `files` confines the reads to capability handles.
+//! `tests/clap_error_coverage.rs` wires them together in the published order:
+//! metadata, lock, identity, edge, count.
 
 mod audit;
 mod bindings;
@@ -52,6 +54,12 @@ mod expansion_shadow_tests;
 
 #[cfg(test)]
 mod module_tree;
+
+#[cfg(test)]
+mod staged;
+
+#[cfg(test)]
+mod generated_trees;
 
 #[cfg(test)]
 mod module_tree_macros;

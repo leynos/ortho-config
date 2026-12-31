@@ -86,13 +86,10 @@ pub(super) const POLL_INTERVAL: Duration = Duration::from_millis(10);
 /// The bound on supervisor-tree teardown and on reaping a killed helper.
 pub(super) const TEARDOWN: Duration = Duration::from_secs(5);
 
-/// How long a replacement keeps trying while an orphan still holds the lease.
+/// How long to probe exclusion while another handle holds the lease.
 ///
 /// Long enough for the acquisition loop to poll several times, so a refusal is
-/// the lease being held rather than a single unlucky attempt. Only the Unix
-/// descendant snapshot observes an orphan: on Windows the helper's Job Object
-/// has already terminated the tree it left behind.
-#[cfg(unix)]
+/// the lease being held rather than a single unlucky attempt.
 pub(super) const REFUSAL_WINDOW: Duration = Duration::from_millis(500);
 
 /// How long a replacement may take once the orphan has been terminated.
