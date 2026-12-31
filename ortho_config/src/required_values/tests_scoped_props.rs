@@ -122,34 +122,41 @@ fn enter_probe(
 fn expected(chain: &[&'static str], node: &Node) -> Expected {
     let name = probe_name(node.probe);
     if chain.contains(&name) {
-        let mut cycle = chain.to_vec();
-        cycle.push(name);
-        return Expected::Cycle(cycle);
+        return Expected::Cycle(extended(chain, name));
     }
-    let inner = if matches!(node.end, End::Displace) {
+    let inner = entered_chain(chain, node);
+    first_failing_child(&inner, node).unwrap_or_else(|| end_outcome(node.end, &inner, name))
+}
+
+/// Return `chain` with `name` pushed onto it.
+fn extended(chain: &[&'static str], name: &'static str) -> Vec<&'static str> {
+    let mut active = chain.to_vec();
+    active.push(name);
+    active
+}
+
+/// The chain the node's children run under.
+fn entered_chain(chain: &[&'static str], node: &Node) -> Vec<&'static str> {
+    if matches!(node.end, End::Displace) {
         Vec::new()
     } else {
-        let mut active = chain.to_vec();
-        active.push(name);
-        active
-    };
-    for child in &node.children {
-        let outcome = expected(&inner, child);
-        if outcome != Expected::Ok {
-            return outcome;
-        }
+        extended(chain, probe_name(node.probe))
     }
-    match node.end {
+}
+
+/// Return the first child outcome that is not `Ok`.
+fn first_failing_child(inner: &[&'static str], node: &Node) -> Option<Expected> {
+    node.children
+        .iter()
+        .map(|child| expected(inner, child))
+        .find(|outcome| outcome != &Expected::Ok)
+}
+
+/// Map the node's own end onto the model's outcome.
+fn end_outcome(end: End, inner: &[&'static str], name: &'static str) -> Expected {
+    match end {
         End::Ok | End::Displace => Expected::Ok,
-        End::Fail => {
-            if inner.contains(&name) {
-                let mut cycle = inner;
-                cycle.push(name);
-                Expected::Cycle(cycle)
-            } else {
-                Expected::Ok
-            }
-        }
+        End::Fail => Expected::Cycle(extended(inner, name)),
         End::Unwind => Expected::Unwind,
     }
 }
