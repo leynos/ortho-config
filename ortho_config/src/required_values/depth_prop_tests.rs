@@ -89,7 +89,7 @@ fn chain_names(chain: &[usize]) -> Vec<&'static str> {
 }
 
 /// One generated stack operation.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 enum Op {
     /// Enter the probe at the index directly.
     Enter(usize),
