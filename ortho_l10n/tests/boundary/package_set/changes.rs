@@ -116,11 +116,16 @@ mod tests {
         for index in 0..8 {
             current.insert(format!("00-named/file-{index}.txt"), String::from("new"));
         }
-        for name in ["one", "two"] {
-            current.insert(format!("a-many/{name}.txt"), String::from("new"));
-        }
-        for index in 1..=6 {
-            current.insert(format!("b-{index}/one.txt"), String::from("new"));
+        for path in [
+            "a-rare/one.txt",
+            "b-extensionless/README",
+            "c-1/one.txt",
+            "c-2/one.txt",
+            "d-1/one.txt",
+            "z-many/one.txt",
+            "z-many/two.txt",
+        ] {
+            current.insert(String::from(path), String::from("new"));
         }
         let described = describe_changes(&BTreeMap::new(), &current);
         let named = (0..8)
@@ -128,9 +133,9 @@ mod tests {
             .collect::<Vec<_>>()
             .join(", ");
         let expected = format!(
-            "{named}, and 8 more: 2 x added a-many/*.txt; \
-             1 x added b-1/*.txt; 1 x added b-2/*.txt; \
-             1 x added b-3/*.txt; 1 x added b-4/*.txt"
+            "{named}, and 7 more: 2 x added z-many/*.txt; \
+             1 x added a-rare/*.txt; 1 x added b-extensionless/README; \
+             1 x added c-1/*.txt; 1 x added c-2/*.txt"
         );
         ensure!(
             described == expected,
