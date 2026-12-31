@@ -1,4 +1,20 @@
 //! Named module controls and generated language-equivalent trees on disk.
+//!
+//! The ADR-0033 publication gate must refuse every module shape it cannot
+//! certify, and each refusal is proved by the tree staged for it. The named
+//! regressions formerly committed as separate trees now live in
+//! `tests/fixtures/clap_publication/module_cases.toml`, a shared catalogue that
+//! keeps each case's original name and source bytes.
+//!
+//! `named_control` reads that catalogue and stages a case into a temporary
+//! directory through `staged_tree`, so `module_tree` walks the real
+//! filesystem; a name absent from the catalogue returns `None` and leaves
+//! dedicated trees to the original walker. `exercise_chain` renders a clean
+//! module chain and then the conditional-hop and duplicate-declaration
+//! refusals, and the `raw_and_plain_chains_agree` property varies the chain
+//! depth, hop, variant count and `cfg_attr` nesting for both plain and `r#`
+//! spellings. Refusal text and error-kind counts come from `controls` and
+//! `source`; `mod.rs` wires this module into the gate.
 
 use super::controls::refusal;
 use super::source::count_error_kinds_under;
