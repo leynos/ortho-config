@@ -1,6 +1,11 @@
 # 7.1.5 Add per-rule severity levels to the policy configuration
 
-Status: DRAFT
+Status: APPROVED on 2027-01-01. The owner approved the plan, including the
+proposed suppression and exit semantics (a level can suppress a semantic
+malformed exception finding, never a parse failure; global off yields no
+findings; denial exits 1 only when the effective mode is deny and a deny row
+survives) and the Rust source breaks below, then directed implementation to
+begin.
 
 ## Purpose and big picture
 
@@ -388,7 +393,7 @@ A plan-only rollback reverts just the planning commit.
 
 - [x] 2026-12-31 23:00 UTC. Verified the requested base and planning branch.
 - [x] 2026-12-31 UTC. Reconciled the roadmap and reviewed the design.
-- [ ] Obtain explicit owner approval.
+- [x] 2027-01-01. Obtained explicit owner approval and began implementation.
 - [ ] Deliver EP-M1, record evidence and close the roadmap entry.
 
 ## Surprises and discoveries
@@ -404,7 +409,7 @@ configuration-only command.
   verification reviews led to explicit paired resolution, separate generation
   projection and paired exit-status tests. Preserve global gating to avoid
   changing existing warn-mode automation. Treat semantic findings uniformly so
-  individual rules can be disabled. These choices await owner approval.
+  individual rules can be disabled. Approved by the owner on 2027-01-01.
 - Loaded CodeGraph MCP, Rust Router, Rust Verification, Kani, Verus and
   ExecPlans guidance. Use CodeGraph MCP for repository exploration. Firecrawl
   confirmed the quoted-key distinction. No verifier ran.
@@ -418,5 +423,5 @@ costs, residual gaps and any upstream amendments here at completion.
 ## Revision note
 
 Initial draft incorporates review findings about lossy conversions, independent
-severity and exit decisions, and positive rule witnesses. Implementation
-remains pending explicit approval.
+severity and exit decisions, and positive rule witnesses. On 2027-01-01 the
+owner approved the plan and implementation began.
