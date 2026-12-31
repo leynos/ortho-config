@@ -2135,16 +2135,19 @@ build script, writes no `rustc-env` value, and runs in no consumer build.
   conditional-hop check, so the property checks both trees separately.
 - `ortho_config/tests/fixtures/clap_publication/` holds the lock, target, and
   source fixtures the controls consume. They are data, not compiled targets. Its
-  `module_tree/` trees each drive one refusal of the module walk,
+  `module_tree/` trees are the positive controls and refusal cases that need a
+  committed tree, such as `unconditional` and `inline_hop`;
   `module_tree/custom_library_root/` pairs a moved crate root with an unused
-  default-root decoy, and `nested_definition` pairs a compiled
-  seventeen-variant decoy with an eighteen-variant inventory declared in an
-  inline module. Two more pair the same decoy with the inventory behind a
-  condition: `conditional_nested_definition` uses `#[cfg(all())]`, which always
-  holds, and `cfg_attr_nested_definition` applies it through
-  `#[cfg_attr(all(), cfg(all()))]`. Its `targets/` files are `cargo metadata`
-  target lists, so crate-root selection and both of its refusals are proved
-  against the shape metadata actually emits.
+  default-root decoy, and its `targets/` files are `cargo metadata` target
+  lists, so crate-root selection and its refusals are proved against the shape
+  metadata actually emits. The nested-inventory shapes are no longer committed
+  as directories: `module_cases.toml` holds them as the cases
+  `nested_definition`, `raw_nested_definition`, `conditional_nested_definition`
+  and `cfg_attr_nested_definition`. Each pairs a compiled seventeen-variant
+  decoy with an eighteen-variant inventory declared in an inline module; the
+  raw case adds the `r#ErrorKind` spelling, and `conditional_nested_definition`
+  and `cfg_attr_nested_definition` put the inventory behind `#[cfg(all())]` and
+  `#[cfg_attr(all(), cfg(all()))]` respectively.
   `module_tree/macro_generated_definition/` pairs a decoy with an inventory that
   `include!` splices from a contained `inventory.inc`, which the Rust source
   walk does not read. `module_tree/cfg_attr_macro_use/` and
