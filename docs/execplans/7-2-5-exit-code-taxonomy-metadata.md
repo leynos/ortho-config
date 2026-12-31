@@ -1,8 +1,13 @@
 # 7.2.5 Add exit-code taxonomy metadata
 
-Status: DRAFT (awaiting explicit owner approval).
+Status: APPROVED by the user on 2027-01-01, including A1–A4, with
+implementation proceeding.
 
 Branch: `7-2-5-exit-code-taxonomy-metadata`
+
+Implementation base: `11e9069e18413e43995bf0cf2272c2d67928867c` (approved
+planning tip; stacks on `7-2-4-json-mode-stream-contract` at `f9ad64a0e`, which
+stacks on `7-1-4-record-clap-possible-values-in-ir` at `9fe2fd767`).
 
 This execution plan (ExecPlan) is a living document. Update the progress,
 decisions, risks, evidence, trace links and outcomes at every checkpoint.
@@ -523,8 +528,10 @@ through an older reader.
 - [x] 2026-12-31 22:03 UTC. Confirmed branch, upstream and roadmap scope.
 - [x] 2026-12-31 22:06 UTC. Completed Wyvern reconnaissance and applied
   community review of protocol, compatibility and verification.
-- [ ] Obtain explicit approval, record the implementation baseline and
-  resolve parent documentation drift.
+- [x] 2027-01-01. Owner instructed implementation via `/goal`; recorded as
+  approval of A1–A4 and this plan. Recorded implementation base
+  `11e9069e18413e43995bf0cf2272c2d67928867c` and resolved the parent
+  documentation drift (see Surprises & discoveries).
 - [ ] EP-M1 mapping and compatibility evidence.
 - [ ] EP-M2 coverage evidence.
 - [ ] EP-M3 observed diagnostics and roadmap closure.
@@ -535,13 +542,47 @@ Parent approval does not imply implementation. The inherited 7.1.4 tests
 already exercise 2.2 while §12 awaits reconciliation. No existing class role
 distinguishes successes. A valid alias can still contradict the observed status.
 
+2027-01-01. Parent-irreversible documentation drift: the implementation base
+carries `ORTHO_DOCS_IR_VERSION = "2.2"` (7.1.4 implementation commit
+`e74cd02ac` is an ancestor of the base), while `cargo-orthohelp-design.md` §12
+and `agent-native-cli-design.md` §8.2 still name `2.1`/`2.0` and the 7.1.4 and
+7.2.4 plans (#815, #732) have not completed their own §12 reconciliation (`C7`
+in 7.2.4's D19). Resolution under the owner's approval of A4 (reading L): this
+item inherits the producer at `2.2`, never edits `ORTHO_DOCS_IR_VERSION`, keeps
+`ORTHO_AGENT_CONTEXT_SCHEMA_VERSION` and `ORTHO_POLICY_REPORT_SCHEMA_VERSION` at
+`"1"`, and cites §12/ADR-0003 for version policy in its ADR instead of
+restating a version. §12's text belongs to the parent plans; this item only
+removes its own stale numeric deferrals.
+
 ## Decision log
 
 On 2026-12-31 the planning team proposed A1–A4. Community review replaced a
 one-record check with a non-empty failure observation, added raw duplicate
 tests and required separate Rust source migration evidence. The proof review
-selected direct finite checks plus property and process tests. These proposals
-await the owner.
+selected direct finite checks plus property and process tests.
+
+On 2027-01-01 the owner approved the plan including A1–A4 and instructed
+implementation. Working decisions taken under that approval:
+
+- D1. Inherit `ORTHO_DOCS_IR_VERSION = "2.2"` without editing it (A4 reading
+  L; `C2` of the parent D19). Agent context and policy report stay `"1"`.
+- D2. Parser rejects duplicate numbers inside one command even when the same
+  class/meaning repeats, because the map is keyed by `u8` and the reader
+  rejects duplicate keys. Cross-group forward references are resolved after all
+  `output(...)` groups are collected.
+- D3. `exit_codes` uses `BTreeMap<u8, ExitCode>` in both schema owners so
+  numeric key order is deterministic. Class order stays in `exit_classes`.
+- D4. Decoders use a custom Serde map visitor on the original JSON input so
+  `"2"`, `"02"`, `"+2"`, and `"\u0032"` are seen as distinct raw keys, each
+  validated to be canonical decimal and duplicated detection happens before any
+  map materialization.
+- D5. The diagnostics checker parses each record into a typed struct with
+  `#[serde(deny_unknown_fields)]` off (extra localized fields allowed) after
+  rejecting duplicate `class`/`code` members via a map visitor pass over raw
+  JSON bytes. `code` must be a non-negative integer that fits `u16` range check
+  against 1..=255; floats and strings are rejected.
+- D6. ADR number: on 2027-01-01 `main` ends at ADR-0038; open PRs claim
+  ADR-0037 (#882) and ADR-0039 (#882). Next free number is ADR-0040.
 
 ## Artefacts and notes
 
