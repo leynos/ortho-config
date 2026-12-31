@@ -178,12 +178,15 @@ mod platform {
     //! Only the parent duplicates the handle, using the supervised child's
     //! process handle. Never adopt a handle number supplied by another process.
     use super::super::File;
-    use anyhow::{Result, ensure};
+    use anyhow::{Context, Result, ensure};
     use std::io::{PipeReader, Read, Write};
     use std::os::windows::io::{AsHandle, AsRawHandle, FromRawHandle, OwnedHandle};
     use std::process::{Child, Stdio};
     use windows::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE};
     use windows::Win32::System::{Pipes::PeekNamedPipe, Threading::GetCurrentProcess};
+
+    /// The fixed frame width: one handle value in 16 hexadecimal digits.
+    pub(super) const HANDLE_FRAME_LEN: usize = 16;
 
     /// A private channel for one child-local handle value.
     pub(super) type Channel = PipeReader;
@@ -221,13 +224,13 @@ mod platform {
             )
             .map_err(|error| std::io::Error::other(error.to_string()))?;
         }
-        let mut bytes = [0; 16];
+        let mut bytes = [0; HANDLE_FRAME_LEN];
         ensure!(
-            usize::try_from(available)? == bytes.len(),
+            usize::try_from(available)? == HANDLE_FRAME_LEN,
             "invalid lease handle frame"
         );
         channel.read_exact(&mut bytes)?;
-        let value = usize::from_str_radix(std::str::from_utf8(&bytes)?, 16)?;
+        let value = decode_handle_frame(&bytes)?;
         let source = HANDLE(std::ptr::without_provenance_mut(value));
         let mut duplicate = HANDLE::default();
         // SAFETY: the child process handle is borrowed from the supervisor.
@@ -249,6 +252,25 @@ mod platform {
             OwnedHandle::from_raw_handle(duplicate.0)
         }))
     }
+
+    /// Decode a fixed-width handle frame, refusing every non-hexadecimal byte.
+    ///
+    /// The frame is exactly [`HANDLE_FRAME_LEN`] ASCII hexadecimal digits. The
+    /// digit check is explicit rather than delegated to `from_str_radix`,
+    /// which also accepts a leading `+` and so would admit a frame such as
+    /// `+000000000000001`.
+    pub(super) fn decode_handle_frame(bytes: &[u8]) -> Result<usize> {
+        ensure!(
+            bytes.len() == HANDLE_FRAME_LEN,
+            "invalid lease handle frame"
+        );
+        let text = std::str::from_utf8(bytes).context("invalid lease handle frame")?;
+        ensure!(
+            text.bytes().all(|byte| byte.is_ascii_hexdigit()),
+            "invalid lease handle frame"
+        );
+        usize::from_str_radix(text, 16).context("invalid lease handle frame")
+    }
 }
 
 #[cfg(test)]
@@ -256,6 +278,8 @@ mod tests {
     //! Prove that exclusion survives loss of the source handle alone.
     #[path = "../identifier_artefact_lease_transfer_drop_tests.rs"]
     mod drop_tests;
+    #[path = "../identifier_artefact_lease_transfer_ordering_tests.rs"]
+    mod ordering_tests;
     #[path = "../identifier_artefact_lease_transfer_validation_tests.rs"]
     mod validation_tests;
     use super::{offer, spawn};

@@ -3119,7 +3119,10 @@ root first, and Windows hides the root exit status from the Job Object's
 confirmation while the termination still stops the tree. Ordering and
 validation regressions hold the acknowledgement back to prove the helper waits
 for it, and drive the receiver with wrong, short, descriptor-less and
-over-supplied messages so each receive check fails when removed.
+over-supplied messages so each receive check fails when removed. Property tests
+compare the receiver's acceptance rule against generated tags, descriptor
+counts and Windows handle frames, so the fixed examples only anchor the rule
+rather than defining it.
 
 Each nested Cargo invocation also inherits a duplicate of the lease handle as
 its standard input, so the target stays refused while Cargo lives even when the
