@@ -1,4 +1,23 @@
-"""Pin the expanded lint recipes and Cargo's actual workspace membership."""
+"""Pin the expanded lint recipes and Cargo's actual workspace membership.
+
+The `lint` target is the repository's one canonical lint command: CI runs it
+on Linux and contributors run it locally. A recipe can lose a selector flag
+and the tools still exit zero over a smaller surface, so this module fails
+when the rustdoc, Clippy or Whitaker arguments drift, and it refuses a
+Cargo workspace member that opts out of the shared `[lints]` table.
+
+The module reads the `lint` target through `make -n`, which prints each
+recipe without running it, and compares the rustdoc, Clippy and Whitaker
+argument lists exactly. It then reads Cargo metadata to learn the member set
+Cargo actually resolves, including implicit members and globs, and checks
+`lints.workspace = true` in every member manifest. Cargo metadata supplies
+the member set, while the repository's manifest remains the source of the
+`[lints]` table itself.
+
+Run via ``make test-workflow-contracts``.
+"""
+
+from __future__ import annotations
 
 import json
 import shlex
@@ -81,9 +100,18 @@ def test_every_member_inherits_workspace_lints() -> None:
         _require_inheritance(manifests[member])
 
 
-def test_missing_inheritance_fails(tmp_path: Path) -> None:
-    """A member with only local lint settings must fail the policy."""
+@pytest.mark.parametrize(
+    "manifest_text",
+    [
+        pytest.param("", id="no-lints-table"),
+        pytest.param('[lints]\nworkspace = false\n', id="workspace-false"),
+        pytest.param('[lints]\nworkspace = "true"\n', id="workspace-string"),
+        pytest.param('[lints.rust]\nwarnings = "deny"\n', id="local-only"),
+    ],
+)
+def test_missing_inheritance_fails(tmp_path: Path, manifest_text: str) -> None:
+    """Every way a member can opt out of the workspace policy must fail."""
     manifest = tmp_path / "Cargo.toml"
-    manifest.write_text('[lints.rust]\nwarnings = "deny"\n', encoding="utf-8")
+    manifest.write_text(manifest_text, encoding="utf-8")
     with pytest.raises(AssertionError, match="Cargo.toml"):
         _require_inheritance(manifest)
