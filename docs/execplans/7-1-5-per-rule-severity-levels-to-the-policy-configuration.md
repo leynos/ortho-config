@@ -453,12 +453,31 @@ A plan-only rollback reverts just the planning commit.
     and the stderr snapshot path is normalized to `/` for Windows.
   - [x] The Execution record section below records baseline, red, green
     commands, revisions, git status, results and log paths for the frozen
-    repair candidate; the parser-red log was not preserved separately and that
-    gap is recorded rather than claimed as a pass.
+    repair candidate. The parser-red demonstration was not preserved on the
+    original run; it was reproduced on 2027-01-01 against the current head
+    with a temporary seeded fault (a parser that rejects every valid rules
+    table): 39 passed, 9 failed, EXIT=101, log
+    `/tmp/parser-red-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`.
+- [x] 2027-01-01. Restacked the branch twice onto the rewritten base branch
+  `7-2-5-exit-code-taxonomy-metadata` (moved from `11e9069e1` through
+  `17b502b17` and `f20b0f03e` to `141cb3e76`), resolving only documentation
+  conflicts and keeping both base features and per-rule levels. Run local gates
+  sequentially on frozen head `37843b79f300fa18a7b6cb536a2a26f5680b387f`:
+  `make check-fmt`, `make markdownlint` (including spelling), `make nixie`,
+  `make lint`, `make test` EXIT=0 (including warmup, boundary prepare, all Rust
+  targets and features, the `ortho_l10n` boundary suite and pytest: 221 passed,
+  22 skipped), doctests 52 passed, workflow contracts 930 passed and 5 skipped,
+  and `cs delta f20b0f03e 37843b79f` reported no issues. Hosted `CI` was
+  dispatched as run 53212419795 (no `pull_request` run was created for the
+  force-pushed head) and passed every job, including `build-test (linux)` and
+  `build-test (windows)`; CodeScene passed and approved the head.
+- [x] 2027-01-01. Addressed the CodeRabbit follow-up assessment on
+  `37843b79f`: corrected the stale `evaluate/mod.rs` module documentation that
+  still claimed roadmap 7.1.2 passes bridge data through `PolicyInputs`, and
+  recorded the parser-red reproduction and final-head gate evidence below.
 - [ ] Deliver PR #913 through babysitting to equilibrium and merge. The
   code-size tolerance deviation recorded below remains pending explicit owner
-  acceptance; no owner acceptance has been recorded. The hosted
-  `build-test (windows)` leg must pass on the final head before completion.
+  acceptance; no owner acceptance has been recorded.
 
 ## Execution record
 
@@ -481,18 +500,38 @@ dependency build.
   `/tmp/old-reports-7-1-5/{warn,deny,off}/` (`stdout.json`, `stderr.txt`,
   `policy-report.json`).
 - Red (implementation working tree, temporary fault): `apply_rule_levels` was
-  temporarily replaced with `let _ = inputs; results`, then
-  `cargo test
-  --locked --offline -p cargo-orthohelp --all-features --lib
-  policy::rules::rule_levels_column_tests -- --nocapture`
-  gave 12 passed, 1 failed
+  temporarily replaced with `let _ = inputs; results`, then:
+
+  ```bash
+  cargo test --locked --offline -p cargo-orthohelp --all-features --lib \
+    policy::rules::rule_levels_column_tests -- --nocapture
+  ```
+
+  This gave 12 passed, 1 failed
   (`every_rule_and_setting_matches_the_expected_report`: actual deny row versus
   expected `[]` for `agent-native.config.malformed-exception`, mode warn,
   setting Off), EXIT=101; log `/tmp/red-seed-7-1-5-evidence.out`. Production
   was restored from `/tmp/rule_levels.rs.good`. The earlier parser-red
   observation (a valid map rejected before the parser existed) was not
-  preserved as a separate log and is recorded here as missing evidence, not as
-  a pass.
+  preserved as a separate log; it was reproduced on the restacked head
+  `37843b79f` with a temporary fault that made `RuleLevelsVisitor` reject every
+  valid rules map via `Self::wrong_shape()`, then:
+
+  ```bash
+  cargo test --locked --offline -p cargo-orthohelp --all-features --lib \
+    policy::config::rule_levels -- --nocapture
+  ```
+
+  This gave 39 passed, 9 failed (`every_rule_identifier_accepts_each_level`
+  cases 1–3, `absent_and_empty_rules_keep_every_default`,
+  `resolution_and_advertisement_separate_levels_from_policy_projection`,
+  `valid_rules_for_inactive_groups_are_accepted` cases 1–2,
+  `inline_and_subtable_rules_toml_are_equivalent` and
+  `duplicate_toml_key_fails_upstream_while_materialized_json_last_wins`),
+  EXIT=101, log
+  `/tmp/parser-red-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`.
+  The source was restored from `/tmp/rule_levels_rs.good` and `git status`
+  confirmed clean before further work.
 - Green milestone `5e00e2c73fb0a2744d46cff7f8cc90270694ebd2` (the gated tree
   was committed unchanged): focused `--lib policy` 525 passed
   (`/tmp/focused-lib4-2d3c62bc-2364-4c5e-954b-136ef5ca739d-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`);
@@ -532,6 +571,30 @@ dependency build.
   `/tmp/markdownlint-final4-...out`, `/tmp/nixie-final3-...out`), and
   `cs delta` reported no issues (`/tmp/cs-delta5-...out`). Final sequential
   gate results for this candidate are recorded in Progress.
+- Restacked head `37843b79f300fa18a7b6cb536a2a26f5680b387f` (parent chain
+  `b6624759a` → `a355861d5` → `848bd8bfe` → `b067ecd1c` → `8678b7e1a` on base
+  `f20b0f03e`; branch later merged onto base `141cb3e76`, whose own diff against
+  `f20b0f03e` is base-only). The restack moved `docs/adrs/adr-0008-...md` and
+  `docs/cargo-orthohelp-design.md` conflicts only. On this frozen head, with a
+  clean `git status --short`, the sequential local gates were: `make check-fmt`
+  EXIT=0 (`/tmp/check-fmt-restack2-...out`); `make markdownlint` EXIT=0 with 0
+  issues and current `typos.toml` (`/tmp/markdownlint-restack2-...out`);
+  `make nixie` EXIT=0 (`/tmp/nixie-restack2-...out`); `make lint` EXIT=0 with
+  docstring coverage 100.0% (`/tmp/lint-restack-...out`); `make test` EXIT=0
+  with 163 `test result: ok` lines and pytest 221 passed, 22 skipped
+  (`/tmp/test-restack-2d3c62bc-2364-4c5e-954b-136ef5ca739d-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`);
+  `cargo test --locked --offline -p cargo-orthohelp --all-features --doc` 52
+  passed
+  (`/tmp/doctests-restack2-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`);
+  `make test-workflow-contracts` 930 passed, 5 skipped
+  (`/tmp/workflow-restack2-...out`); and `cs delta f20b0f03e 37843b79f`
+  reported no issues (`/tmp/cs-delta-restack2-...out`). Hosted `CI` run
+  53212419795 on the exact head (dispatched through the workflow's
+  `workflow_dispatch` trigger because the force-push created no `pull_request`
+  run) passed every job, including `build-test (linux)` and
+  `build-test (windows)`; the CodeScene check passed and approved the head.
+  Earlier logs naming `5e00e2c` and `b9f4458ed` are retained for their own
+  commits and are not presented as covering this head.
 
 ## Surprises and discoveries
 
@@ -597,22 +660,37 @@ build.
   acceptance).** The stop directive rejected stopping at the tolerance breach
   because viable options remained, so implementation proceeded to complete
   EP-M1 without reducing the approved verification coverage. Measured totals
-  against base `1c28324a6`, excluding ExecPlans, at milestone `5e00e2c` were
-  3,145 net code lines (3,165 with the `.feature` file) and 415 documentation
-  lines. After the review repair and the follow-up coverage cases, the final
-  measured totals are **3,442 net Rust lines** (3,462 if the 20-line `.feature`
-  specification is counted as test code) against the 1,700 allowance;
-  documentation is 258 net Markdown lines plus 149 snapshot lines, 407 net (427
-  including the `.feature` file) against the 550 allowance. Configuration net 0
-  (two nextest filter lines replaced). All Rust files remain within 400 lines.
-  No dependency, toolchain, build-standard or workflow changes; `Cargo.toml` and
-  `Cargo.lock` are unchanged against the base. Options and trade-offs are
-  unchanged from the entry above: (a) raise the code allowance to roughly
-  3,500–3,700 net lines, which covers the delivered verification without
-  dropping coverage; (b) trim witnesses and property/generator coverage to fit
-  1,700, accepting reduced sampled coverage; (c) land only the parser/evaluator
-  core, which still exceeds 1,700. This entry records the factual deviation; no
-  owner acceptance has been recorded.
+  against the original planning base `1c28324a6`, excluding ExecPlans, at
+  milestone `5e00e2c` were 3,145 net code lines (3,165 with the `.feature`
+  file) and 415 documentation lines. After the review repair, the follow-up
+  coverage cases and the module-documentation correction, the final measured
+  totals against the current PR merge-base `f20b0f03e` are **3,446 net Rust
+  lines** (3,466 if the 20-line `.feature` specification is counted as test
+  code) against the 1,700 allowance; documentation is 261 net Markdown lines
+  plus 149 snapshot lines, 410 net (430 including the `.feature` file) against
+  the 550 allowance. Configuration net 0 (two nextest filter lines replaced).
+  All Rust files remain within 400 lines. No dependency, toolchain,
+  build-standard or workflow changes; `Cargo.toml` and `Cargo.lock` are
+  unchanged against the base. Options and trade-offs are unchanged from the
+  entry above: (a) raise the code allowance to roughly 3,500–3,700 net lines,
+  which covers the delivered verification without dropping coverage; (b) trim
+  witnesses and property/generator coverage to fit 1,700, accepting reduced
+  sampled coverage; (c) land only the parser/evaluator core, which still
+  exceeds 1,700. This entry records the factual deviation; no owner acceptance
+  has been recorded.
+- 2027-01-01. **Final-head documentation and evidence repair.** CodeRabbit's
+  follow-up assessment on `37843b79f` confirmed the combined-generation and
+  real-manifest coverage items and asked for two remaining repairs: the
+  execution record had to tie final-head gate evidence to the current head and
+  demonstrate the parser-red case, and the `evaluate/mod.rs` module
+  documentation still claimed roadmap 7.1.2 passed bridge data through
+  `PolicyInputs`. The module documentation now states that 7.1.5 populates
+  `PolicyInputs` with per-rule levels and vocabulary/global-option rules read a
+  compiled `AgentContext` through their own modules (ADR-0008's 2026-11-30
+  amendment). The parser-red case was reproduced against `37843b79f` with a
+  temporary seeded fault and the final-head gate evidence is recorded below.
+  The whole-plan assessment remains not clear while explicit owner acceptance
+  of the size deviation is pending; that item is an owner decision.
 - 2027-01-01. **Review-driven boundary and quality repair.** CodeRabbit's
   Domain Architecture pre-merge warning, CodeScene's five advisory findings on
   `5e00e2c`, and the MSRV 1.89 build failure were repaired on the same branch
@@ -637,18 +715,19 @@ process-contract, snapshot and BDD tests. Documentation includes ADR-0008, the
 users' guide, API guide, design documents, developers' guide, migration notes
 and roadmap updates, plus documentation-example registries.
 
-Residual gaps: the approved code size allowance was exceeded (3,442 net Rust
-lines measured against 1,700 after the follow-up coverage cases; recorded in
-Decision log) and remains pending explicit owner acceptance; the parser-red
-demonstration log was not preserved separately; and hosted Windows CI must
-confirm the path-neutral snapshot fix on the final head. All local gates on the
-final candidate are recorded in Progress and the Execution record. Lesson: on
-this host the shared compile-admission pool can push nested test builds past
-fixed deadlines; warm the nested target directories before classifying
-timeouts, and clear a stale bridge marker only after confirming its pid is
-dead. Whitaker's `no_std_fs_operations` lint also applies to integration-test
-fixtures despite the crate-level `dylint.toml` exclusion, so new test harnesses
-use `cap_std::fs_utf8::Dir` and `camino`.
+Residual gaps: the approved code size allowance was exceeded (3,446 net Rust
+lines measured against 1,700 against the current PR merge-base; recorded in
+Decision log) and remains pending explicit owner acceptance. The parser-red
+demonstration was reproduced with a seeded fault on `37843b79f` as recorded in
+the Execution record, and hosted `build-test (windows)` passed on that head
+(run 53212419795). All local gates on the final candidate are recorded in
+Progress and the Execution record. Lesson: on this host the shared
+compile-admission pool can push nested test builds past fixed deadlines; warm
+the nested target directories before classifying timeouts, and clear a stale
+bridge marker only after confirming its pid is dead. Whitaker's
+`no_std_fs_operations` lint also applies to integration-test fixtures despite
+the crate-level `dylint.toml` exclusion, so new test harnesses use
+`cap_std::fs_utf8::Dir` and `camino`.
 
 ## Revision note
 
@@ -669,7 +748,10 @@ findings and the MSRV 1.89 build fix) and updates the module paths in the
 developers' guide and ADR-0008. The current revision records the CodeRabbit
 assessment follow-up: combined generation with configured levels under a
 report-mode override, real-manifest execution of `guide-policy-rules`, the
-Windows-neutral stderr snapshot, the final measured totals (3,442 net Rust
-lines, 407 net documentation lines plus the 20-line feature), and the Execution
-record with baseline, red, green and repair evidence and its known missing
-parser-red log.
+Windows-neutral stderr snapshot, the final measured totals, and the Execution
+record with baseline, red, green and repair evidence. The latest revision
+records the two restacks onto the rewritten base branch, the parser-red
+reproduction on `37843b79f`, the final-head gate evidence (including hosted
+`build-test (windows)`), the `evaluate/mod.rs` module-documentation correction,
+and the refreshed measured totals (3,446 net Rust lines against the current
+merge-base, 410 net documentation lines plus the 20-line feature).

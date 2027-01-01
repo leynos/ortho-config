@@ -1,14 +1,18 @@
 //! Policy evaluation for configuration sanity.
 //!
 //! Evaluates a resolved [`PolicyConfig`] against [`PolicyInputs`] and returns
-//! a [`PolicyReport`]. In 7.1.1 the inputs are empty and the evaluator emits
-//! configuration-sanity findings only (Decision D7): malformed exceptions
-//! (severity `deny`), redundant exceptions (severity `warn`), and duplicate
-//! exceptions (severity `warn`). An explicit `mode = "off"` configuration
-//! suppresses evaluation entirely — the report carries zero findings while
-//! still advertising the configured exceptions and the canonical vocabulary.
-//! Roadmap 7.1.2 adds vocabulary lint rules on the bridge IR passed through
-//! [`PolicyInputs`].
+//! a [`PolicyReport`]. The evaluator emits configuration-sanity findings only
+//! (Decision D7): malformed exceptions (severity `deny`), redundant exceptions
+//! (severity `warn`), and duplicate exceptions (severity `warn`). An explicit
+//! `mode = "off"` configuration suppresses evaluation entirely — the report
+//! carries zero findings while still advertising the configured exceptions and
+//! the canonical vocabulary.
+//!
+//! Roadmap 7.1.5 populates [`PolicyInputs`] with configured per-rule severity
+//! levels, which replace or suppress those default-severity rows. Vocabulary
+//! and global-option rules read a compiled `AgentContext` through their own
+//! modules instead of carrying bridge data here (ADR-0008's 2026-11-30
+//! amendment).
 
 use crate::policy::config::{ExceptionKind, PolicyConfig, PolicyException};
 use crate::policy::levels::{
