@@ -66,7 +66,8 @@ arrived first.
   be collapsed before it is rejected.
 - Every existing output snapshot, literal, and property generator is updated in
   the same change.
-- Findings carry no paths, raw diagnostics, or field text.
+- Observed-diagnostic findings carry no paths, raw diagnostics, or field
+  text; static coverage findings may name the declared class they report.
 
 ## Options considered
 

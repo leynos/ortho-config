@@ -267,9 +267,10 @@ fn test_exit_classes_round_trip_verbatim() -> Result<()> {
 // Output-block emission from the derive attribute surface.
 // ---------------------------------------------------------------------------
 
-#[expect(
+#[allow(
+    clippy::allow_attributes,
     clippy::duplicated_attributes,
-    reason = "Clippy keys repeated non-string derive-helper members by name; the three `code =` entries are distinct (rust-lang/rust-clippy#13238)"
+    reason = "Clippy before 1.101 keys repeated non-string derive-helper members by name, while newer Clippy only checks lint-level attributes; an expectation would be unfulfilled on newer toolchains"
 )]
 #[derive(Debug, Deserialize, Serialize, OrthoConfig)]
 #[ortho_config(

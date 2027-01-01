@@ -168,9 +168,10 @@ impl Default for NestedFixtureCommand {
 /// within each record; the repeated pair differs between the records
 /// (`colour`/`pager` here, `colour`/`progress` on the machine record), so a
 /// swap of any toggle pair is visible in at least one of them.
-#[expect(
+#[allow(
+    clippy::allow_attributes,
     clippy::duplicated_attributes,
-    reason = "Clippy keys repeated non-string derive-helper members by name; the three `code =` entries are distinct (rust-lang/rust-clippy#13238)"
+    reason = "Clippy before 1.101 keys repeated non-string derive-helper members by name, while newer Clippy only checks lint-level attributes; an expectation would be unfulfilled on newer toolchains"
 )]
 #[derive(Debug, Default, Clone, PartialEq, Eq, Parser, Deserialize, Serialize, OrthoConfig)]
 #[ortho_config(

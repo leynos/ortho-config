@@ -250,9 +250,10 @@ fn every_byte_key_round_trips() -> Result<()> {
 }
 
 /// A derive with out-of-order codes emits a complete ordered map.
-#[expect(
+#[allow(
+    clippy::allow_attributes,
     clippy::duplicated_attributes,
-    reason = "Clippy keys repeated non-string derive-helper members by name; the three `code =` entries are distinct (rust-lang/rust-clippy#13238)"
+    reason = "Clippy before 1.101 keys repeated non-string derive-helper members by name, while newer Clippy only checks lint-level attributes; an expectation would be unfulfilled on newer toolchains"
 )]
 #[derive(Debug, Deserialize, Serialize, OrthoConfig)]
 #[ortho_config(

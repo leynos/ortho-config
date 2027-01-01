@@ -636,7 +636,53 @@ through an older reader.
   `/tmp/m2gate-{test-01.KILLED-AT-2H,trybuild-02a.KILLED-30MIN,test-scripts-02b,trybuild-02c,doc-03}-…out`,
   exit table `/tmp/m2gate-exitcodes.txt`. Hosted `build-test` remains the
   arbiter.
-- [ ] Milestone CLI review, merged PR, roadmap closure. Pending.
+- [x] 2027-01-01. Milestone CodeRabbit CLI review (round 1): CLI
+  `1.20261221.1`,
+  `coderabbit review --agent --committed --base-commit
+  f9ad64a0ec0f96e19476973e190f42a522317f2f`,
+  completed in 264 s over 97 files (base
+  `f9ad64a0ec0f96e19476973e190f42a522317f2f`, head
+  `17b502b176881b23454e73febadcf9055b598ed4`). Two minor findings, both valid
+  and repaired: the `check_exit_codes` doctest assertions lacked custom
+  diagnostic messages, and ADR-0040's technical requirement forbade field text
+  in every finding while the static rule must name the uncovered class (now
+  scoped to observed-diagnostic findings). Repair gates on the two-file
+  worktree delta: `make fmt`, `make check-fmt`, `make lint` (2418 s, all three
+  stages), `make markdownlint`, `make nixie`, the workspace doctests (193
+  passed, including the repaired `check_exit_codes` doctest) and
+  `git diff --check 11e9069e…` all exit 0 (logs `/tmp/r1gate-*`).
+- [x] 2027-01-01. Advisory beta Clippy repair. The hosted `clippy-beta` lane
+  failed on both platforms at `tests/fixtures/orthohelp_fixture/src/lib.rs:172`:
+  `this lint expectation is unfulfilled` for
+  `#[expect(clippy::duplicated_attributes)]`. The pinned nightly still reports
+  the false positive, while beta 1.101 narrowed the lint to lint-level
+  attributes only, so an `expect` cannot satisfy both. The first attempt, a
+  reasoned `#[allow(clippy::duplicated_attributes)]` guarded by a sibling
+  `#[expect(clippy::allow_attributes)]`, was rejected by the pinned nightly's
+  `make lint` with `#[allow] attribute found`; a `clippy-driver` probe shows
+  the sibling `expect` stops being honoured once the item also carries a
+  derive. The working shape is one self-guarding attribute that allows
+  `clippy::allow_attributes` and `clippy::duplicated_attributes` together with
+  a reason; `clippy-driver` probes with `-D warnings` and the command-line
+  workspace lint flags accept it on `cargo +beta` (1.101.0-beta.1),
+  `nightly-2026-10-16` and `nightly-2026-05-28`. Applied to the three sites.
+  Re-gate `/tmp/r3gate-*` on the six-file worktree (HEAD `17b502b1`):
+  `make fmt` exit 0 (13 s); `make check-fmt` exit 0 (3 s); beta parity
+  `CARGO="cargo +beta" BUILD_STANDARD=0 make lint-clippy` exit 0 (1550 s, all
+  changed crates reached, no `allow_attributes` or `duplicated_attributes`
+  diagnostics); pinned `make lint` exit 0 (235 s, docstring coverage 100.0%);
+  `make markdownlint` exit 0 (17 s); `make nixie` exit 0 (3 s);
+  `git diff --check 11e9069e…` exit 0; worktree fingerprint unchanged. The
+  focused test step (the `docs_ir_output` and `golden_tests` binaries under
+  `GATE_RUSTFLAGS`) failed at exit 101: `docs_ir_output` passed 41/41, while
+  seven `cargo-orthohelp` agent-context cases hit the 480 s command deadline
+  waiting behind 50–55 compile-slot requests and one redaction case found the
+  stale `target/orthohelp-bridge-build.in-progress` marker their killed
+  children left (owner pid gone; marker removed). The same seven cases and the
+  redaction case passed in the `m2gate` full run on HEAD `17b502b1` before the
+  attribute-only repair, so the failure is load-bound, not a defect; hosted
+  `build-test` remains the arbiter.
+- [ ] Milestone CLI review reassessment, merged PR, roadmap closure. Pending.
 
 ## Surprises & discoveries
 
@@ -665,7 +711,12 @@ agent-context cases at 480s) and a stale
 `target/orthohelp-bridge-build.in-progress` marker left by an earlier
 interrupted run (owner pid confirmed gone and the marker removed after
 checking). Do not treat these as code defects without rerunning on a quiet
-queue.
+queue. The `r3gate` focused `golden_tests` step reproduced the deadline failure
+on the repaired tree: the bridge invocation directories under
+`target/orthohelp/v1-*` were cold, so the nested Cargo waited 480 s behind
+50–55 compile-slot requests and left a fresh marker, which the redaction case
+then reported. The marker is a knock-on of the timeout, not an independent
+defect, and the same cases passed in the full `m2gate` run.
 
 2027-01-01. Clippy gate repair: the first `make lint` pass denied `BTreeMap`
 for missing doc backticks and two `shadow_reuse` bindings in

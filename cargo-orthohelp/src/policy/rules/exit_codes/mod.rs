@@ -112,10 +112,22 @@ const MISSING_CODE: &str = "exit_code_missing";
 /// .expect("the example context should decode");
 ///
 /// let report = check_exit_codes(&context, PolicyMode::Deny);
-/// assert_eq!(report.summary.deny, 1);
+/// assert_eq!(
+///     report.summary.deny,
+///     1,
+///     "the uncovered `usage` class should produce one deny finding"
+/// );
 /// let finding = report.results.first().expect("one finding is emitted");
-/// assert_eq!(finding.code, "exit_code_missing");
-/// assert!(finding.message.contains("usage"));
+/// assert_eq!(
+///     finding.code,
+///     "exit_code_missing",
+///     "the finding should report the uncovered class as `exit_code_missing`"
+/// );
+/// assert!(
+///     finding.message.contains("usage"),
+///     "the finding should name the uncovered class: {}",
+///     finding.message
+/// );
 /// ```
 #[must_use]
 pub fn check_exit_codes(context: &AgentContext, mode: PolicyMode) -> PolicyReport {
