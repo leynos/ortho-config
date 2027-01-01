@@ -128,9 +128,12 @@ fn opaque_nested_timeout_retains_marker_after_complete_outer_cleanup() -> Result
             process_runner::run_with_policy(
                 &mut command,
                 Operation("opaque nested build probe"),
+                // A two-second budget reserves one second for tree cleanup,
+                // which Windows needs to confirm the job emptied. The probe
+                // sleeps two seconds, so it still outlives the work window.
                 Policy::new(
                     "build",
-                    Duration::from_millis(100),
+                    Duration::from_secs(2),
                     Duration::from_secs(2),
                     1024 * 1024,
                 ),
@@ -166,7 +169,9 @@ fn interrupted_build_retains_marker_after_complete_owned_tree_cleanup() -> Resul
                 package: state.path(),
                 destination: state.path(),
                 started: Instant::now(),
-                timeout: Duration::from_millis(100),
+                // Half of the two-second budget is reserved for tree cleanup;
+                // the two-second probe still outlives the work window.
+                timeout: Duration::from_secs(2),
             },
             |_, _| {
                 let mut command = Command::new(std::env::current_exe()?);
