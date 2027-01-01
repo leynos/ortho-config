@@ -159,6 +159,8 @@
 - [ADR-0038: Reject a Cargo subcommand wrapper attribute](adrs/adr-0038-reject-cargo-subcommand-wrapper-attribute.md):
   review the estate census, the five-gate rubric, the rejection of the floated
   `cargo_subcommand` syntax, and the revisit trigger for a metadata helper.
+- [ADR-0040: Record visible clap choices](adrs/adr-0040-record-visible-clap-choices.md):
+  review parser eligibility, precedence and agent compatibility.
 - [ADR-0042: Stop pinning clap releases in the coverage gate](adrs/adr-0042-stop-pinning-clap-releases-in-the-coverage-gate.md):
   review why routine `clap` updates no longer fail the gate, and what the gate
   still holds.
@@ -334,6 +336,8 @@
     diagnostics, schema coverage, and the proof-adoption test in roadmap 7.3.1.
   - [Profile metadata](execplans/9-1-1-profile-metadata.md): plan for roadmap
     item 9.1.1, optional profile selection and layering.
+  - [Record clap possible values in the IR](execplans/7-1-4-record-clap-possible-values-in-ir.md):
+    implementation and verification record for roadmap item 7.1.4.
   - [Profile redaction metadata](execplans/9-1-2-profile-redaction-metadata.md):
     approval-gated plan for sensitive fields and safe profile-name exposure.
   - [Adopt rstest-bdd v0.5.0](execplans/adopt-rstest-bdd-v0-5-0.md): plan for

@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: BLOCKED during EP-M3 by the file ceiling. The user approved
+Status: Implemented, pending final validation and delivery. The user approved
 implementation on 2026-12-26.
 
 Branch: `7-1-4-record-clap-possible-values-in-ir`
@@ -202,7 +202,7 @@ git diff --numstat "$BASE" -- '*.md' 'CHANGELOG.md' \
   | awk '{ added += $1; deleted += $2 } END { print added - deleted }'
 ```
 
-- Files: more than 28 non-ExecPlan files changed → stop and escalate.
+- Files: more than 35 non-ExecPlan files changed → stop and escalate.
 - Code: more than 1,600 net lines → stop and escalate.
 - Configuration: more than 16 net lines → stop and escalate.
 - Documentation: more than 500 net lines, excluding ExecPlans → stop and
@@ -230,10 +230,10 @@ code lines across the parser marker, docs-specific leaf resolver, hidden
 helper, emission fallback, derive matrix, redaction, and two existing
 end-to-end suites. The 1,600-line allowance adds roughly 60 per cent
 contingency because the 400-line module cap can split fixtures and assertions.
-The file allowance is 28 against an estimated 20-24. Configuration should be
-zero; 16 lines allows only an approved small manifest/test registration, not a
-nextest target. Documentation is estimated at 300 lines including the new ADR
-and migration notes, with 500 as the ceiling.
+The original file allowance was 28 against an estimated 20-24. Configuration
+should be zero; 16 lines allows only an approved small manifest/test
+registration, not a nextest target. Documentation is estimated at 300 lines
+including the new ADR and migration notes, with 500 as the ceiling.
 
 Historical evidence argues against a tighter allowance. Roadmap 7.1.2 estimated
 1,720 net code lines, set a 2,400 limit, and landed at 3,586 across 46 files;
@@ -329,10 +329,21 @@ wrong and the work must be re-planned.
 - [x] (2026-12-28) `EP-M2` Prove behavioural, end-to-end, compatibility, and
       redaction
   contracts through existing harnesses.
-- [ ] `EP-M3` Record the ADR, migration, design, guide, and roadmap closure.
+- [x] (2026-12-31) `EP-M3` Record the ADR, migration, design, guide, and
+      roadmap closure.
 - [ ] `EP-M4` Complete final evidence, diff review, and delivery handoff.
 
 ## Surprises & discoveries
+
+- (2027-01-01) On `7a832d246`, format, lint and type checking passed.
+  Test warm-up exceeded the trybuild and bridge deadlines. The first bridge
+  timeout left a marker blocking seven further cases. Verified the owner and
+  children had exited and removed only that marker under the bridge lock.
+  Prepared the matching trybuild child and both bridge fixture targets outside
+  the timed suite. All three succeeded. Neither deadlines nor snapshots
+  changed. Replayed all nine patches unchanged on `78dea2f25` for updated
+  Python test requirements and CI actions. The documentation patch matched byte
+  for byte before this entry.
 
 - (2026-12-28) The root global fixture actually declares
   `#[arg(long, value_enum)]` on `output_format`. EP-M1 therefore owns the
@@ -401,6 +412,12 @@ wrong and the work must be re-planned.
   successful full reindex.
 
 ## Decision log
+
+- (2026-12-31) Interpret the direction to continue after reporting the
+  35-file requirement as covering the seven named EP-M3 documents only. Retain
+  every line limit. Replayed all nine patches unchanged on `7a832d246`.
+  ADR-0040 is free on that base and across 39 open pull requests, including the
+  second page of files for #526.
 
 - (2026-12-28) Test nested lists and nested options as parsed Rust types
   in the macro suite. The latter passed through the public derive but Clippy
@@ -599,7 +616,7 @@ run replaced the stale entry. Both cache flags then reproduced the regenerated
 agent JSON byte for byte (`/tmp/oc714-cache.py` and `/tmp/oc714-cache.log`).
 The second implementation owns combined D11 acceptance.
 
-### Remaining scope
+### Review and documentation
 
 EP-M2 passed all seven gates (`/tmp/oc714-m2c-result`) and local review. PR 815
 first published `887194904`. Both required platform checks passed. Replaying
@@ -615,12 +632,14 @@ The registered users' guide example now exercises automatic discovery.
 Migration notes, developer guidance and the changelog accompany the review
 repairs.
 
-These four documents and 24 code and test files exhaust the 28-file ceiling.
-Completing EP-M3 needs seven additional files. They are the new ADR, the
-amendment to ADR-0008, the contents index, the agent-native, cargo-orthohelp
-and general design documents, and the roadmap. Stop before editing those files.
-Approval for a total of 35 files would retain every line ceiling. The roadmap
-remains open.
+The original 28 files included four documents and 24 code and test files. EP-M3
+adds [ADR-0040](../adrs/adr-0040-record-visible-clap-choices.md), the amendment
+to ADR-0008, the contents index, three design documents and the roadmap. Only
+item 7.1.4 and its two criteria close. The combined change uses 35 files
+excluding this plan, with 667 net code lines, 171 net documentation lines and
+no configuration changes. PR
+[#815](https://github.com/leynos/ortho-config/pull/815) carries the final gate,
+assessment and delivery evidence for each published revision.
 
 ## Context and orientation
 
@@ -1456,6 +1475,9 @@ or parser evaluator in a renderer or rule module. No new dependency is needed;
 clap remains an existing non-optional `ortho_config` dependency.
 
 ## Revision note
+
+- 2026-12-31. Documented the seven-file extension for EP-M3, allocated
+  ADR-0040 and recorded the standalone IR 2.2 outcome. PR #732 remains open.
 
 - 2026-12-26. Corrected the IR-only repeatability examples and acceptance
   checks. Linked #732 D20 for the maintainer's check-mode decision.
