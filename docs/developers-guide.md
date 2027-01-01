@@ -878,10 +878,11 @@ handwritten child displaced; only that displaced path rebuilds the contiguous
 view from the shared nodes. The regression and invariants are covered by
 `ortho_config/src/required_values/tests_scoped.rs` and `tests_scoped_props.rs`.
 
-Both paths check for a cycle before applying the inclusive 64-type limit. An
-empty stack has depth zero. Entry 65 returns
+Entry checks for an active ancestor before applying the inclusive 64-type
+limit. An empty stack has depth zero. Entry 65 returns
 `RequiredSchemaError::DepthExceeded` with the limit and ordered type names,
-including the refused type. The stack still holds only admitted ancestors.
+including the refused type. The stack still holds only admitted ancestors, and
+the shared node chain stays in step because the refused entry pushes nothing.
 
 `SchemaField::optional_subtree` demotes the node and every descendant to
 `Activation::Optional`. A flattened `Option<Child>` is all-or-nothing to Serde:
