@@ -156,7 +156,7 @@ fn a_forged_wrapper_cannot_fake_root_exit() {
     let retained = std::os::windows::io::AsHandle::as_handle(&sleeper)
         .try_clone_to_owned()
         .expect("the sleeper's process handle should be duplicable");
-    let mut sleeper = SleeperGuard::new(sleeper);
+    let mut sleeper_guard = SleeperGuard::new(sleeper);
 
     let mut donor_command = Command::new("cmd");
     donor_command.args(["/C", "exit"]);
@@ -186,7 +186,7 @@ fn a_forged_wrapper_cannot_fake_root_exit() {
         process_is_active(root).expect("the sleeper should be observable"),
         "the sleeper must still be running after the forged confirmation attempt",
     );
-    sleeper.stop();
+    sleeper_guard.stop();
     wait_until_inactive(root, BOUND).expect("the sleeper should stop after being killed");
     drop(supervisor);
     drop(donor);
