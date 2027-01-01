@@ -143,7 +143,7 @@ remains outstanding.
 
 ## Tolerances (exception triggers)
 
-Comparison base: `b7372335196fe77b7ab54e8c71615bc72df077ee` (`main` at rebase
+Comparison base: `8b917da5aa5c810af44c722e623a142cfefe7de6` (`main` at rebase
 time). This ExecPlan file is excluded from every count, including when it is
 updated in the same commit.
 
@@ -160,7 +160,7 @@ Classification is by whole file:
 Counting command (net lines = additions minus deletions):
 
 ```sh
-git diff --numstat b7372335196fe77b7ab54e8c71615bc72df077ee -- . \
+git diff --numstat 8b917da5aa5c810af44c722e623a142cfefe7de6 -- . \
   ':(exclude)docs/execplans/**' ':(exclude)typos.toml' \
   ':(exclude)**/*.snap' ':(exclude)**/*.stderr' \
   ':(exclude)**/tests/golden/**'
@@ -282,6 +282,8 @@ prose.
   replayed unchanged without conflicts. Recorded the four owner decisions.
 - [x] (2027-01-01) Rebased the three plan commits onto `b7372335` without
   conflicts. Kept the upstream lockfile and refreshed the guide references.
+- [x] (2027-01-01) Replayed all four commits unchanged onto `8b917da5`.
+  Checked the scope of ADR-0024's depth ceiling against D13.
 - [ ] Plan approved by the user.
 - [ ] `EP-M0` feasibility probes.
 - [ ] `EP-M1` decision recorded (ADR-0039 and amendments), including the
@@ -434,7 +436,10 @@ prose.
   recursive schema composition. Profile protection examines only root keys, so
   it needs no recursion stack. Follow the same dependency boundary. Generated
   code calls the runtime API and keeps runtime dependencies such as
-  `scopeguard` private.
+  `scopeguard` private. ADR-0024's `MAX_REQUIRED_SCHEMA_DEPTH` bounds active
+  types in required-schema composition. Keep that check in the existing loader.
+  It limits neither the number of root profile keys nor JSON nesting in the
+  store.
 - D14. Decision: the store path defaults to
   `<user configuration directory>/<discovery app name>/profiles.json`, resolved
   through discovery's existing XDG/APPDATA resolver (not `env_source.rs`'s home
@@ -463,7 +468,7 @@ contract acceptance remain pending.
 
 ## Context and orientation
 
-Inspected base revision: `b7372335196fe77b7ab54e8c71615bc72df077ee`. Line
+Inspected base revision: `8b917da5aa5c810af44c722e623a142cfefe7de6`. Line
 numbers refer to that revision; relocate symbols with `git grep -n '<symbol>'`
 or the `codegraph_symbol_search` tool.
 
@@ -574,8 +579,8 @@ config-rs (read-only); `cap-tempfile` 4.0.3 and `atomic-write-file` 0.3.1
 Signposts. Documentation: `docs/agent-native-cli-design.md` §2.1, §2.2, §6.4,
 §6.6, §6.7, §6.8, §8.1; `docs/design.md` profile sections; ADR-0003, ADR-0007,
 ADR-0012, ADR-0026; `docs/users-guide.md` "Switch between named profiles" (line
-542) and "Advertise profile support" (line 2933); `docs/developers-guide.md`
-profile sections (from line 2466), environment injection and dependency
+542) and "Advertise profile support" (line 2941); `docs/developers-guide.md`
+profile sections (from line 2472), environment injection and dependency
 management; `docs/documentation-style-guide.md` ADR template (from line 520);
 `docs/rust-testing-with-rstest-fixtures.md`; `docs/rstest-bdd-users-guide.md`
 (the request names `rtest-bdd-users-guide.md`; the file is
@@ -597,7 +602,7 @@ management; `docs/documentation-style-guide.md` ADR template (from line 520);
 
 ## Conformance basis
 
-Upstream artefacts at revision `b7372335`: `docs/roadmap.md` §9 and 9.1.3;
+Upstream artefacts at revision `8b917da5`: `docs/roadmap.md` §9 and 9.1.3;
 `docs/agent-native-cli-design.md` §2.1, §2.2, §6.4, §6.6, §6.7, §6.8, §8.1;
 ADR-0003, ADR-0007, ADR-0012 (Accepted 2026-08-09), ADR-0026; `AGENTS.md`.
 There is no separate Terms of Reference; the roadmap and the agent-native
