@@ -150,28 +150,6 @@ def test_the_target_uses_a_fresh_temporary_target_directory() -> None:
     )
 
 
-#: Stands in for Cargo in the staging tests. It records whether the
-#: ``--target-dir`` directory already exists when the target invokes it, so a
-#: test can tell the staging directory was created before the call and removed
-#: after it, without running a build.
-STAND_IN_CARGO: typ.Final[str] = """#!/bin/sh
-previous=
-target=
-for argument in "$@"; do
-    if [ "$previous" = "--target-dir" ]; then
-        target=$argument
-    fi
-    previous=$argument
-done
-state=missing
-if [ -n "$target" ] && [ -d "$target" ]; then
-    state=present
-fi
-printf '%s %s\\n' "$state" "$target" >> "$CARGO_INVOCATIONS"
-exit 0
-"""
-
-
 def test_the_fixture_workspace_mirrors_the_publish_order() -> None:
     """The fixture must name the crates the target selects.
 
