@@ -100,7 +100,17 @@ fn failed_execution(output: &BridgeOutput) -> OrthohelpError {
 /// string first: a lossy conversion would replace invalid UTF-8 with U+FFFD,
 /// which still parses, so a repaired document could be cached as though the
 /// bridge had produced it.
+///
+/// The typed schema parse runs before the generic `Value` materialisation so a
+/// duplicate `exit_codes` key (including an escaped spelling of the same
+/// number) is rejected at this first decode boundary instead of being
+/// overwritten by the map that materialisation would build.
 fn render_bridge_json(stdout: &[u8], started: Instant) -> Result<String, OrthohelpError> {
+    let _validated: crate::schema::DocMetadata =
+        serde_json::from_slice(stdout).map_err(|error| {
+            observability::failed("bridge_execution", "invalid_json", started);
+            OrthohelpError::IrJson(error)
+        })?;
     let value: serde_json::Value = serde_json::from_slice(stdout).map_err(|error| {
         observability::failed("bridge_execution", "invalid_json", started);
         OrthohelpError::IrJson(error)

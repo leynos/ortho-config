@@ -1,0 +1,55 @@
+---
+source: cargo-orthohelp/src/policy/rules/exit_codes_snapshot_tests.rs
+expression: json
+---
+{
+  "version": "1",
+  "tool": "cargo-orthohelp",
+  "mode": "deny",
+  "results": [
+    {
+      "rule_id": "agent-native.output.exit-codes",
+      "code": "exit_code_missing",
+      "severity": "deny",
+      "message": "command `legacy` declares exit class `success` with no numeric code; add `output(exit_code(code = N, class = \"success\"))` to its arguments struct, or correct the class declaration if this class does not exist",
+      "location": null
+    },
+    {
+      "rule_id": "agent-native.output.exit-codes",
+      "code": "exit_code_missing",
+      "severity": "deny",
+      "message": "command `legacy` declares exit class `failure` with no numeric code; add `output(exit_code(code = N, class = \"failure\"))` to its arguments struct, or correct the class declaration if this class does not exist",
+      "location": null
+    }
+  ],
+  "summary": {
+    "off": 0,
+    "warn": 0,
+    "deny": 2,
+    "total": 2
+  },
+  "exceptions": [],
+  "vocabulary": {
+    "verbs": [
+      "get",
+      "list",
+      "create",
+      "update",
+      "delete",
+      "jobs",
+      "profile",
+      "feedback"
+    ],
+    "flags": [
+      "--json",
+      "--no-input",
+      "--force",
+      "--dry-run",
+      "--limit",
+      "--cursor",
+      "--wait",
+      "--profile",
+      "--deliver"
+    ]
+  }
+}

@@ -46,6 +46,10 @@ pub(crate) struct OutputAttrs {
     pub stderr_diagnostics: Option<bool>,
     /// Documented exit classes in declaration order.
     pub exit_classes: Vec<ExitClassAttr>,
+    /// Numeric exit-code mappings in declaration order.
+    ///
+    /// Order is kept for deterministic diagnostics; emission sorts by code.
+    pub exit_codes: Vec<ExitCodeAttr>,
 }
 
 /// One documented exit class from an `exit_class(...)` declaration.
@@ -55,6 +59,21 @@ pub(crate) struct ExitClassAttr {
     pub name: String,
     /// Nonblank explanation carried verbatim into the IR.
     pub meaning: String,
+}
+
+/// One numeric exit-code mapping from an `exit_code(...)` declaration.
+#[derive(Clone)]
+pub(crate) struct ExitCodeAttr {
+    /// Numeric status code from 0 through 255.
+    pub code: u8,
+    /// Stable class identifier naming a declared `exit_class`.
+    pub class: String,
+    /// Span of the numeric literal, used for duplicate-code diagnostics.
+    pub code_span: proc_macro2::Span,
+    /// Span of the class literal, used for unknown-target diagnostics.
+    pub class_span: proc_macro2::Span,
+    /// Span of the entry name, used for mixed-role diagnostics.
+    pub entry_span: proc_macro2::Span,
 }
 
 /// Heading ID overrides for documentation sections.

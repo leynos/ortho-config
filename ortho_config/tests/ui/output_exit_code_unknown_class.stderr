@@ -1,0 +1,5 @@
+error: exit code 5 maps to undeclared exit class 'external_tool_failure'; declare exit_class(name = "external_tool_failure", meaning = "...") or map to a declared class
+  --> tests/ui/output_exit_code_unknown_class.rs:13:37
+   |
+13 |         exit_code(code = 5, class = "external_tool_failure")
+   |                                     ^^^^^^^^^^^^^^^^^^^^^^^

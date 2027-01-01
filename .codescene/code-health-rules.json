@@ -32,6 +32,16 @@
       ]
     },
     {
+      "matching_content_path": "cargo-orthohelp/tests/rstest_bdd_support/exit_codes_policy.rs",
+      "matching_content_path_doc": "Behavioural-test step definitions: every Gherkin capture placeholder arrives as a string parameter, and the class and code lists are textual scenario inputs by construction.",
+      "rules": [
+        {
+          "name": "String Heavy Function Arguments",
+          "weight": 0.0
+        }
+      ]
+    },
+    {
       "matching_content_path": "ortho_config/tests/documentation_examples/mod.rs",
       "matching_content_path_doc": "Documented-example registry whose document paths and identifiers are string literals by construction.",
       "rules": [

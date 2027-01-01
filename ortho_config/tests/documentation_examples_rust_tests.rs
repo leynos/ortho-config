@@ -98,6 +98,8 @@ const STANDARD_RUST_EXAMPLES: &[&str] = &[
     "api-guide-policy-report-constructors",
     "api-guide-policy-report-json",
     "api-guide-output-policy",
+    "api-guide-exit-codes-policy",
+    "api-guide-exit-diagnostics-policy",
     "api-guide-global-options-policy",
     "api-guide-agent-context-constructor",
     "api-guide-agent-context-json",

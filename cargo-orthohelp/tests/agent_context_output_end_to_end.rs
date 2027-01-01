@@ -9,13 +9,21 @@
 //! Both writers are exercised because they are separate calls, so a change that
 //! serialized one and not the other would still pass a single-artefact test.
 //!
-//! Three fixture commands divide the contract between them: `greet` declares a
-//! capability, `audit` explicitly refuses one, and `version` declares nothing.
-//! The refusal and the silence must stay distinguishable on the wire, which is
-//! why the last scenario also runs a second locale: non-localized metadata must
-//! not vary with the human language.
+//! Fixture commands divide the contract between them: `greet` declares a
+//! capability plus a complete exit-code taxonomy, `admin grant-access` declares
+//! a different taxonomy with one class left uncovered, `audit` explicitly
+//! refuses JSON, and `version` declares nothing. The refusal and the silence
+//! must stay distinguishable on the wire, and a second locale proves that
+//! non-localized metadata, including the numeric mapping, does not vary with
+//! the human language. The localized IR is read too, because a mapping that
+//! reached agent context but not the IR would still be a lost declaration.
 
 mod fixtures;
+
+// Kept in a subdirectory so the module stays below the file-size cap without
+// becoming a Cargo integration-test target of its own.
+#[path = "agent_context_output_end_to_end/exit_diagnostics.rs"]
+mod exit_diagnostics;
 
 #[path = "fixtures/wire_assertions.rs"]
 mod wire_assertions;
@@ -46,6 +54,7 @@ mod process_runner;
 use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::ambient_authority;
 use cap_std::fs_utf8::Dir;
+use output_assertions::{DocumentShape, assert_fixture_outputs};
 use serde_json::Value;
 use std::error::Error;
 use std::io::Read;
@@ -67,7 +76,7 @@ static BRIDGE_BUILD_MUTEX: LazyLock<Mutex<()>> = LazyLock::new(Mutex::default);
 #[test]
 fn declared_output_metadata_survives_to_both_artefacts() -> Result<(), TestError> {
     let (_temp, out_dir) = temp_out_dir()?;
-    let run = run_orthohelp(&out_dir, "en-US")?;
+    let run = run_orthohelp(&out_dir, "en-US", AGENT_CONTEXT_FORMAT)?;
 
     let stdout: Value = serde_json::from_slice(&run.stdout).map_err(|error| {
         format!(
@@ -78,7 +87,7 @@ fn declared_output_metadata_survives_to_both_artefacts() -> Result<(), TestError
     let artefact = read_artefact(&out_dir)?;
 
     for (origin, document) in [("stdout", &stdout), ("agent-context.json", &artefact)] {
-        output_assertions::assert_greet_output(document, origin)?;
+        assert_fixture_outputs(document, origin, DocumentShape::AgentContext)?;
     }
 
     if stdout != artefact {
@@ -87,11 +96,55 @@ fn declared_output_metadata_survives_to_both_artefacts() -> Result<(), TestError
     Ok(())
 }
 
+/// The IR and the agent context carry the same declared exit-code mappings.
+///
+/// The IR is the artefact every other format is rendered from, so a pair that
+/// survived the bridge into agent context but was dropped from the localized IR
+/// (or vice versa) must fail here. The sibling commands prove each command's
+/// declaration stays its own: `version` says nothing, `audit` refuses JSON, and
+/// `grant-access` maps code 5 to a different class and leaves one class
+/// uncovered.
+#[test]
+fn ir_and_agent_context_carry_the_same_taxonomy() -> Result<(), TestError> {
+    let (_temp, out_dir) = temp_out_dir()?;
+    let run = run_orthohelp(&out_dir, "en-US", "ir")?;
+    if !run.status.success() {
+        return Err(format!(
+            "cargo-orthohelp --format ir should succeed, stderr was {:?}",
+            String::from_utf8_lossy(&run.stderr)
+        )
+        .into());
+    }
+    let ir = read_json_file(&out_dir, Utf8Path::new("ir/en-US.json"))?;
+    let version = ir
+        .get("ir_version")
+        .and_then(Value::as_str)
+        .ok_or("ir document should carry a version string")?;
+    if version != ortho_config::docs::ORTHO_DOCS_IR_VERSION {
+        return Err(format!(
+            "ir_version should be {}, got {version}",
+            ortho_config::docs::ORTHO_DOCS_IR_VERSION
+        )
+        .into());
+    }
+    assert_fixture_outputs(&ir, "ir/en-US.json", DocumentShape::LocalizedIr)?;
+
+    let (_second_temp, context_dir) = temp_out_dir()?;
+    let context_run = run_orthohelp(&context_dir, "en-US", AGENT_CONTEXT_FORMAT)?;
+    let context: Value = serde_json::from_slice(&context_run.stdout)?;
+    assert_fixture_outputs(
+        &context,
+        "agent-context stdout",
+        DocumentShape::AgentContext,
+    )?;
+    Ok(())
+}
+
 /// A refusal stays declared while silence stays silent.
 #[test]
 fn refusal_and_silence_stay_distinguishable() -> Result<(), TestError> {
     let (_temp, out_dir) = temp_out_dir()?;
-    let run = run_orthohelp(&out_dir, "en-US")?;
+    let run = run_orthohelp(&out_dir, "en-US", AGENT_CONTEXT_FORMAT)?;
     let stdout: Value = serde_json::from_slice(&run.stdout)?;
 
     output_assertions::assert_audit_refusal(&stdout, "stdout")?;
@@ -105,17 +158,69 @@ fn refusal_and_silence_stay_distinguishable() -> Result<(), TestError> {
 /// metadata survives localization rather than only the unlocalized path.
 #[test]
 fn output_metadata_is_locale_independent() -> Result<(), TestError> {
-    let (_first_temp, first_dir) = temp_out_dir()?;
-    let first_run = run_orthohelp(&first_dir, "en-US")?;
-    let first_document: Value = serde_json::from_slice(&first_run.stdout)?;
+    let mut documents: Vec<(String, Value)> = Vec::new();
+    for locale in ["en-US", "fr-FR"] {
+        let (_temp, out_dir) = temp_out_dir()?;
+        let run = run_orthohelp(&out_dir, locale, AGENT_CONTEXT_FORMAT)?;
+        let stdout: Value = serde_json::from_slice(&run.stdout)?;
+        let origin = format!("{locale} stdout");
+        assert_fixture_outputs(&stdout, &origin, DocumentShape::AgentContext)?;
 
-    let (_second_temp, second_dir) = temp_out_dir()?;
-    let second_run = run_orthohelp(&second_dir, "fr-FR")?;
-    let second_document: Value = serde_json::from_slice(&second_run.stdout)?;
+        let ir_run = run_orthohelp(&out_dir, locale, "ir")?;
+        if !ir_run.status.success() {
+            return Err(format!(
+                "cargo-orthohelp --format ir for {locale} should succeed, stderr was {:?}",
+                String::from_utf8_lossy(&ir_run.stderr)
+            )
+            .into());
+        }
+        let ir = read_json_file(&out_dir, Utf8Path::new(&format!("ir/{locale}.json")))?;
+        let ir_origin = format!("{locale} ir");
+        assert_fixture_outputs(&ir, &ir_origin, DocumentShape::LocalizedIr)?;
+        documents.push((locale.to_owned(), stdout));
+    }
 
-    output_assertions::assert_greet_output(&first_document, "en-US stdout")?;
-    output_assertions::assert_greet_output(&second_document, "fr-FR stdout")?;
+    let [first, second] = documents.as_slice() else {
+        return Err("expected one document per locale".into());
+    };
+    // Compare the declared output blocks rather than the whole document:
+    // human-language strings elsewhere differ by locale by design, while the
+    // non-localized taxonomy must stay identical.
+    let first_outputs = output_blocks(&first.1)?;
+    let second_outputs = output_blocks(&second.1)?;
+    if first_outputs != second_outputs {
+        return Err(format!(
+            "declared output blocks should not vary with locale: {} vs {}",
+            first.0, second.0
+        )
+        .into());
+    }
     Ok(())
+}
+
+/// Extracts every command's declared `output` block keyed by command path.
+fn output_blocks(document: &Value) -> Result<Vec<(String, Value)>, TestError> {
+    let commands = document
+        .get("commands")
+        .and_then(Value::as_array)
+        .ok_or("agent context should carry a commands array")?;
+    let mut blocks = Vec::new();
+    for command in commands {
+        let path = command
+            .get("path")
+            .and_then(Value::as_array)
+            .map(|segments| {
+                segments
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .unwrap_or_default();
+        let output = command.get("output").cloned().unwrap_or(Value::Null);
+        blocks.push((path, output));
+    }
+    Ok(blocks)
 }
 
 /// Runs the fixture through the agent-context format with closed stdin.
@@ -123,7 +228,11 @@ fn output_metadata_is_locale_independent() -> Result<(), TestError> {
 /// The shared runner closes stdin and enforces a deadline, so a generator that
 /// waited for input or hung would be reported as such rather than stalling the
 /// suite until the harness gives up.
-fn run_orthohelp(out_dir: &Utf8PathBuf, locale: &str) -> Result<std::process::Output, TestError> {
+fn run_orthohelp(
+    out_dir: &Utf8PathBuf,
+    locale: &str,
+    format: &str,
+) -> Result<std::process::Output, TestError> {
     let exe = fixtures::cargo_orthohelp_exe()?;
     let workspace_root = fixtures::workspace_root()?;
     let _bridge_build_guard = BRIDGE_BUILD_MUTEX
@@ -144,7 +253,7 @@ fn run_orthohelp(out_dir: &Utf8PathBuf, locale: &str) -> Result<std::process::Ou
         .arg("--locale")
         .arg(locale)
         .arg("--format")
-        .arg(AGENT_CONTEXT_FORMAT);
+        .arg(format);
 
     let output = process_runner::run_with_policy(
         &mut command,
@@ -164,8 +273,13 @@ fn run_orthohelp(out_dir: &Utf8PathBuf, locale: &str) -> Result<std::process::Ou
 
 /// Reads and parses the generated `agent-context.json` artefact.
 fn read_artefact(out_dir: &Utf8PathBuf) -> Result<Value, TestError> {
+    read_json_file(out_dir, Utf8Path::new("agent-context.json"))
+}
+
+/// Reads and parses one generated JSON artefact through a capability directory.
+fn read_json_file(out_dir: &Utf8PathBuf, relative: &Utf8Path) -> Result<Value, TestError> {
     let dir = Dir::open_ambient_dir(out_dir, ambient_authority())?;
-    let mut file = dir.open(Utf8Path::new("agent-context.json"))?;
+    let mut file = dir.open(relative)?;
     let mut content = String::new();
     file.read_to_string(&mut content)?;
     Ok(serde_json::from_str(&content)?)

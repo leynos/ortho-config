@@ -1,0 +1,5 @@
+error: duplicate exit code 2; each numeric code may map to only one class per command
+  --> tests/ui/output_exit_code_duplicate_across_groups.rs:13:29
+   |
+13 |     output(exit_code(code = 2, class = "success"))
+   |                             ^

@@ -47,6 +47,7 @@ pub mod discovery;
 pub mod docs;
 mod env_source;
 mod error;
+mod exit_code_map;
 pub mod file;
 pub mod localizer;
 mod merge;

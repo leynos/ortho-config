@@ -28,6 +28,9 @@ mod renderer_wire;
 #[path = "tests_output_wire.rs"]
 mod output_wire;
 
+#[path = "tests_output_exit_codes.rs"]
+mod output_exit_codes;
+
 #[path = "tests_wire_enums.rs"]
 mod wire_enums;
 

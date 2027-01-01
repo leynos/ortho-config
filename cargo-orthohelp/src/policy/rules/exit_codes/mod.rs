@@ -1,0 +1,326 @@
+//! Exit-code taxonomy lint rules for the agent-native policy report.
+//!
+//! This module implements two independent, opt-in rules over declared
+//! exit-code metadata:
+//!
+//! - `agent-native.output.exit-codes` ([`check_exit_codes`]) inspects the
+//!   *declared* taxonomy of each command in a compiled [`AgentContext`] and
+//!   reports every class without a numeric mapping (`exit_code_missing`) or a
+//!   taxonomy that contradicts the contract (`exit_code_invalid`). It is a
+//!   static coverage check: a clean report proves nothing about what an
+//!   application writes at runtime, and zero applicable commands establish no
+//!   compliance at all.
+//! - `agent-native.output.json-diagnostics` ([`check_json_diagnostics`])
+//!   compares already framed failure diagnostics from one failed invocation
+//!   with the selected command's taxonomy and observed process status. It owns
+//!   no subprocess, stream capture or JSON Lines framing, so a caller supplies
+//!   the command identity, the real process status and the complete failure
+//!   records. The rule cannot establish provenance or notice a record its
+//!   caller withheld.
+//!
+//! Neither rule is part of `--check-agent-native`: that path evaluates
+//! configuration only and carries no command metadata. Both are library APIs
+//! over a compiled agent context, like
+//! [`check_output`](super::output::check_output), and neither extends any
+//! existing policy group.
+//!
+//! The contract follows ADR-0041 and `docs/agent-native-cli-design.md`
+//! §6.2.2. Codes are command-local unsigned bytes: zero denotes success when
+//! mapped, several positive codes may map to the same class (an alias), and no
+//! class may be mapped by both zero and a positive code. Every declared class
+//! must own at least one code; the rule deliberately includes documented
+//! successes, because a name such as `success` is not a reliable discriminator
+//! and legacy declarations carry no role marker.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ortho_config::agent_context::{ExitClass, ExitCode, OutputContract};
+use ortho_config::{AgentCommand, AgentContext};
+
+use super::severity_for;
+use crate::policy::{PolicyMode, PolicyReport, PolicyResult, PolicySeverity, Vocabulary};
+
+mod failure_record;
+mod json_diagnostics;
+
+#[cfg(test)]
+mod json_diagnostics_proptests;
+
+#[cfg(test)]
+mod json_diagnostics_tests;
+
+pub use json_diagnostics::check_json_diagnostics;
+
+/// Stable policy rule identifier for declared exit-code coverage.
+const RULE_ID: &str = "agent-native.output.exit-codes";
+
+/// Machine-readable code for a contradictory taxonomy.
+const INVALID_CODE: &str = "exit_code_invalid";
+
+/// Machine-readable code for a declared class with no numeric code.
+const MISSING_CODE: &str = "exit_code_missing";
+
+/// Runs the exit-code coverage rule over a compiled agent context.
+///
+/// The function is total: [`PolicyMode::Off`] returns an empty report without
+/// evaluating the rule. Otherwise each command occurrence is inspected
+/// independently, in command-path order, with equal paths keeping their
+/// encounter order and never being deduplicated.
+///
+/// For one command occurrence:
+///
+/// - an absent output block, or an output block with neither classes nor
+///   codes, makes no claim and yields no finding;
+/// - a malformed class list (an invalid name, a blank meaning, or a repeated
+///   name), a code targeting an undeclared class, or a class mapped by both
+///   code `0` and a positive code yields exactly one `exit_code_invalid`
+///   finding for that occurrence;
+/// - otherwise one `exit_code_missing` finding is emitted for each declared
+///   class with no code, in declaration order.
+///
+/// A command whose declared classes are all covered yields nothing; a context
+/// with no applicable declarations also yields nothing, which establishes no
+/// compliance. Every report advertises the canonical vocabulary.
+///
+/// # Examples
+///
+/// A class with no numeric mapping fails in `deny` mode, while a fully mapped
+/// taxonomy is silent:
+///
+/// ```
+/// use cargo_orthohelp::policy::PolicyMode;
+/// use cargo_orthohelp::policy::rules::exit_codes::check_exit_codes;
+/// use ortho_config::AgentContext;
+///
+/// let context: AgentContext = serde_json::from_value(serde_json::json!({
+///     "schema_version": "1",
+///     "kind": "demo.agent_context",
+///     "package": "demo",
+///     "commands": [{
+///         "path": ["demo", "run"],
+///         "interaction_mode": "non_interactive",
+///         "mutation_effect": "read_only",
+///         "output": {
+///             "exit_classes": [
+///                 {"name": "success", "meaning": "the run finished"},
+///                 {"name": "usage", "meaning": "the invocation was invalid"}
+///             ],
+///             "exit_codes": {"0": {"class": "success"}}
+///         }
+///     }]
+/// }))
+/// .expect("the example context should decode");
+///
+/// let report = check_exit_codes(&context, PolicyMode::Deny);
+/// assert_eq!(
+///     report.summary.deny,
+///     1,
+///     "the uncovered `usage` class should produce one deny finding"
+/// );
+/// let finding = report.results.first().expect("one finding is emitted");
+/// assert_eq!(
+///     finding.code,
+///     "exit_code_missing",
+///     "the finding should report the uncovered class as `exit_code_missing`"
+/// );
+/// assert!(
+///     finding.message.contains("usage"),
+///     "the finding should name the uncovered class: {}",
+///     finding.message
+/// );
+/// ```
+#[must_use]
+pub fn check_exit_codes(context: &AgentContext, mode: PolicyMode) -> PolicyReport {
+    if mode == PolicyMode::Off {
+        return PolicyReport::with_details(mode, Vec::new(), Vec::new(), Vocabulary::canonical());
+    }
+    let severity = severity_for(mode);
+    let mut commands = context.commands.iter().collect::<Vec<_>>();
+    commands.sort_by(|left, right| left.path.cmp(&right.path));
+    let mut results = Vec::new();
+    for command in commands {
+        collect_exit_code_findings(command, severity, &mut results);
+    }
+    PolicyReport::with_details(mode, results, Vec::new(), Vocabulary::canonical())
+}
+
+/// Records the coverage findings for one command occurrence.
+///
+/// An absent output block is undeclared and produces nothing. A contradictory
+/// taxonomy produces one finding and suppresses the per-class coverage
+/// findings, because a class list that is not well-formed has no reliable set
+/// of names to report against.
+fn collect_exit_code_findings(
+    command: &AgentCommand,
+    severity: PolicySeverity,
+    out: &mut Vec<PolicyResult>,
+) {
+    let Some(output) = command.output.as_ref() else {
+        return;
+    };
+    let defects = taxonomy_defects(&output.exit_classes, &output.exit_codes);
+    if !defects.is_empty() {
+        out.push(PolicyResult::new(
+            RULE_ID,
+            INVALID_CODE,
+            severity,
+            invalid_taxonomy_message(command, &defects),
+        ));
+        return;
+    }
+    for name in uncovered_classes(output) {
+        out.push(PolicyResult::new(
+            RULE_ID,
+            MISSING_CODE,
+            severity,
+            missing_code_message(command, name),
+        ));
+    }
+}
+
+/// Returns every contradiction between the declared classes and codes.
+///
+/// Defects are plain-English fragments without untrusted field text: a class
+/// name is echoed only after it matches the protocol grammar
+/// `[a-z][a-z0-9_]*`, and a code target is never echoed. The list is
+/// deterministic: malformed class-list entries in declaration order, then
+/// dangling targets in numeric code order, then mixed-role classes in
+/// declaration order, with repeats removed.
+pub(super) fn taxonomy_defects(
+    classes: &[ExitClass],
+    codes: &BTreeMap<u8, ExitCode>,
+) -> Vec<String> {
+    let mut defects = Vec::new();
+    collect_class_list_defects(classes, &mut defects);
+    collect_dangling_target_defects(classes, codes, &mut defects);
+    collect_mixed_role_defects(codes, &mut defects);
+    defects
+}
+
+/// Collects invalid names, blank meanings, and repeated class names.
+fn collect_class_list_defects(classes: &[ExitClass], defects: &mut Vec<String>) {
+    let mut seen = BTreeSet::new();
+    for class in classes {
+        let valid_name = is_valid_class_name(&class.name);
+        if !valid_name {
+            push_unique(
+                defects,
+                "a class name does not match `[a-z][a-z0-9_]*`".to_owned(),
+            );
+        }
+        if class.meaning.trim().is_empty() {
+            push_unique(defects, blank_meaning_defect(class, valid_name));
+        }
+        if !seen.insert(class.name.as_str()) {
+            push_unique(defects, duplicate_name_defect(class, valid_name));
+        }
+    }
+}
+
+/// Describes a class whose declared meaning is blank or whitespace only.
+fn blank_meaning_defect(class: &ExitClass, valid_name: bool) -> String {
+    if valid_name {
+        format!("class `{}` has a blank meaning", class.name)
+    } else {
+        "a class has a blank meaning".to_owned()
+    }
+}
+
+/// Describes a class name declared more than once in one command.
+fn duplicate_name_defect(class: &ExitClass, valid_name: bool) -> String {
+    if valid_name {
+        format!("class `{}` is declared more than once", class.name)
+    } else {
+        "a class name is declared more than once".to_owned()
+    }
+}
+
+/// Collects codes that name a class the command never declared.
+fn collect_dangling_target_defects(
+    classes: &[ExitClass],
+    codes: &BTreeMap<u8, ExitCode>,
+    defects: &mut Vec<String>,
+) {
+    let declared = classes
+        .iter()
+        .map(|class| class.name.as_str())
+        .collect::<BTreeSet<_>>();
+    for (code, entry) in codes {
+        if declared.contains(entry.class.as_str()) {
+            continue;
+        }
+        let target = if is_valid_class_name(&entry.class) {
+            format!("code {code} targets undeclared class `{}`", entry.class)
+        } else {
+            format!("code {code} targets an undeclared class")
+        };
+        push_unique(defects, target);
+    }
+}
+
+/// Collects classes mapped by both success code `0` and a positive code.
+fn collect_mixed_role_defects(codes: &BTreeMap<u8, ExitCode>, defects: &mut Vec<String>) {
+    let success = codes.get(&0).map(|entry| entry.class.as_str());
+    let positive = codes
+        .range(1..)
+        .map(|(_, entry)| entry.class.as_str())
+        .collect::<BTreeSet<_>>();
+    let Some(success_name) = success else {
+        return;
+    };
+    if !positive.contains(success_name) {
+        return;
+    }
+    let message = if is_valid_class_name(success_name) {
+        format!("class `{success_name}` is mapped by both success code 0 and a failure code")
+    } else {
+        "a class is mapped by both success code 0 and a failure code".to_owned()
+    };
+    push_unique(defects, message);
+}
+
+/// Returns the declared class names with no numeric mapping, in order.
+fn uncovered_classes(output: &OutputContract) -> Vec<&str> {
+    let covered = output
+        .exit_codes
+        .values()
+        .map(|entry| entry.class.as_str())
+        .collect::<BTreeSet<_>>();
+    output
+        .exit_classes
+        .iter()
+        .map(|class| class.name.as_str())
+        .filter(|name| !covered.contains(name))
+        .collect()
+}
+
+/// Whether `name` matches the protocol grammar `[a-z][a-z0-9_]*`.
+fn is_valid_class_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    matches!(chars.next(), Some(first) if first.is_ascii_lowercase())
+        && chars.all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_')
+}
+
+/// Appends `message` unless an identical defect is already recorded.
+fn push_unique(defects: &mut Vec<String>, message: String) {
+    if !defects.contains(&message) {
+        defects.push(message);
+    }
+}
+
+/// Explains why a taxonomy is invalid and how to correct it.
+fn invalid_taxonomy_message(command: &AgentCommand, defects: &[String]) -> String {
+    format!(
+        "command `{}` declares an invalid exit-code taxonomy: {}; declare each class with `output(exit_class(name = \"…\", meaning = \"…\"))` and map it with `output(exit_code(code = N, class = \"…\"))`, or correct the class it names",
+        command.path.join(" "),
+        defects.join("; ")
+    )
+}
+
+/// Explains which class lacks a mapping and how to declare one.
+fn missing_code_message(command: &AgentCommand, name: &str) -> String {
+    format!(
+        "command `{}` declares exit class `{name}` with no numeric code; add `output(exit_code(code = N, class = \"{name}\"))` to its arguments struct, or correct the class declaration if this class does not exist",
+        command.path.join(" ")
+    )
+}

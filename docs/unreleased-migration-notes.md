@@ -10,6 +10,54 @@ are built and how some YAML documents load. See
 [Construct YAML options](#construct-yaml-options) and
 [Check YAML values that load differently](#check-yaml-values-that-load-differently).
 
+## Declare numeric exit codes
+
+Documentation IR 2.2 can now carry an `exit_codes` map on a command's `output`
+block, mapping process statuses to declared exit-class names. The derive
+accepts a repeatable `exit_code(code = 5, class = "…")` member beside
+`exit_class`. Each code is an unsigned byte written as an unsuffixed decimal
+literal; `0` maps only to a success class and positive codes only to failure
+classes, a class may own several positive codes, and a number may appear once
+per command. `class` must name a class declared by the same command's
+`exit_class` entries.
+
+On the wire the map is keyed by canonical decimal strings, with an object per
+entry:
+
+```json
+"exit_codes": {
+  "0": { "class": "success" },
+  "5": { "class": "external_tool_failure" }
+}
+```
+
+The member is omitted when empty and a missing member decodes to an empty map.
+A JSON `null`, a non-canonical key such as `"02"`, `"+2"` or `" 2"`, a repeated
+number — including an escaped spelling such as `"\u0032"` beside `"2"` — and an
+entry that is not an object with a single string `class` member are all
+rejected. Unknown members of an entry are ignored so a later version can extend
+the record. Older documents without the member remain readable, and older
+readers ignore it.
+
+Code that builds `ortho_config::docs::OutputMetadata` or
+`ortho_config::agent_context::OutputContract` with an exhaustive struct literal
+must add `exit_codes` or use `..Default::default()`. The re-exported `ExitCode`
+record has a single `class: String` member. Regenerate cached localized
+artefacts without `--cache` or `--no-build` when upgrading, as with the earlier
+documentation IR changes. See "Declare structured output and exit classes" in
+the [user's guide](users-guide.md#declare-structured-output-and-exit-classes).
+
+The two new library rules do not change any existing policy group or
+`--check-agent-native` output.
+`cargo_orthohelp::policy::rules::exit_codes::check_exit_codes` reports every
+declared class with no code, including `success`, so an existing class list
+without mappings starts producing `exit_code_missing` findings when a caller
+enables the rule in `warn` or `deny` mode. `check_json_diagnostics` is a
+caller-driven comparison over process status and framed failure records; it
+owns no subprocess and adds no CLI behaviour. See "Lint exit-code taxonomy
+metadata" in the
+[user's guide](users-guide.md#lint-exit-code-taxonomy-metadata).
+
 ## Check file formats when disabling defaults
 
 `serde_json` is now a required runtime dependency. Existing applications can

@@ -25,7 +25,7 @@ pub use field::{
     CliMetadata, DefaultValue, Deprecation, EnvMetadata, FieldMetadata, FileMetadata,
     PositionalMetadata, ValueType,
 };
-pub use output::{ExitClass, OutputMetadata, StdoutPurpose};
+pub use output::{ExitClass, ExitCode, OutputMetadata, StdoutPurpose};
 pub use renderer::{
     AccessibilityPolicy, ClosedStdinPolicy, InheritancePolicy, PlainPolicy, RenderWidth,
     RendererField, RendererFieldLocalization, RendererMetadata, RendererRecord, StreamContent,

@@ -157,6 +157,23 @@ expression: snapshot
         "machine": {
           "supported": false
         }
+      },
+      "output": {
+        "exit_classes": [
+          {
+            "name": "authorization_failure",
+            "meaning": "The principal was not authorized"
+          },
+          {
+            "name": "partial_grant",
+            "meaning": "Only some requested permissions were granted"
+          }
+        ],
+        "exit_codes": {
+          "5": {
+            "class": "authorization_failure"
+          }
+        }
       }
     },
     {
@@ -343,8 +360,23 @@ expression: snapshot
           {
             "name": "usage",
             "meaning": "The invocation was invalid"
+          },
+          {
+            "name": "external_tool_failure",
+            "meaning": "A tool the greeting depends on failed"
           }
-        ]
+        ],
+        "exit_codes": {
+          "0": {
+            "class": "success"
+          },
+          "2": {
+            "class": "usage"
+          },
+          "5": {
+            "class": "external_tool_failure"
+          }
+        }
       }
     },
     {

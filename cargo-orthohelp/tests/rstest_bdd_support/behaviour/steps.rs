@@ -70,6 +70,8 @@ pub struct OrthoHelpContext {
     pub policy_package: Slot<String>,
     /// Listing of `<target_dir>/orthohelp` recorded before a run.
     pub recorded_tree: Slot<Vec<String>>,
+    /// Report produced by the exit-code coverage rule over generated context.
+    pub exit_code_report: Slot<cargo_orthohelp::policy::PolicyReport>,
 }
 
 /// Cross-process ownership of the shared BDD cache beneath Cargo's target.
@@ -199,6 +201,7 @@ impl Default for OrthoHelpContext {
             cache_ir_content: Slot::new(),
             policy_package: Slot::new(),
             recorded_tree: Slot::new(),
+            exit_code_report: Slot::new(),
         }
     }
 }

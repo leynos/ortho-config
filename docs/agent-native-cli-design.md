@@ -608,10 +608,10 @@ the behaviour rules it is a library API over a compiled agent context, because
 the bridge-free `--check-agent-native` stage has no command metadata to read.
 What 7.2.3 does not provide is equally deliberate: no JSON stream contract
 (7.2.4), no numeric code-to-class mapping or "every documented error class has
-a code" lint (7.2.5), and no verification that a declared JSON mode exists at
-runtime. `cargo-orthohelp`'s own process statuses — `0` success, `1` failure,
-`2` usage, with `summary.deny` distinguishing policy rejection — are documented
-current behaviour, not emitted metadata.
+a code" lint (since delivered by 7.2.5; see §6.2.2), and no verification that a
+declared JSON mode exists at runtime. `cargo-orthohelp`'s own process statuses —
+`0` success, `1` failure, `2` usage, with `summary.deny` distinguishing policy
+rejection — are documented current behaviour, not emitted metadata.
 
 `cargo-orthohelp` should dogfood this by returning structured success summaries
 for generated artefacts when `--json` is provided.
@@ -678,12 +678,34 @@ describe:
 Strict policy should lint that every documented error class has an exit code,
 and that JSON diagnostics report the class and code consistently.
 
-Roadmap 7.2.3 deliberately stops at the declaration: `exit_classes` carries a
-`name` and a `meaning` and no number, and the only process statuses documented
-today belong to `cargo-orthohelp` itself (§6.2). The mapping above, the "every
-documented error class has an exit code" lint, and the
-diagnostic/code-consistency lint are 7.2.5 work. Adopting a shape before that
-decision would fix a taxonomy the roadmap has not accepted.
+Roadmap 7.2.3 stopped at the declaration: `exit_classes` carries a `name` and a
+`meaning` and no number, and the only process statuses documented today belong
+to `cargo-orthohelp` itself (§6.2).
+[ADR-0041](adrs/adr-0041-exit-code-taxonomy-metadata.md) resolves the mapping.
+An author declares it with a repeatable `exit_code(code = 5, class = "…")`
+entry: codes are bytes `0` through `255`, zero denotes success, one class may
+own several positive codes, and a class cannot span success and failure. Both
+schema owners carry the mapping as an ordered `exit_codes` map keyed by code,
+omitted while empty, with duplicate keys — including escaped spellings of the
+same number — rejected on decode. The mapping lives inside the existing
+`output` block, so the classes and their numbers have one owner.
+
+Two separate opt-in library rules consume it, and neither is part of
+`--check-agent-native`:
+
+- `agent-native.output.exit-codes` (`check_exit_codes`) reports every declared
+  class that has no code, once per name in declaration order, or one
+  `exit_code_invalid` finding for a malformed declaration including duplicates,
+  a dangling target, or a class shared by success and failure. Every declared
+  class needs a code, a documented success included, because exempting a name
+  guesses intent.
+- `agent-native.output.json-diagnostics` (`check_json_diagnostics`) compares an
+  actual process status and framed JSON failure records supplied by the caller
+  with the declaration. Records use top-level `class` and numeric `code`
+  members. An absent or invalid taxonomy, an absent or out-of-range status, or
+  no records makes the observation uncheckable rather than clean; otherwise
+  each bad record is reported with its one-based index, naming only the index
+  and the expected relation.
 
 ### 6.3 Errors that enumerate choices
 
@@ -941,6 +963,7 @@ contract and do not imply that those fields exist today.
 | `output.stdout`             | absent                   | v1      | Purpose is never inferred from a verb, flag, or output format.                |
 | `output.stderr_diagnostics` | absent                   | v1      | Diagnostic stderr remains unspecified until declared.                         |
 | `output.exit_classes`       | `[]`, omitted            | v1      | An empty list documents no class; it never asserts failure is impossible.     |
+| `output.exit_codes`         | `{}`, omitted            | v1      | A map keyed by a byte status, omitted while empty (ADR-0041).                 |
 | `interaction_mode`          | `"unknown"`              | v1      | Legacy derives cannot prove whether a command prompts.                        |
 | `mutation_effect`           | `"unknown"`              | v1      | Read/write/delete boundaries must not be inferred from names.                 |
 | `pagination`                | `null`                   | v1      | List bounds and cursors require explicit command metadata.                    |
@@ -991,10 +1014,10 @@ The structured-output block is the exception that proves that rule: it has no
 "least capable" default at all. An undeclared command carries no `output`
 block, because a defaulted `output.supports_json` of `false` would turn silence
 into a refusal the author never made. Within a declared block, each member
-follows the same rule and stays absent until declared, and `exit_classes` is
-omitted while empty. Stream framing for JSON mode (`JsonModeContract`-style)
-remains planned for roadmap 7.2.4 and will extend `output`; no wire shape is
-fixed here.
+follows the same rule and stays absent until declared, and `exit_classes` and
+`exit_codes` are omitted while empty. Stream framing for JSON mode
+(`JsonModeContract`-style) remains planned for roadmap 7.2.4 and will extend
+`output`; no wire shape is fixed here.
 
 The existing `cargo-orthohelp --format ir`, `--format man`, `--format ps`,
 `--format agent-context`, and `--format all` outputs are compatibility
@@ -1030,12 +1053,12 @@ and keeps schema version `1`. On a command that declares nothing the block is
 absent. Inside a present block every undeclared member is omitted and an empty
 `exit_classes` is omitted, so a present empty block serializes as `{}` and
 claims nothing. Unlike other optional blocks, no member is ever written as
-`null`, and a present `null` for the block, a member, or `exit_classes` is
-invalid. An unrecognized `stdout` token reads as `unknown`, which never counts
-as data-returning and re-serializes as `"unknown"`; the documentation IR
-rejects that token instead of discarding a declaration. The docs IR remains at
-version `2.0` for the same change, and a reader that predates the block ignores
-it.
+`null`, and a present `null` for the block, a member, `exit_classes`, or
+`exit_codes` is invalid. An unrecognized `stdout` token reads as `unknown`,
+which never counts as data-returning and re-serializes as `"unknown"`; the
+documentation IR rejects that token instead of discarding a declaration. The
+docs IR remains at version `2.0` for the same change, and a reader that
+predates the block ignores it.
 
 Breaking changes require bumping `ORTHO_AGENT_CONTEXT_SCHEMA_VERSION`. Breaking
 changes include renaming or removing fields, changing enum wire strings,

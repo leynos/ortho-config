@@ -10,11 +10,11 @@
 pub use ortho_config::docs::{
     AccessibilityPolicy, BehaviourMetadata, CliMetadata, ClosedStdinPolicy, ConfigDiscoveryMeta,
     ConfigFormat, DefaultValue, Deprecation, DocMetadata, DocProfilesMeta, EnvMetadata, Example,
-    ExitClass, FieldMetadata, FileMetadata, HeadingIds, InheritancePolicy, InteractionKind, Link,
-    MutationKind, Note, ORTHO_DOCS_IR_VERSION, OutputMetadata, PathPattern, PlainPolicy,
-    PositionalMetadata, PrecedenceMeta, ProfileFieldExposure, RenderWidth, RendererField,
-    RendererFieldLocalization, RendererMetadata, RendererRecord, SectionsMetadata, SourceKind,
-    StdoutPurpose, StreamContent, TogglePolicy, TtyPolicy, ValueType, WindowsMetadata,
+    ExitClass, ExitCode, FieldMetadata, FileMetadata, HeadingIds, InheritancePolicy,
+    InteractionKind, Link, MutationKind, Note, ORTHO_DOCS_IR_VERSION, OutputMetadata, PathPattern,
+    PlainPolicy, PositionalMetadata, PrecedenceMeta, ProfileFieldExposure, RenderWidth,
+    RendererField, RendererFieldLocalization, RendererMetadata, RendererRecord, SectionsMetadata,
+    SourceKind, StdoutPurpose, StreamContent, TogglePolicy, TtyPolicy, ValueType, WindowsMetadata,
 };
 
 #[cfg(test)]

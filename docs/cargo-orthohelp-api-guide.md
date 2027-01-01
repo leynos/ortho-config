@@ -207,6 +207,102 @@ fn main() -> Result<(), serde_json::Error> {
 }
 ```
 
+### Exit-code taxonomy rules
+
+Two independent, opt-in rules live in
+`cargo_orthohelp::policy::rules::exit_codes`. Neither is composed into
+`--check-agent-native`; both read a command declaration and report stable codes
+and guidance.
+
+`check_exit_codes(context, mode)` checks static coverage. It reports one
+`exit_code_invalid` finding (rule `agent-native.output.exit-codes`) for a
+command occurrence whose class list, duplicate names, dangling code targets, or
+mixed success/failure roles contradict the contract; otherwise it reports one
+`exit_code_missing` finding per declared class with no code, in declaration
+order. An absent or empty output block makes no claim and yields nothing, and a
+class with no code is reported whatever its name.
+
+<!-- tested-example: api-guide-exit-codes-policy -->
+```rust
+use cargo_orthohelp::policy::PolicyMode;
+use cargo_orthohelp::policy::rules::exit_codes::check_exit_codes;
+use ortho_config::AgentContext;
+
+fn main() -> Result<(), serde_json::Error> {
+    let context: AgentContext = serde_json::from_value(serde_json::json!({
+        "schema_version": "1",
+        "kind": "demo.agent_context",
+        "package": "demo",
+        "commands": [{
+            "path": ["demo", "run"],
+            "interaction_mode": "non_interactive",
+            "mutation_effect": "read_only",
+            "output": {
+                "exit_classes": [
+                    {"name": "success", "meaning": "the run finished"},
+                    {"name": "usage", "meaning": "the invocation was invalid"}
+                ],
+                "exit_codes": {"0": {"class": "success"}}
+            }
+        }]
+    }))?;
+
+    let report = check_exit_codes(&context, PolicyMode::Deny);
+    assert_eq!(report.summary.deny, 1);
+    assert_eq!(
+        report.results.first().map(|finding| finding.code.as_str()),
+        Some("exit_code_missing")
+    );
+    Ok(())
+}
+```
+
+`check_json_diagnostics(command, status, records, mode)` compares one failed
+invocation's observed process status and framed JSON failure records with the
+declaration. An observation that cannot be checked — no valid non-empty
+taxonomy, no normal status in `1..=255`, or no records — yields one
+`json_diagnostic_uncheckable` finding rather than a clean report. Otherwise
+each malformed record yields `json_diagnostic_invalid` and each well-formed
+disagreement yields `json_diagnostic_mismatch`, with its one-based index. The
+rule never echoes record bytes, so a diagnostic carrying a secret cannot leak
+it into the report.
+
+<!-- tested-example: api-guide-exit-diagnostics-policy -->
+```rust
+use cargo_orthohelp::policy::PolicyMode;
+use cargo_orthohelp::policy::rules::exit_codes::check_json_diagnostics;
+use ortho_config::AgentCommand;
+
+fn main() -> Result<(), serde_json::Error> {
+    let command: AgentCommand = serde_json::from_value(serde_json::json!({
+        "path": ["demo", "run"],
+        "interaction_mode": "non_interactive",
+        "mutation_effect": "read_only",
+        "output": {
+            "exit_classes": [
+                {"name": "usage", "meaning": "the invocation was invalid"},
+                {"name": "tool_failure", "meaning": "a dependency failed"}
+            ],
+            "exit_codes": {"2": {"class": "usage"}, "5": {"class": "tool_failure"}}
+        }
+    }))?;
+
+    let good = br#"{"class":"tool_failure","code":5}"#;
+    let bad = br#"{"class":"usage","code":5}"#;
+
+    let clean = check_json_diagnostics(&command, Some(5), &[good], PolicyMode::Deny);
+    assert!(clean.results.is_empty());
+
+    let report = check_json_diagnostics(&command, Some(5), &[good, bad], PolicyMode::Deny);
+    assert_eq!(report.summary.deny, 1);
+    assert_eq!(
+        report.results.first().map(|finding| finding.code.as_str()),
+        Some("json_diagnostic_mismatch")
+    );
+    Ok(())
+}
+```
+
 ## Agent context
 
 Use `ortho_config::agent_context` to describe an invocable command surface.

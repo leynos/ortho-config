@@ -7,7 +7,8 @@ use syn::{Data, DeriveInput, Fields};
 
 use super::{
     ClapRenameAll, FieldAttrs, StructAttrs, clap_rename_all, option_inner, parse_field_attrs,
-    parse_schema_field_attrs, parse_struct_attrs, serde_field_is_flattened, vec_inner,
+    parse_schema_field_attrs, parse_struct_attrs, serde_field_is_flattened,
+    validate_exit_code_mappings, vec_inner,
 };
 
 /// Gathers information from the user-provided struct.
@@ -45,6 +46,7 @@ fn gather_input(
 ) -> Result<(syn::Ident, Vec<syn::Field>, StructAttrs, Vec<FieldAttrs>), syn::Error> {
     let ident = input.ident.clone();
     let mut struct_attrs = parse_struct_attrs(&input.attrs)?;
+    validate_exit_code_mappings(struct_attrs.doc.output.as_ref())?;
     struct_attrs.clap_rename_all = clap_rename_all(&input.attrs)?;
     let fields = named_fields(input)?;
     let field_attrs = fields

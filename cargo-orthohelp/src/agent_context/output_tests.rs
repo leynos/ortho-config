@@ -9,14 +9,16 @@
 //! not leak to its children — the contract is per command, never inherited.
 
 use ortho_config::agent_context::{
-    ExitClass as AgentExitClass, OutputContract, StdoutPurpose as AgentStdoutPurpose,
+    ExitClass as AgentExitClass, ExitCode as AgentExitCode, OutputContract,
+    StdoutPurpose as AgentStdoutPurpose,
 };
 use rstest::rstest;
 
 use super::support::*;
 use crate::agent_context::bridge_ir_to_agent_context;
 use crate::schema::{
-    ExitClass as IrExitClass, OutputMetadata as IrOutput, StdoutPurpose as IrStdoutPurpose,
+    ExitClass as IrExitClass, ExitCode as IrExitCode, OutputMetadata as IrOutput,
+    StdoutPurpose as IrStdoutPurpose,
 };
 
 /// Returns the output contract of the single command in a one-command tree.
@@ -68,6 +70,20 @@ fn fully_declared_block_maps_every_member() {
         stdout: Some(IrStdoutPurpose::Data),
         stderr_diagnostics: Some(false),
         exit_classes: vec![class("success", "The command completed")],
+        exit_codes: std::collections::BTreeMap::from([
+            (
+                0,
+                IrExitCode {
+                    class: "success".to_owned(),
+                },
+            ),
+            (
+                2,
+                IrExitCode {
+                    class: "usage".to_owned(),
+                },
+            ),
+        ]),
     };
 
     assert_eq!(
@@ -80,6 +96,20 @@ fn fully_declared_block_maps_every_member() {
                 name: "success".to_owned(),
                 meaning: "The command completed".to_owned(),
             }],
+            exit_codes: std::collections::BTreeMap::from([
+                (
+                    0,
+                    AgentExitCode {
+                        class: "success".to_owned(),
+                    },
+                ),
+                (
+                    2,
+                    AgentExitCode {
+                        class: "usage".to_owned(),
+                    },
+                ),
+            ]),
         }),
         "every declared member should survive the bridge"
     );
@@ -199,6 +229,7 @@ fn localizer_does_not_alter_output_metadata() {
         stdout: Some(IrStdoutPurpose::Summary),
         stderr_diagnostics: None,
         exit_classes: vec![class("success", "The command completed")],
+        exit_codes: std::collections::BTreeMap::default(),
     });
     let localizer = StaticLocalizer::new([("root.about", "Root command.")]);
 
@@ -251,5 +282,46 @@ fn declarations_are_per_command_not_inherited() {
             .and_then(|contract| contract.supports_json),
         Some(true),
         "the child's own declaration should survive"
+    );
+}
+
+/// Numeric mappings cross the bridge keyed by number, in numeric order.
+#[test]
+fn exit_codes_map_key_by_key() {
+    let declared = IrOutput {
+        exit_codes: std::collections::BTreeMap::from([
+            (
+                5,
+                IrExitCode {
+                    class: "external_tool_failure".to_owned(),
+                },
+            ),
+            (
+                0,
+                IrExitCode {
+                    class: "success".to_owned(),
+                },
+            ),
+        ]),
+        ..IrOutput::default()
+    };
+    let mapped = bridge_single(Some(declared)).expect("the declaration should map");
+    let entries = mapped
+        .exit_codes
+        .iter()
+        .map(|(code, record)| (*code, record.class.as_str()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        entries,
+        [(0, "success"), (5, "external_tool_failure")],
+        "numeric keys and class text should survive the bridge"
+    );
+    assert_eq!(
+        mapped
+            .exit_codes
+            .get(&0)
+            .map(|record| record.class.as_str()),
+        Some("success"),
+        "each key must map to its own class rather than a shared value"
     );
 }

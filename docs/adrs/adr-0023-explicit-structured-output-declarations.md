@@ -4,6 +4,8 @@
 
 Accepted.
 
+Amended by [ADR-0041](adr-0041-exit-code-taxonomy-metadata.md) (2027-01-01).
+
 Date: 2026-11-14.
 
 ## Context and problem statement
@@ -258,3 +260,18 @@ discard an author's declaration.
 - [ADR-0010: Behavioural metadata attribute surface](adr-0010-behavioural-metadata-attribute-surface.md).
 - [ADR-0016: Dual-renderer metadata surface](adr-0016-dual-renderer-metadata-surface.md).
 - [Execplan: Model structured output and exit metadata](../execplans/7-2-3-structured-output-and-exit-metadata.md).
+
+## Amendments
+
+### 2027-01-01 — numeric exit-code taxonomy
+
+[ADR-0041](adr-0041-exit-code-taxonomy-metadata.md) resolves the numeric
+exit-code mapping this decision deferred to roadmap 7.2.5. The `output(...)`
+group gains a repeatable `exit_code(code = …, class = "…")` entry, and both
+schema owners gain an ordered `exit_codes` map keyed by a byte code whose
+record names one declared class. The statements above that `ExitClass` carries
+no numeric code, and that numeric mappings remain outstanding, are superseded
+on that point only: the class record itself is unchanged, so a mapping names a
+class by its existing identifier. Every other rule — presence, omission,
+refusal versus silence, tolerant stdout tokens, and separate schema ownership —
+still applies.

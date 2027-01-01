@@ -1201,6 +1201,16 @@ three places as the renderer block, which it sits beside in every document:
   `cargo_orthohelp::agent_context::output::map_output` as the only place the
   strict IR enum meets the tolerant wire enum.
 
+Both owners declare their own `ExitClass` and `ExitCode` records and key the
+numeric mapping as an ordered `exit_codes` map. The key grammar and duplicate
+rejection live once in `ortho_config/src/exit_code_map.rs`, which each owner
+wires into its field through `deserialize_with`; the helper is deliberately not
+a public type, and only those two fields may call it. Decoding happens on the
+original map entries, so duplicate keys — including an escaped spelling of the
+same number — are rejected before any map materialization can overwrite one.
+The bridge parses the schema before it materializes a generic JSON value, so
+the same rule applies at that first decode boundary.
+
 The macro side is `derive/parse/output_attrs.rs`, emitted by
 `derive/generate/docs/output.rs`. It borrows the shared `parse_bool` and
 `parse_token` helpers from `renderer_values.rs` rather than restating them, but
@@ -1208,7 +1218,13 @@ owns its own accepted-token table and its own strict group: an unknown key, a
 mis-typed literal, a blank class meaning, a malformed class name, and a
 repeated leaf are all hard errors with spans. Two groups may contribute
 distinct leaves, so `output(supports_json = true)` followed by
-`output(stdout = "data")` is accepted while a repeated `stdout` is rejected.
+`output(stdout = "data")` is accepted while a repeated `stdout` is rejected. The
+`exit_code(...)` grammar lives in `derive/parse/output_exit_code.rs`, split
+out to keep the group module under the file limit. It parses the code literal
+and validates the entry in isolation; relationship checks — duplicate numbers,
+undeclared targets, and a class shared by zero and a positive code — run once
+after every group is collected, because forward references across groups are
+legal. Incomplete coverage is not a derive error; the policy rule owns it.
 
 Unlike the renderer block, no capability claim is defaulted anywhere.
 `supports_json`, `stdout`, and `stderr_diagnostics` are `Option` at every
@@ -1216,10 +1232,11 @@ layer, so an author's refusal (`Some(false)`) stays distinct from silence, and
 `map_output` maps an absent block to `None` instead of inventing
 `supports_json: false`. Decoding does have defaults, and every one of them
 expresses absence rather than a claim: a missing scalar member decodes to
-`None`, and a missing `exit_classes` member decodes to an empty vector, which
-documents no class instead of asserting that the command cannot fail. Both
-layers also skip those defaulted values when serializing, so a decoded leaf
-compares equal to one the author never wrote. Only the wire enum carries a
+`None`, a missing `exit_classes` member decodes to an empty vector, which
+documents no class instead of asserting that the command cannot fail, and a
+missing `exit_codes` member decodes to an empty map, omitted when serialized.
+Both layers also skip those defaulted values when serializing, so a decoded
+leaf compares equal to one the author never wrote. Only the wire enum carries a
 tolerant fallback: an unrecognized future stdout token reads as `unknown`,
 which establishes no data-returning status. IR decoding stays strict. A present
 block with every member absent is representable as `{}` and makes the same
@@ -1249,6 +1266,56 @@ Test entry points:
   statuses, help, and version; and
 - `cargo test -p cargo-orthohelp --test agent_context_output_end_to_end` for
   subprocess runs of the shipped binary.
+
+### Exit-code taxonomy rules
+
+`cargo-orthohelp/src/policy/rules/exit_codes/mod.rs` owns the static coverage
+rule `check_exit_codes(context, mode)`, and its child module
+`policy/rules/exit_codes/json_diagnostics.rs` owns the observed rule
+`check_json_diagnostics(command, status, records, mode)`. Both are independent
+library APIs over a compiled agent context: `--check-agent-native` evaluates
+configuration only and builds no bridge, and neither rule extends an existing
+policy group. The static rule reuses only the report assembly and the shared
+`severity_for` projection; the observed rule additionally reuses the static
+module's private `taxonomy_defects` and `is_valid_class_name` helpers so both
+agree on what a contradictory taxonomy is.
+
+The static rule sorts command occurrences by path with a stable sort, so equal
+paths keep encounter order and are never merged. For each occurrence it emits
+one `exit_code_invalid` finding when the class list has a malformed name, a
+blank meaning, a repeated name, a code targeting an undeclared class, or a
+class mapped to both `0` and a positive code; otherwise it emits one
+`exit_code_missing` finding per uncovered class in declaration order. Messages
+echo a class name only after it matches the protocol grammar, so a hand-built
+context cannot inject text into a report.
+
+The observed rule parses each raw record through `failure_record.rs` into a
+typed `class` and `u8` `code` using a map visitor, so duplicate members cannot
+be collapsed by a generic JSON value, an unknown key such as a localized
+message is skipped, and a malformed record returns only `None` so no parser
+error text can echo untrusted bytes. It checks the taxonomy and the range of
+the optional `i32` status before narrowing it to a byte; an absent, zero, or
+out-of-range status, a missing or invalid taxonomy, and an empty record list
+each yield one `json_diagnostic_uncheckable` finding instead of a clean report.
+
+Test entry points:
+
+- `cargo test -p cargo-orthohelp --lib exit_code` for the coverage table,
+  invalid shapes, ordering, snapshots, and properties;
+- `cargo test -p cargo-orthohelp --lib json_diagnostic` for the record table,
+  malformed shapes, uncheckable cases, snapshots, and properties;
+- `cargo test -p cargo-orthohelp --test rstest_bdd -- exit_code` and
+  `-- json_diagnostic` for the behavioural scenarios;
+- `cargo test -p cargo-orthohelp --test agent_context_output_end_to_end` for
+  the scripted observed-diagnostics child; and
+- `cargo test -p ortho_config --test documentation_examples_tests` and
+  `documentation_examples_rust_tests` for the guide examples.
+
+The observed rule is deliberately opt-in and caller-driven: it owns no
+subprocess, stream capture, or framing, and the end-to-end test supplies those
+through the existing process helpers. Do not move process execution or framing
+into the rule; roadmap 7.2.4 owns framing and 7.2.9 owns composition into the
+full check surface.
 
 `ortho_l10n::try_normalize_segment` is the single source of truth for strict
 runtime and derive-time Fluent identifier segments. Reuse it, or the

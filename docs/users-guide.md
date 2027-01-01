@@ -3276,7 +3276,9 @@ use serde::{Deserialize, Serialize};
         stdout = "data",
         stderr_diagnostics = true,
         exit_class(name = "success", meaning = "The report was written"),
-        exit_class(name = "usage", meaning = "The invocation was invalid")
+        exit_class(name = "usage", meaning = "The invocation was invalid"),
+        exit_code(code = 0, class = "success"),
+        exit_code(code = 2, class = "usage")
     )
 )]
 struct ReportArgs {
@@ -3294,8 +3296,13 @@ fn main() {
             .iter()
             .map(|class| class.name.as_str())
             .collect();
+        let codes: Vec<String> = output
+            .exit_codes
+            .iter()
+            .map(|(code, entry)| format!("{code}={}", entry.class))
+            .collect();
         println!(
-            "supports_json={:?} stdout={:?} classes={classes:?}",
+            "supports_json={:?} stdout={:?} classes={classes:?} codes={codes:?}",
             output.supports_json, output.stdout
         );
     }
@@ -3303,8 +3310,9 @@ fn main() {
 ```
 
 The example prints
-`supports_json=Some(true) stdout=Some(Data) classes=["success", "usage"]`. The
-group accepts four keys:
+`supports_json=Some(true) stdout=Some(Data)
+classes=["success", "usage"] codes=["0=success", "2=usage"]`.
+The group accepts five keys:
 
 - `supports_json = true` or `false` — whether a JSON mode exists;
 - `stdout = "data"`, `"path"`, `"summary"`, or `"none"` — the purpose of a
@@ -3313,15 +3321,23 @@ group accepts four keys:
   done, and `none` means a successful invocation writes nothing. Help, version,
   and error output are excluded;
 - `stderr_diagnostics = true` or `false` — whether stderr can carry
-  diagnostics, which says nothing about exit status; and
+  diagnostics, which says nothing about exit status;
 - `exit_class(name = "…", meaning = "…")`, repeatable — one documented exit
   class. `name` must match `[a-z][a-z0-9_]*` and be unique within the command;
-  `meaning` must not be blank.
+  `meaning` must not be blank; and
+- `exit_code(code = 5, class = "…")`, repeatable — maps one numeric process
+  status to a declared class. `code` is an unsuffixed decimal integer from 0
+  through 255; `class` must name a class declared by some `exit_class` entry in
+  the same command. A number may appear only once per command, and a class
+  cannot be mapped to both `0` and a positive code, because zero denotes
+  success and positive codes denote failures.
 
 Class names are protocol identifiers and meanings are carried verbatim, so
-neither may be localized. No numeric status is declared: mapping classes to
-process exit codes is later roadmap work, and inventing a number here would
-pre-empt it.
+neither may be localized. A class may own several positive codes (an alias),
+and a declaration may be incomplete; the opt-in rule described in
+[Lint exit-code taxonomy metadata](#lint-exit-code-taxonomy-metadata) reports
+every class that has no code, so an application can adopt the taxonomy a class
+at a time.
 
 Three conventions follow from the no-inference rule:
 
@@ -3796,6 +3812,76 @@ library API rather than part of `--check-agent-native`; see the
 [cargo-orthohelp API guide](cargo-orthohelp-api-guide.md#structured-output-rule)
 for a runnable example that calls both checkers.
 
+## Lint exit-code taxonomy metadata
+
+Two independent, opt-in library rules sit in
+`cargo_orthohelp::policy::rules::exit_codes`. Both consume metadata already in
+a compiled `AgentContext`, so neither is part of `--check-agent-native`; see the
+[cargo-orthohelp API guide](cargo-orthohelp-api-guide.md#exit-code-taxonomy-rules)
+for runnable examples.
+
+### Static coverage rule
+
+`check_exit_codes(context, mode)` reports every declared exit class that no
+`exit_code(...)` entry maps:
+
+- `agent-native.output.exit-codes` / `exit_code_invalid` — one finding for a
+  command occurrence whose taxonomy contradicts itself: a class name outside
+  `[a-z][a-z0-9_]*`, a blank meaning, a repeated class name, a code targeting
+  an undeclared class, or a class mapped by both `0` and a positive code. A
+  malformed declaration yields this one finding instead of per-class coverage
+  findings, because its names are not reliable.
+- `agent-native.output.exit-codes` / `exit_code_missing` — one finding for
+  each declared class with no code, in declaration order.
+
+A class with no mapping is reported whether or not its name looks like a
+success, because no class carries a role marker and exempting `success` would
+guess intent. An absent output block, or an empty one with neither classes nor
+codes, makes no claim and yields no finding; a context with no applicable
+declarations therefore passes without establishing any compliance. Findings
+follow command-path order with a stable tie order, and equal-path command
+occurrences are never merged, so a class covered on one sibling does not cover
+its namesake.
+
+Adopt the rule in warning mode first. Mapping every currently reported class
+and switching to deny is a separate change, so a repository can land the
+declarations and the enforcement independently.
+
+### Observed diagnostics rule
+
+`check_json_diagnostics(command, status, records, mode)` compares one failed
+invocation's observed process status and framed JSON failure records with the
+selected command's declaration. The caller supplies the command, the real
+process status (`Option<i32>`, so a signal termination stays distinguishable
+from an ordinary exit), and the complete set of failure records as raw byte
+slices. The rule never spawns a process, reads a stream, or validates framing,
+and it cannot notice a record the caller withheld.
+
+Each record is one JSON object with top-level `class` and numeric `code`
+members; extra fields such as a localized message are ignored. In `warn` and
+`deny` modes the rule reports:
+
+- `agent-native.output.json-diagnostics` / `json_diagnostic_uncheckable` — one
+  finding when the observation cannot be checked: the command declares no
+  taxonomy, an empty or contradictory one, or maps no code; the status is
+  absent, zero, or outside `1` through `255`; or no record was supplied. An
+  uncheckable observation is never reported as clean, and zero records are
+  never counted as checked.
+- `json_diagnostic_invalid` — one finding per record that is not exactly one
+  JSON object carrying one string `class` and one unsigned integer `code` in
+  `0..=255`, including duplicate members, nulls, arrays, trailing JSON, invalid
+  UTF-8, numeric strings, floats, negative values, and oversized numbers.
+- `json_diagnostic_mismatch` — one finding per well-formed record whose `code`
+  differs from the observed status, whose status the taxonomy does not map, or
+  whose `class` differs from the mapped class.
+
+Findings are emitted in record order with a one-based record index, and name
+only the command path, the index, the observed status, and the declared
+expectation; record bytes never reach the report, so a diagnostic containing a
+secret cannot leak it. `PolicyMode::Off` returns an empty report without
+parsing any record. A clean report means only that the records the caller
+supplied agreed with the declaration.
+
 ## Lint off-policy verbs and flags
 
 The vocabulary rules are exported as
@@ -3957,9 +4043,10 @@ forced termination, and a launcher that never starts the process are outside
 this contract.
 
 These three statuses describe `cargo-orthohelp` itself, not the target command.
-A command's declared `exit_class` names remain documentation about that
-command: mapping them to numbers is later roadmap work (7.2.5), and declaring
-how JSON mode frames its streams is roadmap 7.2.4.
+A target command's own classes and numeric mappings are declared per command as
+described under
+[Declare structured output and exit classes](#declare-structured-output-and-exit-classes),
+and declaring how JSON mode frames its streams remains roadmap 7.2.4 work.
 
 ## Upgrade from an earlier release
 

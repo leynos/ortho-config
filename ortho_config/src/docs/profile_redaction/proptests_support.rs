@@ -335,6 +335,7 @@ fn record_block(app_name: &str) -> RecordBlock {
                 name: format!("{app_name}_ok"),
                 meaning: format!("the {app_name} command succeeded"),
             }],
+            exit_codes: std::collections::BTreeMap::default(),
         }),
     }
 }
