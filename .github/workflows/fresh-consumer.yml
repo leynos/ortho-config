@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: leynos/shared-actions/.github/actions/fresh-consumer@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
+      - uses: leynos/shared-actions/.github/actions/fresh-consumer@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         with:
           report-path: ${{ runner.temp }}/fresh-consumer.json
 
@@ -50,7 +50,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: leynos/shared-actions/.github/actions/fresh-consumer@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
+      - uses: leynos/shared-actions/.github/actions/fresh-consumer@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         with:
           source: registry
           report-path: ${{ runner.temp }}/fresh-consumer.json
@@ -72,7 +72,7 @@ jobs:
       group: report-failure-fresh-consumer
       cancel-in-progress: false
     steps:
-      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
+      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         with:
           lane: fresh-consumer
           needs: ${{ toJSON(needs) }}
