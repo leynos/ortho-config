@@ -1,11 +1,12 @@
 # 7.1.5 Add per-rule severity levels to the policy configuration
 
-Status: APPROVED on 2027-01-01. The owner approved the plan, including the
-proposed suppression and exit semantics (a level can suppress a semantic
-malformed exception finding, never a parse failure; global off yields no
-findings; denial exits 1 only when the effective mode is deny and a deny row
-survives) and the Rust source breaks below, then directed implementation to
-begin.
+Status: BLOCKED on 2027-01-01 pending explicit owner direction on the code
+line tolerance (see Decision log). Originally approved on 2027-01-01. The
+owner approved the plan, including the proposed suppression and exit semantics
+(a level can suppress a semantic malformed exception finding, never a parse
+failure; global off yields no findings; denial exits 1 only when the effective
+mode is deny and a deny row survives) and the Rust source breaks below, then
+directed implementation to begin.
 
 ## Purpose and big picture
 
@@ -394,7 +395,12 @@ A plan-only rollback reverts just the planning commit.
 - [x] 2026-12-31 23:00 UTC. Verified the requested base and planning branch.
 - [x] 2026-12-31 UTC. Reconciled the roadmap and reviewed the design.
 - [x] 2027-01-01. Obtained explicit owner approval and began implementation.
-- [ ] Deliver EP-M1, record evidence and close the roadmap entry.
+- [x] 2027-01-01. Implemented the parser, evaluator wiring and initial
+  parser/evaluator tests (focused `--lib policy`: 528 passed, log
+  `/tmp/focused-7-1-5-lib2.out`; red probe `/tmp/red-seed-7-1-5-evidence.out`
+  fails when levels are ignored).
+- [ ] Deliver EP-M1, record evidence and close the roadmap entry. Paused at the
+  code-size tolerance breach recorded below.
 
 ## Surprises and discoveries
 
@@ -413,6 +419,24 @@ configuration-only command.
 - Loaded CodeGraph MCP, Rust Router, Rust Verification, Kani, Verus and
   ExecPlans guidance. Use CodeGraph MCP for repository exploration. Firecrawl
   confirmed the quoted-key distinction. No verifier ran.
+- 2027-01-01. **BLOCKED — code tolerance exceeded.** Measured against the
+  approved base `1c28324a6` excluding ExecPlans: tracked diff
+  `690 additions, 285 deletions = 405 net`; untracked implementation and tests
+  add 2,062 lines (`rule_levels.rs` 320; parser, evaluator, metadata and
+  generation tests 1,742). Current code total is **2,467 net lines** against
+  the 1,700 allowance, and the process contracts, BDD target, public-API
+  fixture and documentation are not yet added. The estimate understated the
+  combinatorial parser matrix, 144-decision witness oracle, proptest oracle
+  and per-fixture process matrix. Options: (a) approve raising the code
+  allowance to roughly 3,200–3,500 net lines so the approved verification
+  plan can be completed without dropping coverage; (b) authorise trimming
+  redundant witnesses/proptests to fit 1,700, accepting reduced sampled
+  coverage; (c) defer process contracts/BDD and land only the parser/evaluator
+  core (still ~2,467 net lines, so this also needs a larger allowance or a
+  rewrite). No implementation was committed or pushed after the breach; only
+  this status record is committed. Affected references: Tolerances,
+  Verification plan A–D, EP-M1 acceptance commands. Awaiting explicit owner
+  direction.
 
 ## Outcomes and retrospective
 
@@ -424,4 +448,7 @@ costs, residual gaps and any upstream amendments here at completion.
 
 Initial draft incorporates review findings about lossy conversions, independent
 severity and exit decisions, and positive rule witnesses. On 2027-01-01 the
-owner approved the plan and implementation began.
+owner approved the plan and implementation began. Later on 2027-01-01 the plan
+was set to BLOCKED after measuring the code line count at 2,467 net lines
+against the 1,700 allowance; explicit owner direction is required before
+continuing EP-M1.
