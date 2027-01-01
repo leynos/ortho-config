@@ -8,7 +8,7 @@
 //! a scenario checking several modes does not re-parse the document.
 
 use cargo_orthohelp::policy::rules::exit_codes::check_exit_codes;
-use cargo_orthohelp::policy::{PolicyMode, PolicyReport, PolicySeverity};
+use cargo_orthohelp::policy::{PolicyMode, PolicyReport, PolicyResult, PolicySeverity};
 use ortho_config::AgentContext;
 use rstest_bdd_macros::{then, when};
 
@@ -30,6 +30,36 @@ fn generated_report(
         .ok_or("the generated agent context should be recorded first")?;
     let context: AgentContext = serde_json::from_slice(&stdout)?;
     Ok(check_exit_codes(&context, mode))
+}
+
+/// Clones the report the scenario stored after checking the context.
+fn stored_report(orthohelp_context: &OrthoHelpContext) -> StepResult<PolicyReport> {
+    orthohelp_context
+        .exit_code_report
+        .with_ref(Clone::clone)
+        .ok_or_else(|| "the generated context should have been checked first".into())
+}
+
+/// Requires one finding to carry the stable missing-code shape.
+fn require_missing_finding_shape(finding: &PolicyResult) -> StepResult<()> {
+    require(
+        finding.code == "exit_code_missing",
+        format!(
+            "the generated fixture should only have missing-code findings, got {:?}",
+            finding.code
+        ),
+    )?;
+    require(
+        finding.rule_id == "agent-native.output.exit-codes",
+        format!("unexpected rule identifier {:?}", finding.rule_id),
+    )?;
+    require(
+        finding.severity == PolicySeverity::Deny,
+        format!(
+            "deny mode should label findings as hard failures, got {:?}",
+            finding.severity
+        ),
+    )
 }
 
 /// Parses a comma-separated expected class list.
@@ -66,10 +96,7 @@ fn generated_missing_classes(
     orthohelp_context: &mut OrthoHelpContext,
     classes: String,
 ) -> StepResult<()> {
-    let report = orthohelp_context
-        .exit_code_report
-        .with_ref(Clone::clone)
-        .ok_or("the generated context should have been checked first")?;
+    let report = stored_report(orthohelp_context)?;
     let expected = expected_classes(&classes);
     require(
         report.results.len() == expected.len(),
@@ -79,24 +106,7 @@ fn generated_missing_classes(
         ),
     )?;
     for finding in &report.results {
-        require(
-            finding.code == "exit_code_missing",
-            format!(
-                "the generated fixture should only have missing-code findings, got {:?}",
-                finding.code
-            ),
-        )?;
-        require(
-            finding.rule_id == "agent-native.output.exit-codes",
-            format!("unexpected rule identifier {:?}", finding.rule_id),
-        )?;
-        require(
-            finding.severity == PolicySeverity::Deny,
-            format!(
-                "deny mode should label findings as hard failures, got {:?}",
-                finding.severity
-            ),
-        )?;
+        require_missing_finding_shape(finding)?;
     }
     for name in &expected {
         let needle = format!("`{name}`");
@@ -129,16 +139,12 @@ fn generated_missing_classes(
             expected.len(),
             report.summary.deny
         ),
-    )?;
-    Ok(())
+    )
 }
 
 #[then("the generated exit-code report has no findings")]
 fn generated_no_findings(orthohelp_context: &mut OrthoHelpContext) -> StepResult<()> {
-    let report = orthohelp_context
-        .exit_code_report
-        .with_ref(Clone::clone)
-        .ok_or("the generated context should have been checked first")?;
+    let report = stored_report(orthohelp_context)?;
     require(
         report.results.is_empty(),
         format!("expected no findings, got {:#?}", report.results),
@@ -149,8 +155,7 @@ fn generated_no_findings(orthohelp_context: &mut OrthoHelpContext) -> StepResult
             "the summary total should be zero, got {}",
             report.summary.total
         ),
-    )?;
-    Ok(())
+    )
 }
 
 #[then("every generated exit-code finding has severity \"{severity}\"")]
@@ -158,10 +163,7 @@ fn generated_finding_severity(
     orthohelp_context: &mut OrthoHelpContext,
     severity: String,
 ) -> StepResult<()> {
-    let report = orthohelp_context
-        .exit_code_report
-        .with_ref(Clone::clone)
-        .ok_or("the generated context should have been checked first")?;
+    let report = stored_report(orthohelp_context)?;
     let expected = match severity.as_str() {
         "warn" => PolicySeverity::Warn,
         "deny" => PolicySeverity::Deny,
@@ -188,14 +190,13 @@ fn generated_finding_severity(
                 "warn count should be {expected_count}, got {}",
                 report.summary.warn
             ),
-        )?,
+        ),
         _ => require(
             report.summary.deny == expected_count,
             format!(
                 "deny count should be {expected_count}, got {}",
                 report.summary.deny
             ),
-        )?,
+        ),
     }
-    Ok(())
 }

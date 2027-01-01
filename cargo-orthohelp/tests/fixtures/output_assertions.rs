@@ -18,7 +18,7 @@ use super::wire_assertions::command_by_leaf;
 type TestError = Box<dyn std::error::Error + Send + Sync>;
 
 /// The output block `nested-fixture greet` declares, as it appears on the wire.
-pub(crate) fn expected_greet_output() -> Value {
+fn expected_greet_output() -> Value {
     json!({
         "supports_json": true,
         "stdout": "data",
@@ -44,7 +44,7 @@ pub(crate) fn expected_greet_output() -> Value {
 /// Deliberately different from `greet`: code 5 maps to a different class and
 /// one declared class has no mapping, so a bridge that leaked declarations
 /// between siblings or required complete coverage would be caught here.
-pub(crate) fn expected_grant_access_output() -> Value {
+fn expected_grant_access_output() -> Value {
     json!({
         "exit_classes": [
             {
@@ -62,53 +62,72 @@ pub(crate) fn expected_grant_access_output() -> Value {
     })
 }
 
-/// Requires `document` to carry exactly the declared `greet` output block.
-pub(crate) fn assert_greet_output(document: &Value, origin: &str) -> Result<(), TestError> {
-    let greet = command_by_leaf(document, "greet").map_err(|error| format!("{origin}: {error}"))?;
-    let output = greet
-        .get("output")
-        .ok_or_else(|| format!("{origin}: greet command carries no output block"))?;
-    let declared = expected_greet_output();
-    if *output == declared {
-        Ok(())
-    } else {
-        Err(format!("{origin}: greet output should be {declared}, got {output}").into())
-    }
+/// Selects how a document exposes one command.
+#[derive(Clone, Copy)]
+pub(crate) enum DocumentShape {
+    /// Agent-context document: a `commands` array keyed by the path leaf.
+    AgentContext,
+    /// Localized IR document: nested `subcommands` keyed by `app_name`.
+    LocalizedIr,
 }
 
-/// Requires localized IR `document` to carry the declared `greet` block.
+/// Names one command and the document layout that exposes it.
+#[derive(Clone, Copy)]
+struct CommandRef<'a> {
+    /// Document layout the command is read from.
+    shape: DocumentShape,
+    /// Full command path; the last segment is the leaf for agent context.
+    path: &'a [&'a str],
+}
+
+/// Requires `document` to carry both fixture commands' declared blocks.
 ///
-/// The IR nests commands under `subcommands` keyed by `app_name`, so the
-/// lookup differs from the agent-context `commands`/`path` shape while the
-/// expected block itself is the same JSON.
-pub(crate) fn assert_ir_greet_output(document: &Value, origin: &str) -> Result<(), TestError> {
-    let greet = ir_command(document, &["greet"]).map_err(|error| format!("{origin}: {error}"))?;
-    let output = greet
-        .get("output")
-        .ok_or_else(|| format!("{origin}: IR greet carries no output block"))?;
-    let declared = expected_greet_output();
-    if *output == declared {
-        Ok(())
-    } else {
-        Err(format!("{origin}: IR greet output should be {declared}, got {output}").into())
-    }
-}
-
-/// Requires localized IR `document` to carry the declared `grant-access` block.
-pub(crate) fn assert_ir_grant_access_output(
+/// Sibling declarations are independent: the numeric map and class list
+/// `grant-access` declares must be its own, not ones inherited from `greet`.
+pub(crate) fn assert_fixture_outputs(
     document: &Value,
     origin: &str,
+    shape: DocumentShape,
 ) -> Result<(), TestError> {
-    let command = ir_command(document, &["admin", "grant-access"])
-        .map_err(|error| format!("{origin}: {error}"))?;
-    let output = command
-        .get("output")
-        .ok_or_else(|| format!("{origin}: IR grant-access carries no output block"))?;
-    let declared = expected_grant_access_output();
-    if *output == declared {
-        Ok(())
-    } else {
-        Err(format!("{origin}: IR grant-access output should be {declared}, got {output}").into())
+    let greet = CommandRef {
+        shape,
+        path: &["greet"],
+    };
+    assert_output_block(document, origin, greet, &expected_greet_output())?;
+    let grant_access = CommandRef {
+        shape,
+        path: &["admin", "grant-access"],
+    };
+    assert_output_block(
+        document,
+        origin,
+        grant_access,
+        &expected_grant_access_output(),
+    )
+}
+
+/// Requires `document` to carry the declared output block for `command`.
+fn assert_output_block(
+    document: &Value,
+    origin: &str,
+    command: CommandRef<'_>,
+    declared: &Value,
+) -> Result<(), TestError> {
+    let found = find_command(document, command).map_err(|error| format!("{origin}: {error}"))?;
+    assert_declared_output(found, origin, &command.path.join(" "), declared)
+}
+
+/// Finds `command` in `document` using the document's command layout.
+fn find_command<'a>(document: &'a Value, command: CommandRef<'_>) -> Result<&'a Value, TestError> {
+    match command.shape {
+        DocumentShape::AgentContext => {
+            let leaf = command
+                .path
+                .last()
+                .ok_or("a command path should not be empty")?;
+            command_by_leaf(document, leaf)
+        }
+        DocumentShape::LocalizedIr => ir_command(document, command.path),
     }
 }
 
@@ -127,21 +146,20 @@ fn ir_command<'a>(document: &'a Value, path: &[&str]) -> Result<&'a Value, TestE
     Ok(current)
 }
 
-/// Requires `document` to carry exactly the declared `grant-access` block.
-///
-/// Sibling declarations are independent: the numeric map and class list here
-/// must be the ones grant-access declared, not ones inherited from `greet`.
-pub(crate) fn assert_grant_access_output(document: &Value, origin: &str) -> Result<(), TestError> {
-    let command =
-        command_by_leaf(document, "grant-access").map_err(|error| format!("{origin}: {error}"))?;
+/// Requires `command` to carry `declared` as its output block.
+fn assert_declared_output(
+    command: &Value,
+    origin: &str,
+    subject: &str,
+    declared: &Value,
+) -> Result<(), TestError> {
     let output = command
         .get("output")
-        .ok_or_else(|| format!("{origin}: grant-access command carries no output block"))?;
-    let declared = expected_grant_access_output();
-    if *output == declared {
+        .ok_or_else(|| format!("{origin}: {subject} carries no output block"))?;
+    if *output == *declared {
         Ok(())
     } else {
-        Err(format!("{origin}: grant-access output should be {declared}, got {output}").into())
+        Err(format!("{origin}: {subject} output should be {declared}, got {output}").into())
     }
 }
 

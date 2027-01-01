@@ -111,13 +111,27 @@ pub fn check_json_diagnostics(
         return PolicyReport::with_details(mode, Vec::new(), Vec::new(), Vocabulary::canonical());
     }
     let severity = severity_for(mode);
+    let results = observation_findings(command, status, records, severity);
+    PolicyReport::with_details(mode, results, Vec::new(), Vocabulary::canonical())
+}
+
+/// Collects the findings for one observation at the mode's severity.
+///
+/// The observation is checked only when a usable taxonomy, a failure status
+/// and at least one record all exist; every other combination yields one
+/// uncheckable finding explaining each missing input.
+fn observation_findings(
+    command: &AgentCommand,
+    status: Option<i32>,
+    records: &[&[u8]],
+    severity: PolicySeverity,
+) -> Vec<PolicyResult> {
     let mut reasons = Vec::new();
     let taxonomy = checkable_taxonomy(command.output.as_ref(), &mut reasons);
     let observed = checkable_status(status, &mut reasons);
     if records.is_empty() {
         reasons.push("no failure records were supplied".to_owned());
     }
-    let mut results = Vec::new();
     match (taxonomy, observed) {
         (Some(mapping), Some(observed_code)) if !records.is_empty() => {
             let target = CheckTarget {
@@ -125,20 +139,29 @@ pub fn check_json_diagnostics(
                 mapping,
                 observed: observed_code,
             };
-            for (index, record) in records.iter().enumerate() {
-                if let Some(finding) = check_record(&target, index + 1, record) {
-                    results.push(finding.with_severity(severity));
-                }
-            }
+            check_records(&target, records, severity)
         }
-        _ => results.push(PolicyResult::new(
+        _ => vec![PolicyResult::new(
             RULE_ID,
             UNCHECKABLE_CODE,
             severity,
             uncheckable_message(command, &reasons),
-        )),
+        )],
     }
-    PolicyReport::with_details(mode, results, Vec::new(), Vocabulary::canonical())
+}
+
+/// Checks every supplied record in input order.
+fn check_records(
+    target: &CheckTarget<'_>,
+    records: &[&[u8]],
+    severity: PolicySeverity,
+) -> Vec<PolicyResult> {
+    records
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| check_record(target, index + 1, record))
+        .map(|finding| finding.with_severity(severity))
+        .collect()
 }
 
 /// Returns the declared mapping when the taxonomy is non-empty and valid.

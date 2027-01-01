@@ -144,6 +144,23 @@ fn set_single_command(
         .set(vec![exit_code_command(path, classes, codes)]);
 }
 
+/// Declares one command from the scenario's textual class and code lists.
+fn declare_command(
+    exit_code_policy_state: &mut ExitCodePolicyState,
+    name: &str,
+    classes: &str,
+    codes: Option<&str>,
+) -> StepResult<()> {
+    let parsed_codes = codes.map(parse_codes).transpose()?.unwrap_or_default();
+    set_single_command(
+        exit_code_policy_state,
+        name,
+        &parse_classes(classes),
+        &parsed_codes,
+    );
+    Ok(())
+}
+
 /// Appends one command to the scenario's declarations.
 fn push_command(exit_code_policy_state: &mut ExitCodePolicyState, command: AgentCommand) {
     exit_code_policy_state
@@ -215,27 +232,15 @@ fn exit_code_command_with_codes(
     classes: String,
     codes: String,
 ) -> StepResult<()> {
-    let parsed_codes = parse_codes(&codes)?;
-    set_single_command(
-        exit_code_policy_state,
-        "probe",
-        &parse_classes(&classes),
-        &parsed_codes,
-    );
-    Ok(())
+    declare_command(exit_code_policy_state, "probe", &classes, Some(&codes))
 }
 
 #[given("a command declaring exit classes \"{classes}\" and no exit codes")]
 fn exit_code_command_without_codes(
     exit_code_policy_state: &mut ExitCodePolicyState,
     classes: String,
-) {
-    set_single_command(
-        exit_code_policy_state,
-        "probe",
-        &parse_classes(&classes),
-        &Vec::new(),
-    );
+) -> StepResult<()> {
+    declare_command(exit_code_policy_state, "probe", &classes, None)
 }
 
 #[given(
@@ -247,14 +252,7 @@ fn exit_code_named_command_with_codes(
     classes: String,
     codes: String,
 ) -> StepResult<()> {
-    let parsed_codes = parse_codes(&codes)?;
-    set_single_command(
-        exit_code_policy_state,
-        &name,
-        &parse_classes(&classes),
-        &parsed_codes,
-    );
-    Ok(())
+    declare_command(exit_code_policy_state, &name, &classes, Some(&codes))
 }
 
 #[given(

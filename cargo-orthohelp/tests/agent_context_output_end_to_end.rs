@@ -54,6 +54,7 @@ mod process_runner;
 use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::ambient_authority;
 use cap_std::fs_utf8::Dir;
+use output_assertions::{DocumentShape, assert_fixture_outputs};
 use serde_json::Value;
 use std::error::Error;
 use std::io::Read;
@@ -86,8 +87,7 @@ fn declared_output_metadata_survives_to_both_artefacts() -> Result<(), TestError
     let artefact = read_artefact(&out_dir)?;
 
     for (origin, document) in [("stdout", &stdout), ("agent-context.json", &artefact)] {
-        output_assertions::assert_greet_output(document, origin)?;
-        output_assertions::assert_grant_access_output(document, origin)?;
+        assert_fixture_outputs(document, origin, DocumentShape::AgentContext)?;
     }
 
     if stdout != artefact {
@@ -127,14 +127,16 @@ fn ir_and_agent_context_carry_the_same_taxonomy() -> Result<(), TestError> {
         )
         .into());
     }
-    output_assertions::assert_ir_greet_output(&ir, "ir/en-US.json")?;
-    output_assertions::assert_ir_grant_access_output(&ir, "ir/en-US.json")?;
+    assert_fixture_outputs(&ir, "ir/en-US.json", DocumentShape::LocalizedIr)?;
 
     let (_second_temp, context_dir) = temp_out_dir()?;
     let context_run = run_orthohelp(&context_dir, "en-US", AGENT_CONTEXT_FORMAT)?;
     let context: Value = serde_json::from_slice(&context_run.stdout)?;
-    output_assertions::assert_greet_output(&context, "agent-context stdout")?;
-    output_assertions::assert_grant_access_output(&context, "agent-context stdout")?;
+    assert_fixture_outputs(
+        &context,
+        "agent-context stdout",
+        DocumentShape::AgentContext,
+    )?;
     Ok(())
 }
 
@@ -162,8 +164,7 @@ fn output_metadata_is_locale_independent() -> Result<(), TestError> {
         let run = run_orthohelp(&out_dir, locale, AGENT_CONTEXT_FORMAT)?;
         let stdout: Value = serde_json::from_slice(&run.stdout)?;
         let origin = format!("{locale} stdout");
-        output_assertions::assert_greet_output(&stdout, &origin)?;
-        output_assertions::assert_grant_access_output(&stdout, &origin)?;
+        assert_fixture_outputs(&stdout, &origin, DocumentShape::AgentContext)?;
 
         let ir_run = run_orthohelp(&out_dir, locale, "ir")?;
         if !ir_run.status.success() {
@@ -175,8 +176,7 @@ fn output_metadata_is_locale_independent() -> Result<(), TestError> {
         }
         let ir = read_json_file(&out_dir, Utf8Path::new(&format!("ir/{locale}.json")))?;
         let ir_origin = format!("{locale} ir");
-        output_assertions::assert_ir_greet_output(&ir, &ir_origin)?;
-        output_assertions::assert_ir_grant_access_output(&ir, &ir_origin)?;
+        assert_fixture_outputs(&ir, &ir_origin, DocumentShape::LocalizedIr)?;
         documents.push((locale.to_owned(), stdout));
     }
 

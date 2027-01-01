@@ -197,14 +197,12 @@ pub(super) fn set_once_lit(
     key: &str,
     owner: &str,
 ) -> syn::Result<()> {
-    if slot.is_some() {
-        return Err(syn::Error::new(
+    store_once(slot, value.clone(), || {
+        syn::Error::new(
             value.span(),
             format!("duplicate {owner} member `{key}`; assign it once per declaration"),
-        ));
-    }
-    *slot = Some(value.clone());
-    Ok(())
+        )
+    })
 }
 
 /// Validates the stable-token grammar `[a-z][a-z0-9_]*` for a class name.
@@ -266,11 +264,22 @@ fn set_once<T>(
     nested: &ParseNestedMeta,
     key: &str,
 ) -> syn::Result<()> {
-    if slot.is_some() {
-        return Err(syn::Error::new(
+    store_once(slot, value, || {
+        syn::Error::new(
             nested.path.span(),
             format!("duplicate output policy `{key}`; assign it once per command"),
-        ));
+        )
+    })
+}
+
+/// Stores `value` unless `slot` is already filled, building `duplicate` lazily.
+fn store_once<T>(
+    slot: &mut Option<T>,
+    value: T,
+    duplicate: impl FnOnce() -> syn::Error,
+) -> syn::Result<()> {
+    if slot.is_some() {
+        return Err(duplicate());
     }
     *slot = Some(value);
     Ok(())

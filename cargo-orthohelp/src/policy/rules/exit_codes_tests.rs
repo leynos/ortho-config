@@ -234,29 +234,27 @@ fn absent_or_empty_taxonomy_produces_no_finding(#[case] output: Option<OutputCon
     assert_no_findings(&report, PolicyMode::Deny);
 }
 
-/// A code targeting an undeclared class is an invalid taxonomy.
-#[test]
-fn dangling_target_is_invalid() {
-    let output = taxonomy(&[("success", "ok")], &[(0, "success"), (5, "ghost")]);
-    let report = report_for(Some(output), PolicyMode::Deny);
-    assert_findings(
-        &report,
-        PolicyMode::Deny,
-        &[("exit_code_invalid", "`ghost`")],
-    );
-}
-
-/// A class mapped by both zero and a positive code is a mixed role.
-#[test]
-fn mixed_role_is_invalid() {
-    let output = taxonomy(
+/// A contradictory taxonomy reports the offending class as invalid.
+///
+/// A code targeting an undeclared class is dangling, and a class mapped by
+/// both zero and a positive code has a mixed success and failure role.
+#[rstest]
+#[case::dangling_target(
+    taxonomy(&[("success", "ok")], &[(0, "success"), (5, "ghost")]),
+    "`ghost`"
+)]
+#[case::mixed_role(
+    taxonomy(
         &[("success", "ok"), ("usage", "bad")],
-        &[(0, "usage"), (2, "usage")],
-    );
+        &[(0, "usage"), (2, "usage")]
+    ),
+    "`usage`"
+)]
+fn contradictory_taxonomy_is_invalid(#[case] output: OutputContract, #[case] offending: &str) {
     let report = report_for(Some(output), PolicyMode::Deny);
     assert_findings(
         &report,
         PolicyMode::Deny,
-        &[("exit_code_invalid", "`usage`")],
+        &[("exit_code_invalid", offending)],
     );
 }

@@ -682,7 +682,53 @@ through an older reader.
   redaction case passed in the `m2gate` full run on HEAD `17b502b1` before the
   attribute-only repair, so the failure is load-bound, not a defect; hosted
   `build-test` remains the arbiter.
-- [ ] Milestone CLI review reassessment, merged PR, roadmap closure. Pending.
+- [x] 2027-01-01. Milestone CodeRabbit CLI review (round 2): CLI
+  `1.20261221.1`,
+  `coderabbit review --agent --committed --base-commit
+  f9ad64a0ec0f96e19476973e190f42a522317f2f`,
+  completed in 136 s over the six repaired files (base
+  `f9ad64a0ec0f96e19476973e190f42a522317f2f`, head
+  `c037fbdfffb3d03f05f15461d1be446d33784ec0`). Both round-1 findings are
+  confirmed resolved. One new minor finding: replace the three self-guarding
+  `#[allow(clippy::allow_attributes, clippy::duplicated_attributes, …)]`
+  declarations with a toolchain-scoped item-level expectation, citing a path
+  instruction that `#[allow]` is forbidden. Disposition: rebutted with evidence.
+  `AGENTS.md` forbids blanket allowances, not a reasoned item-scoped `allow`;
+  no cfg or `cfg_attr` key distinguishes compiler versions, so a
+  toolchain-scoped expectation cannot be written; both `expect` forms were
+  probed and fail one of the two toolchains (the pinned nightly reports the
+  false positive, beta 1.101 reports the expectation as unfulfilled); the
+  repository already relies on the same reasoned item-scoped `allow` shape
+  where an expectation is unfulfillable (for example
+  `ortho_config_macros/src/derive/load_impl_entry.rs`). The finding is a policy
+  disagreement with a correct, gated workaround; the reason text records the
+  two-toolchain constraint.
+- [x] 2027-01-01. CodeScene remediation. Hosted CodeScene reported two
+  critical `Bumpy Road Ahead` findings (`json_diagnostics.rs`,
+  `exit_codes_proptests_support.rs`) and ten advisory findings across seven
+  files (code duplication, complex method, complex conditional, string-heavy
+  arguments, large method), and local `cs delta f9ad64a0… HEAD` (CLI 1.0.67)
+  reproduced the same set. All were refactored rather than suppressed:
+  `check_json_diagnostics` delegates to `observation_findings` and
+  `check_records`; `oracle_for_output` is split into `oracle_class_defects`,
+  `oracle_code_defects` and `oracle_missing_classes`; `set_once_lit` and
+  `set_once` share `store_once`; `output_assertions` collapses the four
+  per-command assertions into `assert_fixture_outputs` over a `CommandRef` and
+  `DocumentShape`; the two bridge invalid-JSON cases and the two
+  contradictory-taxonomy cases become `rstest` tables; the generated-context
+  and policy step modules gain `stored_report`, `require_missing_finding_shape`
+  and `declare_command` helpers. One repository rule set is added to
+  `.codescene/code-health-rules.json` for `exit_codes_policy.rs`'s string
+  capture parameters, matching the existing test-fixture rule sets. `cs delta`
+  now reports zero findings on the worktree. Re-gate `/tmp/r6gate-*` on the
+  11-file worktree (HEAD `c037fbdff`, fingerprint `100be064…` unchanged):
+  `make check-fmt`, pinned `make lint` (394 s, docstring 100.0%), beta parity
+  `lint-clippy` (293 s), `make markdownlint`, `make nixie`, `cs delta` (no
+  output) and `cs rules-config validate` (6 rule sets), the
+  `ortho_config_macros`, `docs_ir_output`, `cargo-orthohelp --lib` and
+  `agent_context_output_end_to_end` plus `rstest_bdd` test binaries (814
+  passed, 0 failed), and `git diff --check` all exit 0 (logs `/tmp/r6gate-*`).
+- [ ] Milestone CLI review, merged PR, roadmap closure. Pending.
 
 ## Surprises & discoveries
 

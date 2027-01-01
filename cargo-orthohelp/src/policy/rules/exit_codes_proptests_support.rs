@@ -152,49 +152,58 @@ fn oracle_for_output(output: Option<&OutputContract>) -> Vec<Expected> {
     if contract.exit_classes.is_empty() && contract.exit_codes.is_empty() {
         return Vec::new();
     }
-    let names = contract
+    if oracle_class_defects(contract) || oracle_code_defects(contract) {
+        return vec![Expected::Invalid];
+    }
+    oracle_missing_classes(contract)
+}
+
+/// Linear oracle: whether a class is malformed, blank or repeated.
+fn oracle_class_defects(contract: &OutputContract) -> bool {
+    contract
         .exit_classes
         .iter()
-        .map(|class| class.name.as_str())
-        .collect::<Vec<_>>();
-    let mut invalid = false;
-    for (index, class) in contract.exit_classes.iter().enumerate() {
-        if !oracle_valid_name(&class.name) || class.meaning.trim().is_empty() {
-            invalid = true;
-        }
-        if names
+        .enumerate()
+        .any(|(index, class)| {
+            !oracle_valid_name(&class.name)
+                || class.meaning.trim().is_empty()
+                || contract
+                    .exit_classes
+                    .iter()
+                    .take(index)
+                    .any(|seen| seen.name == class.name)
+        })
+}
+
+/// Linear oracle: whether a mapping is dangling or gives one class two roles.
+fn oracle_code_defects(contract: &OutputContract) -> bool {
+    let dangling = contract.exit_codes.values().any(|entry| {
+        !contract
+            .exit_classes
             .iter()
-            .take(index)
-            .any(|seen| *seen == class.name.as_str())
-        {
-            invalid = true;
-        }
-    }
-    for entry in contract.exit_codes.values() {
-        if !names.contains(&entry.class.as_str()) {
-            invalid = true;
-        }
-    }
-    if let Some(success) = contract.exit_codes.get(&0)
-        && contract
+            .any(|class| class.name == entry.class)
+    });
+    let mixed_role = contract.exit_codes.get(&0).is_some_and(|success| {
+        contract
             .exit_codes
             .iter()
             .any(|(code, entry)| *code > 0 && entry.class == success.class)
-    {
-        invalid = true;
-    }
-    if invalid {
-        return vec![Expected::Invalid];
-    }
-    names
+    });
+    dangling || mixed_role
+}
+
+/// Linear oracle: every declared class left without a numeric code.
+fn oracle_missing_classes(contract: &OutputContract) -> Vec<Expected> {
+    contract
+        .exit_classes
         .iter()
-        .filter(|name| {
+        .filter(|class| {
             !contract
                 .exit_codes
                 .values()
-                .any(|entry| entry.class == **name)
+                .any(|entry| entry.class == class.name)
         })
-        .map(|name| Expected::Missing((*name).to_owned()))
+        .map(|class| Expected::Missing(class.name.clone()))
         .collect()
 }
 

@@ -9,6 +9,7 @@
 use super::{BridgeOutput, run_bridge, run_bridge_with};
 use crate::error::OrthohelpError;
 use camino::Utf8PathBuf;
+use rstest::rstest;
 use std::io;
 
 /// A missing bridge binary is reported as I/O against the requested path.
@@ -75,47 +76,30 @@ fn an_unsuccessful_exit_reports_status_and_combined_streams() {
     }
 }
 
-/// A successful exit with malformed output is reported as invalid JSON.
-#[test]
-fn a_successful_exit_with_malformed_output_reports_invalid_json() {
-    let executable = Utf8PathBuf::from("/private/bridge/runtime");
-
-    let error = run_bridge_with(&executable, |_| {
-        Ok(BridgeOutput {
-            status: 0,
-            stdout: b"not a document".to_vec(),
-            stderr: Vec::new(),
-        })
-    })
-    .expect_err("malformed output must not be accepted");
-
-    assert!(
-        matches!(error, OrthohelpError::IrJson(_)),
-        "malformed output surfaced as {error:?}"
-    );
-}
-
-/// Invalid UTF-8 inside an otherwise valid document is rejected, not repaired.
+/// A successful exit whose document cannot be decoded is reported as invalid
+/// JSON.
 ///
-/// A lossy conversion would substitute U+FFFD for the offending byte and the
-/// document would still parse, so the caller could cache a name the bridge
-/// never produced.
-#[test]
-fn invalid_utf8_inside_a_document_is_reported_rather_than_repaired() {
+/// Invalid UTF-8 is rejected rather than repaired: a lossy conversion would
+/// substitute U+FFFD for the offending byte and the document would still
+/// parse, so the caller could cache a name the bridge never produced.
+#[rstest]
+#[case::malformed_json(b"not a document", "malformed output")]
+#[case::invalid_utf8(b"{\"name\":\"\xff\"}", "invalid UTF-8")]
+fn undecodable_document_is_reported_as_invalid_json(#[case] stdout: &[u8], #[case] context: &str) {
     let executable = Utf8PathBuf::from("/private/bridge/runtime");
 
     let error = run_bridge_with(&executable, |_| {
         Ok(BridgeOutput {
             status: 0,
-            stdout: b"{\"name\":\"\xff\"}".to_vec(),
+            stdout: stdout.to_vec(),
             stderr: Vec::new(),
         })
     })
-    .expect_err("repaired output must not be accepted");
+    .expect_err("an undecodable document must not be accepted");
 
     assert!(
         matches!(error, OrthohelpError::IrJson(_)),
-        "invalid UTF-8 surfaced as {error:?}"
+        "{context} surfaced as {error:?}"
     );
 }
 
