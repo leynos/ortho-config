@@ -177,6 +177,13 @@ struct JobObjectChild {
     child: Box<dyn ChildWrapper>,
     /// The job shared with the supervisor that owns the tree.
     job: Arc<Mutex<Option<OwnedHandle>>>,
+    /// The retained root slot shared with the supervisor and spawner.
+    ///
+    /// The child wrapper observes this handle rather than the caller-supplied
+    /// inner wrapper's `try_wait`, so a wrapper registered before `configure`
+    /// cannot fabricate a root exit and trigger job termination while the real
+    /// root is alive.
+    root: Arc<Mutex<Option<RootHandle>>>,
     /// Whether the wrapper requested tree shutdown.
     termination_requested: bool,
     /// Recorded root status while waiting for descendants.
@@ -237,6 +244,44 @@ impl JobObjectChild {
         self.termination_requested = true;
         Ok(())
     }
+
+    /// Read the retained root handle's exit status once it has signalled.
+    ///
+    /// The retained handle is the authority for root exit and for the reported
+    /// status. A caller-supplied inner wrapper may fabricate `try_wait` success
+    /// while the real root is alive, so its result is never consulted before
+    /// the root has exited and never supplies the returned status.
+    fn observed_root_status(&self) -> io::Result<Option<ExitStatus>> {
+        let root_guard = lock_job_state(&self.root);
+        let root = root_guard.as_ref().ok_or_else(|| {
+            io::Error::other("the retained root handle is unavailable; no spawn completed")
+        })?;
+        supervisor::observe_root_status(&root.handle)
+    }
+
+    /// Poll the retained root handle without consulting the inner wrapper.
+    ///
+    /// Until the retained root handle signals, the tree cannot be complete: a
+    /// fabricated `try_wait` result must neither terminate the job nor return a
+    /// status. Once the root has exited, the remaining members are terminated
+    /// and the tree completes only when the job's aggregated count reaches zero.
+    fn poll_root(&mut self) -> io::Result<Option<ExitStatus>> {
+        if self.tree_completed {
+            return Ok(self.status);
+        }
+        if self.status.is_none() {
+            self.status = self.observed_root_status()?;
+        }
+        let Some(status) = self.status else {
+            return Ok(None);
+        };
+        self.terminate_remaining()?;
+        if self.active_processes()? == 0 {
+            self.tree_completed = true;
+            return Ok(Some(status));
+        }
+        Ok(None)
+    }
 }
 
 impl ChildWrapper for JobObjectChild {
@@ -261,21 +306,7 @@ impl ChildWrapper for JobObjectChild {
     }
 
     fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
-        if self.tree_completed {
-            return Ok(self.status);
-        }
-        if self.status.is_none() {
-            self.status = self.child.try_wait()?;
-        }
-        let Some(status) = self.status else {
-            return Ok(None);
-        };
-        self.terminate_remaining()?;
-        if self.active_processes()? == 0 {
-            self.tree_completed = true;
-            return Ok(Some(status));
-        }
-        Ok(None)
+        self.poll_root()
     }
 
     fn wait(&mut self) -> io::Result<ExitStatus> {

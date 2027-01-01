@@ -3191,6 +3191,9 @@ handle retained at spawn has signalled; the job is assigned and the recorded
 root identifier read by the configured spawner after every `pre_spawn` hook and
 before any `post_spawn` or `wrap_child` hook runs, so a wrapper overriding `id`,
 `inner` or the raw child cannot direct resumption or teardown elsewhere. The
+child wrapper returned by the spawner also polls that retained root handle
+rather than a caller-supplied `try_wait`, so a fabricated exit neither
+terminates the job while the root is alive nor is returned as the status. The
 spawner arms the owner before the hook chain runs, so `pre_spawn` refuses a
 direct `CommandWrap::spawn` before any job or process exists; it also verifies
 the shared job slot exists before spawning, reapplies `CREATE_SUSPENDED` after

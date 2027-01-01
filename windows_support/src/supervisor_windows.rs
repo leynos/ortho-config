@@ -24,15 +24,17 @@
 use super::control::ProcessId;
 use super::job::{job_process_ids, terminate_and_wait_process};
 use super::threads::suspend_root_threads;
-use super::{RootHandle, active_processes, as_handle, terminate_job};
+use super::{RootHandle, active_processes, as_handle, terminate_job, windows_api_error};
 use process_wrap::std::ChildWrapper;
 use std::io;
 use std::os::windows::io::OwnedHandle;
+use std::os::windows::process::ExitStatusExt;
+use std::process::ExitStatus;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
-use windows::Win32::System::Threading::WaitForSingleObject;
+use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
 
 #[path = "supervisor_windows_spawn.rs"]
 mod spawn;
@@ -266,6 +268,30 @@ fn wait_for_descendants(
     }
 }
 
+/// Observe the retained root handle's exit status once it has signalled.
+///
+/// The status is read from the process handle retained at spawn rather than
+/// from a caller-supplied `ChildWrapper`, so a wrapper registered before tree
+/// ownership cannot fabricate an exit status and make polling terminate the
+/// Job Object while the real root is still alive. `GetExitCodeProcess` is only
+/// read after [`observe_root_exit`] confirms the process object has exited, so
+/// `STILL_ACTIVE` is never mistaken for a final status.
+#[expect(
+    unsafe_code,
+    reason = "GetExitCodeProcess writes the exit code through an output pointer"
+)]
+pub(super) fn observe_root_status(process: &OwnedHandle) -> io::Result<Option<ExitStatus>> {
+    if !observe_root_exit(process)? {
+        return Ok(None);
+    }
+    let mut status = 0;
+    // SAFETY: the retained handle stays live for the duration of the query and
+    // the output pointer refers to writable storage.
+    unsafe { GetExitCodeProcess(as_handle(process), &raw mut status) }
+        .map_err(|error| windows_api_error(&error))?;
+    Ok(Some(ExitStatus::from_raw(status)))
+}
+
 /// Whether the retained root process handle has signalled.
 ///
 /// A zero-timeout wait reports `WAIT_OBJECT_0` once the process object has
@@ -275,7 +301,7 @@ fn wait_for_descendants(
     unsafe_code,
     reason = "WaitForSingleObject borrows the retained root process handle"
 )]
-fn observe_root_exit(process: &OwnedHandle) -> io::Result<bool> {
+pub(super) fn observe_root_exit(process: &OwnedHandle) -> io::Result<bool> {
     // SAFETY: the retained handle stays live for the duration of the wait.
     let state = unsafe { WaitForSingleObject(as_handle(process), 0) };
     if state == WAIT_OBJECT_0 {

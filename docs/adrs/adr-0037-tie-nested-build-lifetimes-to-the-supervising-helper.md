@@ -424,3 +424,21 @@ with the supervisor that configured it. If a hook fails after binding, the job
 is terminated and the retained root handle and aggregated count are observed
 before the error returns. All previously stated confirmation and identity
 requirements stand; only the hook that performs binding changed.
+
+### 2027-01-01: poll exit on the retained root handle on Windows
+
+The child wrapper returned by the configured spawner no longer treats a
+caller-supplied inner `ChildWrapper::try_wait` result as root exit or as the
+reported status. A wrapper registered before `configure` can return a
+fabricated exit status while the real root is alive; polling the returned child
+would then terminate the Job Object without first suspending the root and
+draining its descendants, bypassing the lease ordering above, and would later
+report the fabricated status once the job emptied. Polling now observes the
+same retained root handle that `Supervisor::terminate` already uses: a
+fabricated result neither terminates remaining members nor completes the tree,
+and the status returned after root exit is read from that handle with
+`GetExitCodeProcess` only after a zero-timeout wait confirms exit. The inner
+wrapper is still retained for stream access and delegation of the other
+`ChildWrapper` methods, and the job's aggregated active-process count still has
+to reach zero before the tree completes. Previously stated confirmation and
+identity requirements stand.

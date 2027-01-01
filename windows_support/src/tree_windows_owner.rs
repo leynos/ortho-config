@@ -118,6 +118,7 @@ impl CommandWrapper for JobObjectOwner {
         Ok(Box::new(JobObjectChild {
             child,
             job: Arc::clone(&self.job),
+            root: Arc::clone(&self.root),
             termination_requested: false,
             status: None,
             tree_completed: false,

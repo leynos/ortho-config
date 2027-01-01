@@ -78,5 +78,10 @@ report another process's identifier, substitute an unrelated child through
 `inner`, forge a recorded root PID with a fabricated exit, forge an exit while
 the real root is alive, replace the raw child in `post_spawn`, clear creation
 flags after `configure`, fail in an earlier `post_spawn`, spawn directly with a
-failing hook, and resume an already-running root. ADR 0037 carries the
-corresponding amendments.
+failing hook, and resume an already-running root. A third review found that the
+child wrapper still polled the inner wrapper's `try_wait` result and terminated
+the job from it, so a fabricated exit could bypass the lease ordering and be
+returned once the job emptied; polling now observes the retained root handle,
+and a regression with a wrapper that fabricates exit while the root and its
+nested member run checks both the returned status and that neither process is
+terminated early. ADR 0037 carries the corresponding amendments.

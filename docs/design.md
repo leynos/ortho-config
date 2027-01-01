@@ -1472,11 +1472,14 @@ aggregated active-process count is zero; a caller-supplied wrapper's reported
 identifier, exit status and `inner` child are not trusted, because the job is
 assigned by the configured spawner after every `pre_spawn` hook and before any
 `post_spawn` or `wrap_child` hook runs, and the root identifier and the exit
-observation both come from the retained handle. The spawner arms the owner
-before the hook chain runs, so the owner's `pre_spawn` refuses a direct
-`CommandWrap::spawn` before a job is created or a suspended root starts; a hook
-failure after that point therefore cannot strand a root outside the job. The
-spawner also verifies the shared job slot exists before spawning, reapplies
+observation both come from the retained handle. The child wrapper returned by
+the spawner also polls that retained root handle instead of a caller-supplied
+`try_wait`, so a fabricated exit neither terminates the job while the root is
+alive nor becomes the status returned once the job is empty. The spawner arms
+the owner before the hook chain runs, so the owner's `pre_spawn` refuses a
+direct `CommandWrap::spawn` before a job is created or a suspended root starts;
+a hook failure after that point therefore cannot strand a root outside the job.
+The spawner also verifies the shared job slot exists before spawning, reapplies
 `CREATE_SUSPENDED` after every `pre_spawn` hook (superseding any caller
 `CreationFlags` wrapper), and a root thread whose previous suspend count is
 zero is refused as already running. Once `TerminateJobObject` has succeeded a
