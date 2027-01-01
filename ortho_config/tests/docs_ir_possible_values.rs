@@ -2,6 +2,7 @@
 
 use anyhow::{Context, Result, anyhow, ensure};
 use clap::Parser;
+use clap::builder::{PossibleValuesParser, TypedValueParser, ValueParser, ValueParserFactory};
 use ortho_config::{OrthoConfig, docs::OrthoConfigDocs};
 use rstest::rstest;
 use serde::{Deserialize, Serialize};
@@ -21,6 +22,31 @@ enum Format {
 enum ArchiveFormat {
     Tar,
     Zip,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+struct FactoryFormat(String);
+
+struct FactoryParser;
+
+impl ValueParserFactory for FactoryFormat {
+    type Parser = FactoryParser;
+
+    fn value_parser() -> Self::Parser {
+        FactoryParser
+    }
+}
+
+#[expect(
+    clippy::from_over_into,
+    reason = "exercise a clap factory that supports only Into<ValueParser>"
+)]
+impl Into<ValueParser> for FactoryParser {
+    fn into(self) -> ValueParser {
+        PossibleValuesParser::new(["tar", "zip"])
+            .map(FactoryFormat)
+            .into()
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -73,6 +99,8 @@ struct ClapValues {
     scalar: Format,
     #[arg(long)]
     second_enum: ArchiveFormat,
+    #[arg(long)]
+    factory: FactoryFormat,
     #[arg(long)]
     optional: Option<Format>,
     #[arg(long)]
@@ -153,6 +181,7 @@ fn possible_values<T: OrthoConfigDocs>(name: &str) -> Result<Vec<String>> {
 #[rstest]
 #[case::scalar("scalar", &["json", "yaml"])]
 #[case::second_enum("second_enum", &["tar", "zip"])]
+#[case::factory("factory", &["tar", "zip"])]
 #[case::optional("optional", &["json", "yaml"])]
 #[case::list("list", &["json", "yaml"])]
 #[case::optional_list("optional_list", &["json", "yaml"])]
