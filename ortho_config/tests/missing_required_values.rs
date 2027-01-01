@@ -11,6 +11,9 @@ use rstest::rstest;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+#[path = "support/schema_depth.rs"]
+mod depth;
+
 #[path = "support/missing_required_supply.rs"]
 mod supply;
 

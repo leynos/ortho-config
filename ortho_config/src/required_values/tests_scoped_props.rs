@@ -214,6 +214,11 @@ fn classify_caught(outcome: std::thread::Result<Result<(), RequiredSchemaError>>
     match outcome {
         Ok(Ok(())) => Walk::Ok,
         Ok(Err(RequiredSchemaError::CyclicSchema { chain })) => Walk::Cycle(chain),
+        Ok(Err(error @ RequiredSchemaError::DepthExceeded { .. })) => {
+            // Generated plans are at most four scopes deep, so the depth
+            // ceiling is unreachable here; a hit means the model is stale.
+            panic!("a generated plan cannot exceed the depth limit: {error}")
+        }
         Err(payload) if payload.is::<GeneratedUnwind>() => Walk::Unwind,
         Err(payload) => std::panic::resume_unwind(payload),
     }
