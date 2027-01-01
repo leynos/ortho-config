@@ -2,6 +2,8 @@
 
 Status: Accepted.
 
+Amended by ADR-0040 (2026-12-31).
+
 Date: 2026-08-12.
 
 ## Context and problem statement
@@ -323,3 +325,10 @@ produces no finding. Two table corrections accompany them and change the skill
 validator's unreleased advice: `--skip-confirmations` now maps to `--force`,
 `json` values compare ignoring ASCII case, and there is no `--plain` advice for
 `--format text`.
+
+## Amendments
+
+On 2026-12-31, [ADR-0040](adr-0040-record-visible-clap-choices.md) superseded
+the limitation that only an explicit OrthoConfig enum override supplies
+choices. IR 2.2 also records visible canonical values from eligible clap
+parsers. The vocabulary rules continue to require declared evidence.

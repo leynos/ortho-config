@@ -170,14 +170,14 @@ Key choices:
   `ortho_config::agent_context`, and policy reports in
   `cargo_orthohelp::policy` until a later extraction is approved.
 
-## 2. Documentation IR (schema v2.1)
+## 2. Documentation IR (schema v2.2)
 
 ### 2.1 Top-level metadata
 
 ```rust
 #[derive(Debug, Serialize)]
 pub struct DocMetadata {
-    pub ir_version: String,            // e.g., "2.1"
+    pub ir_version: String,            // e.g., "2.2"
     pub app_name: String,              // binary or display name
     pub bin_name: Option<String>,      // override for man page or wrapper name
     pub about_id: String,              // Fluent ID for app description
@@ -283,7 +283,7 @@ pub struct CliMetadata {
     pub value_name: Option<String>,    // e.g., "NUM"
     pub multiple: bool,                // repeats allowed
     pub takes_value: bool,             // false for switches
-    pub possible_values: Vec<String>,  // for enums
+    pub possible_values: Vec<String>,  // visible canonical choices, when known
     pub hide_in_help: bool,            // excluded from OPTIONS section
     pub positional: Option<PositionalMetadata>, // set for positional arguments
 }
@@ -307,6 +307,19 @@ pub struct FileMetadata {
     pub key_path: String, // e.g., "database.host"
 }
 ```
+
+For eligible value-taking options, `possible_values` contains visible canonical
+clap parser values. Fallback extraction uses parser type metadata and does not
+construct a command. It requires a declared long or short option, no
+`hide_possible_values = true`, no explicit `value_parser`, and no OrthoConfig
+`value(type = ...)` override. Switches, positionals, skipped and flattened
+fields, subcommands, and unsupported collection shapes bypass the fallback. A
+value-taking boolean can expose literal choices. `Option<T>` and `Vec<T>`
+unwrap to a scalar leaf, with repeatedness retained separately in `multiple`.
+Aliases are excluded. An explicit parser expression suppresses extraction. Clap
+parser expressions can call user-defined factories, so the derive does not
+evaluate arbitrary expressions to discover choices. See
+[ADR-0040](adrs/adr-0040-record-visible-clap-choices.md).
 
 `var_arg` and `last` model orthogonal clap settings and must not be conflated:
 a field may set either, both, or neither, and the generated syntax must
@@ -697,16 +710,19 @@ Deterministic IDs when omitted:
   `id` stay verbatim. Requiredness follows clap's inference: `Option<T>` and
   `Vec<T>` are non-required, while a value-taking scalar with no optional
   wrapper and no clap default is required by default even when Serde supplies a
-  `#[serde(default)]` for configuration loading. An explicit `required` setting
-  overrides the inference. A struct with no clap helper attribute at all keeps
-  the generated `long` and `short` flags for its fields, because those are the
-  surface the OrthoConfig loader itself parses. In a struct carrying any clap
-  helper, a field without its own declaration is documented as the positional
-  operand clap derives, except that an implicit index after a flattened
-  container is suppressed, and so is one after a `long`/`short` spelling the
-  derive cannot resolve, because the expression may be a `None` reset. A
-  configuration root that carries a clap helper documents the clap command line
-  while `OrthoConfig::load_from_iter` keeps the generated flag form.
+  `#[serde(default)]` for configuration loading. Eligible named value-taking
+  options also record visible canonical clap choices in `possible_values`,
+  subject to the parser and override exclusions above. An explicit `required`
+  setting overrides the inference. A struct with no clap helper attribute at
+  all keeps the generated `long` and `short` flags for its fields, because
+  those are the surface the OrthoConfig loader itself parses. In a struct
+  carrying any clap helper, a field without its own declaration is documented
+  as the positional operand clap derives, except that an implicit index after a
+  flattened container is suppressed, and so is one after a `long`/`short`
+  spelling the derive cannot resolve, because the expression may be a `None`
+  reset. A configuration root that carries a clap helper documents the clap
+  command line while `OrthoConfig::load_from_iter` keeps the generated flag
+  form.
 - Subcommand metadata uses the names the subcommand merge reads:
   `<PREFIX>_CMDS_<NAME>_` for environment variables and `cmds.<name>` for file
   keys. `<NAME>` is the payload's clap command name when it implements
@@ -1172,16 +1188,16 @@ JSON is suppressed. A successful check proceeds to generation and retains the
 selected generator artefacts; a deny-mode finding leaves the policy report
 available but fails before generator artefacts are created.
 
-The evaluation uses the `evaluate(config, inputs) -> PolicyReport` seam; in
-7.1.1 `PolicyInputs` is empty, and roadmap 7.1.2 passes the bridge IR through
-that struct additively. The report embeds the configured exceptions (full shape
-including `reason`) and the canonical vocabulary block. When a generator
-`--format` is explicitly requested in the same invocation, a successful check
-runs first and the generator pipeline follows; when it is not explicit, the
-check alone writes `policy-report.json` and exits. This mirrors the
-`--format agent-context` stage's placement under §6.2 without requiring
-generator preconditions (`root_type`, a library target, or an `ortho_config`
-dependency).
+The configuration check uses `evaluate(config, inputs) -> PolicyReport`.
+`PolicyInputs` remains empty. Vocabulary and global-option rules take a compiled
+`AgentContext` through separate library entry points. The report embeds the
+configured exceptions (full shape including `reason`) and the canonical
+vocabulary block. When a generator `--format` is explicitly requested in the
+same invocation, a successful check runs first and the generator pipeline
+follows; when it is not explicit, the check alone writes `policy-report.json`
+and exits. This mirrors the `--format agent-context` stage's placement under
+§6.2 without requiring generator preconditions (`root_type`, a library target,
+or an `ortho_config` dependency).
 
 The stage evaluates configuration only. Reusable command-metadata rules such as
 `policy::rules::behaviour::check_behaviour` and
@@ -1319,7 +1335,7 @@ sentinel so generators can surface gaps during development.
 
 ```json
 {
-  "ir_version": "2.1",
+  "ir_version": "2.2",
   "locale": "en-US",
   "app_name": "my-app",
   "bin_name": "my-app",
@@ -1597,28 +1613,35 @@ installs the executable in a different location.
 
 ## 12. Versioning and compatibility
 
-- IR: `ir_version = "2.1"`. Version 2.0 changed generated default identifiers
+- IR: `ir_version = "2.2"`. Version 2.0 changed generated default identifiers
   to use mounted command paths rather than dotted ones, so it is a major bump
   for consumers keyed on the old identifier values. Version 2.1 adds the
   optional `CliMetadata.positional` block, omitted for flag-only surfaces, so
   existing readers accept the same JSON shape; corrected clap metadata can
   still change values on fields with explicit declarations, because a boolean
   switch no longer advertises an optional value and requiredness follows clap.
-  The optional `profiles` metadata rides version 2.0. `1.2` added optional
-  `behaviour` metadata and `1.1` added Windows metadata, both additive minor
-  bumps. Additive optional fields bump the minor version; future breaking
-  schema changes bump the major version. All these versions are unreleased:
-  `v0.9.1` still carries `"1.1"`.
+  Version 2.2 fills `CliMetadata.possible_values` from eligible clap parsers. A
+  non-empty list projects to enum `value_type` in agent-context schema 1, whose
+  shape is unchanged. See
+  [ADR-0040](adrs/adr-0040-record-visible-clap-choices.md). The optional
+  `profiles` metadata rides version 2.0. `1.2` added optional `behaviour`
+  metadata and `1.1` added Windows metadata, both additive minor bumps. A
+  compatible change that alters output for unchanged inputs advances the minor
+  version. An opt-in addition may retain the minor when omission preserves the
+  prior shape and defaults. Assess consumer semantics and cache coverage
+  independently. Breaking changes require a major bump. IR 2.2 separates cached
+  documents even for unchanged source. Changes outside fingerprinted inputs
+  require regeneration without `--cache` or `--no-build`.
 - Tooling: `cargo-orthohelp` tracks the IR major.
 - Runtime: `clap` v4.x unchanged; PowerShell targets 5.1+ and 7+.
 
 Documentation IR and agent-context schemas are independently versioned sibling
 contracts. Adding compact agent metadata does not require a documentation IR
 major-version bump unless the existing human-documentation JSON changes in a
-breaking way. New optional metadata fields must define explicit defaults for
-older derives. Those defaults are applied by OrthoConfig readers, generators,
-or transforms; JSON Schema annotations document the value but do not populate
-it during validation.
+breaking way. New metadata fields must define explicit defaults for older
+derives. Those defaults are applied by OrthoConfig readers, generators, or
+transforms. JSON Schema annotations document the value but do not populate it
+during validation.
 
 Human-facing documentation consumers may keep reading generated roff and
 PowerShell artefacts without adopting agent-context metadata. Consumers that
@@ -1629,9 +1652,10 @@ those formats.
 The policy-report schema (`cargo_orthohelp::policy`,
 `ORTHO_POLICY_REPORT_SCHEMA_VERSION = "1"`) grows additively only. The
 `exceptions` and `vocabulary` fields added for 7.1.1 are serde-defaulted, so
-consumers that ignore unknown fields continue to work. Roadmap 7.1.2 plans
-further additive fields (`PolicyInputs` bridge-IR input and a
-`replacement: Option<String>` on results) without bumping the schema version.
+consumers that ignore unknown fields continue to work. Roadmap 7.1.2 added
+`replacement: Option<String>` to results without changing the report version.
+Its vocabulary checks read agent inputs directly, as recorded in
+[ADR-0008](adrs/adr-0008-agent-native-policy-configuration.md).
 
 ### 12.1 Rust API compatibility
 
@@ -1672,11 +1696,11 @@ variant with `#[serde(other)]`. Two consequences are part of the contract:
 
 ## 13. Worked example (abridged)
 
-### 13.1 IR JSON (excerpt, 2.1)
+### 13.1 IR JSON (excerpt, 2.2)
 
 ```json
 {
-  "ir_version": "2.1",
+  "ir_version": "2.2",
   "app_name": "my-app",
   "bin_name": "my-app",
   "about_id": "my-app.about",
@@ -1723,14 +1747,14 @@ variant with `#[serde(other)]`. Two consequences are part of the contract:
   },
   "subcommands": [
     {
-      "ir_version": "2.1",
+      "ir_version": "2.2",
       "app_name": "run",
       "about_id": "run.about",
       "fields": [],
       "windows": null,
       "subcommands": [
         {
-          "ir_version": "2.1",
+          "ir_version": "2.2",
           "app_name": "audit",
           "about_id": "audit.about",
           "fields": [],

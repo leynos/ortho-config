@@ -230,15 +230,14 @@ unsafe mutation surfaces before release.
   - [x] Permit projects to omit unsupported concepts without forcing every CLI
     to implement every global flag.
 
-- [ ] 7.1.4. Record clap's possible values in the documentation IR.
+- [x] 7.1.4. Record clap's possible values in the documentation IR.
   - Requires 7.1.2.
-  - See agent-native-cli-design.md §5 and §8.1; execplan 7-1-2 Decision D11.
-  - [ ] Represent `ValueEnum` variants and `possible_values` in the
-    documentation IR and agent context, so the `--format`/`--output` rules can
-    read a value the derive was not told about. The rules currently see only
-    `#[ortho_config(value(type = "enum(...)"))]`, so an unannotated clap enum is
-    silent.
-  - [ ] Keep the no-inference boundary: a value is reported only when the
+  - See agent-native-cli-design.md §5 and §8.1 and
+    [ADR-0040](adrs/adr-0040-record-visible-clap-choices.md).
+  - [x] Represent visible canonical `ValueEnum` variants and parser choices in
+    the documentation IR and agent context so the `--format` and `--output`
+    rules can use declared values without a duplicate enum override.
+  - [x] Keep the no-inference boundary. A value is reported only when the
     metadata declares it.
 
 - [ ] 7.1.5. Add per-rule severity levels to the policy configuration.
