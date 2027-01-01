@@ -358,6 +358,9 @@ fn an_unrecorded_job_is_an_error() {
 #[path = "tree_windows_forged_tests.rs"]
 mod forged_tests;
 
+#[path = "tree_windows_forged_inner_tests.rs"]
+mod forged_inner_tests;
+
 #[path = "tree_windows_retry_tests.rs"]
 mod retry_tests;
 

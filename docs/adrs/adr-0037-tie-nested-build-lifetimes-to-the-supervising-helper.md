@@ -390,4 +390,8 @@ decision's joint requirement stands: confirmation still needs both a signalled
 root and an aggregated active count of zero. The change is the source of the
 root observation. The recorded root identifier is likewise read from that
 retained handle with `GetProcessId`, so a wrapper that overrides `id` cannot
-misdirect thread resumption or teardown at another process.
+misdirect thread resumption or teardown at another process. Job assignment,
+handle duplication and the identifier read run in the `post_spawn` hook, which
+receives the child the spawner returned before any wrapper's `wrap_child`, so
+an earlier wrapper cannot substitute another process through
+`ChildWrapper::inner`.

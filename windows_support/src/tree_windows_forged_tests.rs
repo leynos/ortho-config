@@ -1,11 +1,13 @@
 //! Forged-wrapper regressions for Windows root identity and confirmation.
 //!
 //! A safe `ChildWrapper` implementation can override `id` and `try_wait` to
-//! report another process's identifier and a fabricated exit status. The
-//! supervisor must derive the root identifier and the exit observation from
-//! the process handle retained at spawn, so a forged wrapper can neither
-//! release a lease while the real root is alive nor direct thread resumption
-//! or teardown at an unrelated process.
+//! report another process's identifier and a fabricated exit status, and the
+//! sibling module covers a wrapper that substitutes another child through
+//! `inner`. The supervisor must bind the job, the retained root handle and the
+//! recorded identifier to the child the spawner returned before any wrapper
+//! runs, so a forged wrapper can neither release a lease while the real root
+//! is alive nor direct thread resumption, teardown or the job at an unrelated
+//! process.
 
 use super::heartbeat::{self, HeartbeatDirectory};
 use super::{
@@ -98,7 +100,10 @@ impl ChildWrapper for ForgedSpawnedChild {
 }
 
 /// Spawn an ignored heartbeat probe through a fresh command wrapper.
-fn spawn_heartbeat_probe(env_variable: &str, path: &std::path::Path) -> std::process::Child {
+pub(super) fn spawn_heartbeat_probe(
+    env_variable: &str,
+    path: &std::path::Path,
+) -> std::process::Child {
     let executable = std::env::current_exe().expect("the test binary should have a path");
     let mut command = Command::new(executable);
     command
@@ -163,23 +168,24 @@ fn a_forged_wrapper_cannot_fake_root_exit() {
 }
 
 /// A spawned forged-identity tree and the identifiers needed to check it.
-struct ForgedSpawn {
+pub(super) struct ForgedSpawn {
     /// The spawned child wrapper, which reports the forged identifier.
-    child: Box<dyn ChildWrapper>,
+    pub(super) child: Box<dyn ChildWrapper>,
     /// The supervisor that records the root at spawn.
-    supervisor: super::super::Supervisor,
+    pub(super) supervisor: super::super::Supervisor,
     /// The command wrapper that owns the job handle.
-    wrapped: process_wrap::std::CommandWrap,
-    /// The actual root process identifier from the raw child.
-    actual_root: u32,
+    pub(super) wrapped: process_wrap::std::CommandWrap,
     /// The root identifier the supervisor recorded.
-    recorded: Option<u32>,
+    pub(super) recorded: Option<u32>,
     /// The probe's heartbeat file.
-    heartbeat: std::path::PathBuf,
+    pub(super) heartbeat: std::path::PathBuf,
 }
 
-/// Spawn a heartbeat probe behind a wrapper forging its root identity.
-fn spawn_forged_identity(fake_pid: u32, heartbeat_path: &std::path::Path) -> ForgedSpawn {
+/// Spawn a heartbeat probe behind an earlier command wrapper.
+pub(super) fn spawn_with_wrapper<W>(earlier: W, heartbeat_path: &std::path::Path) -> ForgedSpawn
+where
+    W: CommandWrapper + 'static,
+{
     let executable = std::env::current_exe().expect("the test binary should have a path");
     let mut command = Command::new(executable);
     command
@@ -188,15 +194,11 @@ fn spawn_forged_identity(fake_pid: u32, heartbeat_path: &std::path::Path) -> For
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     let mut wrapped = process_wrap::std::CommandWrap::from(command);
-    wrapped.wrap(ForgedRootIdentity { fake_pid });
+    wrapped.wrap(earlier);
     let supervisor = configure(&mut wrapped);
     let child = wrapped
         .spawn()
         .expect("the forged wrapper should still spawn");
-    let actual_root = child
-        .try_inner_child()
-        .expect("the spawned child should wrap a native child")
-        .id();
     let recorded = supervisor
         .root
         .lock()
@@ -207,7 +209,6 @@ fn spawn_forged_identity(fake_pid: u32, heartbeat_path: &std::path::Path) -> For
         child,
         supervisor,
         wrapped,
-        actual_root,
         recorded,
         heartbeat: heartbeat_path.to_path_buf(),
     }
@@ -229,10 +230,20 @@ fn an_earlier_forged_wrapper_cannot_misdirect_root_resumption() {
     let _unrelated_before = heartbeat::wait_for_two_growths(&unrelated_heartbeat, 0, BOUND)
         .expect("the unrelated probe should be running before the forged spawn");
     let root_heartbeat = directory.file("root");
-    let mut spawned = spawn_forged_identity(unrelated_pid, &root_heartbeat);
+    let mut spawned = spawn_with_wrapper(
+        ForgedRootIdentity {
+            fake_pid: unrelated_pid,
+        },
+        &root_heartbeat,
+    );
+    let actual_root = spawned
+        .child
+        .try_inner_child()
+        .expect("the spawned child should wrap a native child")
+        .id();
     assert_eq!(
         spawned.recorded,
-        Some(spawned.actual_root),
+        Some(actual_root),
         "the recorded root must be the spawned process, not the forged identifier",
     );
     assert_ne!(
@@ -259,7 +270,7 @@ fn an_earlier_forged_wrapper_cannot_misdirect_root_resumption() {
     );
     let _kill_child = spawned.child.start_kill();
     let _status = spawned.child.try_wait();
-    wait_until_inactive(spawned.actual_root, BOUND)
+    wait_until_inactive(actual_root, BOUND)
         .expect("the actual root should stop when the job is terminated");
     let _kill_unrelated = unrelated.kill();
     let _wait_unrelated = unrelated.wait();

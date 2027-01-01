@@ -59,10 +59,11 @@ on Linux and Windows run the same suite and substitute for that local run. The
 Windows cross-check is `cargo clippy --target x86_64-pc-windows-msvc`.
 
 Review found that the Windows confirmation trusted the caller-supplied
-`ChildWrapper` for root exit. The supervisor now retains a duplicated root
-process handle from the spawn and observes root exit on that handle, and reads
-the root identifier from that handle with `GetProcessId` so a wrapper that
-overrides `id` cannot misdirect resumption or teardown. Regressions pass
-wrappers that report another process's identifier, forge a recorded root PID
-with a fabricated exit, and forge an exit while the real root is alive. ADR
-0037 carries the corresponding amendment.
+`ChildWrapper` for root exit and identity, and then that wrapper substitution
+through `inner` could redirect the job. Job assignment, handle duplication and
+the root identifier read now run in the `post_spawn` hook on the child the
+spawner returned, before any wrapper's `wrap_child`, and the identifier is read
+from the duplicated handle with `GetProcessId`. Regressions pass wrappers that
+report another process's identifier, substitute an unrelated child through
+`inner`, forge a recorded root PID with a fabricated exit, and forge an exit
+while the real root is alive. ADR 0037 carries the corresponding amendment.

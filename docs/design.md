@@ -1469,18 +1469,19 @@ member handle signals within the deadline — a denied `TerminateProcess` from a
 nested job already terminating a member proves nothing — and reports completion
 only after both the root process handle retained at spawn signals and the
 aggregated active-process count is zero; a caller-supplied wrapper's reported
-identifier and exit status are not trusted, because the root identifier and the
-exit observation both come from the retained handle. Once `TerminateJobObject`
-has succeeded a retry records that final termination was requested and resumes
-confirmation rather than suspending an already-exited root; thread collection
-and suspension also check the deadline before each per-thread operation. The
-identifier-artefact harness wraps this in `Helper::expire_and_teardown`: an
-expired wait runs the confirmed teardown, and `Helper::finish` returns a
-`FinishFailure` carrying the retained handles as an explicit value rather than
-hiding them in `Drop`. A failed drop-time teardown is recorded on the helper's
-own `TeardownLeaks` record rather than a process-wide counter, and
-`Helper::wait_for_exit` and `reap_child_status` are observation-only queries.
-See
+identifier, exit status and `inner` child are not trusted, because the job is
+assigned in the post-spawn hook before any wrapper runs, and the root
+identifier and the exit observation both come from the retained handle. Once
+`TerminateJobObject` has succeeded a retry records that final termination was
+requested and resumes confirmation rather than suspending an already-exited
+root; thread collection and suspension also check the deadline before each
+per-thread operation. The identifier-artefact harness wraps this in
+`Helper::expire_and_teardown`: an expired wait runs the confirmed teardown, and
+`Helper::finish` returns a `FinishFailure` carrying the retained handles as an
+explicit value rather than hiding them in `Drop`. A failed drop-time teardown
+is recorded on the helper's own `TeardownLeaks` record rather than a
+process-wide counter, and `Helper::wait_for_exit` and `reap_child_status` are
+observation-only queries. See
 [ADR-0037](adrs/adr-0037-tie-nested-build-lifetimes-to-the-supervising-helper.md).
 
 The Unix supervisor reuses the `process-wrap` session hook before spawning. The

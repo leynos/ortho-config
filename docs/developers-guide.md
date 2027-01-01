@@ -3187,9 +3187,10 @@ empty. On Windows it suspends the root until no new thread appears, confirms
 each suspension by reading the thread's control context with a 16-byte-aligned
 `CONTEXT`, terminates the job's descendants, then terminates the job and polls
 until both its aggregated active-process count is zero and the root process
-handle retained at spawn has signalled; the recorded root identifier is read
-from that handle too, so a wrapper overriding `id` cannot direct resumption or
-teardown elsewhere. Once the job termination request succeeds, a retry resumes
+handle retained at spawn has signalled; the job is assigned and the recorded
+root identifier read in the post-spawn hook before any wrapper runs, so a
+wrapper overriding `id` or `inner` cannot direct resumption or teardown
+elsewhere. Once the job termination request succeeds, a retry resumes
 confirmation instead of suspending the root again, and thread collection and
 suspension check the deadline before each per-thread operation. A terminated
 member whose request is denied because a nested job is already tearing it down
