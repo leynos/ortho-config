@@ -44,6 +44,7 @@
 mod collect;
 mod env_route;
 mod schema;
+mod stack;
 
 pub(crate) use collect::RouteScope;
 

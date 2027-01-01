@@ -188,11 +188,14 @@ process arguments, or a configuration file at macro time.
 
 The runtime owns scoped entry for both derives and handwritten collectors.
 `RequiredSchemaStack::enter_scoped` uses `scopeguard` internally, so consumers
-need only the runtime. A snapshot of the active type names restores the
-original ancestors even when a handwritten child replaces the stack. This
-copies one reference per ancestor on entry. A length checkpoint alone could
-lose displaced names. The file loader retains its separate visited set for the
-lifetime of an iterative inheritance chain.
+need only the runtime. The stack keeps an immutable linked chain of active type
+names, so a scope holds one shared reference to the node it entered under and
+restores the original ancestors even when a handwritten child replaces the
+stack. A length checkpoint alone could lose displaced names.
+[ADR-0024](adrs/adr-0024-enumerate-missing-required-values.md#amendments)
+records this decision and the shared-chain trade-off in its 2027-01-01
+amendment. The file loader retains its separate visited set for the lifetime of
+an iterative inheritance chain.
 
 ### 3.1. Identifying missing values
 

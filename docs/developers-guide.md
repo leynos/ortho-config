@@ -829,11 +829,11 @@ why a default the serializer skips, and a default clap materializes, are
 reported differently from one the seed carries.
 
 `ortho_config/src/required_values/` owns the runtime side: `schema.rs` defines
-the model, `collect.rs` is the pure collector, and `mod.rs` exposes
-`ensure_no_missing_required_values` plus the program-label helper. The
-collector walks the merged JSON value, not the deserialized configuration, so
-it can report every requirement in schema declaration order before Serde stops
-at the first missing field. Display lives in
+the model, `stack.rs` the recursion stack, `collect.rs` is the pure collector,
+and `mod.rs` exposes `ensure_no_missing_required_values` plus the program-label
+helper. The collector walks the merged JSON value, not the deserialized
+configuration, so it can report every requirement in schema declaration order
+before Serde stops at the first missing field. Display lives in
 `ortho_config/src/error/missing/display.rs` and must not discover requirements
 or consult process state.
 
@@ -870,10 +870,12 @@ balance them on every exit.
 
 `enter_scoped` is the runtime's public entry for recursive composition, so
 generated consumers depend only on `ortho_config`; `scopeguard` stays a private
-implementation detail of the runtime. The guard snapshots the active type names
-on entry, which costs a copy proportional to depth, and restores that snapshot
-rather than truncating to a length. Truncation would lose an ancestor that a
-handwritten child displaced. The regression and invariants are covered by
+implementation detail of the runtime. The guard holds a shared reference to the
+immutable chain node it entered under, so nested scopes share their ancestors
+instead of copying the chain at every depth, and restores that chain rather
+than truncating to a length. Truncation would lose an ancestor that a
+handwritten child displaced; only that displaced path rebuilds the contiguous
+view from the shared nodes. The regression and invariants are covered by
 `ortho_config/src/required_values/tests_scoped.rs` and `tests_scoped_props.rs`.
 
 `SchemaField::optional_subtree` demotes the node and every descendant to

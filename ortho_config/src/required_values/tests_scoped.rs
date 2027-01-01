@@ -1,7 +1,7 @@
 //! Scoped schema traversal must preserve caller-owned ancestors.
 //!
 //! These tests exercise [`RequiredSchemaStack::enter_scoped`], defined in
-//! `required_values/schema.rs`, as the runtime entry point for recursive schema
+//! `required_values/stack.rs`, as the runtime entry point for recursive schema
 //! composition. They cover a failed nested collection and its ordered cycle
 //! trace (`a_failed_grandchild_does_not_corrupt_the_next_branch`), restoration
 //! of displaced ancestors, cleanup during panic unwinding
@@ -159,6 +159,56 @@ fn a_caught_nested_unwind_leaves_the_enclosing_ancestors_intact() -> Result<()> 
         "the enclosing scope must keep its ancestors after a nested unwind"
     );
     ensure!(stack.chain().is_empty(), "every scope must release on exit");
+    Ok(())
+}
+
+#[rstest]
+fn a_handwritten_leave_inside_a_scope_is_repaired_on_exit() -> Result<()> {
+    let mut stack = RequiredSchemaStack::new();
+    stack.enter::<u8>()?;
+    stack.enter_scoped::<u16, _>(|child| {
+        child.leave::<u16>();
+        child.enter::<u32>()
+    })?;
+    ensure!(
+        stack.chain() == [type_name::<u8>()],
+        "restore must rebuild the view when a child popped the entered node"
+    );
+    stack.enter_scoped::<u16, _>(|child| {
+        child.enter::<u32>()?;
+        child.leave::<u32>();
+        Ok(())
+    })?;
+    ensure!(
+        stack.chain() == [type_name::<u8>()],
+        "the enclosing chain must survive balanced handwritten entries"
+    );
+    Ok(())
+}
+
+#[rstest]
+fn a_replaced_stack_is_repaired_on_exit() -> Result<()> {
+    let mut stack = RequiredSchemaStack::new();
+    stack.enter::<u8>()?;
+    stack.enter_scoped::<u16, _>(|child| {
+        *child = RequiredSchemaStack::new();
+        child.enter::<u32>()?;
+        child.enter::<u64>()
+    })?;
+    ensure!(
+        stack.chain() == [type_name::<u8>()],
+        "restore must rebuild the outer chain when a child replaced the stack"
+    );
+    stack.enter_scoped::<u16, _>(|child| {
+        *child = RequiredSchemaStack::new();
+        child.enter::<u32>()?;
+        child.leave::<u32>();
+        Ok(())
+    })?;
+    ensure!(
+        stack.chain() == [type_name::<u8>()],
+        "restore must rebuild the outer chain from an emptied replacement"
+    );
     Ok(())
 }
 
