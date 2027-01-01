@@ -97,7 +97,7 @@ jobs:
         # on Linux, and the nested trybuild builds the coverage suite runs link
         # with it. `mold-version` is held equal to tools/mold/VERSION by
         # tests/workflow_contracts/build_tools_provisioning_test.py.
-        uses: leynos/shared-actions/.github/actions/setup-rust@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
+        uses: leynos/shared-actions/.github/actions/setup-rust@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         with:
           install-mold: 'true'
           mold-version: '2.41.0'
@@ -122,7 +122,7 @@ jobs:
         # Broadest feature set, so this leg carries the coverage ratchet
         # (one baseline per job); it writes the authoritative baseline that
         # pull-request runs compare against.
-        uses: leynos/shared-actions/.github/actions/generate-coverage@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
+        uses: leynos/shared-actions/.github/actions/generate-coverage@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         env:
           # The nextest setup script (`make test-warmup-full`) warms the nested
           # builds with the features this leg tests, because trybuild derives
@@ -148,7 +148,7 @@ jobs:
           baseline-artefact-name: coverage-baseline-handover
 
       - name: Test and Measure Coverage (without serde_saphyr)
-        uses: leynos/shared-actions/.github/actions/generate-coverage@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
+        uses: leynos/shared-actions/.github/actions/generate-coverage@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         env:
           WARMUP_FEATURES: --features 'serde_json toml json5'
         with:
@@ -224,7 +224,7 @@ jobs:
         if: >-
           steps.codescene-token.outputs.available == 'true'
           && github.ref == 'refs/heads/main'
-        uses: leynos/shared-actions/.github/actions/upload-codescene-coverage@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
+        uses: leynos/shared-actions/.github/actions/upload-codescene-coverage@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         with:
           format: lcov
           # Named rather than left to the action's default, because this
@@ -287,6 +287,6 @@ jobs:
       contents: read
     steps:
       - name: Publish the ratchet baseline
-        uses: leynos/shared-actions/.github/actions/publish-coverage-baseline@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
+        uses: leynos/shared-actions/.github/actions/publish-coverage-baseline@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         with:
           artefact-name: coverage-baseline-handover

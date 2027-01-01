@@ -159,6 +159,9 @@
 - [ADR-0038: Reject a Cargo subcommand wrapper attribute](adrs/adr-0038-reject-cargo-subcommand-wrapper-attribute.md):
   review the estate census, the five-gate rubric, the rejection of the floated
   `cargo_subcommand` syntax, and the revisit trigger for a metadata helper.
+- [ADR-0042: Stop pinning clap releases in the coverage gate](adrs/adr-0042-stop-pinning-clap-releases-in-the-coverage-gate.md):
+  review why routine `clap` updates no longer fail the gate, and what the gate
+  still holds.
 - [Archived v0.8.0 roadmap](archive/v0-8-0-roadmap.md): review completed
   phases, steps, and tasks from the roadmap that preceded the active
   agent-native plan.
