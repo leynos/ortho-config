@@ -1,13 +1,15 @@
 //! Job Object assignment and retained root identity for a spawned command.
 //!
-//! The owner creates the private Job Object in `pre_spawn` and requests a
-//! suspended root. The supervisor's spawner checks that job exists in its own
-//! shared slot, reapplies `CREATE_SUSPENDED` immediately before
-//! `Command::spawn`, then binds the raw child ([`bind_spawned_root`]) before
-//! any `post_spawn` or `wrap_child` hook can observe it. Binding duplicates
-//! the suspended root's process handle and records the identifier read from
-//! that handle, so a caller-supplied wrapper cannot replace, substitute,
-//! suspend or observe a different process.
+//! The owner creates the private Job Object in `pre_spawn` only when the
+//! supervisor's spawner has armed the spawn. The spawner then checks that job
+//! exists in its own shared slot, reapplies `CREATE_SUSPENDED` immediately
+//! before `Command::spawn`, then binds the raw child ([`bind_spawned_root`])
+//! before any `post_spawn` or `wrap_child` hook can observe it. Binding
+//! duplicates the suspended root's process handle and records the identifier
+//! read from that handle, so a caller-supplied wrapper cannot replace,
+//! substitute, suspend or observe a different process. A direct
+//! `CommandWrap::spawn` is refused in `pre_spawn`, before a job, a suspended
+//! root, or any later failing hook exists.
 
 use super::control::process_id_of;
 use super::threads::resume_root_threads;
@@ -20,6 +22,7 @@ use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE};
 use windows::Win32::System::JobObjects::AssignProcessToJobObject;
@@ -38,6 +41,8 @@ pub(super) struct JobObjectOwner {
     /// The root process identifier and retained handle shared with the
     /// supervisor.
     root: Arc<Mutex<Option<RootHandle>>>,
+    /// Whether the supervisor's spawner armed this spawn.
+    spawn_armed: Arc<AtomicBool>,
 }
 
 impl JobObjectOwner {
@@ -45,13 +50,32 @@ impl JobObjectOwner {
     pub(super) const fn new(
         job: Arc<Mutex<Option<OwnedHandle>>>,
         root: Arc<Mutex<Option<RootHandle>>>,
+        spawn_armed: Arc<AtomicBool>,
     ) -> Self {
-        Self { job, root }
+        Self {
+            job,
+            root,
+            spawn_armed,
+        }
     }
 }
 
 impl CommandWrapper for JobObjectOwner {
     fn pre_spawn(&mut self, command: &mut Command, _core: &CommandWrap) -> io::Result<()> {
+        if !self.spawn_armed.load(Ordering::Acquire) {
+            // A direct `CommandWrap::spawn` does not run the supervisor's
+            // spawner. Refuse before creating a job or starting a suspended
+            // root: a later failing `post_spawn` hook returns before
+            // `wrap_child`, so refusing there would leave the root running
+            // outside the job.
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                concat!(
+                    "a tree-configured command must be spawned through the ",
+                    "configured Supervisor so its root is bound to the Job Object",
+                ),
+            ));
+        }
         // Neither `JOB_OBJECT_LIMIT_BREAKAWAY_OK` nor
         // `JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK` is set, and the spawn passes
         // no `CREATE_BREAKAWAY_FROM_JOB` flag. A descendant therefore cannot
@@ -71,10 +95,6 @@ impl CommandWrapper for JobObjectOwner {
         }
         *slot = Some(create_kill_on_close_job()?);
         drop(slot);
-        // Require suspension even when a command is spawned without the tree
-        // spawner: the release check in `wrap_child` then sees a suspended
-        // root it can terminate. The spawner reapplies `CREATE_SUSPENDED`
-        // after every `pre_spawn` hook.
         command.creation_flags(CREATE_SUSPENDED.0);
         Ok(())
     }
@@ -85,14 +105,14 @@ impl CommandWrapper for JobObjectOwner {
         _core: &CommandWrap,
     ) -> io::Result<Box<dyn ChildWrapper>> {
         if lock_job_state(&self.root).is_none() {
-            // The configured command was spawned without this owner's
-            // spawner, so no raw child was bound to the job. Terminate the
-            // still-suspended root rather than returning a child the Job
-            // Object does not own.
+            // The spawner armed the spawn but no root was recorded, for
+            // example because binding failed before the hook chain resumed.
+            // Terminate the still-suspended child rather than returning a
+            // child the Job Object does not own.
             let _kill_result = child.start_kill();
             return Err(io::Error::other(concat!(
-                "a tree-configured command must be spawned through the ",
-                "configured Supervisor so its root is bound to the Job Object",
+                "the spawned root was never bound to the Job Object; ",
+                "refusing to return an unowned child",
             )));
         }
         Ok(Box::new(JobObjectChild {

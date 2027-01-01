@@ -57,6 +57,12 @@ pub struct Supervisor {
     /// The root process and a retained handle, recorded when the wrapped
     /// command spawned.
     root: Arc<Mutex<Option<RootHandle>>>,
+    /// Whether this supervisor's spawner has armed the command's owner.
+    ///
+    /// The owner refuses to create the job or start a child unless the
+    /// spawner armed the spawn, so a direct `CommandWrap::spawn` cannot leave
+    /// an unbound suspended root behind when a later hook fails.
+    spawn_armed: Arc<AtomicBool>,
     /// Whether a previous attempt already called `TerminateJobObject`.
     ///
     /// A retry after a failed confirmation must resume confirmation rather
@@ -80,6 +86,11 @@ impl Supervisor {
     /// The root slot shared with the wrapper that records the spawned child.
     pub(super) fn shared_root(&self) -> Arc<Mutex<Option<RootHandle>>> {
         Arc::clone(&self.root)
+    }
+
+    /// The arming slot shared with the owner that must not spawn directly.
+    pub(super) fn shared_spawn_armed(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.spawn_armed)
     }
 
     /// The recorded root identifier, if a spawn completed.

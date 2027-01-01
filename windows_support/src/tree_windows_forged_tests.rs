@@ -146,6 +146,7 @@ fn a_forged_wrapper_cannot_fake_root_exit() {
     let supervisor = super::super::Supervisor {
         job: donor.job.clone(),
         root: Arc::new(Mutex::new(Some(RootHandle::new(root, retained)))),
+        spawn_armed: Arc::new(AtomicBool::new(false)),
         termination_requested: Arc::new(AtomicBool::new(false)),
     };
     let error = supervisor

@@ -1,11 +1,13 @@
 //! Binding the spawned root to its Job Object before any wrapper hook runs.
 //!
 //! The spawner closure runs after every `pre_spawn` hook and before any
-//! `post_spawn` or `wrap_child` hook. It verifies that the command's owner
-//! created the job in this supervisor's slot, reapplies `CREATE_SUSPENDED`,
-//! starts the child, assigns the raw child to the job and records the retained
-//! root handle. If a later hook fails the spawn, the bound root is terminated
-//! and its exit confirmed before the error is returned.
+//! `post_spawn` or `wrap_child` hook. The spawner first arms the command's
+//! owner so `pre_spawn` refuses a direct `CommandWrap::spawn` before a job or
+//! child exists. It then verifies that the owner created the job in this
+//! supervisor's slot, reapplies `CREATE_SUSPENDED`, starts the child, assigns
+//! the raw child to the job and records the retained root handle. If a later
+//! hook fails the spawn, the bound root is terminated and its exit confirmed
+//! before the error is returned.
 
 use super::super::owner::bind_spawned_root;
 use super::super::{active_processes, terminate_job};
@@ -24,15 +26,17 @@ const FAILED_SPAWN_CLEANUP_BOUND: Duration = Duration::from_secs(2);
 /// Spawn `command` through the configured Job Object spawner.
 ///
 /// The owner installed by `configure` creates the job in the supervisor's
-/// shared slot during `pre_spawn`. The spawner checks that slot before
-/// spawning, so a command configured with another supervisor, or not
-/// configured at all, is refused with [`io::ErrorKind::InvalidInput`] without
-/// starting a process. The spawner then reapplies `CREATE_SUSPENDED` after
-/// every `pre_spawn` hook, superseding any wrapper that sets creation flags
-/// (including `process-wrap`'s optional `CreationFlags` wrapper), starts the
-/// child, and binds the raw child to the job before any `post_spawn` or
-/// `wrap_child` hook can observe it. If a hook fails after binding, the bound
-/// root is terminated and its exit confirmed before the error is returned.
+/// shared slot during `pre_spawn`, but only while the spawner has armed the
+/// spawn; a direct `CommandWrap::spawn` is therefore refused before a job or
+/// child exists. The spawner checks that slot before spawning, so a command
+/// configured with another supervisor, or not configured at all, is refused
+/// with [`io::ErrorKind::InvalidInput`] without starting a process. The
+/// spawner then reapplies `CREATE_SUSPENDED` after every `pre_spawn` hook,
+/// superseding any wrapper that sets creation flags (including `process-wrap`'s
+/// optional `CreationFlags` wrapper), starts the child, and binds the raw
+/// child to the job before any `post_spawn` or `wrap_child` hook can observe
+/// it. If a hook fails after binding, the bound root is terminated and its
+/// exit confirmed before the error is returned.
 ///
 /// # Errors
 ///
@@ -44,8 +48,10 @@ pub(in crate::tree) fn spawn_command(
     command: &mut CommandWrap,
 ) -> io::Result<Box<dyn ChildWrapper>> {
     let bound = AtomicBool::new(false);
+    supervisor.spawn_armed.store(true, Ordering::Release);
     let result =
         command.spawn_with(|spawn_command| spawn_bound_root(supervisor, spawn_command, &bound));
+    supervisor.spawn_armed.store(false, Ordering::Release);
     match result {
         Ok(child) => Ok(child),
         Err(error) => {

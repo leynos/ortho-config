@@ -292,7 +292,7 @@ fn spawn_refuses_a_command_configured_with_another_supervisor() {
     let directory = HeartbeatDirectory::new().expect("the heartbeat directory should be created");
     let root_heartbeat = directory.file("root");
     let mut wrapped = CommandWrap::from(heartbeat_command(&root_heartbeat));
-    let _owner = configure(&mut wrapped);
+    let owner = configure(&mut wrapped);
     let foreign = super::super::Supervisor::new();
     let error = spawn(&mut wrapped, &foreign)
         .expect_err("a supervisor that did not configure the command must refuse");
@@ -304,9 +304,74 @@ fn spawn_refuses_a_command_configured_with_another_supervisor() {
     assert!(
         error
             .to_string()
-            .contains("must be configured with this Supervisor"),
+            .contains("must be spawned through the configured Supervisor"),
         "the refusal names the configuration requirement: {error}",
     );
+    assert!(
+        supervisor_state_is_empty(&foreign),
+        "a refused foreign spawn must not leave a job or root",
+    );
+    assert!(
+        supervisor_state_is_empty(&owner),
+        "the owning supervisor must not record a job or root for a refused spawn",
+    );
+}
+
+/// A direct `CommandWrap::spawn` with a failing hook leaves no root.
+///
+/// `wrap_child` never runs when a `post_spawn` hook fails, so the configured
+/// owner must refuse the direct spawn in `pre_spawn` before a job is created or
+/// a suspended root starts. The failing hook is registered first, so it would
+/// run if `pre_spawn` allowed the spawn to proceed.
+#[test]
+fn a_direct_spawn_with_a_failing_hook_leaves_no_root() {
+    let directory = HeartbeatDirectory::new().expect("the heartbeat directory should be created");
+    let root_heartbeat = directory.file("root");
+    let mut wrapped = CommandWrap::from(heartbeat_command(&root_heartbeat));
+    wrapped.wrap(FailingPostSpawn);
+    let supervisor = configure(&mut wrapped);
+    let error = wrapped
+        .spawn()
+        .expect_err("a direct spawn must be refused before any hook can run");
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::InvalidInput,
+        "the refusal is invalid input: {error}",
+    );
+    assert!(
+        error
+            .to_string()
+            .contains("must be spawned through the configured Supervisor"),
+        "the refusal names the required spawn route: {error}",
+    );
+    assert!(
+        supervisor_state_is_empty(&supervisor),
+        "the refused direct spawn must not create a job or bind a root",
+    );
+    assert_eq!(
+        heartbeat::length(&root_heartbeat).expect("the heartbeat should be readable"),
+        0,
+        "no root process should have started and beaten",
+    );
+    drop(supervisor);
+    drop(wrapped);
+}
+
+/// Whether a supervisor holds neither a job nor a recorded root.
+///
+/// A refused spawn must not create the Job Object or start a child, so both
+/// shared slots must still be empty.
+fn supervisor_state_is_empty(supervisor: &super::super::Supervisor) -> bool {
+    supervisor
+        .job
+        .lock()
+        .expect("the job slot should not be poisoned")
+        .is_none()
+        && supervisor
+            .root
+            .lock()
+            .expect("the root slot should not be poisoned")
+            .is_none()
 }
 
 /// A root that was not suspended cannot be resumed as a supervised root.
