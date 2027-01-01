@@ -1,8 +1,8 @@
 //! Admission at the active schema boundary.
 //!
 //! This module is mounted from `schema.rs` as `tests` through
-//! `#[path = "schema_tests.rs"]`, so it can reach the private schema types.
-//! It verifies admission of a new entry into `RequiredSchemaStack` at the
+//! `#[path = "schema_tests.rs"]`, so it can reach the crate-private schema
+//! types. It verifies admission of a new entry into `RequiredSchemaStack` at the
 //! `MAX_REQUIRED_SCHEMA_DEPTH` limit: cycle precedence (`CyclicSchema`) and
 //! the distinct-type refusal (`DepthExceeded` with the ordered chain). Each
 //! case also asserts that the composition callback is not invoked and that

@@ -276,7 +276,7 @@ pub trait RequiredConfigSchema {
 ///
 /// Only an active ancestor is a cycle; siblings may share a type. The active
 /// depth is capped independently of the shared-node chain that
-/// [`super::stack::RequiredSchemaStack`] maintains for restoration.
+/// [`RequiredSchemaStack`] maintains for restoration.
 pub const MAX_REQUIRED_SCHEMA_DEPTH: usize = 64;
 
 /// Failure to compose a requirement schema.
