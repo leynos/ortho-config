@@ -1,6 +1,6 @@
 # 11.3.2 Add the BootLocalizer factory and the BootHandle typestate
 
-Status: DRAFT (awaiting explicit owner approval)
+Status: APPROVED (approved 2027-01-01; implementation in progress)
 
 Branch: `11-3-2-localizer-factory-and-typestate`
 
@@ -388,7 +388,8 @@ planning commit can be reverted independently.
 
 - [x] 2026-12-31 23:29 UTC. Confirmed the open task, base and prerequisite.
 - [x] 2026-12-31 23:32 UTC. Reconciled Wyvern findings and expert review.
-- [ ] Obtain explicit owner approval and record it here.
+- [x] 2027-01-01 01:35 UTC. Owner approved the plan and authorized
+  implementation through merge; scope and tolerances accepted as written.
 - [ ] EP-M1. Deliver lifecycle and transition evidence.
 - [ ] EP-M2. Verify command and catalogue behaviour.
 - [ ] EP-M3. Complete documentation, gates and roadmap reconciliation.
