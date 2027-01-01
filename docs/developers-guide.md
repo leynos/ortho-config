@@ -2915,8 +2915,12 @@ behaviours live in `tests/features/policy_rule_levels.feature` with steps in
 contracts in `tests/policy_report_contract/rule_levels.rs` and
 `rule_levels_snapshots.rs` using isolated fixture copies from
 `tests/fixtures/policy_levels.rs`; snapshots are reviewed in
-`tests/policy_report_contract/snapshots/`. Levels add no exception support and
-cannot suppress a metadata parse failure.
+`tests/policy_report_contract/snapshots/`. The snapshot contracts also run the
+published `guide-policy-rules` table through a real manifest and compare
+combined-generation agent context with and without a `rules` table under a
+report-mode override, normalizing the rendered stderr report path to `/` so the
+snapshot is platform-neutral. Levels add no exception support and cannot
+suppress a metadata parse failure.
 
 ### Policy rule API testing
 

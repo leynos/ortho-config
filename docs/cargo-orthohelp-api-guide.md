@@ -304,7 +304,6 @@ fn main() -> Result<(), serde_json::Error> {
 }
 ```
 
-
 ### Select per-rule severity levels
 
 `PolicyConfigMetadata::resolve()` produces the `PolicyConfig` and
@@ -345,7 +344,6 @@ fn main() -> Result<(), serde_json::Error> {
     Ok(())
 }
 ```
-
 
 ## Agent context
 

@@ -11,6 +11,9 @@ mod fixtures;
 #[path = "fixtures/policy_levels.rs"]
 mod policy_levels;
 
+#[path = "../../ortho_config/tests/documentation_examples/mod.rs"]
+mod documentation_examples;
+
 #[path = "policy_report_contract/rule_levels_support.rs"]
 mod rule_levels_support;
 

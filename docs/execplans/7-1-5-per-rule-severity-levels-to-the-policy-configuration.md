@@ -1,15 +1,16 @@
 # 7.1.5 Add per-rule severity levels to the policy configuration
 
-Status: IMPLEMENTATION COMPLETE and gated on 2027-01-01; PR #913 delivery in
-progress. Originally approved on 2027-01-01. The owner approved the plan,
-including the proposed suppression and exit semantics (a level can suppress a
-semantic malformed exception finding, never a parse failure; global off yields
-no findings; denial exits 1 only when the effective mode is deny and a deny row
-survives) and the Rust source breaks below, then directed implementation to
-begin. The code line tolerance was subsequently exceeded; the deviation is
-recorded in the Decision log and still requires explicit owner acceptance. No
-owner acceptance has been recorded. Implementation continued under the session
-directive to complete and merge.
+Status: IMPLEMENTATION COMPLETE and gated on 2027-01-01; PR #913 review
+follow-up gated and awaiting delivery to equilibrium and merge. Originally
+approved on 2027-01-01. The owner approved the plan, including the proposed
+suppression and exit semantics (a level can suppress a semantic malformed
+exception finding, never a parse failure; global off yields no findings; denial
+exits 1 only when the effective mode is deny and a deny row survives) and the
+Rust source breaks below, then directed implementation to begin. The code line
+tolerance was subsequently exceeded; the deviation is recorded in the Decision
+log and still requires explicit owner acceptance. No owner acceptance has been
+recorded. Implementation continued under the session directive to complete and
+merge.
 
 ## Purpose and big picture
 
@@ -433,12 +434,104 @@ A plan-only rollback reverts just the planning commit.
   pytest (221 passed, 22 skipped). The earlier cold nested-build timeouts were
   host compile-admission saturation, not code defects: warm reruns of the same
   targets passed.
-- [ ] Address PR #913 review findings and deliver through babysitting to
-  equilibrium and merge. Repair scope: move serde-free policy vocabulary to
-  `policy/levels.rs` (CodeRabbit Domain Architecture warning), clear the five
-  CodeScene advisory findings, and remove the unfulfilled `dead_code`
-  expectation that failed the MSRV 1.89 build. The code-size tolerance
-  deviation recorded below remains pending explicit owner acceptance.
+- [x] 2027-01-01. Repaired the PR #913 review findings on the same branch:
+  moved the serde-free policy vocabulary to `policy/levels.rs` (CodeRabbit
+  Domain Architecture warning), cleared the five CodeScene advisory findings on
+  `5e00e2c` without suppression, and removed the unfulfilled `dead_code`
+  expectation that failed the MSRV 1.89 build. Hosted CI on repair head
+  `b9f4458ed` passed MSRV, CodeScene, Linux build-test, packaging and consumer
+  checks, but `build-test (windows)` failed on a path-separator snapshot
+  mismatch in the new `policy_rule_levels__filtered_stderr.txt` snapshot. The
+  CodeRabbit whole-plan assessment then asked for three coverage/evidence
+  additions, all addressed here:
+  - [x] Combined generation with configured rule levels and a `--policy-mode`
+    override now runs in `rule_levels_snapshots.rs`
+    (`combined_generation_ignores_report_mode_override`), comparing agent
+    context with and without `rules` and checking no level text leaks.
+  - [x] The exact `guide-policy-rules` table is executed through a real
+    isolated package manifest (`documented_rule_levels_table_runs_through_a_real_manifest`),
+    and the stderr snapshot path is normalized to `/` for Windows.
+  - [x] The Execution record section below records baseline, red, green
+    commands, revisions, git status, results and log paths for the frozen
+    repair candidate; the parser-red log was not preserved separately and that
+    gap is recorded rather than claimed as a pass.
+- [ ] Deliver PR #913 through babysitting to equilibrium and merge. The
+  code-size tolerance deviation recorded below remains pending explicit owner
+  acceptance; no owner acceptance has been recorded. The hosted
+  `build-test (windows)` leg must pass on the final head before completion.
+
+## Execution record
+
+Logs below are local `/tmp` files on the implementation host and are not
+committed; paths are recorded so a reviewer with host access can inspect them.
+Gates ran sequentially for one candidate at a time; a gate run was never shared
+across two heads. The implementation host's shared compile-admission queue made
+several nested bridge builds slow, and `target/` was removed by the host
+between the repair and follow-up runs, so the follow-up focused run paid a cold
+dependency build.
+
+- Base and planning revision: branch base
+  `11e9069e18413e43995bf0cf2272c2d67928867c`; approved plan
+  `1c28324a6a88b6193e52f98262e6df412b1b759f`.
+- Baseline (base tree, clean):
+  `cargo test --locked --offline -p cargo-orthohelp --all-features --lib policy`
+  gave 454 passed, 0 failed, 289 filtered out; log
+  `/tmp/baseline-ortho-config-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`.
+  Baseline policy reports for warn, deny and off are preserved under
+  `/tmp/old-reports-7-1-5/{warn,deny,off}/` (`stdout.json`, `stderr.txt`,
+  `policy-report.json`).
+- Red (implementation working tree, temporary fault): `apply_rule_levels` was
+  temporarily replaced with `let _ = inputs; results`, then
+  `cargo test
+  --locked --offline -p cargo-orthohelp --all-features --lib
+  policy::rules::rule_levels_column_tests -- --nocapture`
+  gave 12 passed, 1 failed
+  (`every_rule_and_setting_matches_the_expected_report`: actual deny row versus
+  expected `[]` for `agent-native.config.malformed-exception`, mode warn,
+  setting Off), EXIT=101; log `/tmp/red-seed-7-1-5-evidence.out`. Production
+  was restored from `/tmp/rule_levels.rs.good`. The earlier parser-red
+  observation (a valid map rejected before the parser existed) was not
+  preserved as a separate log and is recorded here as missing evidence, not as
+  a pass.
+- Green milestone `5e00e2c73fb0a2744d46cff7f8cc90270694ebd2` (the gated tree
+  was committed unchanged): focused `--lib policy` 525 passed
+  (`/tmp/focused-lib4-2d3c62bc-2364-4c5e-954b-136ef5ca739d-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`);
+  BDD `policy_rule_levels` 30 passed and `policy_report_contract` 11 passed
+  (`/tmp/focused-bdd-contract-2d3c62bc-2364-4c5e-954b-136ef5ca739d-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`);
+  `make check-fmt`, `make markdownlint`, `make nixie` and `make lint` EXIT=0
+  (`/tmp/lint-4-2d3c62bc-2364-4c5e-954b-136ef5ca739d-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`);
+  doctests 50 passed
+  (`/tmp/doctests-2d3c62bc-2364-4c5e-954b-136ef5ca739d-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`);
+  and `make test` EXIT=0
+  (`/tmp/test-final-2d3c62bc-2364-4c5e-954b-136ef5ca739d-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`).
+- Repair `b9f4458ed571bfa6999359f3bbe80bbe3a1586b2`: focused
+  `policy_report_contract` 37 passed and BDD 30 passed
+  (`/tmp/repair-test2-2d3c62bc-2364-4c5e-954b-136ef5ca739d-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`);
+  `make lint` EXIT=0
+  (`/tmp/lint-repair2-2d3c62bc-2364-4c5e-954b-136ef5ca739d-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`);
+  `make check-fmt` and `make markdownlint` passed
+  (`/tmp/check-fmt-repair2-...out`, `/tmp/markdownlint-repair2-...out`); and
+  `make nixie` passed (`/tmp/nixie-repair-...out`). Full `make test` was not
+  repeated for this repair head; hosted `build-test (linux)` passed on it, and
+  hosted `build-test (windows)` failed only on the stderr snapshot path
+  separator fixed in the follow-up candidate.
+- Final review-follow-up candidate (parent `b9f4458ed`): the working diff adds
+  the combined-generation configured-level comparison, the real-manifest
+  execution of `guide-policy-rules`, the Windows-neutral stderr snapshot
+  normalization, workspace target reuse and copied lockfile for isolated
+  fixtures, a `PolicyCase` grouping of process-case inputs, and the developers'
+  guide and ExecPlan updates. Focused
+  `policy_report_contract rule_levels_snapshots` passed 6 tests including both
+  new cases in 780.40 s
+  (`/tmp/focused-snapshots-2d3c62bc-2364-4c5e-954b-136ef5ca739d-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`),
+  and the earlier `rule_levels::` filter passed 6 tests
+  (`/tmp/focused-contract3-2d3c62bc-2364-4c5e-954b-136ef5ca739d-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`).
+  A later mechanical `PolicyCase` refactor and spelling fix were formatted and
+  gated with `make check-fmt`, `make markdownlint` (including spellcheck) and
+  `make nixie` EXIT=0 (`/tmp/check-fmt-final4-...out`,
+  `/tmp/markdownlint-final4-...out`, `/tmp/nixie-final3-...out`), and
+  `cs delta` reported no issues (`/tmp/cs-delta5-...out`). Final sequential
+  gate results for this candidate are recorded in Progress.
 
 ## Surprises and discoveries
 
@@ -503,23 +596,23 @@ build.
 - 2027-01-01. **Deviation status after full implementation (pending owner
   acceptance).** The stop directive rejected stopping at the tolerance breach
   because viable options remained, so implementation proceeded to complete
-  EP-M1 without reducing the approved verification coverage. Final measured
-  totals against base `1c28324a6`, excluding ExecPlans: tracked code
-  `759 additions, 313 deletions = 446 net`; untracked code (new source and
-  tests, excluding the BDD feature file) 2,699 lines; **code total 3,145 net
-  lines** against the 1,700 allowance (3,165 if the 20-line `.feature`
-  specification is counted as test code). Documentation: tracked 246 net plus
-  the untracked `.feature` file 20 lines and three `insta` snapshots 149 lines
-  = 415 net against the 550 allowance. Configuration net 0 (two nextest filter
-  lines replaced). All Rust files remain within 400 lines. No dependency,
-  toolchain, build-standard or workflow changes; `Cargo.toml` and `Cargo.lock`
-  are unchanged against the base. Options and trade-offs are unchanged from the
-  entry above: (a) raise the code allowance to roughly 3,200–3,500 net lines,
-  which covers the delivered verification without dropping coverage; (b) trim
-  witnesses and property/generator coverage to fit 1,700, accepting reduced
-  sampled coverage; (c) land only the parser/evaluator core, which still
-  exceeds 1,700. This entry records the factual deviation; no owner acceptance
-  has been recorded.
+  EP-M1 without reducing the approved verification coverage. Measured totals
+  against base `1c28324a6`, excluding ExecPlans, at milestone `5e00e2c` were
+  3,145 net code lines (3,165 with the `.feature` file) and 415 documentation
+  lines. After the review repair and the follow-up coverage cases, the final
+  measured totals are **3,442 net Rust lines** (3,462 if the 20-line `.feature`
+  specification is counted as test code) against the 1,700 allowance;
+  documentation is 258 net Markdown lines plus 149 snapshot lines, 407 net (427
+  including the `.feature` file) against the 550 allowance. Configuration net 0
+  (two nextest filter lines replaced). All Rust files remain within 400 lines.
+  No dependency, toolchain, build-standard or workflow changes; `Cargo.toml` and
+  `Cargo.lock` are unchanged against the base. Options and trade-offs are
+  unchanged from the entry above: (a) raise the code allowance to roughly
+  3,500–3,700 net lines, which covers the delivered verification without
+  dropping coverage; (b) trim witnesses and property/generator coverage to fit
+  1,700, accepting reduced sampled coverage; (c) land only the parser/evaluator
+  core, which still exceeds 1,700. This entry records the factual deviation; no
+  owner acceptance has been recorded.
 - 2027-01-01. **Review-driven boundary and quality repair.** CodeRabbit's
   Domain Architecture pre-merge warning, CodeScene's five advisory findings on
   `5e00e2c`, and the MSRV 1.89 build failure were repaired on the same branch
@@ -544,16 +637,18 @@ process-contract, snapshot and BDD tests. Documentation includes ADR-0008, the
 users' guide, API guide, design documents, developers' guide, migration notes
 and roadmap updates, plus documentation-example registries.
 
-Residual gaps: the approved code size allowance was exceeded (3,145 net lines
-measured against 1,700; recorded in Decision log) and remains pending explicit
-owner acceptance; all gates were run on the final candidate and passed,
-including the full `make test` and `make lint`. Lesson: on this host the shared
-compile-admission pool can push nested test builds past fixed deadlines; warm
-the nested target directories before classifying timeouts, and clear a stale
-bridge marker only after confirming its pid is dead. Whitaker's
-`no_std_fs_operations` lint also applies to integration-test fixtures despite
-the crate-level `dylint.toml` exclusion, so new test harnesses use
-`cap_std::fs_utf8::Dir` and `camino`.
+Residual gaps: the approved code size allowance was exceeded (3,442 net Rust
+lines measured against 1,700 after the follow-up coverage cases; recorded in
+Decision log) and remains pending explicit owner acceptance; the parser-red
+demonstration log was not preserved separately; and hosted Windows CI must
+confirm the path-neutral snapshot fix on the final head. All local gates on the
+final candidate are recorded in Progress and the Execution record. Lesson: on
+this host the shared compile-admission pool can push nested test builds past
+fixed deadlines; warm the nested target directories before classifying
+timeouts, and clear a stale bridge marker only after confirming its pid is
+dead. Whitaker's `no_std_fs_operations` lint also applies to integration-test
+fixtures despite the crate-level `dylint.toml` exclusion, so new test harnesses
+use `cap_std::fs_utf8::Dir` and `camino`.
 
 ## Revision note
 
@@ -571,4 +666,10 @@ completed final gates and test evidence in Progress and Outcomes, and leaves
 only PR delivery. A later revision records the review-driven boundary and
 quality repair (CodeRabbit Domain Architecture warning, five CodeScene advisory
 findings and the MSRV 1.89 build fix) and updates the module paths in the
-developers' guide and ADR-0008.
+developers' guide and ADR-0008. The current revision records the CodeRabbit
+assessment follow-up: combined generation with configured levels under a
+report-mode override, real-manifest execution of `guide-policy-rules`, the
+Windows-neutral stderr snapshot, the final measured totals (3,442 net Rust
+lines, 407 net documentation lines plus the 20-line feature), and the Execution
+record with baseline, red, green and repair evidence and its known missing
+parser-red log.

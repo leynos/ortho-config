@@ -1205,12 +1205,12 @@ Vocabulary and global-option rules take a compiled `AgentContext` through
 separate library entry points. The report embeds the configured exceptions
 (full shape including `reason`), canonical vocabulary block, and surviving
 findings whose severities or suppression reflect configured levels. The report
-schema remains version 1. When a generator `--format` is explicitly requested in
-the same invocation, a successful check runs first and the generator pipeline
-follows; when it is not explicit, the check alone writes `policy-report.json`
-and exits. This mirrors the `--format agent-context` stage's placement under
-§6.2 without requiring generator preconditions (`root_type`, a library target,
-or an `ortho_config` dependency).
+schema remains version 1. When a generator `--format` is explicitly requested
+in the same invocation, a successful check runs first and the generator
+pipeline follows; when it is not explicit, the check alone writes
+`policy-report.json` and exits. This mirrors the `--format agent-context`
+stage's placement under §6.2 without requiring generator preconditions
+(`root_type`, a library target, or an `ortho_config` dependency).
 
 The stage evaluates configuration only. Reusable command-metadata rules such as
 `policy::rules::behaviour::check_behaviour`,

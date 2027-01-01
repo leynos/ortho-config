@@ -3,7 +3,7 @@
 use std::error::Error;
 use std::process::{Command, Output};
 
-use camino::Utf8PathBuf;
+use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::ambient_authority;
 use cap_std::fs_utf8::Dir;
 use serde_json::Value;
@@ -24,6 +24,8 @@ pub(super) const EXIT_USAGE: i32 = 2;
 /// Sentinel value that must never appear in a diagnostic.
 pub(super) const SECRET: &str = "sentinel-process-do-not-echo-91c4";
 
+/// Workspace fixture whose policy table configures warn mode.
+pub(super) const WARN_FIXTURE: &str = "orthohelp_policy_warn_fixture";
 /// Policy rules promoting the redundant exception to deny.
 pub(super) const WARN_RULES: &str = r#"
 [package.metadata.ortho_config.policy.rules]
@@ -38,6 +40,11 @@ pub(super) const DENY_WARN_RULE: &str = r#"
 pub(super) const DENY_OFF_RULE: &str = r#"
 [package.metadata.ortho_config.policy.rules]
 "agent-native.config.malformed-exception" = "off"
+"#;
+/// Policy rules suppressing the redundant exception in the warn fixture.
+pub(super) const REDUNDANT_OFF_RULE: &str = r#"
+[package.metadata.ortho_config.policy.rules]
+"agent-native.config.redundant-exception" = "off"
 "#;
 
 /// One expected substring in a text surface such as stderr.
@@ -82,26 +89,87 @@ impl<T> Clone for Expected<'_, T> {
 
 impl<T> Copy for Expected<'_, T> {}
 
+/// Isolated package case run by [`run_case`] and [`run_combined_case`].
+#[derive(Debug, Clone, Copy)]
+pub(super) struct PolicyCase<'a> {
+    /// Fixture package name.
+    pub(super) package: &'a str,
+    /// Extra TOML appended to the fixture manifest.
+    pub(super) extra_toml: &'a str,
+    /// Arguments after `--check-agent-native`.
+    pub(super) args: &'a [&'a str],
+}
+
+impl<'a> PolicyCase<'a> {
+    /// Builds one case from its primitive parts.
+    pub(super) const fn new(package: &'a str, extra_toml: &'a str, args: &'a [&'a str]) -> Self {
+        Self {
+            package,
+            extra_toml,
+            args,
+        }
+    }
+}
+
 /// Runs one isolated policy check and returns its output directory and output.
-pub(super) fn run(
-    package: &str,
-    extra_toml: &str,
+pub(super) fn run_case(case: PolicyCase<'_>) -> TestResult<(tempfile::TempDir, Output)> {
+    let isolated = isolated_policy_package(case.package, case.extra_toml)?;
+    run_in_isolated(&isolated.root, case.args, None)
+}
+
+/// Runs one isolated check that may build a bridge in the shared target.
+pub(super) fn run_combined_case(case: PolicyCase<'_>) -> TestResult<(tempfile::TempDir, Output)> {
+    let isolated = isolated_policy_package(case.package, case.extra_toml)?;
+    let target = workspace_target_dir()?;
+    run_in_isolated(&isolated.root, case.args, Some(target.as_str()))
+}
+
+/// Runs `cargo-orthohelp` inside one isolated package root.
+fn run_in_isolated(
+    root: &Utf8Path,
     args: &[&str],
+    target_dir: Option<&str>,
 ) -> TestResult<(tempfile::TempDir, Output)> {
-    let isolated = isolated_policy_package(package, extra_toml)?;
     let out_dir = tempfile::tempdir()?;
     let exe = super::fixtures::cargo_orthohelp_exe()?;
     let mut command = Command::new(exe.as_str());
     command
-        .current_dir(isolated.root.as_std_path())
+        .current_dir(root.as_std_path())
         .env("CARGO_NET_OFFLINE", "true")
         .arg("orthohelp")
         .arg("--check-agent-native")
         .args(args)
         .arg("--out-dir")
         .arg(out_dir.path());
+    if let Some(target) = target_dir {
+        command.env("CARGO_TARGET_DIR", target);
+    }
     let output = command.output()?;
     Ok((out_dir, output))
+}
+
+/// Discovers the workspace Cargo target directory for warm nested builds.
+fn workspace_target_dir() -> TestResult<Utf8PathBuf> {
+    let workspace = super::fixtures::workspace_root()?;
+    let output = Command::new("cargo")
+        .args(["metadata", "--offline", "--no-deps", "--format-version=1"])
+        .current_dir(workspace.as_str())
+        .env("CARGO_NET_OFFLINE", "true")
+        .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "cargo metadata failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    let metadata: Value = serde_json::from_slice(&output.stdout)?;
+    let target = metadata
+        .get("target_directory")
+        .and_then(Value::as_str)
+        .ok_or("cargo metadata omitted target_directory")?;
+    Utf8PathBuf::from_path_buf(target.into())
+        .map_err(|path| format!("non-UTF-8 target path: {}", path.display()).into())
 }
 
 /// Reads the written policy report JSON.

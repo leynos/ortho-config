@@ -44,7 +44,20 @@ pub(crate) fn isolated_policy_package(
     root_dir.write(".cargo/config.toml", "[net]\noffline = true\n")?;
     root_dir.create_dir_all("src")?;
     copy_source_files(&source_dir, &root_dir)?;
+    copy_workspace_lockfile(&workspace, &root_dir)?;
     Ok(IsolatedPolicyPackage { _temp: temp, root })
+}
+
+/// Copies the workspace lockfile so isolated nested builds reuse locked versions.
+fn copy_workspace_lockfile(
+    workspace: &Utf8Path,
+    root_dir: &Dir,
+) -> Result<(), Box<dyn Error + Send + Sync>> {
+    let workspace_dir = Dir::open_ambient_dir(workspace, ambient_authority())?;
+    if workspace_dir.exists("Cargo.lock") {
+        workspace_dir.copy("Cargo.lock", root_dir, "Cargo.lock")?;
+    }
+    Ok(())
 }
 
 /// Copies every regular file in the fixture's `src` directory.
