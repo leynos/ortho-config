@@ -92,7 +92,7 @@ fn build_agent_context(
         .selection
         .policy
         .as_ref()
-        .map(policy::config::PolicyConfig::from);
+        .map(policy::config::PolicyConfigMetadata::advertisement);
     agent_context::apply_policy_to_context(&mut agent_context, policy_config.as_ref());
     Ok(agent_context)
 }
@@ -332,4 +332,8 @@ mod tests;
 #[cfg(test)]
 #[path = "generation_reuse_tests.rs"]
 mod reuse_tests;
+
+#[cfg(test)]
+#[path = "generation_agent_policy_tests.rs"]
+mod agent_policy_tests;
 // weave: run 'weave explain cargo-orthohelp/src/generation.rs' for per-hunk detail, 'weave check' to verify your resolution

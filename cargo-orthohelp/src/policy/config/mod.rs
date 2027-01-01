@@ -1,13 +1,13 @@
 //! Policy configuration model and Cargo-metadata parsing.
 //!
-//! The 7.1.1 configuration surface is `[package.metadata.ortho_config.policy]`:
-//! one enforcement mode plus an explicit exception list. The wire form
-//! [`PolicyConfigMetadata`] is deserialized strictly from the metadata table
-//! (unknown keys are errors, per Decision D7), then resolved into the domain
-//! [`PolicyConfig`] consumed by the policy evaluator. A per-rule `rules` key is
-//! reserved by a roadmap stub rather than by a delivered item, so the strict
-//! deserializer rejects it until that item lands, which is the documented
-//! version-skew consequence of the strictness trade-off.
+//! The configuration surface is `[package.metadata.ortho_config.policy]`:
+//! one enforcement mode, an explicit exception list, and per-rule severity
+//! levels under `rules`. The wire form [`PolicyConfigMetadata`] is
+//! deserialized strictly from the metadata table (unknown keys are errors,
+//! per Decision D7), then resolved into the domain [`PolicyConfig`] and the
+//! paired [`PolicyInputs`] consumed by the policy evaluator and rule groups.
+//! Resolution is consuming so a validated level map cannot be dropped by a
+//! caller that only read the mode.
 //!
 //! [`scope`] holds the one exception matcher every rule group and validator
 //! shares; nothing in this crate re-implements how an exception covers a
@@ -18,6 +18,10 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 pub mod scope;
+
+pub(crate) mod rule_levels;
+
+pub use crate::policy::levels::{PolicyInputs, RuleLevelError, RuleLevels};
 
 use crate::policy::PolicyMode;
 
@@ -45,9 +49,9 @@ impl Default for PolicyConfig {
 /// Wire form of `[package.metadata.ortho_config.policy]` as Cargo provides it.
 ///
 /// Unknown keys inside the table are rejected so a misspelt option fails in
-/// all modes instead of silently disabling policy (Decision D7). The reserved
-/// `rules` key from Decision D1 is therefore also rejected until per-rule
-/// levels are delivered.
+/// all modes instead of silently disabling policy (Decision D7). The `rules`
+/// table is validated in full on deserialization, even for rules whose group
+/// is not evaluated by the command, so a typo cannot silently disable a rule.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PolicyConfigMetadata {
@@ -57,6 +61,9 @@ pub struct PolicyConfigMetadata {
     /// Explicit project exceptions.
     #[serde(default)]
     pub exceptions: Vec<PolicyException>,
+    /// Per-rule severity levels; an absent or empty table keeps every default.
+    #[serde(default)]
+    pub rules: RuleLevels,
 }
 
 impl Default for PolicyConfigMetadata {
@@ -64,6 +71,7 @@ impl Default for PolicyConfigMetadata {
         Self {
             mode: PolicyMode::Off,
             exceptions: Vec::new(),
+            rules: RuleLevels::default(),
         }
     }
 }
@@ -78,8 +86,8 @@ impl PolicyConfigMetadata {
     /// # Errors
     ///
     /// Returns a `serde_json` error when the policy table exists but does not
-    /// match the strict schema (for example an unknown key or a missing
-    /// `reason` on an exception).
+    /// match the strict schema (for example an unknown key, an unknown rule
+    /// identifier, or a missing `reason` on an exception).
     pub fn from_package_metadata(
         metadata: &serde_json::Value,
     ) -> Result<Option<Self>, serde_json::Error> {
@@ -91,22 +99,56 @@ impl PolicyConfigMetadata {
         };
         serde_json::from_value(policy.clone()).map(Some)
     }
-}
 
-impl From<PolicyConfigMetadata> for PolicyConfig {
-    fn from(metadata: PolicyConfigMetadata) -> Self {
-        Self {
-            mode: metadata.mode,
-            exceptions: metadata.exceptions,
-        }
+    /// Consumes this metadata into the evaluator's configuration and inputs.
+    ///
+    /// The mode and exceptions become the domain [`PolicyConfig`]; the
+    /// validated per-rule levels move into [`PolicyInputs`]. A caller that
+    /// needs to override the mode must do so on the returned configuration
+    /// only, leaving the levels untouched.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use cargo_orthohelp::policy::config::PolicyConfigMetadata;
+    /// use cargo_orthohelp::policy::PolicyMode;
+    ///
+    /// let metadata = PolicyConfigMetadata::default();
+    /// let (config, inputs) = metadata.resolve();
+    /// assert_eq!(config.mode, PolicyMode::Off);
+    /// assert!(inputs.rule_levels().is_empty());
+    /// ```
+    #[must_use]
+    pub fn resolve(self) -> (PolicyConfig, PolicyInputs) {
+        let config = PolicyConfig {
+            mode: self.mode,
+            exceptions: self.exceptions,
+        };
+        let inputs = PolicyInputs::with_rule_levels(self.rules);
+        (config, inputs)
     }
-}
 
-impl From<&PolicyConfigMetadata> for PolicyConfig {
-    fn from(metadata: &PolicyConfigMetadata) -> Self {
-        Self {
-            mode: metadata.mode,
-            exceptions: metadata.exceptions.clone(),
+    /// Projects this metadata onto the configuration agent context advertises.
+    ///
+    /// Agent context records only the configured mode and exceptions. Per-rule
+    /// levels and any transient report-mode override never reach it, and the
+    /// borrowed projection avoids cloning the whole metadata table for
+    /// callers that never evaluate rules.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use cargo_orthohelp::policy::config::PolicyConfigMetadata;
+    /// use cargo_orthohelp::policy::PolicyMode;
+    ///
+    /// let metadata = PolicyConfigMetadata::default();
+    /// assert_eq!(metadata.advertisement().mode, PolicyMode::Off);
+    /// ```
+    #[must_use]
+    pub fn advertisement(&self) -> PolicyConfig {
+        PolicyConfig {
+            mode: self.mode,
+            exceptions: self.exceptions.clone(),
         }
     }
 }
@@ -150,21 +192,14 @@ impl fmt::Display for ExceptionKind {
     }
 }
 
-/// Inputs to a policy evaluation besides the configuration.
-///
-/// Still empty. The vocabulary, behaviour, and output rule groups take a
-/// compiled agent context as their own argument, so a rule can be evaluated
-/// without a bridge build and 7.2.9's composition can report per-group
-/// coverage. Configuration-scoped inputs, such as per-rule levels, would join
-/// this struct additively through the `#[non_exhaustive]` seam.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct PolicyInputs {}
-
 /// Keeps absent policy tables non-enforcing until a project opts into a mode.
 const fn default_policy_mode() -> PolicyMode {
     PolicyMode::Off
 }
 
+#[cfg(test)]
+mod rule_levels_tests;
+#[cfg(test)]
+mod rule_levels_toml_tests;
 #[cfg(test)]
 mod tests;

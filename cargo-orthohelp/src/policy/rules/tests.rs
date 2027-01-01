@@ -6,6 +6,7 @@ use ortho_config::{
 use rstest::rstest;
 
 use super::behaviour::check_behaviour;
+use crate::policy::PolicyInputs;
 use crate::policy::PolicyMode;
 
 /// Builds an agent context containing one command.
@@ -90,25 +91,12 @@ fn fully_declared_destructive_tree_yields_empty_report_in_warn_mode() {
     cmd.inputs.push(input("force", "bool"));
     let context = ctx_for_command(cmd);
 
-    let report = check_behaviour(&context, PolicyMode::Warn);
+    let report = check_behaviour(&context, PolicyMode::Warn, &PolicyInputs::default());
     assert!(
         report.results.is_empty(),
         "expected no findings, got {:#?}",
         report.results
     );
-}
-
-/// A destructive command with no bypass flag is the primary deny case.
-#[test]
-fn destructive_without_bypass_triggers_destructive_bypass_missing() {
-    let context = ctx_for_command(command(
-        &["admin", "prune"],
-        InteractionMode::Interactive,
-        MutationEffect::Delete,
-    ));
-
-    let report = check_behaviour(&context, PolicyMode::Warn);
-    assert!(codes(&report).contains(&"destructive_bypass_missing"));
 }
 
 /// An interactive command needs an escape hatch even when it mutates nothing.
@@ -120,14 +108,19 @@ fn interactive_without_bypass_triggers_prompt_bypass_missing() {
         MutationEffect::ReadOnly,
     ));
 
-    let report = check_behaviour(&context, PolicyMode::Warn);
-    assert!(codes(&report).contains(&"prompt_bypass_missing"));
+    let report = check_behaviour(&context, PolicyMode::Warn, &PolicyInputs::default());
+    assert!(
+        codes(&report).contains(&"prompt_bypass_missing"),
+        "interactive command should report missing prompt bypass: {:#?}",
+        report.results
+    );
 }
 
 /// A command that trips two rules reports the destructive rule first.
 ///
 /// The ordering is contractual for CLI consumers reading the report, so it is
-/// pinned here rather than left to rule registration order.
+/// pinned here rather than left to rule registration order. This also pins the
+/// primary destructive-bypass finding on an interactive destructive command.
 #[test]
 fn interactive_destructive_command_without_bypass_preserves_finding_order() {
     let context = ctx_for_command(command(
@@ -136,10 +129,12 @@ fn interactive_destructive_command_without_bypass_preserves_finding_order() {
         MutationEffect::Delete,
     ));
 
-    let report = check_behaviour(&context, PolicyMode::Warn);
+    let report = check_behaviour(&context, PolicyMode::Warn, &PolicyInputs::default());
     assert_eq!(
         codes(&report),
-        ["destructive_bypass_missing", "prompt_bypass_missing"]
+        ["destructive_bypass_missing", "prompt_bypass_missing"],
+        "destructive finding should precede prompt finding: {:#?}",
+        report.results
     );
 }
 
@@ -155,7 +150,7 @@ fn declared_bypass_not_matching_an_input_triggers_bypass_flag_unknown() {
     cmd.inputs.push(input("recipient", "string"));
     let context = ctx_for_command(cmd);
 
-    let report = check_behaviour(&context, PolicyMode::Warn);
+    let report = check_behaviour(&context, PolicyMode::Warn, &PolicyInputs::default());
     assert!(codes(&report).contains(&"bypass_flag_unknown"));
 }
 
@@ -168,7 +163,7 @@ fn undeclared_metadata_produces_interaction_unknown_and_mutation_unknown() {
         MutationEffect::Unknown,
     ));
 
-    let report = check_behaviour(&context, PolicyMode::Warn);
+    let report = check_behaviour(&context, PolicyMode::Warn, &PolicyInputs::default());
     assert!(codes(&report).contains(&"interaction_unknown"));
     assert!(codes(&report).contains(&"mutation_unknown"));
 }
@@ -191,7 +186,7 @@ fn findings_are_emitted_in_command_path_order() {
         MutationEffect::Unknown,
     ));
 
-    let report = check_behaviour(&context, PolicyMode::Warn);
+    let report = check_behaviour(&context, PolicyMode::Warn, &PolicyInputs::default());
     let command_paths = report
         .results
         .iter()
@@ -221,7 +216,7 @@ fn undeclared_mutation_remedy_lists_every_supported_boundary() {
         MutationEffect::Unknown,
     ));
 
-    let report = check_behaviour(&context, PolicyMode::Warn);
+    let report = check_behaviour(&context, PolicyMode::Warn, &PolicyInputs::default());
     let message = report
         .results
         .iter()
@@ -253,7 +248,7 @@ fn bypass_on_non_destructive_command_produces_no_finding() {
     cmd.inputs.push(input("force", "bool"));
     let context = ctx_for_command(cmd);
 
-    let report = check_behaviour(&context, PolicyMode::Warn);
+    let report = check_behaviour(&context, PolicyMode::Warn, &PolicyInputs::default());
     assert!(
         !codes(&report).contains(&"destructive_bypass_missing"),
         "read-only commands must not trigger the destructive rule"
@@ -275,7 +270,7 @@ fn bypass_on_non_destructive_command_produces_no_finding() {
 #[case(MutationEffect::ReadOnly)]
 fn non_delete_mutations_do_not_trigger_the_destructive_rule(#[case] mutation: MutationEffect) {
     let context = ctx_for_command(command(&["apply"], InteractionMode::Interactive, mutation));
-    let report = check_behaviour(&context, PolicyMode::Warn);
+    let report = check_behaviour(&context, PolicyMode::Warn, &PolicyInputs::default());
     assert!(!codes(&report).contains(&"destructive_bypass_missing"));
 }
 
@@ -290,7 +285,7 @@ fn non_interactive_destructive_command_without_bypass_is_exempt() {
         InteractionMode::NonInteractive,
         MutationEffect::Delete,
     ));
-    let report = check_behaviour(&context, PolicyMode::Warn);
+    let report = check_behaviour(&context, PolicyMode::Warn, &PolicyInputs::default());
     assert!(
         !codes(&report).contains(&"destructive_bypass_missing"),
         "declared non-interactive commands are the approved metadata path"

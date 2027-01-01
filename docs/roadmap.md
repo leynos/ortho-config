@@ -241,13 +241,14 @@ unsafe mutation surfaces before release.
   - [ ] Keep the no-inference boundary: a value is reported only when the
     metadata declares it.
 
-- [ ] 7.1.5. Add per-rule severity levels to the policy configuration.
+- [x] 7.1.5. Add per-rule severity levels to the policy configuration.
   - Requires 7.1.2.
-  - See ADR-0008 D1 and its 2026-11-30 amendment.
-  - [ ] Implement the reserved `rules` key inside
-    `[package.metadata.ortho_config.policy]`, which the strict parser still
-    rejects.
-  - [ ] Carry the levels through `PolicyInputs`, the `#[non_exhaustive]` seam
+  - See ADR-0008 D1 and its 2026-11-30 amendment, and the 2027-01-01 per-rule
+    severity amendment.
+  - [x] Implement the reserved `rules` key inside
+    `[package.metadata.ortho_config.policy]` with strict whole-table
+    validation.
+  - [x] Carry the levels through `PolicyInputs`, the `#[non_exhaustive]` seam
     reserved for configuration-scoped inputs, and apply them in every rule
     group at once.
 

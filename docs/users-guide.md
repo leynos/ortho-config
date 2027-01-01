@@ -3376,15 +3376,61 @@ command_path = "fixture"
 
 The keys are:
 
-| Key                         | Type                      | Default  | Meaning                                        |
-| --------------------------- | ------------------------- | -------- | ---------------------------------------------- |
-| `mode`                      | `"off"`/`"warn"`/`"deny"` | `"off"`  | Enforcement mode for the check.                |
-| `exceptions[].kind`         | `"verb"`/`"flag"`         | required | Whether the exception names a verb or a flag.  |
-| `exceptions[].name`         | string                    | required | The verb or flag as typed on the command line. |
-| `exceptions[].reason`       | string                    | required | Why the project exempts this vocabulary item.  |
-| `exceptions[].command_path` | string                    | absent   | Optional space-separated command path scope.   |
+| Key                         | Type                              | Default  | Meaning                                                              |
+| --------------------------- | --------------------------------- | -------- | -------------------------------------------------------------------- |
+| `mode`                      | `"off"`/`"warn"`/`"deny"`         | `"off"`  | Enforcement mode for the check.                                      |
+| `rules`                     | table of rule identifier to level | `{}`     | Optional per-rule severity levels; a missing rule keeps its default. |
+| `exceptions[].kind`         | `"verb"`/`"flag"`                 | required | Whether the exception names a verb or a flag.                        |
+| `exceptions[].name`         | string                            | required | The verb or flag as typed on the command line.                       |
+| `exceptions[].reason`       | string                            | required | Why the project exempts this vocabulary item.                        |
+| `exceptions[].command_path` | string                            | absent   | Optional space-separated command path scope.                         |
 
 _Table 5: Agent-native policy configuration keys._
+
+`rules` maps an exact stable rule identifier to `"off"`, `"warn"`, or `"deny"`.
+Quote every full key; an unquoted dotted key in TOML creates nested tables and
+is rejected. The accepted identifiers are:
+
+- `agent-native.config.malformed-exception`,
+  `agent-native.config.redundant-exception`,
+  `agent-native.config.duplicate-exception`;
+- `agent-native.behaviour.destructive-bypass`,
+  `agent-native.behaviour.prompt-bypass`,
+  `agent-native.behaviour.bypass-unknown`, `agent-native.behaviour.undeclared`;
+- `agent-native.output.json-missing`;
+- `agent-native.vocabulary.noncanonical-verb`,
+  `agent-native.vocabulary.noncanonical-flag`; and
+- `agent-native.global-options.near-miss`,
+  `agent-native.global-options.value`.
+
+Every entry is validated when the metadata is parsed, even in `off` mode and
+even for a rule group the invocation does not evaluate. An unknown identifier,
+a finding code in place of an identifier, different case or whitespace, a
+non-string level, or a nested value rejects the whole table. Duplicate keys
+fail in TOML parsing; a JSON object reconstructed by another tool keeps its
+last entry. Diagnostics name the failing category and never echo the raw
+identifier or level.
+
+A configured `off` level removes matching findings; `warn` or `deny`
+substitutes that severity; an absent identifier keeps the evaluator's default.
+Configuration rules keep defaults of deny for a malformed exception and warn
+for a redundant or duplicate exception, while command rule groups default to
+the effective mode. All other finding fields, row order, repeated findings,
+exceptions, and vocabulary are unchanged. `off` mode always returns no
+findings. A configured level may suppress a semantic malformed-exception
+finding, but never a metadata parse failure. Levels add no new exception
+support.
+
+<!-- tested-example: guide-policy-rules -->
+```toml
+[package.metadata.ortho_config.policy]
+mode = "deny"
+
+[package.metadata.ortho_config.policy.rules]
+"agent-native.config.redundant-exception" = "deny"
+"agent-native.config.duplicate-exception" = "warn"
+"agent-native.vocabulary.noncanonical-verb" = "off"
+```
 
 Then run the check, naming the package:
 
@@ -3401,14 +3447,18 @@ canonical vocabulary in `vocabulary.verbs` and `vocabulary.flags`.
 
 The enforcement default is `off`: a package with no policy table checks
 nothing. In `warn` mode, findings are reported without failing the command; in
-`deny` mode, deny-level findings cause a non-zero exit after the report has
-been written. The check itself validates the policy configuration — malformed,
-redundant, or duplicated exceptions — and reports the canonical vocabulary.
-Linting command verbs and flags against that vocabulary is a separate library
-rule group over agent context; see
+`deny` mode, the command exits 1 exactly when the effective mode is `deny` and
+a deny-level row survives the configured per-rule levels, after the report has
+been written. An explicit `deny` level in a `warn` run changes the report's
+counts but still exits 0. The check itself validates the policy configuration —
+malformed, redundant, or duplicated exceptions — applies any configured
+per-rule levels, and reports the canonical vocabulary. Linting command verbs
+and flags against that vocabulary is a separate library rule group over agent
+context; see
 [Lint off-policy verbs and flags](#lint-off-policy-verbs-and-flags). Exception
 reasons appear in `policy-report.json` but not in agent context, which carries
-only the exception kind, name, and optional command scope.
+only the exception kind, name, and optional command scope; per-rule levels also
+never enter agent context.
 
 `--policy-mode <off|warn|deny>` overrides the configured mode for the report
 and requires `--check-agent-native`. It never changes the generated agent
@@ -3434,24 +3484,26 @@ jq -e '.mode != "off"' out/policy-report.json
 ## Lint the declared behaviour
 
 The behaviour rules are exported by `cargo_orthohelp::policy::rules` as
-`check_behaviour(context, mode) -> PolicyReport`. They consume a compiled agent
-context rather than a package manifest, which is why they are a library API
-instead of part of `--check-agent-native`: the policy-only run deliberately
-skips the bridge build, and the behaviour rules need its output. Generate
+`check_behaviour(context, mode, inputs) -> PolicyReport`. They consume a
+compiled agent context rather than a package manifest, which is why they are a
+library API instead of part of `--check-agent-native`: the policy-only run
+deliberately skips the bridge build, and the behaviour rules need its output.
+The trailing `&PolicyInputs` argument carries configured per-rule levels; pass
+`&PolicyInputs::default()` when no levels are configured. Generate
 `agent-context.json` with `cargo orthohelp --format agent-context`, then check
 it:
 
 <!-- tested-example: guide-check-command -->
 ```rust
-use cargo_orthohelp::policy::PolicyMode;
 use cargo_orthohelp::policy::rules::behaviour::check_behaviour;
+use cargo_orthohelp::policy::{PolicyInputs, PolicyMode};
 use ortho_config::{AgentContext, serde_json};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let json = std::fs::read_to_string("agent-context.json")?;
     let agent_context: AgentContext = serde_json::from_str(&json)?;
 
-    let report = check_behaviour(&agent_context, PolicyMode::Warn);
+    let report = check_behaviour(&agent_context, PolicyMode::Warn, &PolicyInputs::default());
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(())
 }
@@ -3510,8 +3562,11 @@ The rule set contains four rules:
 Findings follow command-path order. A command declared `non_interactive` is
 exempt from `destructive-bypass`: it cannot prompt, so the declaration itself
 is the approved non-interactive path. `PolicyMode::Off` evaluates no rule and
-returns a report with no findings, still carrying the canonical vocabulary.
-Annotate incrementally, starting with destructive commands:
+returns a report with no findings, still carrying the canonical vocabulary. The
+configured levels in `PolicyInputs` are applied after the rule predicates and
+exceptions: `off` omits a finding, `warn` or `deny` substitutes its severity,
+and an absent identifier keeps the mode's severity. Annotate incrementally,
+starting with destructive commands:
 
 1. Declare `behaviour(mutation = "delete", bypass = "--force", ...)` on each
    destructive command's arguments struct.
@@ -3526,21 +3581,22 @@ The human-facing global option glossary gives each presentation concept one
 canonical long option, so an agent that has learned `--color auto|always|never`
 in one tool can use it in another. The rule group is exported as
 `cargo_orthohelp::policy::rules::global_options::check_global_options`, which
-takes a compiled agent context and a `PolicyMode`. Like the behaviour rules it
-reads that context rather than a package manifest, so generate
-`agent-context.json` first and check it:
+takes a compiled agent context, a `PolicyMode`, and `&PolicyInputs`. Like the
+behaviour rules it reads that context rather than a package manifest, so
+generate `agent-context.json` first and check it:
 
 <!-- tested-example: guide-check-global-options -->
 ```rust
-use cargo_orthohelp::policy::PolicyMode;
 use cargo_orthohelp::policy::rules::global_options::check_global_options;
+use cargo_orthohelp::policy::{PolicyInputs, PolicyMode};
 use ortho_config::{AgentContext, serde_json};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let json = std::fs::read_to_string("agent-context.json")?;
     let agent_context: AgentContext = serde_json::from_str(&json)?;
 
-    let report = check_global_options(&agent_context, PolicyMode::Warn);
+    let report =
+        check_global_options(&agent_context, PolicyMode::Warn, &PolicyInputs::default());
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(())
 }
@@ -3774,8 +3830,8 @@ that an example succeeds when run. Those remain the consumer's responsibility;
 ## Lint declared structured output
 
 The structured-output rule is exported beside the behaviour rules as
-`cargo_orthohelp::policy::rules::output::check_output(context, mode)`. It
-reports one `json_support_missing` finding (rule
+`cargo_orthohelp::policy::rules::output::check_output(context, mode, inputs)`.
+It reports one `json_support_missing` finding (rule
 `agent-native.output.json-missing`) for every command whose declared stdout
 purpose is `data` and whose `supports_json` is false or undeclared.
 
@@ -3799,11 +3855,11 @@ for a runnable example that calls both checkers.
 ## Lint off-policy verbs and flags
 
 The vocabulary rules are exported as
-`cargo_orthohelp::policy::rules::vocabulary::check_vocabulary(context, mode)`.
-They read the command surface recorded in agent context and report the spellings
-[agent-native-cli-design.md](agent-native-cli-design.md) §5 disallows, naming
-the canonical replacement in the message and in the machine-readable
-`replacement` field.
+`cargo_orthohelp::policy::rules::vocabulary::check_vocabulary(context, mode, inputs)`.
+They read the command surface recorded in agent context and report the
+spellings [agent-native-cli-design.md](agent-native-cli-design.md) §5
+disallows, naming the canonical replacement in the message and in the
+machine-readable `replacement` field.
 
 - `agent-native.vocabulary.noncanonical-verb` (`noncanonical_verb`) fires for a
   _leaf_ command with at least two path segments whose final segment is `info`
@@ -3897,15 +3953,15 @@ The program below reads the generated context and reports every finding:
 
 <!-- tested-example: guide-check-vocabulary -->
 ```rust
-use cargo_orthohelp::policy::PolicyMode;
 use cargo_orthohelp::policy::rules::vocabulary::check_vocabulary;
+use cargo_orthohelp::policy::{PolicyInputs, PolicyMode};
 use ortho_config::{AgentContext, serde_json};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let json = std::fs::read_to_string("agent-context.json")?;
     let agent_context: AgentContext = serde_json::from_str(&json)?;
 
-    let report = check_vocabulary(&agent_context, PolicyMode::Warn);
+    let report = check_vocabulary(&agent_context, PolicyMode::Warn, &PolicyInputs::default());
     for finding in &report.results {
         println!(
             "{} {:?} {}",

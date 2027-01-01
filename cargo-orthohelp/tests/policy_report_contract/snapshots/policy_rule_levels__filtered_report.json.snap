@@ -1,0 +1,48 @@
+---
+source: cargo-orthohelp/tests/policy_report_contract/rule_levels.rs
+assertion_line: 320
+expression: filtered_json
+---
+{
+  "exceptions": [
+    {
+      "command_path": null,
+      "kind": "flag",
+      "name": "bad flag",
+      "reason": "malformed on purpose"
+    }
+  ],
+  "mode": "deny",
+  "results": [],
+  "summary": {
+    "deny": 0,
+    "off": 0,
+    "total": 0,
+    "warn": 0
+  },
+  "tool": "cargo-orthohelp",
+  "version": "1",
+  "vocabulary": {
+    "flags": [
+      "--json",
+      "--no-input",
+      "--force",
+      "--dry-run",
+      "--limit",
+      "--cursor",
+      "--wait",
+      "--profile",
+      "--deliver"
+    ],
+    "verbs": [
+      "get",
+      "list",
+      "create",
+      "update",
+      "delete",
+      "jobs",
+      "profile",
+      "feedback"
+    ]
+  }
+}

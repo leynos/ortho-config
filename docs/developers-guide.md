@@ -1228,16 +1228,16 @@ defaulted record.
 
 The policy rule lives in `cargo-orthohelp/src/policy/rules/output.rs` and is
 exposed only as the library call
-`cargo_orthohelp::policy::rules::output::check_output(context, mode)`. It is
-not reachable from `--check-agent-native`, because that path is bridge-free by
-Decision D11 and therefore has no compiled agent context to inspect. The
-finding's message is the entire operator experience — agent context carries no
-source spans, so `location` is always absent — which makes the message wording
-part of the contract: `false` and undeclared JSON support are explained
-differently, and both lead with adding `output(supports_json = true)` once the
-command implements `--json`. Correct a declared `stdout` purpose only when the
-original declaration was inaccurate; a data command that gains JSON keeps
-`data`.
+`cargo_orthohelp::policy::rules::output::check_output(context, mode, inputs)`.
+It is not reachable from `--check-agent-native`, because that path is
+bridge-free by Decision D11 and therefore has no compiled agent context to
+inspect. The finding's message is the entire operator experience — agent
+context carries no source spans, so `location` is always absent — which makes
+the message wording part of the contract: `false` and undeclared JSON support
+are explained differently, and both lead with adding
+`output(supports_json = true)` once the command implements `--json`. Correct a
+declared `stdout` purpose only when the original declaration was inaccurate; a
+data command that gains JSON keeps `data`.
 
 Test entry points:
 
@@ -1847,8 +1847,8 @@ codes are stable across runs:
 - `agent-native.behaviour.undeclared` / `interaction_unknown` and
   `mutation_unknown`.
 
-`cargo_orthohelp::policy::rules::behaviour::check_behaviour(context, mode)` is
-the entry point, and it is total: `PolicyMode::Off` returns an empty report
+`cargo_orthohelp::policy::rules::behaviour::check_behaviour(context, mode, inputs)`
+is the entry point, and it is total: `PolicyMode::Off` returns an empty report
 without evaluating any rule. Each `PolicyResult.location` is `null` because
 agent context carries no source spans; keep the `message` self-contained
 (command path plus the exact annotation to add).
@@ -2813,6 +2813,43 @@ proceeds to generation. That generation writes `agent-context.json` for
 `agent-context` and `all`, but suppresses AgentContext JSON on stdout whenever
 policy checking is enabled. A deny-mode finding fails after the report is
 retained and emitted, before any generator artefacts are created.
+
+### Per-rule severity levels
+
+Roadmap 7.1.5 adds `policy/levels.rs`, the serde-free domain module that owns
+the single inventory of twelve stable rule identifiers (`RULE_IDS`), the opaque
+`RuleLevels` map from identifier to `PolicySeverity`, `PolicyInputs` and the
+private `apply_rule_levels` helper. `policy/config/rule_levels.rs` holds only
+the strict serde adapter and bounded wire diagnostics, translating the
+Cargo-metadata `rules` table into `RuleLevels`; `policy/config` re-exports the
+public types so existing `policy::config` paths stay stable. Rule evaluators
+import domain vocabulary from `policy::levels`, never from the configuration
+adapter. `PolicyConfigMetadata` deserializes `rules` strictly: unknown
+identifiers, finding codes, case or whitespace variants, non-string levels,
+nested tables and duplicate keys are rejected with category-only diagnostics
+that never echo raw input. `PolicyConfigMetadata::resolve()` consumes the
+metadata into `(PolicyConfig, PolicyInputs)`, while `advertisement()` borrows
+only mode and exceptions for agent context; neither levels nor report-mode
+overrides reach generated context.
+
+Every evaluator — `evaluate` and the four rule groups — routes its ordered
+eligible findings through the private `apply_rule_levels` helper before report
+construction. The helper omits `off` rows, substitutes `warn` or `deny`
+severity without changing other fields or order, and leaves absent identifiers
+at the evaluator default (deny for malformed config exceptions, warn for
+redundant/duplicate exceptions, effective mode for command groups). Adding a
+rule requires: adding its identifier constant and `RULE_IDS` entry, emitting
+findings with that identifier, adding a positive witness in
+`policy/rules/rule_levels_witnesses.rs`, and registering exhaustive matrix,
+named and property coverage in `rule_levels_column_tests.rs`,
+`rule_levels_tests.rs` and `rule_levels_proptests.rs`. The CLI-facing
+behaviours live in `tests/features/policy_rule_levels.feature` with steps in
+`tests/rstest_bdd_support/behaviour/steps_rule_levels.rs`, and process
+contracts in `tests/policy_report_contract/rule_levels.rs` and
+`rule_levels_snapshots.rs` using isolated fixture copies from
+`tests/fixtures/policy_levels.rs`; snapshots are reviewed in
+`tests/policy_report_contract/snapshots/`. Levels add no exception support and
+cannot suppress a metadata parse failure.
 
 ### Policy rule API testing
 

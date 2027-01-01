@@ -1172,16 +1172,19 @@ JSON is suppressed. A successful check proceeds to generation and retains the
 selected generator artefacts; a deny-mode finding leaves the policy report
 available but fails before generator artefacts are created.
 
-The evaluation uses the `evaluate(config, inputs) -> PolicyReport` seam; in
-7.1.1 `PolicyInputs` is empty, and roadmap 7.1.2 passes the bridge IR through
-that struct additively. The report embeds the configured exceptions (full shape
-including `reason`) and the canonical vocabulary block. When a generator
-`--format` is explicitly requested in the same invocation, a successful check
-runs first and the generator pipeline follows; when it is not explicit, the
-check alone writes `policy-report.json` and exits. This mirrors the
-`--format agent-context` stage's placement under §6.2 without requiring
-generator preconditions (`root_type`, a library target, or an `ortho_config`
-dependency).
+The evaluation uses the `evaluate(config, inputs) -> PolicyReport` seam.
+`PolicyInputs` carries validated per-rule severity levels from
+`PolicyConfigMetadata::resolve()` (ADR-0008's 2027-01-01 amendment, roadmap
+7.1.5); configuration-only evaluation still never inspects bridge metadata, and
+7.2.9 owns composing command rule groups. The report embeds the configured
+exceptions (full shape including `reason`), canonical vocabulary block, and
+surviving findings whose severities or suppression reflect configured levels.
+The report schema remains version 1. When a generator `--format` is explicitly
+requested in the same invocation, a successful check runs first and the
+generator pipeline follows; when it is not explicit, the check alone writes
+`policy-report.json` and exits. This mirrors the `--format agent-context`
+stage's placement under §6.2 without requiring generator preconditions
+(`root_type`, a library target, or an `ortho_config` dependency).
 
 The stage evaluates configuration only. Reusable command-metadata rules such as
 `policy::rules::behaviour::check_behaviour` and
@@ -1629,9 +1632,12 @@ those formats.
 The policy-report schema (`cargo_orthohelp::policy`,
 `ORTHO_POLICY_REPORT_SCHEMA_VERSION = "1"`) grows additively only. The
 `exceptions` and `vocabulary` fields added for 7.1.1 are serde-defaulted, so
-consumers that ignore unknown fields continue to work. Roadmap 7.1.2 plans
-further additive fields (`PolicyInputs` bridge-IR input and a
-`replacement: Option<String>` on results) without bumping the schema version.
+consumers that ignore unknown fields continue to work. Roadmap 7.1.2 added a
+`replacement: Option<String>` on results, and 7.1.5 carries configured per-rule
+levels through `PolicyInputs`; neither bumps the schema version. Policy
+configuration accepts the additive `policy.rules` table, while the two lossy
+metadata conversions became consuming `resolve()` plus the borrowed
+`advertisement()` projection.
 
 ### 12.1 Rust API compatibility
 

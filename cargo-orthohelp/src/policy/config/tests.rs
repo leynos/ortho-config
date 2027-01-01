@@ -161,9 +161,11 @@ fn resolved_config_apply_override_and_defaults() {
     let metadata = PolicyConfigMetadata {
         mode: PolicyMode::Warn,
         exceptions: Vec::new(),
+        rules: RuleLevels::default(),
     };
-    let config = PolicyConfig::from(&metadata);
+    let (config, inputs) = metadata.resolve();
     assert_eq!(config.mode, PolicyMode::Warn);
+    assert!(inputs.rule_levels().is_empty());
 
     let default_config = PolicyConfig::default();
     assert_eq!(default_config.mode, PolicyMode::Off);
@@ -188,8 +190,27 @@ proptest! {
 }
 
 fn any_policy_config_metadata() -> impl Strategy<Value = PolicyConfigMetadata> {
-    (any_policy_mode(), vec(any_policy_exception(), 0..3))
-        .prop_map(|(mode, exceptions)| PolicyConfigMetadata { mode, exceptions })
+    (
+        any_policy_mode(),
+        vec(any_policy_exception(), 0..3),
+        any_rule_levels(),
+    )
+        .prop_map(|(mode, exceptions, rules)| PolicyConfigMetadata {
+            mode,
+            exceptions,
+            rules,
+        })
+}
+
+fn any_rule_levels() -> impl Strategy<Value = RuleLevels> {
+    vec(
+        (
+            prop::sample::select(crate::policy::levels::RULE_IDS.to_vec()),
+            any_policy_severity(),
+        ),
+        0..=crate::policy::levels::RULE_IDS.len(),
+    )
+    .prop_map(|entries| RuleLevels::try_new(entries).expect("generated rule identifiers are valid"))
 }
 
 fn any_policy_mode() -> impl Strategy<Value = PolicyMode> {

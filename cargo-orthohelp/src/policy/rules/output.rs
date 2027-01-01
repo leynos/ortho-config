@@ -25,10 +25,11 @@ use ortho_config::{AgentCommand, AgentContext};
 
 use super::severity_for;
 use crate::policy::Vocabulary;
+use crate::policy::levels::{OUTPUT_JSON_MISSING, PolicyInputs, apply_rule_levels};
 use crate::policy::{PolicyMode, PolicyReport, PolicyResult, PolicySeverity};
 
 /// Stable policy rule identifier for a data command without JSON support.
-const RULE_ID: &str = "agent-native.output.json-missing";
+const RULE_ID: &str = OUTPUT_JSON_MISSING;
 
 /// Machine-readable code emitted by [`RULE_ID`].
 const CODE: &str = "json_support_missing";
@@ -39,7 +40,8 @@ const CODE: &str = "json_support_missing";
 /// evaluating the rule. Otherwise one finding is emitted for every command
 /// declared to return data without JSON support, in command-path order.
 /// Commands sharing a path keep their encounter order, and each occurrence is
-/// reported: equal paths are never deduplicated.
+/// reported: equal paths are never deduplicated. A configured per-rule level
+/// in [`PolicyInputs`] replaces the finding's severity or suppresses it.
 ///
 /// Both the enforcing and the suppressed report advertise the canonical
 /// vocabulary, matching [`check_behaviour`](super::behaviour::check_behaviour)
@@ -53,7 +55,7 @@ const CODE: &str = "json_support_missing";
 /// count, because a command can trip either rule set independently.
 ///
 /// ```
-/// use cargo_orthohelp::policy::PolicyMode;
+/// use cargo_orthohelp::policy::{PolicyInputs, PolicyMode};
 /// use cargo_orthohelp::policy::rules::behaviour::check_behaviour;
 /// use cargo_orthohelp::policy::rules::output::check_output;
 /// use ortho_config::AgentContext;
@@ -71,8 +73,9 @@ const CODE: &str = "json_support_missing";
 /// }))
 /// .expect("the example context should decode");
 ///
-/// let behaviour = check_behaviour(&context, PolicyMode::Deny);
-/// let output = check_output(&context, PolicyMode::Deny);
+/// let inputs = PolicyInputs::default();
+/// let behaviour = check_behaviour(&context, PolicyMode::Deny, &inputs);
+/// let output = check_output(&context, PolicyMode::Deny, &inputs);
 ///
 /// assert_eq!(behaviour.summary.deny, 0);
 /// assert_eq!(output.summary.deny, 1);
@@ -82,13 +85,18 @@ const CODE: &str = "json_support_missing";
 /// );
 /// ```
 #[must_use]
-pub fn check_output(context: &AgentContext, mode: PolicyMode) -> PolicyReport {
+pub fn check_output(
+    context: &AgentContext,
+    mode: PolicyMode,
+    inputs: &PolicyInputs,
+) -> PolicyReport {
     if mode == PolicyMode::Off {
         return PolicyReport::with_details(mode, Vec::new(), Vec::new(), Vocabulary::canonical());
     }
     let mut results = Vec::new();
     collect_missing_json(context, mode, &mut results);
-    PolicyReport::with_details(mode, results, Vec::new(), Vocabulary::canonical())
+    let levelled = apply_rule_levels(mode, results, inputs);
+    PolicyReport::with_details(mode, levelled, Vec::new(), Vocabulary::canonical())
 }
 
 /// Walks the command tree in path order and records one finding per offender.

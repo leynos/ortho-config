@@ -11,11 +11,14 @@ use serde::{Deserialize, Serialize};
 pub mod check;
 pub mod config;
 pub mod evaluate;
+pub(crate) mod levels;
 pub mod rules;
 pub mod vocabulary;
 
 pub use config::scope::ExceptionScope;
-pub use config::{ExceptionKind, PolicyConfig, PolicyException, PolicyInputs};
+pub use config::{
+    ExceptionKind, PolicyConfig, PolicyException, PolicyInputs, RuleLevelError, RuleLevels,
+};
 pub use evaluate::evaluate;
 
 /// Current policy-report schema version.

@@ -93,3 +93,15 @@ mod vocabulary_proptests;
 
 #[cfg(test)]
 mod vocabulary_tests;
+
+#[cfg(test)]
+mod rule_levels_column_tests;
+
+#[cfg(test)]
+mod rule_levels_proptests;
+
+#[cfg(test)]
+mod rule_levels_tests;
+
+#[cfg(test)]
+mod rule_levels_witnesses;

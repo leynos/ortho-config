@@ -18,7 +18,7 @@ use super::global_options_exception_checks::check_exception_suppresses_exactly;
 use super::global_options_oracle::oracle_report;
 use super::global_options_property_checks::check_findings_match_the_oracle;
 use super::global_options_proptests::comparable;
-use crate::policy::{PolicyMode, PolicySeverity};
+use crate::policy::{PolicyInputs, PolicyMode, PolicySeverity};
 
 /// The scope-ignoring mutant agrees when no exception is scoped and is rejected
 /// by `INV-exception` when one is.
@@ -35,16 +35,24 @@ fn ignores_scope_is_rejected_by_exception() {
         command_path: None,
     });
     assert_eq!(
-        comparable(&check_global_options(&context, PolicyMode::Deny)),
-        comparable(&ignores_scope(&context, PolicyMode::Deny)),
+        comparable(&check_global_options(
+            &context,
+            PolicyMode::Deny,
+            &PolicyInputs::default()
+        )),
+        comparable(&ignores_scope(
+            &context,
+            PolicyMode::Deny,
+            &PolicyInputs::default()
+        )),
         "an unscoped exception matches either way"
     );
 
     if let Some(exception) = context.policy.exceptions.first_mut() {
         exception.command_path = Some("demo build".to_owned());
     }
-    let real = check_global_options(&context, PolicyMode::Deny);
-    let mutant = ignores_scope(&context, PolicyMode::Deny);
+    let real = check_global_options(&context, PolicyMode::Deny, &PolicyInputs::default());
+    let mutant = ignores_scope(&context, PolicyMode::Deny, &PolicyInputs::default());
     assert_eq!(
         real.results.len(),
         1,
@@ -79,8 +87,16 @@ fn ignores_kind_is_rejected_by_exception() {
         command_path: None,
     });
     assert_eq!(
-        comparable(&check_global_options(&context, PolicyMode::Deny)),
-        comparable(&ignores_kind(&context, PolicyMode::Deny)),
+        comparable(&check_global_options(
+            &context,
+            PolicyMode::Deny,
+            &PolicyInputs::default()
+        )),
+        comparable(&ignores_kind(
+            &context,
+            PolicyMode::Deny,
+            &PolicyInputs::default()
+        )),
         "a flag exception matches either way"
     );
 
@@ -88,14 +104,16 @@ fn ignores_kind_is_rejected_by_exception() {
         exception.kind = "verb".to_owned();
     }
     assert_eq!(
-        check_global_options(&context, PolicyMode::Deny)
+        check_global_options(&context, PolicyMode::Deny, &PolicyInputs::default())
             .results
             .len(),
         1,
         "the real checker honours the kind"
     );
     assert!(
-        ignores_kind(&context, PolicyMode::Deny).results.is_empty(),
+        ignores_kind(&context, PolicyMode::Deny, &PolicyInputs::default())
+            .results
+            .is_empty(),
         "the mutant lets a verb exception cover a flag"
     );
     let mut pristine = context.clone();
@@ -127,8 +145,8 @@ fn prefix_matching_is_rejected_by_exception() {
         command_path: None,
     });
 
-    let real = check_global_options(&context, PolicyMode::Deny);
-    let mutant = scope_by_prefix(&context, PolicyMode::Deny);
+    let real = check_global_options(&context, PolicyMode::Deny, &PolicyInputs::default());
+    let mutant = scope_by_prefix(&context, PolicyMode::Deny, &PolicyInputs::default());
     assert_eq!(
         comparable(&real),
         comparable(&mutant),
@@ -149,8 +167,8 @@ fn prefix_matching_is_rejected_by_exception() {
         check_exception_suppresses_exactly(check_global_options, &pristine).is_ok(),
         "the real checker satisfies the exact-exception predicate"
     );
-    let real_after = check_global_options(&context, PolicyMode::Deny);
-    let mutant_after = scope_by_prefix(&context, PolicyMode::Deny);
+    let real_after = check_global_options(&context, PolicyMode::Deny, &PolicyInputs::default());
+    let mutant_after = scope_by_prefix(&context, PolicyMode::Deny, &PolicyInputs::default());
     assert_eq!(real_after.results.len(), 1, "names compare exactly");
     assert!(
         mutant_after.results.is_empty(),
@@ -170,13 +188,21 @@ fn prefix_matching_is_rejected_by_exception() {
 fn any_boolean_is_evidence_is_rejected_by_exactness() {
     let root = root_context("--progress", Some("bool"), &["demo"]);
     assert_eq!(
-        comparable(&check_global_options(&root, PolicyMode::Deny)),
-        comparable(&any_boolean_is_evidence(&root, PolicyMode::Deny)),
+        comparable(&check_global_options(
+            &root,
+            PolicyMode::Deny,
+            &PolicyInputs::default()
+        )),
+        comparable(&any_boolean_is_evidence(
+            &root,
+            PolicyMode::Deny,
+            &PolicyInputs::default()
+        )),
         "promoting a root command changes nothing, so the control starts agreed"
     );
 
     let nested = root_context("--silent", Some("bool"), &["demo", "quiet"]);
-    let real = check_global_options(&nested, PolicyMode::Deny);
+    let real = check_global_options(&nested, PolicyMode::Deny, &PolicyInputs::default());
     let model = oracle_report(&nested, PolicyMode::Deny, PolicySeverity::Deny);
     assert_eq!(comparable(&real), comparable(&model));
     assert!(
@@ -184,7 +210,7 @@ fn any_boolean_is_evidence_is_rejected_by_exactness() {
         "a nested single-word boolean is silent"
     );
     assert_eq!(
-        any_boolean_is_evidence(&nested, PolicyMode::Deny)
+        any_boolean_is_evidence(&nested, PolicyMode::Deny, &PolicyInputs::default())
             .results
             .len(),
         1,
@@ -207,14 +233,18 @@ fn any_boolean_is_evidence_is_rejected_by_exactness() {
 #[test]
 fn empty_identifying_set_is_rejected_by_exactness() {
     let nested = root_context("--columns", Some("string"), &["demo", "export"]);
-    let real = check_global_options(&nested, PolicyMode::Deny);
+    let real = check_global_options(&nested, PolicyMode::Deny, &PolicyInputs::default());
     assert!(
         real.results.is_empty(),
         "`--columns` without values is silent"
     );
     assert_eq!(
         comparable(&real),
-        comparable(&any_enumeration_is_evidence(&nested, PolicyMode::Deny)),
+        comparable(&any_enumeration_is_evidence(
+            &nested,
+            PolicyMode::Deny,
+            &PolicyInputs::default()
+        )),
         "an unvalued declaration is not evidence for either checker"
     );
 
@@ -226,13 +256,13 @@ fn empty_identifying_set_is_rejected_by_exactness() {
         .enum_values
         .push("any".to_owned());
     assert!(
-        check_global_options(&valued, PolicyMode::Deny)
+        check_global_options(&valued, PolicyMode::Deny, &PolicyInputs::default())
             .results
             .is_empty(),
         "a valued nested `--columns` is still not evidence: width has no identifying values"
     );
     assert_eq!(
-        any_enumeration_is_evidence(&valued, PolicyMode::Deny)
+        any_enumeration_is_evidence(&valued, PolicyMode::Deny, &PolicyInputs::default())
             .results
             .len(),
         1,
@@ -252,20 +282,28 @@ fn empty_identifying_set_is_rejected_by_exactness() {
 fn drops_the_boolean_rule_is_rejected_by_exactness() {
     let near_miss = root_context("--colour-policy", None, &["demo"]);
     assert_eq!(
-        comparable(&check_global_options(&near_miss, PolicyMode::Deny)),
-        comparable(&drops_the_boolean_rule(&near_miss, PolicyMode::Deny)),
+        comparable(&check_global_options(
+            &near_miss,
+            PolicyMode::Deny,
+            &PolicyInputs::default()
+        )),
+        comparable(&drops_the_boolean_rule(
+            &near_miss,
+            PolicyMode::Deny,
+            &PolicyInputs::default()
+        )),
         "with only a near miss there is no boolean finding to drop"
     );
 
     let boolean = root_context("--progress", Some("bool"), &["demo"]);
-    let real = check_global_options(&boolean, PolicyMode::Deny);
+    let real = check_global_options(&boolean, PolicyMode::Deny, &PolicyInputs::default());
     assert_eq!(
         real.results.first().map(|finding| finding.code.as_str()),
         Some("global_option_value"),
         "the real checker reports boolean `--progress`"
     );
     assert!(
-        drops_the_boolean_rule(&boolean, PolicyMode::Deny)
+        drops_the_boolean_rule(&boolean, PolicyMode::Deny, &PolicyInputs::default())
             .results
             .is_empty(),
         "the mutant drops the finding"

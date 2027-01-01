@@ -15,6 +15,10 @@
 use ortho_config::{AgentCommand, AgentContext, InteractionMode, MutationEffect};
 
 use crate::policy::Vocabulary;
+use crate::policy::levels::{
+    BEHAVIOUR_BYPASS_UNKNOWN, BEHAVIOUR_DESTRUCTIVE_BYPASS, BEHAVIOUR_PROMPT_BYPASS,
+    BEHAVIOUR_UNDECLARED, PolicyInputs, apply_rule_levels,
+};
 use crate::policy::{PolicyMode, PolicyReport, PolicyResult, PolicySeverity};
 
 /// Severity shared by every finding in a given mode.
@@ -44,7 +48,9 @@ impl RuleSeverity {
 /// Runs the four behaviour rules over a compiled agent context.
 ///
 /// The function is total: [`PolicyMode::Off`] returns an empty report without
-/// evaluating any rule. Findings are emitted in command-path order.
+/// evaluating any rule. Findings are emitted in command-path order. Per-rule
+/// levels supplied through [`PolicyInputs`] replace each finding's default
+/// severity or suppress it with `off`, after the rule predicates have run.
 ///
 /// Both the enforcing and the suppressed report are self-describing: they
 /// advertise the canonical vocabulary, matching
@@ -52,7 +58,11 @@ impl RuleSeverity {
 /// rule set sees the same `vocabulary` block it would see from any other
 /// policy report.
 #[must_use]
-pub fn check_behaviour(context: &AgentContext, mode: PolicyMode) -> PolicyReport {
+pub fn check_behaviour(
+    context: &AgentContext,
+    mode: PolicyMode,
+    inputs: &PolicyInputs,
+) -> PolicyReport {
     if mode == PolicyMode::Off {
         return PolicyReport::with_details(mode, Vec::new(), Vec::new(), Vocabulary::canonical());
     }
@@ -71,7 +81,8 @@ pub fn check_behaviour(context: &AgentContext, mode: PolicyMode) -> PolicyReport
         check_bypass_known(command, severity, &mut results);
         check_undeclared(command, severity, &mut results);
     }
-    PolicyReport::with_details(mode, results, Vec::new(), Vocabulary::canonical())
+    let levelled = apply_rule_levels(mode, results, inputs);
+    PolicyReport::with_details(mode, levelled, Vec::new(), Vocabulary::canonical())
 }
 
 /// One lint rule's stable identifiers.
@@ -85,27 +96,27 @@ struct Rule {
 impl Rule {
     /// A destructive command is missing its declared confirmation bypass.
     const DESTRUCTIVE_BYPASS: Self = Self {
-        rule_id: "agent-native.behaviour.destructive-bypass",
+        rule_id: BEHAVIOUR_DESTRUCTIVE_BYPASS,
         code: "destructive_bypass_missing",
     };
     /// An interactive command is missing its declared prompt bypass.
     const PROMPT_BYPASS: Self = Self {
-        rule_id: "agent-native.behaviour.prompt-bypass",
+        rule_id: BEHAVIOUR_PROMPT_BYPASS,
         code: "prompt_bypass_missing",
     };
     /// The declared bypass does not match any input's long flag.
     const BYPASS_UNKNOWN: Self = Self {
-        rule_id: "agent-native.behaviour.bypass-unknown",
+        rule_id: BEHAVIOUR_BYPASS_UNKNOWN,
         code: "bypass_flag_unknown",
     };
     /// Interaction mode was omitted from the command's metadata.
     const UNDECLARED: Self = Self {
-        rule_id: "agent-native.behaviour.undeclared",
+        rule_id: BEHAVIOUR_UNDECLARED,
         code: "interaction_unknown",
     };
     /// Mutation effect was omitted from the command's metadata.
     const UNDECLARED_MUTATION: Self = Self {
-        rule_id: "agent-native.behaviour.undeclared",
+        rule_id: BEHAVIOUR_UNDECLARED,
         code: "mutation_unknown",
     };
 }

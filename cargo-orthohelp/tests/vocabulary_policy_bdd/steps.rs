@@ -11,7 +11,7 @@
 //! outcome rather than re-deriving one.
 
 use cargo_orthohelp::policy::rules::vocabulary::check_vocabulary;
-use cargo_orthohelp::policy::{PolicyMode, PolicyReport, PolicySeverity};
+use cargo_orthohelp::policy::{PolicyInputs, PolicyMode, PolicyReport, PolicySeverity};
 use ortho_config::AgentContext;
 use ortho_config::agent_context::PolicyException;
 use rstest_bdd_macros::{StepArgs, given, then, when};
@@ -126,9 +126,11 @@ fn check_in_mode(context: &VocabularyPolicyContext, mode: String) -> StepResult<
     if let Some(exceptions) = context.exceptions.with_ref(Clone::clone) {
         policy_context.policy.exceptions = exceptions;
     }
-    context
-        .report
-        .set(check_vocabulary(&policy_context, enforcement));
+    context.report.set(check_vocabulary(
+        &policy_context,
+        enforcement,
+        &PolicyInputs::default(),
+    ));
     Ok(())
 }
 

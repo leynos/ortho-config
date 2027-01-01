@@ -323,3 +323,73 @@ produces no finding. Two table corrections accompany them and change the skill
 validator's unreleased advice: `--skip-confirmations` now maps to `--force`,
 `json` values compare ignoring ASCII case, and there is no `--plain` advice for
 `--format text`.
+
+## Amendment (2027-01-01): per-rule severity levels
+
+Roadmap item 7.1.5 implements the reserved `rules` table inside
+`[package.metadata.ortho_config.policy]` and carries validated levels through
+the `PolicyInputs` seam. This amendment supersedes the forward-looking
+statements that `rules` remains rejected and that `PolicyInputs` stays empty;
+those earlier statements remain as history above.
+
+**Configuration shape (D15).** `policy.rules` is a partial map from the exact
+stable rule identifier to one of the exact lowercase wire levels `off`, `warn`
+or `deny`. The complete accepted inventory is:
+
+| Group            | Stable rule identifiers                                                                         |
+| ---------------- | ----------------------------------------------------------------------------------------------- |
+| `config`         | `agent-native.config.malformed-exception`, `-redundant-exception`, `-duplicate-exception`       |
+| `behaviour`      | `agent-native.behaviour.destructive-bypass`, `-prompt-bypass`, `-bypass-unknown`, `-undeclared` |
+| `output`         | `agent-native.output.json-missing`                                                              |
+| `vocabulary`     | `agent-native.vocabulary.noncanonical-verb`, `-noncanonical-flag`                               |
+| `global-options` | `agent-native.global-options.near-miss`, `-value`                                               |
+
+Absent and empty tables mean "no configured levels". The whole table is
+validated strictly during metadata deserialization, before mode selection and
+even for rule groups an invocation does not evaluate. Unknown identifiers,
+codes in place of identifiers, wrong case or whitespace, quoted or unquoted
+dotted-key nesting, nulls, numbers, arrays, nested objects and unknown level
+strings are rejected; sibling keys remain strict. TOML dotted keys must be
+quoted because the unquoted form creates nested tables. Duplicate keys fail in
+TOML itself, and a materialized JSON object cannot recover them, so the last
+entry wins there. Diagnostics name the failing category only and never echo the
+raw identifier or level.
+
+**Off, substitution and suppression (D16).** `off` mode yields no findings
+regardless of configured levels. In an enabling mode, each evaluator builds its
+ordered eligible findings after its existing predicates and exceptions, then
+passes the rows through one shared private helper. A configured `off` level
+omits matching rows; a configured `warn` or `deny` level substitutes the exact
+identifier's severity; an absent level keeps the evaluator's default. All other
+fields, row order, repeated occurrences, vocabulary and exception details
+survive unchanged. Configuration rules keep intrinsic defaults — malformed
+deny, redundant and duplicate warn — while command rule groups default to the
+effective mode. A configured level may suppress a semantic malformed-exception
+finding but never a metadata parse failure. Per-rule levels add no exception
+support to any rule group.
+
+**Representation and ownership (D17).** `RuleLevels` is an opaque validated map
+with checked construction, lookup, length and iteration; it is reachable on
+`PolicyConfigMetadata.rules` and inside `PolicyInputs`. `PolicyInputs` remains
+`#[non_exhaustive]` with private storage and gains `with_rule_levels` and
+`rule_levels()`. `PolicyConfigMetadata` exposes consuming
+`resolve() -> (PolicyConfig, PolicyInputs)` and a borrowed `advertisement()`
+projection for agent context, replacing lossy `From` conversions. The private
+`apply_rule_levels` helper in the serde-free `policy/levels.rs` domain module
+is the only placement of level policy and is called once by each evaluator
+before report construction; `policy/config/rule_levels.rs` keeps only the
+strict serde adapter and bounded wire diagnostics; renderers and the skill
+validator never read it.
+
+**Status, reporting and isolation (D18).** Summary counts derive from the
+surviving rows, with total equal to warn plus deny. The report mode stays
+global. Given successful I/O, the policy process fails exactly when the
+effective mode is `deny` and a deny row survives; explicit deny under a `warn`
+effective mode changes counts and exits 0, and denial exits 1 only after the
+report has been written and emitted. Usage errors remain status 2 and
+operational failures keep their existing categories. Generation advertises the
+same configured mode, exceptions and vocabulary as before: levels, report-mode
+overrides and exception reasons never enter agent context. Source breaks are
+limited to the reserved `rules` key now being accepted, the replacement of the
+two lossy `From` paths, the trailing `&PolicyInputs` argument on the four rule
+groups, and the new `RuleLevelError` type; the report schema remains version 1.
