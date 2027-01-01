@@ -15,12 +15,13 @@ use crate::tree::configure;
 use crate::tree::control::ProcessId;
 use crate::tree::spawn;
 use crate::tree::threads::resume_root_threads;
-use process_wrap::std::{ChildWrapper, CommandWrap, CommandWrapper, CreationFlags};
+use process_wrap::std::{ChildWrapper, CommandWrap, CommandWrapper};
 use std::io;
+use std::os::windows::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use windows::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
+use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
 /// A wrapper registered before tree ownership that replaces the raw child.
 #[derive(Debug)]
@@ -53,6 +54,20 @@ impl CommandWrapper for ReplacingPostSpawn {
         // it: the spawner already bound and resumed that process, so it keeps
         // running in the job until the test's teardown closes the job.
         *slot = Some(std::mem::replace(child, substitute));
+        Ok(())
+    }
+}
+
+/// A wrapper that replaces the command's creation flags in `pre_spawn`.
+#[derive(Debug)]
+struct UnsuspendingFlags;
+
+impl CommandWrapper for UnsuspendingFlags {
+    fn pre_spawn(&mut self, command: &mut Command, _core: &CommandWrap) -> io::Result<()> {
+        // `Command::creation_flags` replaces all earlier flags, so a wrapper
+        // that sets its own bits after `configure` would clear the owner's
+        // `CREATE_SUSPENDED` unless the spawner reapplies it.
+        command.creation_flags(CREATE_NO_WINDOW.0);
         Ok(())
     }
 }
@@ -206,29 +221,22 @@ fn an_earlier_post_spawn_hook_cannot_replace_the_bound_root() {
 
 /// A later `pre_spawn` wrapper cannot clear `CREATE_SUSPENDED`.
 ///
-/// The wrapper registered after [`configure`] replaces the command's creation
-/// flags with `CREATE_NO_WINDOW` alone. The spawner must run after it and
-/// reapply the prepared flags, so the root starts suspended, is bound, and is
-/// resumed as a running tree.
+/// The wrapper registered after [`configure`] sets the command's creation
+/// flags to `CREATE_NO_WINDOW` alone, which replaces the owner's suspended
+/// flags. The spawner must run after it and reapply `CREATE_SUSPENDED`, so the
+/// root starts suspended, is bound, and is resumed as a running tree; the
+/// caller's extra flag is superseded by the enforced suspension.
 #[test]
 fn a_later_creation_flags_wrapper_cannot_clear_suspension() {
     let directory = HeartbeatDirectory::new().expect("the heartbeat directory should be created");
     let root_heartbeat = directory.file("root");
     let mut wrapped = CommandWrap::from(heartbeat_command(&root_heartbeat));
     let supervisor = configure(&mut wrapped);
-    // `CreationFlags::pre_spawn` calls `command.creation_flags` with only its own
-    // value, which would clear `CREATE_SUSPENDED` set by the tree owner.
-    wrapped.wrap(CreationFlags(CREATE_NO_WINDOW));
+    // The later wrapper replaces the command's creation flags with
+    // `CREATE_NO_WINDOW` alone, which would clear `CREATE_SUSPENDED`.
+    wrapped.wrap(UnsuspendingFlags);
     let child = spawn(&mut wrapped, &supervisor)
         .expect("the spawner must reapply suspension despite the later wrapper");
-    assert_eq!(
-        *supervisor
-            .creation_flags
-            .lock()
-            .expect("the creation-flag slot should not be poisoned"),
-        Some(CREATE_NO_WINDOW.0 | CREATE_SUSPENDED.0),
-        "the spawner should apply caller flags together with suspension",
-    );
     let _after = heartbeat::wait_for_two_growths(&root_heartbeat, 0, BOUND)
         .expect("the bound root must be resumed and keep beating");
     let recorded = supervisor

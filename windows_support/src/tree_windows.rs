@@ -72,19 +72,19 @@ impl RootHandle {
 ///
 /// The returned [`Supervisor`] shares the single owned job handle with the
 /// command wrapper and the child wrapper. Spawn the command through [`spawn`]
-/// rather than `CommandWrap::spawn`; the configured spawner applies
-/// `CREATE_SUSPENDED` plus any caller
-/// [`CreationFlags`](process_wrap::std::CreationFlags) after every `pre_spawn`
-/// hook and binds the raw child to the job before any `post_spawn` or
-/// `wrap_child` hook runs. The supervisor can later terminate the job and
-/// confirm through the job's aggregated accounting that no process in the
-/// hierarchy remains.
+/// rather than `CommandWrap::spawn`; the configured spawner verifies that the
+/// command's owner created the job in this supervisor's slot, reapplies
+/// `CREATE_SUSPENDED` after every `pre_spawn` hook (superseding any wrapper
+/// that sets creation flags, including `process-wrap`'s optional
+/// `CreationFlags` wrapper), and binds the raw child to the job before any
+/// `post_spawn` or `wrap_child` hook runs. The supervisor can later terminate
+/// the job and confirm through the job's aggregated accounting that no process
+/// in the hierarchy remains.
 pub fn configure(command: &mut CommandWrap) -> Supervisor {
     let supervisor = Supervisor::new();
     command.wrap(JobObjectOwner::new(
         supervisor.shared_job(),
         supervisor.shared_root(),
-        supervisor.shared_creation_flags(),
     ));
     supervisor
 }
@@ -100,12 +100,13 @@ pub fn configure_session(command: &mut CommandWrap) -> Supervisor {
 /// Spawn a configured command through the supervisor's Job Object spawner.
 ///
 /// The command must have been configured by [`configure`] or
-/// [`configure_session`] with the same supervisor. The spawner reapplies
-/// `CREATE_SUSPENDED` plus the caller's
-/// [`CreationFlags`](process_wrap::std::CreationFlags), read before the
-/// wrapper map is taken, and binds the raw child to the job before any
-/// `post_spawn` or `wrap_child` hook runs. If a hook fails after binding, the
-/// bound root is terminated and its exit confirmed before the error returns.
+/// [`configure_session`] with the same supervisor. The spawner verifies the
+/// shared job slot before spawning, reapplies `CREATE_SUSPENDED` after every
+/// `pre_spawn` hook (superseding any wrapper that sets creation flags,
+/// including `process-wrap`'s optional `CreationFlags` wrapper), and binds the
+/// raw child to the job before any `post_spawn` or `wrap_child` hook runs. If
+/// a hook fails after binding, the bound root is terminated and its exit
+/// confirmed before the error returns.
 ///
 /// # Errors
 ///

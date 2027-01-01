@@ -1,12 +1,13 @@
 //! Job Object assignment and retained root identity for a spawned command.
 //!
 //! The owner creates the private Job Object in `pre_spawn` and requests a
-//! suspended root. The supervisor's spawner reapplies `CREATE_SUSPENDED`
-//! combined with any caller `CreationFlags` immediately before
+//! suspended root. The supervisor's spawner checks that job exists in its own
+//! shared slot, reapplies `CREATE_SUSPENDED` immediately before
 //! `Command::spawn`, then binds the raw child ([`bind_spawned_root`]) before
-//! any `post_spawn` or `wrap_child` hook can observe it. Binding duplicates the suspended root's process handle and
-//! records the identifier read from that handle, so a caller-supplied wrapper
-//! cannot replace, substitute, suspend or observe a different process.
+//! any `post_spawn` or `wrap_child` hook can observe it. Binding duplicates
+//! the suspended root's process handle and records the identifier read from
+//! that handle, so a caller-supplied wrapper cannot replace, substitute,
+//! suspend or observe a different process.
 
 use super::control::process_id_of;
 use super::threads::resume_root_threads;
@@ -37,8 +38,6 @@ pub(super) struct JobObjectOwner {
     /// The root process identifier and retained handle shared with the
     /// supervisor.
     root: Arc<Mutex<Option<RootHandle>>>,
-    /// The effective creation flags the spawner applies.
-    creation_flags: Arc<Mutex<Option<u32>>>,
 }
 
 impl JobObjectOwner {
@@ -46,21 +45,8 @@ impl JobObjectOwner {
     pub(super) const fn new(
         job: Arc<Mutex<Option<OwnedHandle>>>,
         root: Arc<Mutex<Option<RootHandle>>>,
-        creation_flags: Arc<Mutex<Option<u32>>>,
     ) -> Self {
-        Self {
-            job,
-            root,
-            creation_flags,
-        }
-    }
-
-    /// Whether this owner shares `supervisor`'s job, root and flag slots.
-    ///
-    /// An owner configured with another supervisor would spawn into a
-    /// different job than the one the caller later terminates.
-    pub(super) fn shares_state(&self, supervisor: &super::Supervisor) -> bool {
-        supervisor.matches_state(&self.job, &self.root, &self.creation_flags)
+        Self { job, root }
     }
 }
 
@@ -87,8 +73,8 @@ impl CommandWrapper for JobObjectOwner {
         drop(slot);
         // Require suspension even when a command is spawned without the tree
         // spawner: the release check in `wrap_child` then sees a suspended
-        // root it can terminate. The spawner reapplies `CREATE_SUSPENDED` plus
-        // caller `CreationFlags` after every `pre_spawn` hook.
+        // root it can terminate. The spawner reapplies `CREATE_SUSPENDED`
+        // after every `pre_spawn` hook.
         command.creation_flags(CREATE_SUSPENDED.0);
         Ok(())
     }
@@ -136,9 +122,13 @@ pub(super) fn bind_spawned_root(
 ) -> io::Result<()> {
     let process_handle = HANDLE(child.as_raw_handle().cast());
     let job_guard = lock_job(job);
-    let job_handle = job_guard
-        .as_ref()
-        .ok_or_else(|| io::Error::other("process-tree Job Object was not created"))?;
+    let Some(job_handle) = job_guard.as_ref() else {
+        // The spawner checked the shared slot, so this only guards a direct
+        // caller. A suspended child dropped here would survive its jobless
+        // spawn, so terminate it before reporting the missing job.
+        let _kill_result = child.kill();
+        return Err(io::Error::other("process-tree Job Object was not created"));
+    };
     // SAFETY: the retained private job and suspended child belong to this spawn.
     if let Err(error) = unsafe { AssignProcessToJobObject(as_handle(job_handle), process_handle) } {
         // The root is still suspended and belongs to no job. Dropping it

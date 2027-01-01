@@ -67,12 +67,13 @@ identifier is read from the duplicated handle with `GetProcessId`. A second
 review found that an earlier `post_spawn` hook could still replace the raw
 child, a later `pre_spawn` wrapper could clear `CREATE_SUSPENDED`, and a
 failing earlier `post_spawn` hook dropped the bound child without killing it.
-Binding therefore moved into the spawner itself; the spawner reapplies
-`CREATE_SUSPENDED` with any caller `CreationFlags`, resumption refuses a thread
-whose previous suspend count is zero, and a hook failure after binding
-terminates the job and confirms the root exited. Regressions pass wrappers that
-report another process's identifier, substitute an unrelated child through
-`inner`, forge a recorded root PID with a fabricated exit, forge an exit while
-the real root is alive, replace the raw child in `post_spawn`, clear creation
-flags after `configure`, fail in an earlier `post_spawn`, and resume an
-already-running root. ADR 0037 carries the corresponding amendments.
+Binding therefore moved into the spawner itself; the spawner verifies the
+shared job slot exists before spawning, reapplies `CREATE_SUSPENDED` after every
+`pre_spawn` hook (superseding any caller `CreationFlags` wrapper), resumption
+refuses a thread whose previous suspend count is zero, and a hook failure after
+binding terminates the job and confirms the root exited. Regressions pass
+wrappers that report another process's identifier, substitute an unrelated
+child through `inner`, forge a recorded root PID with a fabricated exit, forge
+an exit while the real root is alive, replace the raw child in `post_spawn`,
+clear creation flags after `configure`, fail in an earlier `post_spawn`, and
+resume an already-running root. ADR 0037 carries the corresponding amendments.

@@ -407,11 +407,16 @@ flag that `pre_spawn` set. A later failing `post_spawn` hook also dropped the
 raw child without killing it. Job assignment, handle duplication, the
 `GetProcessId` read, and thread resumption now run inside the spawner closure
 passed to `CommandWrap::spawn_with`, after all `pre_spawn` hooks and before any
-`post_spawn` or `wrap_child` hook. The spawner reapplies `CREATE_SUSPENDED`
-combined with the caller's `CreationFlags` read before the wrapper map is
-taken, and resumption refuses a root thread whose previous suspend count is
-zero. `spawn` is the public entry point that pairs the command with the
-supervisor that configured it. If a hook fails after binding, the job is
-terminated and the retained root handle and aggregated count are observed
-before the error returns. All previously stated confirmation and identity
-requirements stand; only the hook that performs binding changed.
+`post_spawn` or `wrap_child` hook. The spawner verifies that the owner's
+`pre_spawn` created the job in its supervisor's shared slot before spawning, so
+a command configured with another supervisor is refused without starting a
+process. It then reapplies `CREATE_SUSPENDED` alone after every `pre_spawn`
+hook, superseding any caller `CreationFlags` wrapper: `process-wrap` 9.1.1's
+`CommandWrap::get_wrap` downcasts the boxed trait object rather than the
+wrapper and panics when the wrapper is present, so wrapper state cannot be read
+back. Resumption refuses a root thread whose previous suspend count is zero.
+`spawn` is the public entry point that pairs the command with the supervisor
+that configured it. If a hook fails after binding, the job is terminated and
+the retained root handle and aggregated count are observed before the error
+returns. All previously stated confirmation and identity requirements stand;
+only the hook that performs binding changed.

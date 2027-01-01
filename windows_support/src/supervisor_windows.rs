@@ -57,8 +57,6 @@ pub struct Supervisor {
     /// The root process and a retained handle, recorded when the wrapped
     /// command spawned.
     root: Arc<Mutex<Option<RootHandle>>>,
-    /// The effective creation flags the spawner applies.
-    creation_flags: Arc<Mutex<Option<u32>>>,
     /// Whether a previous attempt already called `TerminateJobObject`.
     ///
     /// A retry after a failed confirmation must resume confirmation rather
@@ -82,23 +80,6 @@ impl Supervisor {
     /// The root slot shared with the wrapper that records the spawned child.
     pub(super) fn shared_root(&self) -> Arc<Mutex<Option<RootHandle>>> {
         Arc::clone(&self.root)
-    }
-
-    /// The creation-flags slot shared with the owner and spawner.
-    pub(super) fn shared_creation_flags(&self) -> Arc<Mutex<Option<u32>>> {
-        Arc::clone(&self.creation_flags)
-    }
-
-    /// Whether the supplied shared slots belong to this supervisor.
-    pub(super) fn matches_state(
-        &self,
-        job: &Arc<Mutex<Option<OwnedHandle>>>,
-        root: &Arc<Mutex<Option<RootHandle>>>,
-        creation_flags: &Arc<Mutex<Option<u32>>>,
-    ) -> bool {
-        Arc::ptr_eq(&self.job, job)
-            && Arc::ptr_eq(&self.root, root)
-            && Arc::ptr_eq(&self.creation_flags, creation_flags)
     }
 
     /// The recorded root identifier, if a spawn completed.

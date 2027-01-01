@@ -1,38 +1,38 @@
 //! Binding the spawned root to its Job Object before any wrapper hook runs.
 //!
 //! The spawner closure runs after every `pre_spawn` hook and before any
-//! `post_spawn` or `wrap_child` hook. It reapplies the effective creation
-//! flags, starts the child, assigns the raw child to the job and records the
-//! retained root handle. If a later hook fails the spawn, the bound root is
-//! terminated and its exit confirmed before the error is returned.
+//! `post_spawn` or `wrap_child` hook. It verifies that the command's owner
+//! created the job in this supervisor's slot, reapplies `CREATE_SUSPENDED`,
+//! starts the child, assigns the raw child to the job and records the retained
+//! root handle. If a later hook fails the spawn, the bound root is terminated
+//! and its exit confirmed before the error is returned.
 
-use super::super::owner::{JobObjectOwner, bind_spawned_root};
-use super::super::{active_processes, lock_job_state, terminate_job};
-use super::{Supervisor, observe_root_exit, sleep_until};
-use process_wrap::std::{ChildWrapper, CommandWrap, CreationFlags};
+use super::super::owner::bind_spawned_root;
+use super::super::{active_processes, terminate_job};
+use super::{Supervisor, lock, observe_root_exit, sleep_until};
+use process_wrap::std::{ChildWrapper, CommandWrap};
 use std::io;
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use windows::Win32::System::Threading::{CREATE_SUSPENDED, PROCESS_CREATION_FLAGS};
+use windows::Win32::System::Threading::CREATE_SUSPENDED;
 
 /// Bound on confirming that a failed spawn's bound root has exited.
 const FAILED_SPAWN_CLEANUP_BOUND: Duration = Duration::from_secs(2);
 
-/// Creation flags with no caller bits set.
-const NO_CREATION_FLAGS: PROCESS_CREATION_FLAGS = PROCESS_CREATION_FLAGS(0);
-
 /// Spawn `command` through the configured Job Object spawner.
 ///
-/// The command must share its job, root and creation-flag slots with
-/// `supervisor`, which `configure` and `configure_session` arrange. Caller
-/// [`CreationFlags`] are read while the wrapper map is intact, combined with
-/// `CREATE_SUSPENDED`, and applied by the spawner after every `pre_spawn`
-/// hook, so a later wrapper cannot clear suspension. The raw child is bound to
-/// the job before any `post_spawn` or `wrap_child` hook can observe it. If a
-/// hook fails after binding, the bound root is terminated and its exit
-/// confirmed before the error is returned.
+/// The owner installed by `configure` creates the job in the supervisor's
+/// shared slot during `pre_spawn`. The spawner checks that slot before
+/// spawning, so a command configured with another supervisor, or not
+/// configured at all, is refused with [`io::ErrorKind::InvalidInput`] without
+/// starting a process. The spawner then reapplies `CREATE_SUSPENDED` after
+/// every `pre_spawn` hook, superseding any wrapper that sets creation flags
+/// (including `process-wrap`'s optional `CreationFlags` wrapper), starts the
+/// child, and binds the raw child to the job before any `post_spawn` or
+/// `wrap_child` hook can observe it. If a hook fails after binding, the bound
+/// root is terminated and its exit confirmed before the error is returned.
 ///
 /// # Errors
 ///
@@ -43,20 +43,6 @@ pub(in crate::tree) fn spawn_command(
     supervisor: &Supervisor,
     command: &mut CommandWrap,
 ) -> io::Result<Box<dyn ChildWrapper>> {
-    let configured = command
-        .get_wrap::<JobObjectOwner>()
-        .is_some_and(|owner| owner.shares_state(supervisor));
-    if !configured {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            concat!(
-                "the command must be configured with this Supervisor; ",
-                "call configure or configure_session on the command before spawning",
-            ),
-        ));
-    }
-    let flags = effective_creation_flags(command.get_wrap::<CreationFlags>());
-    *lock_job_state(&supervisor.creation_flags) = Some(flags);
     let bound = AtomicBool::new(false);
     let result =
         command.spawn_with(|spawn_command| spawn_bound_root(supervisor, spawn_command, &bound));
@@ -79,19 +65,7 @@ pub(in crate::tree) fn spawn_command(
     }
 }
 
-/// Combine `CREATE_SUSPENDED` with any caller `CreationFlags` wrapper.
-///
-/// `CreationFlags` is the only way a caller can express creation flags to
-/// `process-wrap` without being overwritten; `Command::creation_flags` has no
-/// getter, so a wrapper that sets flags directly is superseded by the
-/// spawner's reapplication.
-fn effective_creation_flags(caller: Option<&CreationFlags>) -> u32 {
-    let caller_flags = caller.map_or(NO_CREATION_FLAGS, |flags| flags.0);
-    let combined: PROCESS_CREATION_FLAGS = caller_flags | CREATE_SUSPENDED;
-    combined.0
-}
-
-/// Apply the prepared flags, spawn the root, and bind it to the job.
+/// Require the shared job, reapply suspension, spawn the root, and bind it.
 ///
 /// `bound` is set only after the root has been assigned, resumed and recorded,
 /// so a failure before binding is not mistaken for a bound root that needs
@@ -101,10 +75,20 @@ fn spawn_bound_root(
     command: &mut Command,
     bound: &AtomicBool,
 ) -> io::Result<Child> {
-    let flags = (*lock_job_state(&supervisor.creation_flags)).ok_or_else(|| {
-        io::Error::other("process-tree creation flags were not prepared before spawn")
-    })?;
-    command.creation_flags(flags);
+    let has_job = lock(&supervisor.job).is_some();
+    if !has_job {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            concat!(
+                "the command must be configured with this Supervisor; ",
+                "call configure or configure_session on the command before spawning",
+            ),
+        ));
+    }
+    // `Command::creation_flags` replaces earlier flags and has no getter, so
+    // this final application is what guarantees the root starts suspended
+    // regardless of any `pre_spawn` wrapper that set creation flags later.
+    command.creation_flags(CREATE_SUSPENDED.0);
     let mut child = command.spawn()?;
     bind_spawned_root(&supervisor.job, &supervisor.root, &mut child)?;
     bound.store(true, Ordering::Release);
@@ -136,29 +120,5 @@ fn terminate_bound_root(supervisor: &Supervisor) -> io::Result<()> {
             ));
         }
         sleep_until(deadline);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    //! Pure checks for the creation-flag combination.
-
-    use super::effective_creation_flags;
-    use process_wrap::std::CreationFlags;
-    use windows::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
-
-    #[test]
-    fn suspension_is_always_combined_with_caller_flags() {
-        assert_eq!(
-            effective_creation_flags(None),
-            CREATE_SUSPENDED.0,
-            "a command without a CreationFlags wrapper must still request suspension",
-        );
-        let caller = CreationFlags(CREATE_NO_WINDOW);
-        assert_eq!(
-            effective_creation_flags(Some(&caller)),
-            CREATE_NO_WINDOW.0 | CREATE_SUSPENDED.0,
-            "caller creation flags must be preserved alongside suspension",
-        );
     }
 }
