@@ -274,6 +274,7 @@ proptest! {
 /// A foreign panic payload must propagate rather than being recorded as the
 /// generated unwind.
 #[test]
+#[cfg_attr(ortho_config_dev_fast, ignore = "requires panic unwinding")]
 fn a_foreign_panic_payload_propagates() {
     let outcome = std::panic::catch_unwind(|| -> Result<(), RequiredSchemaError> {
         std::panic::resume_unwind(Box::new("assertion failure"));
