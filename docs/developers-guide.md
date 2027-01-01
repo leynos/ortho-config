@@ -7482,3 +7482,10 @@ clap-parsing suites described in
 cargo test -p ortho_config --test subcommand
 cargo test -p ortho_config --test clap_integration
 ```
+
+## YAML and workflow linting
+
+`make lint` runs `make yamllint`, which lints every tracked YAML file strictly,
+and `make actionlint`. `.yamllint.yml` extends the estate base in
+`.yamllint-estate.yml`. CI installs both tools with the shared
+`install-yaml-lint` action.

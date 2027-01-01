@@ -251,6 +251,9 @@ jobs:
         if: ${{ always() && matrix.platform == 'linux' }}
         run: df -BM /
 
+      - name: Install the YAML lint tools
+        if: ${{ matrix.platform == 'linux' }}
+        uses: leynos/shared-actions/.github/actions/install-yaml-lint@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
       - name: Lint
         if: ${{ matrix.platform == 'linux' }}
         run: make lint

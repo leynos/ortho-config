@@ -1,4 +1,4 @@
-.PHONY: help all clean test test-warmup test-warmup-full boundary boundary-prepare build release lint lint-clippy lint-whitaker \
+.PHONY: help all clean test test-warmup test-warmup-full boundary boundary-prepare build release lint lint-clippy lint-whitaker yamllint actionlint \
 	lint-whitaker-windows check-whitaker-windows-target \
 	install-whitaker-windows-target check-windows-complexity-gate \
 	docstring-coverage fmt check-fmt markdownlint spellcheck spelling nixie \
@@ -462,7 +462,7 @@ target/debug/lib$(CRATE).rlib: | check-build-tools
 
 FORCE:
 
-lint: lint-clippy lint-whitaker docstring-coverage ## Run linters with warnings denied
+lint: lint-clippy lint-whitaker docstring-coverage yamllint actionlint ## Run linters with warnings denied
 
 lint-clippy: check-build-tools ## Run rustdoc and Clippy with warnings denied
 	$(GATE_RUSTFLAGS) RUSTDOCFLAGS="$(RUSTDOC_FLAGS)" $(CARGO) doc --workspace --no-deps
@@ -664,3 +664,15 @@ publish-dry-run: ## Bump to an unpublished version, then run the publish pre-fli
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?##' $(MAKEFILE_LIST) | \
 	awk 'BEGIN {FS=":"; printf "Available targets:\n"} {printf "  %-20s %s\n", $$1, $$2}'
+
+YAMLLINT ?= yamllint
+ACTIONLINT ?= actionlint
+
+# yamllint reads `.yamllint.yml`, which extends `.yamllint-estate.yml`, and
+# resolves that path against the working directory, so it runs from the root.
+yamllint: ## Lint every tracked YAML file strictly
+	git ls-files --cached -- '*.yml' '*.yaml' >/dev/null
+	git ls-files -z '*.yml' '*.yaml' | xargs -0 -r $(YAMLLINT) --strict --
+
+actionlint: ## Lint the GitHub Actions workflows, including their shell scripts
+	$(ACTIONLINT)
