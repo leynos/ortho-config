@@ -29,8 +29,10 @@ the change the gate exists to detect.
 
 ## Consequences
 
-An update that leaves the variant count unchanged needs no edit to the gate.
-The accepted `pub use anstyle::*;` glob now rests on the crate's name, its
-registry source, and the walk over its sources, not on a reviewed artefact.
-That walk is not a proof about arbitrary dependency sources, so a new `anstyle`
-release is trusted without a maintainer reading it.
+An update that leaves the variant count unchanged usually needs no edit to the
+gate, but the count alone does not guarantee it: a source shape the gate
+refuses, such as a new compiler attribute, still fails it until the gate is
+extended. The accepted `pub use anstyle::*;` glob now rests on the crate's
+name, its registry source, and the walk over its sources, not on a reviewed
+artefact. That walk is not a proof about arbitrary dependency sources, so a new
+`anstyle` release is trusted without a maintainer reading it.
