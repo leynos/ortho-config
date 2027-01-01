@@ -2,9 +2,9 @@
 
 Status: APPROVED by the user on 2027-01-01, including A1–A4. Implementation
 complete and locally gated; hosted CI, CodeScene and roadmap closure are
-recorded below. The D14 adapter repair (typed records plus the JSON adapter)
-has passed the full gate sequence locally and awaits commit, push and hosted
-CI; merge remains pending.
+recorded below. Commit `52e7c4292` carries the D14 adapter repair (typed
+records plus the JSON adapter) after the full local gate sequence; hosted CI is
+re-running on that head, and merge remains pending.
 
 Branch: `7-2-5-exit-code-taxonomy-metadata`
 
@@ -26,9 +26,10 @@ Provide that association, a lint for incomplete declarations and a separate
 lint for actual JSON failure records. A static check cannot establish what an
 application wrote. Keep the two results distinguishable.
 
-Planning changes only this file. Leave [roadmap 7.2.5](../roadmap.md) open. No
-implementation, new architectural decision record (ADR), dependency, proof,
-snapshot refresh, merge or release is authorized by this draft.
+Historical note: the planning draft changed only this file and left
+[roadmap 7.2.5](../roadmap.md) open. The plan is now approved and implemented
+in this PR; roadmap 7.2.5 and its three sub-items are ticked under the amended
+decision D12.
 
 ## Conformance basis
 
@@ -120,9 +121,9 @@ CodeGraph MCP exclusively for exploration, reporting any gap.
 ## Owner decisions before implementation
 
 Only the owner can approve this plan and these proposed public contracts. The
-exact action is “Approve 7.2.5 including A1–A4 and proceed”. Record that
-decision and date here before implementation. A partial decision leaves the
-draft pending. No owner-only installation or execution is anticipated.
+exact action is “Approve 7.2.5 including A1–A4 and proceed”. The owner gave
+that approval on 2027-01-01, including A1–A4, and implementation followed. No
+owner-only installation or execution is anticipated.
 
 - A1. Use command-specific unsigned byte codes, with zero denoting success
   when supplied. Several nonzero codes may identify the same class. A class
@@ -468,11 +469,11 @@ rustfmt and pinned mdtablefix, then lints with rustdoc, Clippy, Whitaker and
 Python docstring coverage. Test runs warm-up, localization boundary
 preparation, locked fetch, all targets and features without fail-fast, then
 Python tests. Rust doctests are separate. Markdown lint includes spelling, and
-Nixie checks Mermaid. For this planning-only change use the formatting, format
-check, Markdown, Nixie and diff checks only. Host setup, if needed, uses
-`make check-build-tools` and provisioned Whitaker. Report missing Whitaker to
-the owner for installation. No separate proof or manual platform run is
-required.
+Nixie checks Mermaid. The planning-only change ran only the formatting, format
+check, Markdown, Nixie and diff checks; the implementation change runs the full
+sequence above. Host setup, if needed, uses `make check-build-tools` and
+provisioned Whitaker. Report missing Whitaker to the owner for installation. No
+separate proof or manual platform run is required.
 
 ## Tolerances (exception triggers)
 
@@ -946,6 +947,8 @@ implementation. Working decisions taken under that approval:
   and end-to-end callers now cross the adapter, and a new unit test drives the
   rule with typed records and no JSON fixture. Documented in ADR-0041, the
   users' guide, API guide, developers' guide, design docs and migration notes.
+  Committed as `52e7c4292` after the full local gate sequence and pushed for
+  hosted CI.
 
 ## Artefacts and notes
 
@@ -969,9 +972,10 @@ doctests, all green. The `ortho_l10n` boundary binary has 67 of 72 non-ignored
 contracts passed locally and five still queued at the cap. No proof is
 introduced or materially changed. Roadmap 7.2.5 closure was taken in this PR
 under the amended D12; the milestone CodeRabbit CLI review, hosted CI and merge
-remain. Hosted CI on head `f20b0f03e` is green; the D14 adapter repair has
-passed the full local gate sequence (`/tmp/r7cgate-*`) and awaits commit, push
-and hosted CI, with review convergence and merge still to follow.
+remain. Hosted CI on head `f20b0f03e` was green; the D14 adapter repair is
+committed as `52e7c4292` after the full local gate sequence (`/tmp/r7cgate-*`)
+and hosted CI is re-running on that head, with review convergence and merge
+still to follow.
 
 ## Revision note
 
