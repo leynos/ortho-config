@@ -143,7 +143,7 @@ remains outstanding.
 
 ## Tolerances (exception triggers)
 
-Comparison base: `7a832d246574dd2c4bf263babcd4a3ca005cf751` (`main` at rebase
+Comparison base: `b7372335196fe77b7ab54e8c71615bc72df077ee` (`main` at rebase
 time). This ExecPlan file is excluded from every count, including when it is
 updated in the same commit.
 
@@ -160,7 +160,7 @@ Classification is by whole file:
 Counting command (net lines = additions minus deletions):
 
 ```sh
-git diff --numstat 7a832d246574dd2c4bf263babcd4a3ca005cf751 -- . \
+git diff --numstat b7372335196fe77b7ab54e8c71615bc72df077ee -- . \
   ':(exclude)docs/execplans/**' ':(exclude)typos.toml' \
   ':(exclude)**/*.snap' ':(exclude)**/*.stderr' \
   ':(exclude)**/tests/golden/**'
@@ -280,6 +280,8 @@ prose.
   applied; see `Decision log` D11–D16 and the revision note.
 - [x] (2026-12-31) Rebased PR #770 onto `7a832d24`. Both plan commits
   replayed unchanged without conflicts. Recorded the four owner decisions.
+- [x] (2027-01-01) Rebased the three plan commits onto `b7372335` without
+  conflicts. Kept the upstream lockfile and refreshed the guide references.
 - [ ] Plan approved by the user.
 - [ ] `EP-M0` feasibility probes.
 - [ ] `EP-M1` decision recorded (ADR-0039 and amendments), including the
@@ -427,7 +429,12 @@ prose.
   `profile_field` exposure. Save accepts canonical keys only and refuses
   unknown keys and alias spellings; `show` withholds every spelling of a
   protected field. A `profile_field` annotation on a field reachable only
-  through `#[serde(flatten)]` remains rejected (ADR-0026).
+  through `#[serde(flatten)]` remains rejected (ADR-0026). The 2027-01-01
+  amendment to ADR-0024 introduces `RequiredSchemaStack::enter_scoped` for
+  recursive schema composition. Profile protection examines only root keys, so
+  it needs no recursion stack. Follow the same dependency boundary. Generated
+  code calls the runtime API and keeps runtime dependencies such as
+  `scopeguard` private.
 - D14. Decision: the store path defaults to
   `<user configuration directory>/<discovery app name>/profiles.json`, resolved
   through discovery's existing XDG/APPDATA resolver (not `env_source.rs`'s home
@@ -456,7 +463,7 @@ contract acceptance remain pending.
 
 ## Context and orientation
 
-Inspected base revision: `7a832d246574dd2c4bf263babcd4a3ca005cf751`. Line
+Inspected base revision: `b7372335196fe77b7ab54e8c71615bc72df077ee`. Line
 numbers refer to that revision; relocate symbols with `git grep -n '<symbol>'`
 or the `codegraph_symbol_search` tool.
 
@@ -567,8 +574,8 @@ config-rs (read-only); `cap-tempfile` 4.0.3 and `atomic-write-file` 0.3.1
 Signposts. Documentation: `docs/agent-native-cli-design.md` §2.1, §2.2, §6.4,
 §6.6, §6.7, §6.8, §8.1; `docs/design.md` profile sections; ADR-0003, ADR-0007,
 ADR-0012, ADR-0026; `docs/users-guide.md` "Switch between named profiles" (line
-542) and "Advertise profile support" (line 2866); `docs/developers-guide.md`
-profile sections (from line 2453), environment injection and dependency
+542) and "Advertise profile support" (line 2933); `docs/developers-guide.md`
+profile sections (from line 2466), environment injection and dependency
 management; `docs/documentation-style-guide.md` ADR template (from line 520);
 `docs/rust-testing-with-rstest-fixtures.md`; `docs/rstest-bdd-users-guide.md`
 (the request names `rtest-bdd-users-guide.md`; the file is
@@ -590,7 +597,7 @@ management; `docs/documentation-style-guide.md` ADR template (from line 520);
 
 ## Conformance basis
 
-Upstream artefacts at revision `7a832d24`: `docs/roadmap.md` §9 and 9.1.3;
+Upstream artefacts at revision `b7372335`: `docs/roadmap.md` §9 and 9.1.3;
 `docs/agent-native-cli-design.md` §2.1, §2.2, §6.4, §6.6, §6.7, §6.8, §8.1;
 ADR-0003, ADR-0007, ADR-0012 (Accepted 2026-08-09), ADR-0026; `AGENTS.md`.
 There is no separate Terms of Reference; the roadmap and the agent-native
@@ -1117,7 +1124,11 @@ Green:
    when a selection exists, and the associated functions listed in
    `Interfaces and dependencies` on both the CLI and the configuration struct,
    following the existing `_from_iter` and `_with_sources` conventions; and
-   `profile_body_from_iter` (D16).
+   `profile_body_from_iter` (D16). Reuse the EP-M3 consumer with a
+   `profiles(store)` derive and no direct `scopeguard` dependency. Confirm that
+   schema generation and read-only loading compile without the writer. As
+   ADR-0024 explains, an in-package trybuild fixture inherits runtime
+   dependencies and cannot establish that isolation on its own.
 6. Add `DocProfilesMeta.list_command` (serde default, omitted when absent)
    and `DocProfilesMeta::new`; bump `ORTHO_DOCS_IR_VERSION` to `"2.2"`; emit it
    from the derive; in `cargo-orthohelp`, prefix the root token, validate the
@@ -1490,6 +1501,8 @@ the workspace; development dependencies are existing workspace crates (`rstest`,
 
 ## Revision note
 
+- 2027-01-01. Refreshed the comparison base and recorded the ADR-0024
+  dependency boundary in D13 and the EP-M4 consumer check.
 - 2026-12-31. The owner superseded the November writer packaging proposal.
   Updated D1, D5, D8 and D11, the ADR amendments, downstream agreement gate,
   test matrix and release references after rebasing onto `7a832d24`.
