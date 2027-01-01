@@ -238,6 +238,7 @@ PLATFORM_CONDITIONS: typ.Final[dict[str, str]] = {
     "Install Whitaker": LINUX_ONLY,
     "Disk sample (before lint)": "${{ always() && matrix.platform == 'linux' }}",
     "Lint": LINUX_ONLY,
+    "Install the YAML lint tools": LINUX_ONLY,
     "Lint (Clippy only)": "${{ matrix.platform != 'linux' }}",
     "Workflow contract tests": LINUX_ONLY,
     "Script tests": LINUX_ONLY,
