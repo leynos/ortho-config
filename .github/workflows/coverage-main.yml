@@ -278,7 +278,8 @@ jobs:
     # The estate's runner expression. This workflow runs on a push only, so it
     # selects Ubicloud.
     runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
+      ${{ (vars.UBICLOUD_RUNNERS == 'off'
+      || github.event.pull_request.head.repo.fork
       || github.event.pull_request.user.login == 'dependabot[bot]')
       && 'ubuntu-latest' || 'ubicloud-standard-2' }}
     timeout-minutes: 10

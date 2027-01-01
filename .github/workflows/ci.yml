@@ -35,7 +35,8 @@ jobs:
     # `>-` rather than `>`: a folded scalar keeps a trailing line break
     # inside the expression otherwise.
     runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
+      ${{ (vars.UBICLOUD_RUNNERS == 'off'
+      || github.event.pull_request.head.repo.fork
       || github.event.pull_request.user.login == 'dependabot[bot]')
       && matrix.fork-runner || matrix.runner }}
     # One coverage step runs in this job, under its own 3,300 s cargo
@@ -90,7 +91,7 @@ jobs:
       matrix:
         include:
           - platform: linux
-            runner: ubicloud-standard-4
+            runner: ${{ vars.UBICLOUD_RUNNERS == 'off' && 'ubuntu-latest' || 'ubicloud-standard-4' }}
             fork-runner: ubuntu-latest
             # generate-coverage keys its baseline by `runner.os` and the
             # publisher runs on Linux, so only this leg has a baseline to
@@ -561,7 +562,7 @@ jobs:
   publish-dry-run:
     name: publish-dry-run
     if: ${{ github.event_name == 'workflow_dispatch' }}
-    runs-on: ubicloud-standard-4
+    runs-on: ${{ vars.UBICLOUD_RUNNERS == 'off' && 'ubuntu-latest' || 'ubicloud-standard-4' }}
     timeout-minutes: 60
     permissions:
       contents: read
