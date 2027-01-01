@@ -135,6 +135,11 @@ impl ChildWrapper for GuardedChild {
         }
     }
 
+    #[cfg(windows)]
+    fn process_handle(&self) -> Option<std::os::windows::io::BorrowedHandle<'_>> {
+        self.child.as_deref().and_then(ChildWrapper::process_handle)
+    }
+
     fn into_inner(mut self: Box<Self>) -> Box<dyn ChildWrapper> {
         self.request_kill();
         match self.child.take() {

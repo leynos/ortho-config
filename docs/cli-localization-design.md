@@ -571,25 +571,22 @@ well. The plain `pub use kind::ErrorKind;` names the declaration itself and
 stays accepted.
 
 One exception is reviewed rather than refused: the resolved source's own
-`pub use anstyle::*;`. Its crate is a reviewed identity — name, version, source
-and checksum, checked against `Cargo.lock` — and the gate refuses it if any
-name it declares is `ErrorKind`, so the exception is bounded by the artefact a
-reviewer accepted rather than by its spelling. A different or changed glob root
-fails the gate until it is reviewed.
+`pub use anstyle::*;`. Its crate is held to its name and registry source,
+checked against `Cargo.lock`, and the gate refuses it if any name the release
+in use declares is `ErrorKind`. Versions and checksums are not pinned
+([ADR-0033](adrs/adr-0033-pre-publication-clap-coverage-gate.md), amended
+2027-01-01), so a glob rooted anywhere else fails the gate, but a new release
+of this crate does not.
 
 The count is the total declared variant count for that builder package, not
 only the raisable variants; classification as translated or `DisplayOnly`
-remains in `CLAP_ERROR_IDS`. The reviewed identity and its total are explicit
-test data beside the matrix test, in
+remains in `CLAP_ERROR_IDS`. The reviewed names, registry source, and total are
+explicit test data beside the matrix test, in
 `ortho_config/tests/support/clap_reviewed.rs` and
 `ortho_config/tests/support/clap_publication/identity.rs`; the
 [developers' guide](developers-guide.md#the-pre-publication-clap-coverage-gate)
-owns the operating procedure. As reviewed on 2026-11-09 the workspace resolves
-`clap_builder` `4.6.7` from
-`registry+https://github.com/rust-lang/crates.io-index` with checksum
-`ec0797fb7aeb1406c84efac526901f7ec3ead2124f946b494e72879d4b54704d`, and that
-`ErrorKind` declares seventeen variants; the test data, not this paragraph,
-remains authoritative.
+owns the operating procedure. `ErrorKind` declared seventeen variants when this
+was last reviewed; the test data, not this paragraph, remains authoritative.
 
 The publication test compares the parsed source count with the reviewed total,
 and the matrix test compares the matrix length with it at compile time:

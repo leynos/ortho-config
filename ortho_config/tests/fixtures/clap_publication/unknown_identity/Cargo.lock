@@ -1,4 +1,4 @@
-# Unsupported resolution: an unreviewed clap version.
+# Another clap release: accepted, because versions are not pinned.
 version = 4
 
 [[package]]

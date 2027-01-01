@@ -3,13 +3,15 @@
 ## Who should read this
 
 Read this guide before upgrading an application or library from OrthoConfig
-v0.12.0 to v0.13.0. Most applications need no code changes. Two groups must
+v0.12.0 to v0.13.0. Most applications need no code changes. Three groups must
 read further:
 
 - Library consumers that build `cargo_orthohelp::policy` findings themselves
   must read section 1, because `PolicyResult` is now `#[non_exhaustive]`.
 - Any derive carrying a struct-level `cargo_subcommand` or `cargo_bin` key must
   read section 2, because those previously ignored keys are now rejected.
+- Code that names the `cargo_metadata` error type inside `cargo_orthohelp`'s
+  error must read section 3.
 
 ## Impact at a glance
 
@@ -18,6 +20,7 @@ read further:
 | **Required** | Dependency versions              | Update every OrthoConfig crate requirement to v0.13.0 together.       |
 | **Required** | `PolicyResult` construction      | Read section 1 if you build policy findings yourself.                 |
 | **Required** | Retired Cargo wrapper attributes | Read section 2 if a derive carries `cargo_subcommand` or `cargo_bin`. |
+| **Required** | `cargo_metadata` error type      | Read section 3 if you name the type wrapped by cargo-orthohelp.       |
 
 _Table 1: Application-facing work when moving from v0.12.0 to v0.13.0._
 
@@ -102,3 +105,10 @@ To migrate, delete the two keys and keep one of the supported routes:
 
 If the intent was only to set a documented binary name, use the existing
 struct-level `bin_name` key instead of `cargo_bin`.
+
+## 3. Match the new cargo_metadata version
+
+`cargo_orthohelp`'s public error type wraps `cargo_metadata::Error`, which now
+comes from `cargo_metadata` 0.21 instead of 0.18. Code that only displays or
+propagates the error needs no change. Code that names the wrapped type, or
+matches its variants, must depend on `cargo_metadata` 0.21.

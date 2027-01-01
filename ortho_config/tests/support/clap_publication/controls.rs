@@ -15,8 +15,8 @@ use rstest::rstest;
 use super::compare_count;
 use super::files::read_text;
 use super::identity::{
-    REVIEWED_ANSTYLE, REVIEWED_CLAP, REVIEWED_CLAP_BUILDER, resolved_dependency, verify_lock_edge,
-    verify_lock_identity, verify_lock_stage, verify_metadata_identity,
+    REVIEWED_ANSTYLE, REVIEWED_CLAP, REVIEWED_CLAP_BUILDER, ReviewedPackage, resolved_dependency,
+    verify_lock_edge, verify_lock_identity, verify_lock_stage, verify_metadata_identity,
 };
 use super::library::unique_library_root;
 use super::lock::{Lockfile, select_unique};
@@ -80,21 +80,74 @@ fn supported_lock_has_one_facade_edge() -> Result<()> {
     verify_lock_edge(facade)
 }
 
-/// The reviewed identity's version, checksum and source each fail on drift.
-///
-/// Every case resolves the reviewed package from a lock whose one differing
-/// field is the defect, so the refusal must name that field rather than the
-/// others the fixture leaves intact.
-#[rstest]
-#[case::unknown_version("unknown_identity", "reviewed version")]
-#[case::checksum_drift("checksum_drift", "reviewed checksum")]
-#[case::source_drift("source_drift", "reviewed source")]
-fn lock_identity_drift_is_refused(#[case] fixture: &str, #[case] expected: &str) -> Result<()> {
-    let lock = Lockfile::parse(&read_fixture(&format!("{fixture}/Cargo.lock"))?)?;
+/// A `clap` from anywhere but the registry is refused.
+#[test]
+fn lock_source_drift_is_refused() -> Result<()> {
+    let lock = Lockfile::parse(&read_fixture("source_drift/Cargo.lock")?)?;
     let facade = select_unique(lock.packages(), REVIEWED_CLAP.name)?;
 
     let message = refusal(verify_lock_identity(facade, &REVIEWED_CLAP));
-    ensure_refusal(&message, expected)
+    ensure_refusal(&message, "reviewed source")
+}
+
+/// Another release, or another checksum, is accepted: only the count and the
+/// registry identity are held (ADR-0033, amended 2027-01-01).
+#[rstest]
+#[case::another_version("unknown_identity")]
+#[case::another_checksum("checksum_drift")]
+fn another_release_is_accepted(#[case] fixture: &str) -> Result<()> {
+    let lock = Lockfile::parse(&read_fixture(&format!("{fixture}/Cargo.lock"))?)?;
+    let facade = select_unique(lock.packages(), REVIEWED_CLAP.name)?;
+
+    verify_lock_identity(facade, &REVIEWED_CLAP)
+}
+
+/// The lock stage the gate runs accepts a later release of all three crates.
+///
+/// Versions and checksums are changed together, and the resolved versions match
+/// the lock, as they would after a routine update.
+#[test]
+fn a_later_release_passes_the_lock_stage() -> Result<()> {
+    let mut later = read_fixture("lock/reviewed_stage.lock")?
+        .replace("\"4.6.7\"", "\"9.9.9\"")
+        .replace("\"1.0.14\"", "\"9.0.0\"");
+    let checksums: Vec<String> = later
+        .lines()
+        .filter(|line| line.starts_with("checksum = "))
+        .map(str::to_owned)
+        .collect();
+    for checksum in checksums {
+        later = later.replace(&checksum, &format!("checksum = \"{}\"", "0".repeat(64)));
+    }
+
+    verify_lock_stage(
+        &later,
+        &[
+            (REVIEWED_CLAP.name, "9.9.9"),
+            (REVIEWED_CLAP_BUILDER.name, "9.9.9"),
+            (REVIEWED_ANSTYLE.name, "9.0.0"),
+        ],
+    )
+}
+
+/// The metadata check the gate runs accepts a later release of each crate.
+#[rstest]
+#[case::clap(&REVIEWED_CLAP)]
+#[case::clap_builder(&REVIEWED_CLAP_BUILDER)]
+#[case::anstyle(&REVIEWED_ANSTYLE)]
+fn a_later_release_passes_the_metadata_check(#[case] reviewed: &ReviewedPackage) -> Result<()> {
+    let package: Package = serde_json::from_value(serde_json::json!({
+        "name": reviewed.name,
+        "version": "9.9.9",
+        "id": "later-release",
+        "source": reviewed.source,
+        "targets": [],
+        "features": {},
+        "dependencies": [],
+        "manifest_path": "/later/Cargo.toml",
+    }))?;
+
+    verify_metadata_identity(&package, reviewed)
 }
 
 /// A lock that lost the builder edge fails, naming the missing dependency.
@@ -221,29 +274,33 @@ fn two_library_targets_are_refused() -> Result<()> {
     ensure_refusal(&error, "2 library targets")
 }
 
-/// A changed checksum in the lock is refused by the gate's own lock stage.
+/// A glob crate from another source is refused by the gate's own lock stage.
 ///
 /// This drives [`verify_lock_stage`], the function the gate calls, rather than
 /// the identity helper beside it: a lock identical to the reviewed one except
-/// for the glob crate's checksum must be refused, and the same lock with the
-/// reviewed checksum must pass. Removing the stage's glob check fails this.
+/// for the glob crate's source must be refused, and the unchanged lock must
+/// pass. Removing the stage's glob check fails this.
 #[test]
-fn changed_glob_checksum_is_refused_by_the_lock_stage() -> Result<()> {
+fn changed_glob_source_is_refused_by_the_lock_stage() -> Result<()> {
     let reviewed = read_fixture("lock/reviewed_stage.lock")?;
     let resolved = [
-        (REVIEWED_CLAP.name, REVIEWED_CLAP.version),
-        (REVIEWED_CLAP_BUILDER.name, REVIEWED_CLAP_BUILDER.version),
-        (REVIEWED_ANSTYLE.name, REVIEWED_ANSTYLE.version),
+        (REVIEWED_CLAP.name, "4.6.7"),
+        (REVIEWED_CLAP_BUILDER.name, "4.6.7"),
+        (REVIEWED_ANSTYLE.name, "1.0.14"),
     ];
     verify_lock_stage(&reviewed, &resolved)?;
 
-    let drifted = reviewed.replacen(REVIEWED_ANSTYLE.checksum, &"0".repeat(64), 1);
+    let (before, glob_entry) = reviewed
+        .split_once("name = \"anstyle\"")
+        .context("the fixture lock should carry the glob crate")?;
+    let overridden = glob_entry.replacen(REVIEWED_ANSTYLE.source, "git+https://example.invalid", 1);
+    let drifted = format!("{before}name = \"anstyle\"{overridden}");
     ensure!(
         drifted != reviewed,
-        "the fixture lock should carry the reviewed glob checksum",
+        "the fixture lock should carry the reviewed glob source",
     );
     let error = refusal(verify_lock_stage(&drifted, &resolved));
-    ensure_refusal(&error, "reviewed checksum")
+    ensure_refusal(&error, "reviewed source")
 }
 
 /// A renamed graph edge is resolved by its binding, not its package name.

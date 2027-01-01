@@ -1,8 +1,8 @@
 //! `Cargo.lock` parsing and fail-closed selection.
 //!
 //! The lock records the resolution this workspace actually builds, so it is the
-//! primary identity source: it carries the exact version, source and registry
-//! checksum for every package. Selection refuses a missing or duplicated name
+//! primary identity source: it carries the exact version and source for every
+//! package. Selection refuses a missing or duplicated name
 //! rather than taking the first match, because ADR-0033 requires an ambiguous
 //! resolution to stop the gate instead of choosing silently.
 
@@ -30,9 +30,6 @@ pub(crate) struct LockedPackage {
     /// Registry or other source identity; absent for path packages.
     #[serde(default)]
     pub(crate) source: Option<String>,
-    /// Registry checksum; absent for path and git packages.
-    #[serde(default)]
-    pub(crate) checksum: Option<String>,
     /// Dependencies, each written `name`, `name version`, or with a source.
     #[serde(default)]
     pub(crate) dependencies: Vec<String>,

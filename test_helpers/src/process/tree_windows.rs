@@ -3,7 +3,7 @@
 use process_wrap::std::{ChildWrapper, CommandWrap, CommandWrapper};
 use std::io;
 use std::mem::size_of;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::io::{AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
 use std::process::{Command, ExitStatus};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -83,7 +83,15 @@ impl CommandWrapper for JobObjectOwner {
         _core: &CommandWrap,
     ) -> io::Result<Box<dyn ChildWrapper>> {
         let process_id = child.id();
-        let process_handle = HANDLE(child.inner_child().as_raw_handle().cast());
+        let Some(borrowed) = child.process_handle() else {
+            // Without a handle the suspended root cannot join the job, so
+            // terminate it rather than leave it suspended.
+            let _kill_result = child.start_kill();
+            return Err(io::Error::other(
+                "the spawned child exposes no process handle",
+            ));
+        };
+        let process_handle = HANDLE(borrowed.as_raw_handle().cast());
         let job_guard = lock_job(&self.job);
         let job = job_guard
             .as_ref()
@@ -253,6 +261,10 @@ impl ChildWrapper for JobObjectChild {
 
     fn into_inner(self: Box<Self>) -> Box<dyn ChildWrapper> {
         self.child
+    }
+
+    fn process_handle(&self) -> Option<BorrowedHandle<'_>> {
+        self.child.process_handle()
     }
 
     fn start_kill(&mut self) -> io::Result<()> {
