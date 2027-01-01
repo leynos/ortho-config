@@ -15,11 +15,11 @@ use crate::tree::configure;
 use crate::tree::control::ProcessId;
 use crate::tree::spawn;
 use crate::tree::threads::resume_root_threads;
-use process_wrap::std::{CommandWrap, CommandWrapper, CreationFlags};
+use process_wrap::std::{ChildWrapper, CommandWrap, CommandWrapper, CreationFlags};
 use std::io;
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use windows::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
 
 /// A wrapper registered before tree ownership that replaces the raw child.
@@ -27,6 +27,8 @@ use windows::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
 struct ReplacingPostSpawn {
     /// The unrelated child substituted in its place.
     substitute: Option<Child>,
+    /// Receives the raw child displaced by the substitution.
+    displaced: Arc<Mutex<Option<Child>>>,
     /// Receives the raw child's identifier before the substitution.
     real_pid: Arc<AtomicU32>,
 }
@@ -43,13 +45,15 @@ impl CommandWrapper for ReplacingPostSpawn {
             .take()
             .ok_or_else(|| io::Error::other("the replacing hook ran twice"))?;
         self.real_pid.store(child.id(), Ordering::Release);
-        // Drop the raw handle as a hostile wrapper would. The spawner already
-        // bound and resumed that process, so it keeps running in the job.
-        let mut displaced = std::mem::replace(child, substitute);
-        displaced
-            .wait()
-            .map(|_status| ())
-            .map_err(|error| io::Error::other(format!("displaced child wait failed: {error}")))
+        let mut slot = self
+            .displaced
+            .lock()
+            .map_err(|_| io::Error::other("the displaced child slot was poisoned"))?;
+        // Take the raw handle as a hostile wrapper would, without waiting for
+        // it: the spawner already bound and resumed that process, so it keeps
+        // running in the job until the test's teardown closes the job.
+        *slot = Some(std::mem::replace(child, substitute));
+        Ok(())
     }
 }
 
@@ -80,6 +84,58 @@ fn heartbeat_command(heartbeat_path: &std::path::Path) -> Command {
     command
 }
 
+/// Confirm teardown refuses the substituted child and both processes stay alive.
+fn assert_teardown_refused(
+    supervisor: &super::super::Supervisor,
+    child: &mut dyn ChildWrapper,
+    spawned_root: u32,
+    substitute_pid: u32,
+) {
+    let error = supervisor
+        .terminate(child, BOUND)
+        .expect_err("the substituted child must not direct teardown at the bound root");
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::InvalidInput,
+        "the mismatched child must be refused: {error}",
+    );
+    assert!(
+        process_is_active(spawned_root).expect("the bound root should be observable"),
+        "the bound root must still be running after the refused teardown",
+    );
+    assert!(
+        process_is_active(substitute_pid).expect("the substitute should be observable"),
+        "the unrelated substitute must still be running after the refused teardown",
+    );
+}
+
+/// The owners of a spawned tree that keep its Job Object alive.
+struct BoundTree {
+    /// The child wrapper returned by the spawn.
+    child: Box<dyn ChildWrapper>,
+    /// The supervisor that recorded the bound root.
+    supervisor: super::super::Supervisor,
+    /// The command wrapper that owns the job handle.
+    wrapped: CommandWrap,
+}
+
+/// Close the tree owners, confirm the bound root stopped, and reap it.
+fn close_job_and_reap_root(tree: BoundTree, displaced: &Mutex<Option<Child>>, spawned_root: u32) {
+    drop(tree.child);
+    drop(tree.supervisor);
+    drop(tree.wrapped);
+    wait_until_inactive(spawned_root, BOUND)
+        .expect("the bound root should stop when the last job handle closes");
+    let mut displaced_root = displaced
+        .lock()
+        .expect("the displaced child slot should not be poisoned")
+        .take()
+        .expect("the replacing hook should have displaced the raw child");
+    let _status = displaced_root
+        .wait()
+        .expect("the displaced raw child should be reaped once its job closes");
+}
+
 /// An earlier `post_spawn` hook cannot replace the child the job binds.
 ///
 /// The hook swaps the raw child for a long-running substitute after the
@@ -99,9 +155,11 @@ fn an_earlier_post_spawn_hook_cannot_replace_the_bound_root() {
     let _substitute_before = heartbeat::wait_for_two_growths(&substitute_heartbeat, 0, BOUND)
         .expect("the substitute probe should be running before the replacing spawn");
     let real_pid = Arc::new(AtomicU32::new(0));
+    let displaced = Arc::new(Mutex::new(None));
     let mut wrapped = CommandWrap::from(heartbeat_command(&root_heartbeat));
     wrapped.wrap(ReplacingPostSpawn {
         substitute: Some(substitute),
+        displaced: Arc::clone(&displaced),
         real_pid: Arc::clone(&real_pid),
     });
     let supervisor = configure(&mut wrapped);
@@ -127,27 +185,16 @@ fn an_earlier_post_spawn_hook_cannot_replace_the_bound_root() {
         .expect("the bound root must be resumed by the spawner and keep beating");
     let _substitute_after = heartbeat::wait_for_two_growths(&substitute_heartbeat, 0, BOUND)
         .expect("the substitute must keep beating until explicitly terminated");
-    let error = supervisor
-        .terminate(child.as_mut(), BOUND)
-        .expect_err("the substituted child must not direct teardown at the bound root");
-    assert_eq!(
-        error.kind(),
-        io::ErrorKind::InvalidInput,
-        "the mismatched child must be refused: {error}",
+    assert_teardown_refused(&supervisor, child.as_mut(), spawned_root, substitute_pid);
+    close_job_and_reap_root(
+        BoundTree {
+            child,
+            supervisor,
+            wrapped,
+        },
+        &displaced,
+        spawned_root,
     );
-    assert!(
-        process_is_active(spawned_root).expect("the bound root should be observable"),
-        "the bound root must still be running after the refused teardown",
-    );
-    assert!(
-        process_is_active(substitute_pid).expect("the substitute should be observable"),
-        "the unrelated substitute must still be running after the refused teardown",
-    );
-    drop(child);
-    drop(supervisor);
-    drop(wrapped);
-    wait_until_inactive(spawned_root, BOUND)
-        .expect("the bound root should stop when the last job handle closes");
     assert!(
         process_is_active(substitute_pid).expect("the substitute should be observable"),
         "the unrelated substitute must still be running after the job closes",
