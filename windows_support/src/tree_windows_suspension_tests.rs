@@ -7,7 +7,8 @@
 
 use super::{BOUND, ROOT_PROBE, process_is_active, read_nested_pid, wait_until_inactive};
 use crate::tree::configure;
-use crate::tree::threads::saturate_suspensions;
+use crate::tree::control::ProcessId;
+use crate::tree::threads::{resume_root_threads, saturate_suspensions};
 use std::io::{self, BufReader};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -136,4 +137,25 @@ fn teardown_refuses_a_child_that_is_not_the_recorded_root() {
     drop(probe.child);
     drop(probe.supervisor);
     drop(probe.wrapped);
+}
+
+/// A root that was not suspended cannot be resumed as a supervised root.
+#[test]
+fn resuming_a_running_root_is_refused() {
+    let mut running = Command::new("ping")
+        .args(["-n", "60", "127.0.0.1"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the running probe should start");
+    let root = running.id();
+    let error = resume_root_threads(ProcessId::new(root))
+        .expect_err("resuming an already-running root must be refused");
+    assert!(
+        error.to_string().contains("was not suspended"),
+        "the refusal should name the missing suspension: {error}",
+    );
+    let _kill = running.kill();
+    let _wait = running.wait();
+    wait_until_inactive(root, BOUND).expect("the probe should stop once killed");
 }

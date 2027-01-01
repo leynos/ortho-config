@@ -326,17 +326,17 @@ where
 }
 
 pub(crate) fn spawn_owned(command: Command) -> Result<Box<dyn ChildWrapper>> {
-    let mut wrapped_command = CommandWrap::from(command);
-    let guard = SpawnGuard::new();
     #[cfg(any(unix, windows))]
     {
+        let mut wrapped_command = CommandWrap::from(command);
+        let guard = SpawnGuard::new();
         guard.install(&mut wrapped_command);
         let supervisor = tree::configure(&mut wrapped_command);
         finish_wrapped_spawn(&mut wrapped_command, &guard, &supervisor)
     }
     #[cfg(not(any(unix, windows)))]
     {
-        drop((&mut wrapped_command, &guard));
+        let _ = command;
         Err(io::Error::other("process-tree supervision is unsupported on this platform").into())
     }
 }

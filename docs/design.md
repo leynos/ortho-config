@@ -1475,24 +1475,28 @@ assigned by the configured spawner after every `pre_spawn` hook and before any
 observation both come from the retained handle. The child wrapper returned by
 the spawner also polls that retained root handle instead of a caller-supplied
 `try_wait`, so a fabricated exit neither terminates the job while the root is
-alive nor becomes the status returned once the job is empty. The spawner arms
-the owner before the hook chain runs, so the owner's `pre_spawn` refuses a
-direct `CommandWrap::spawn` before a job is created or a suspended root starts;
-a hook failure after that point therefore cannot strand a root outside the job.
-The spawner also verifies the shared job slot exists before spawning, reapplies
-`CREATE_SUSPENDED` after every `pre_spawn` hook (superseding any caller
-`CreationFlags` wrapper), and a root thread whose previous suspend count is
-zero is refused as already running. Once `TerminateJobObject` has succeeded a
-retry records that final termination was requested and resumes confirmation
-rather than suspending an already-exited root; thread collection and suspension
-also check the deadline before each per-thread operation. The
-identifier-artefact harness wraps this in `Helper::expire_and_teardown`: an
-expired wait runs the confirmed teardown, and `Helper::finish` returns a
-`FinishFailure` carrying the retained handles as an explicit value rather than
-hiding them in `Drop`. A failed drop-time teardown is recorded on the helper's
-own `TeardownLeaks` record rather than a process-wide counter, and
-`Helper::wait_for_exit` and `reap_child_status` are observation-only queries.
-See
+alive nor becomes the status returned once the job is empty. The spawner opens
+an invocation lease before the hook chain runs, and the command's owner
+acknowledges that exact invocation in `pre_spawn` after creating the job in the
+supervisor's slot. A direct `CommandWrap::spawn` finds no open lease and is
+refused before a job is created or a suspended root starts, and the spawner
+consumes the acknowledgement before starting a process, so an unconfigured
+command handed a supervisor that already owns a tree is refused without
+starting a process or replacing the recorded root; a hook failure after that
+point therefore cannot strand a root outside the job. The spawner also verifies
+the shared job slot exists before spawning, reapplies `CREATE_SUSPENDED` after
+every `pre_spawn` hook (superseding any caller `CreationFlags` wrapper), and
+refuses a root thread whose previous suspend count is zero as already running.
+Once `TerminateJobObject` has succeeded a retry records that final termination
+was requested and resumes confirmation rather than suspending an already-exited
+root; thread collection and suspension also check the deadline before each
+per-thread operation. The identifier-artefact harness wraps this in
+`Helper::expire_and_teardown`: an expired wait runs the confirmed teardown, and
+`Helper::finish` returns a `FinishFailure` carrying the retained handles as an
+explicit value rather than hiding them in `Drop`. A failed drop-time teardown
+is recorded on the helper's own `TeardownLeaks` record rather than a
+process-wide counter, and `Helper::wait_for_exit` and `reap_child_status` are
+observation-only queries. See
 [ADR-0037](adrs/adr-0037-tie-nested-build-lifetimes-to-the-supervising-helper.md).
 
 The Unix supervisor reuses the `process-wrap` session hook before spawning. The

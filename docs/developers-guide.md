@@ -63,8 +63,13 @@ exception to workspace lint inheritance. The Windows adapter mirrors all lints
 except that it denies unsafe code where the workspace forbids it. Keep
 expectations on individual functions. Verify the portable boundary with
 `make miri-windows-support` after installing the pinned nightly's Miri and Rust
-source components. Run the accounting proof with
-`cargo kani -p ortho_config_windows_support --harness confirmation_requires_two_observations`.
+source components. Run the accounting proof with:
+
+```sh
+cargo kani -p ortho_config_windows_support \
+  --harness confirmation_requires_two_observations
+```
+
 Miri interprets Rust without the native build flags or linker. Run the native
 suite on Windows as well. Both warmups run the adapter's `compile_time` binary
 before the timed tests, using the caller's feature selection and compiler flags.
@@ -3194,22 +3199,26 @@ before any `post_spawn` or `wrap_child` hook runs, so a wrapper overriding `id`,
 child wrapper returned by the spawner also polls that retained root handle
 rather than a caller-supplied `try_wait`, so a fabricated exit neither
 terminates the job while the root is alive nor is returned as the status. The
-spawner arms the owner before the hook chain runs, so `pre_spawn` refuses a
-direct `CommandWrap::spawn` before any job or process exists; it also verifies
-the shared job slot exists before spawning, reapplies `CREATE_SUSPENDED` after
-every `pre_spawn` hook (superseding any caller `CreationFlags` wrapper), and
-refuses a root thread that was not suspended. Spawn a tree-configured command
-through `tree::spawn(command, &supervisor)`; `configure` alone no longer makes
-a plain `CommandWrap::spawn` bind the job. Once the job termination request
-succeeds, a retry resumes confirmation instead of suspending the root again,
-and thread collection and suspension check the deadline before each per-thread
-operation. A terminated member whose request is denied because a nested job is
-already tearing it down is confirmed only by its retained handle signalling
-within the budget; denial alone is not treated as exit. The runner's own
-deadline kill is unchanged, so a nested build that outlives its bound still
-takes its tree with it without waiting for the helper to die. A regression
-kills a helper mid-build and proves a second process acquires the lease only
-after the writer has stopped.
+spawner opens an invocation lease before the hook chain runs, and the command's
+owner acknowledges that exact invocation in `pre_spawn` after creating the job;
+a direct `CommandWrap::spawn` finds no open lease and is refused before any job
+or process exists, and the spawner consumes the acknowledgement before starting
+a process, so an unconfigured command cannot reuse a supervisor that already
+owns a tree. It also verifies the shared job slot exists before spawning,
+reapplies `CREATE_SUSPENDED` after every `pre_spawn` hook (superseding any
+caller `CreationFlags` wrapper), and refuses a root thread that was not
+suspended. Spawn a tree-configured command through
+`tree::spawn(command, &supervisor)`; `configure` alone no longer makes a plain
+`CommandWrap::spawn` bind the job. Once the job termination request succeeds, a
+retry resumes confirmation instead of suspending the root again, and thread
+collection and suspension check the deadline before each per-thread operation.
+A terminated member whose request is denied because a nested job is already
+tearing it down is confirmed only by its retained handle signalling within the
+budget; denial alone is not treated as exit. The runner's own deadline kill is
+unchanged, so a nested build that outlives its bound still takes its tree with
+it without waiting for the helper to die. A regression kills a helper mid-build
+and proves a second process acquires the lease only after the writer has
+stopped.
 
 The helper's explicit `finish` returns a `FinishFailure` carrying the retained
 handles, and the probe fixture's `finish_retaining` returns the retained tree
@@ -3725,11 +3734,11 @@ replacements.
 
 The lint comparison with Netsuke retains the workspace rustdoc checks and
 registers the local build selector alongside Kani and Dylint. The workspace
-denies unsafe code. Narrow exceptions remain for Windows Job Objects, thread
-control and pipe inspection. These require safe bindings before #467 can enforce
-`forbid` on every platform. No exception permits environment mutation. Keep
-Figment’s `test` feature off to avoid providing `Jail` through the public
-re-export.
+forbids unsafe code. The Windows adapter mirrors the workspace lints but denies
+unsafe code so individual functions can carry scoped expectations for Windows
+Job Objects, thread control and pipe inspection. No exception permits
+environment mutation. Keep Figment’s `test` feature off to avoid providing
+`Jail` through the public re-export.
 
 A test controls its inputs in one of two ways:
 

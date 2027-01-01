@@ -52,15 +52,19 @@ def test_lint_runs_the_complete_workspace() -> None:
         )
     ]
     rustdoc, clippy, whitaker = commands
-    assert "RUSTDOCFLAGS=-D warnings" in rustdoc
-    assert rustdoc[rustdoc.index("cargo") :] == [
+    assert "RUSTDOCFLAGS=-D warnings" in rustdoc, (
+        f"rustdoc must deny warnings through RUSTDOCFLAGS; got {rustdoc!r}"
+    )
+    rustdoc_args = rustdoc[rustdoc.index("cargo") :]
+    assert rustdoc_args == [
         "cargo",
         "doc",
         "--workspace",
         "--all-features",
         "--no-deps",
-    ]
-    assert clippy[clippy.index("cargo") :] == [
+    ], f"unexpected rustdoc arguments: {rustdoc_args!r}"
+    clippy_args = clippy[clippy.index("cargo") :]
+    assert clippy_args == [
         "cargo",
         "clippy",
         "--workspace",
@@ -69,7 +73,7 @@ def test_lint_runs_the_complete_workspace() -> None:
         "--",
         "-D",
         "warnings",
-    ]
+    ], f"unexpected clippy arguments: {clippy_args!r}"
     assert whitaker == [
         "RUSTFLAGS=-D warnings",
         "whitaker",
@@ -78,7 +82,7 @@ def test_lint_runs_the_complete_workspace() -> None:
         "--workspace",
         "--all-targets",
         "--all-features",
-    ]
+    ], f"unexpected Whitaker arguments: {whitaker!r}"
 
 
 def _require_inheritance(path: Path) -> None:
@@ -94,7 +98,10 @@ def _require_adapter_lints(actual: dict[str, object]) -> None:
     """The platform adapter may relax only the level of unsafe_code."""
     workspace = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
     expected = workspace["workspace"]["lints"]
-    assert expected["rust"]["unsafe_code"] == "forbid"
+    assert expected["rust"]["unsafe_code"] == "forbid", (
+        "the workspace must forbid unsafe_code so only the adapter can relax "
+        f"it; got {expected['rust']['unsafe_code']!r}"
+    )
     expected["rust"]["unsafe_code"] = "deny"
     assert actual == expected, "unexpected Windows adapter lint override"
 
@@ -120,7 +127,9 @@ def test_every_member_inherits_workspace_lints() -> None:
     )
     metadata = json.loads(result.stdout)
     manifests = {p["id"]: Path(p["manifest_path"]) for p in metadata["packages"]}
-    assert metadata["workspace_members"]
+    assert metadata["workspace_members"], (
+        "cargo metadata must report a non-empty workspace membership"
+    )
     for member in metadata["workspace_members"]:
         _require_inheritance(manifests[member])
 
@@ -164,5 +173,10 @@ def test_adapter_compile_tests_are_warm(goal: str) -> None:
         "ortho_config_windows_support",
         "--test",
         "compile_time",
-    ]
-    assert "--all-features" in command
+    ], (
+        f"{goal} must warm the adapter compile_time binary; got command "
+        f"{command!r}"
+    )
+    assert "--all-features" in command, (
+        f"{goal} must warm the adapter with all features; got command {command!r}"
+    )

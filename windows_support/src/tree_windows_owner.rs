@@ -1,17 +1,21 @@
 //! Job Object assignment and retained root identity for a spawned command.
 //!
-//! The owner creates the private Job Object in `pre_spawn` only when the
-//! supervisor's spawner has armed the spawn. The spawner then checks that job
-//! exists in its own shared slot, reapplies `CREATE_SUSPENDED` immediately
-//! before `Command::spawn`, then binds the raw child ([`bind_spawned_root`])
-//! before any `post_spawn` or `wrap_child` hook can observe it. Binding
-//! duplicates the suspended root's process handle and records the identifier
-//! read from that handle, so a caller-supplied wrapper cannot replace,
-//! substitute, suspend or observe a different process. A direct
-//! `CommandWrap::spawn` is refused in `pre_spawn`, before a job, a suspended
-//! root, or any later failing hook exists.
+//! The supervisor's spawner opens a fresh invocation lease before the hook
+//! chain runs. The owner acknowledges exactly that invocation in `pre_spawn`,
+//! creates the private Job Object for it, and returns the recorded root slot
+//! to the spawner only through the spawner-owned slot the owner shares. The
+//! spawner consumes the acknowledgement and checks that the acknowledgement
+//! belongs to it before reapplying `CREATE_SUSPENDED`, starting the child and
+//! binding the raw child ([`bind_spawned_root`]) before any `post_spawn` or
+//! `wrap_child` hook can observe it. Binding duplicates the suspended root's
+//! process handle and records the identifier read from that handle, so a
+//! caller-supplied wrapper cannot replace, substitute, suspend or observe a
+//! different process. A direct `CommandWrap::spawn` finds no open lease and is
+//! refused in `pre_spawn`, before a job, a suspended root, or any later
+//! failing hook exists.
 
 use super::control::process_id_of;
+use super::lease::SpawnLease;
 use super::threads::resume_root_threads;
 use super::{
     JobObjectChild, RootHandle, as_handle, create_kill_on_close_job, lock_job, lock_job_state,
@@ -22,7 +26,6 @@ use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE};
 use windows::Win32::System::JobObjects::AssignProcessToJobObject;
@@ -41,8 +44,9 @@ pub(super) struct JobObjectOwner {
     /// The root process identifier and retained handle shared with the
     /// supervisor.
     root: Arc<Mutex<Option<RootHandle>>>,
-    /// Whether the supervisor's spawner armed this spawn.
-    spawn_armed: Arc<AtomicBool>,
+    /// The supervisor's invocation lease, shared so this owner can
+    /// acknowledge the one invocation the matching spawner opened.
+    lease: Arc<SpawnLease>,
 }
 
 impl JobObjectOwner {
@@ -50,24 +54,20 @@ impl JobObjectOwner {
     pub(super) const fn new(
         job: Arc<Mutex<Option<OwnedHandle>>>,
         root: Arc<Mutex<Option<RootHandle>>>,
-        spawn_armed: Arc<AtomicBool>,
+        lease: Arc<SpawnLease>,
     ) -> Self {
-        Self {
-            job,
-            root,
-            spawn_armed,
-        }
+        Self { job, root, lease }
     }
 }
 
 impl CommandWrapper for JobObjectOwner {
     fn pre_spawn(&mut self, command: &mut Command, _core: &CommandWrap) -> io::Result<()> {
-        if !self.spawn_armed.load(Ordering::Acquire) {
+        let Some(token) = self.lease.armed_token() else {
             // A direct `CommandWrap::spawn` does not run the supervisor's
-            // spawner. Refuse before creating a job or starting a suspended
-            // root: a later failing `post_spawn` hook returns before
-            // `wrap_child`, so refusing there would leave the root running
-            // outside the job.
+            // spawner, so no invocation lease is open. Refuse before creating
+            // a job or starting a suspended root: a later failing `post_spawn`
+            // hook returns before `wrap_child`, so refusing there would leave
+            // the root running outside the job.
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 concat!(
@@ -75,7 +75,7 @@ impl CommandWrapper for JobObjectOwner {
                     "configured Supervisor so its root is bound to the Job Object",
                 ),
             ));
-        }
+        };
         // Neither `JOB_OBJECT_LIMIT_BREAKAWAY_OK` nor
         // `JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK` is set, and the spawn passes
         // no `CREATE_BREAKAWAY_FROM_JOB` flag. A descendant therefore cannot
@@ -94,7 +94,24 @@ impl CommandWrapper for JobObjectOwner {
             )));
         }
         *slot = Some(create_kill_on_close_job()?);
+        if lock_job_state(&self.root).is_some() {
+            // A recorded root without a job slot would still be overwritten by
+            // binding; refuse before acknowledging the invocation.
+            *slot = None;
+            return Err(io::Error::other(concat!(
+                "the supervisor already records a root; ",
+                "create a new CommandWrap and Supervisor for each spawn",
+            )));
+        }
         drop(slot);
+        // Acknowledge only after the job exists, so an invocation that cannot
+        // create its job is never accepted by the spawner. Undo the job if the
+        // lease is no longer armed for this token, leaving supervision state
+        // unchanged for a refused spawn.
+        if let Err(error) = self.lease.acknowledge(token) {
+            *lock_job(&self.job) = None;
+            return Err(error);
+        }
         command.creation_flags(CREATE_SUSPENDED.0);
         Ok(())
     }
@@ -105,7 +122,7 @@ impl CommandWrapper for JobObjectOwner {
         _core: &CommandWrap,
     ) -> io::Result<Box<dyn ChildWrapper>> {
         if lock_job_state(&self.root).is_none() {
-            // The spawner armed the spawn but no root was recorded, for
+            // The spawner opened an invocation lease but no root was recorded, for
             // example because binding failed before the hook chain resumed.
             // Terminate the still-suspended child rather than returning a
             // child the Job Object does not own.
@@ -131,7 +148,8 @@ impl CommandWrapper for JobObjectOwner {
 /// The spawner calls this immediately after `Command::spawn`, while the root
 /// is still suspended and before any wrapper hook can observe or replace it.
 /// A failure after the assignment terminates the job so the caller's
-/// swallowed `Child` cannot leave a process outside the job.
+/// swallowed `Child` cannot leave a process outside the job. `bound` reports
+/// whether the root was recorded before the call returned.
 #[expect(
     unsafe_code,
     reason = "AssignProcessToJobObject requires borrowed kernel handles"
@@ -140,6 +158,7 @@ pub(super) fn bind_spawned_root(
     job: &Mutex<Option<OwnedHandle>>,
     root: &Mutex<Option<RootHandle>>,
     child: &mut Child,
+    bound: &mut bool,
 ) -> io::Result<()> {
     let process_handle = HANDLE(child.as_raw_handle().cast());
     let job_guard = lock_job(job);
@@ -184,6 +203,7 @@ pub(super) fn bind_spawned_root(
         return Err(error);
     }
     *lock_job_state(root) = Some(RootHandle::new(process_id.raw(), retained));
+    *bound = true;
     drop(job_guard);
     Ok(())
 }

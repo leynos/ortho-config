@@ -2,7 +2,10 @@
 
 ## Status
 
-Accepted for v0.13.0.
+Accepted for v0.13.0 on 2026-12-21. Publish the Windows process-supervision
+adapter as a separate crate, `ortho_config_windows_support`, ahead of its
+consumers, keeping `process-wrap` and WinSafe inside it while the workspace
+forbids unsafe code.
 
 ## Date
 

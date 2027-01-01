@@ -23,6 +23,7 @@
 
 use super::control::ProcessId;
 use super::job::{job_process_ids, terminate_and_wait_process};
+use super::lease::SpawnLease;
 use super::threads::suspend_root_threads;
 use super::{RootHandle, active_processes, as_handle, terminate_job, windows_api_error};
 use process_wrap::std::ChildWrapper;
@@ -59,12 +60,17 @@ pub struct Supervisor {
     /// The root process and a retained handle, recorded when the wrapped
     /// command spawned.
     root: Arc<Mutex<Option<RootHandle>>>,
-    /// Whether this supervisor's spawner has armed the command's owner.
+    /// The lease of the spawn invocation in progress, shared with the owner
+    /// of the command that [`configure`](super::configure) wrapped.
     ///
-    /// The owner refuses to create the job or start a child unless the
-    /// spawner armed the spawn, so a direct `CommandWrap::spawn` cannot leave
-    /// an unbound suspended root behind when a later hook fails.
-    spawn_armed: Arc<AtomicBool>,
+    /// The spawner opens a fresh invocation lease before the hook chain runs
+    /// and closes it when the chain returns. Only an owner holding the same
+    /// lease can acknowledge that invocation from `pre_spawn`, and the
+    /// spawner consumes the acknowledgement before starting a process. A
+    /// direct `CommandWrap::spawn` finds no open lease and is refused, and an
+    /// unconfigured command handed this supervisor leaves the lease
+    /// unacknowledged.
+    spawn_lease: Arc<SpawnLease>,
     /// Whether a previous attempt already called `TerminateJobObject`.
     ///
     /// A retry after a failed confirmation must resume confirmation rather
@@ -90,9 +96,9 @@ impl Supervisor {
         Arc::clone(&self.root)
     }
 
-    /// The arming slot shared with the owner that must not spawn directly.
-    pub(super) fn shared_spawn_armed(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.spawn_armed)
+    /// The invocation lease shared with the owner that must acknowledge it.
+    pub(super) fn shared_spawn_lease(&self) -> Arc<SpawnLease> {
+        Arc::clone(&self.spawn_lease)
     }
 
     /// The recorded root identifier, if a spawn completed.

@@ -12,9 +12,7 @@ use super::{
 };
 use crate::tree::RootHandle;
 use crate::tree::configure;
-use crate::tree::control::ProcessId;
 use crate::tree::spawn;
-use crate::tree::threads::resume_root_threads;
 use process_wrap::std::{ChildWrapper, CommandWrap, CommandWrapper};
 use std::io;
 use std::os::windows::process::CommandExt;
@@ -196,11 +194,16 @@ fn an_earlier_post_spawn_hook_cannot_replace_the_bound_root() {
         recorded, spawned_root,
         "the recorded root must be the spawned child, not the post_spawn replacement",
     );
-    let _root_after = heartbeat::wait_for_two_growths(&root_heartbeat, 0, BOUND)
+    let root_after = heartbeat::wait_for_two_growths(&root_heartbeat, 0, BOUND)
         .expect("the bound root must be resumed by the spawner and keep beating");
-    let _substitute_after = heartbeat::wait_for_two_growths(&substitute_heartbeat, 0, BOUND)
+    let substitute_after = heartbeat::wait_for_two_growths(&substitute_heartbeat, 0, BOUND)
         .expect("the substitute must keep beating until explicitly terminated");
     assert_teardown_refused(&supervisor, child.as_mut(), spawned_root, substitute_pid);
+    let _root_growth = heartbeat::wait_for_two_growths(&root_heartbeat, root_after, BOUND)
+        .expect("the bound root must keep beating after the refused teardown");
+    let _substitute_growth =
+        heartbeat::wait_for_two_growths(&substitute_heartbeat, substitute_after, BOUND)
+            .expect("the substitute must keep beating after the refused teardown");
     close_job_and_reap_root(
         BoundTree {
             child,
@@ -372,25 +375,4 @@ fn supervisor_state_is_empty(supervisor: &super::super::Supervisor) -> bool {
             .lock()
             .expect("the root slot should not be poisoned")
             .is_none()
-}
-
-/// A root that was not suspended cannot be resumed as a supervised root.
-#[test]
-fn resuming_a_running_root_is_refused() {
-    let mut running = Command::new("ping")
-        .args(["-n", "60", "127.0.0.1"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("the running probe should start");
-    let root = running.id();
-    let error = resume_root_threads(ProcessId::new(root))
-        .expect_err("resuming an already-running root must be refused");
-    assert!(
-        error.to_string().contains("was not suspended"),
-        "the refusal should name the missing suspension: {error}",
-    );
-    let _kill = running.kill();
-    let _wait = running.wait();
-    wait_until_inactive(root, BOUND).expect("the probe should stop once killed");
 }

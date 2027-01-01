@@ -17,7 +17,7 @@ use crate::tree::RootHandle;
 use crate::tree::configure;
 use process_wrap::std::{ChildWrapper, CommandWrapper};
 use std::io;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
@@ -114,6 +114,30 @@ pub(super) fn spawn_heartbeat_probe(
     command.spawn().expect("the heartbeat probe should start")
 }
 
+/// Kill and reap the sleeper even when an assertion unwinds.
+struct SleeperGuard(Option<Child>);
+
+impl SleeperGuard {
+    /// Take ownership of a spawned sleeper.
+    fn new(child: Child) -> Self {
+        Self(Some(child))
+    }
+
+    /// Kill the sleeper and wait for it to exit, releasing it once.
+    fn stop(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _kill = child.kill();
+            let _wait = child.wait();
+        }
+    }
+}
+
+impl Drop for SleeperGuard {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
 /// A forged wrapper cannot confirm teardown while the real root is alive.
 ///
 /// A safe `ChildWrapper` can override `id` and `try_wait` to report the
@@ -122,7 +146,7 @@ pub(super) fn spawn_heartbeat_probe(
 /// must time out while that handle has not signalled.
 #[test]
 fn a_forged_wrapper_cannot_fake_root_exit() {
-    let mut sleeper = Command::new("ping")
+    let sleeper = Command::new("ping")
         .args(["-n", "60", "127.0.0.1"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -132,6 +156,7 @@ fn a_forged_wrapper_cannot_fake_root_exit() {
     let retained = std::os::windows::io::AsHandle::as_handle(&sleeper)
         .try_clone_to_owned()
         .expect("the sleeper's process handle should be duplicable");
+    let mut sleeper = SleeperGuard::new(sleeper);
 
     let mut donor_command = Command::new("cmd");
     donor_command.args(["/C", "exit"]);
@@ -146,7 +171,7 @@ fn a_forged_wrapper_cannot_fake_root_exit() {
     let supervisor = super::super::Supervisor {
         job: donor.job.clone(),
         root: Arc::new(Mutex::new(Some(RootHandle::new(root, retained)))),
-        spawn_armed: Arc::new(AtomicBool::new(false)),
+        spawn_lease: Arc::default(),
         termination_requested: Arc::new(AtomicBool::new(false)),
     };
     let error = supervisor
@@ -161,8 +186,7 @@ fn a_forged_wrapper_cannot_fake_root_exit() {
         process_is_active(root).expect("the sleeper should be observable"),
         "the sleeper must still be running after the forged confirmation attempt",
     );
-    let _kill = sleeper.kill();
-    let _wait = sleeper.wait();
+    sleeper.stop();
     wait_until_inactive(root, BOUND).expect("the sleeper should stop after being killed");
     drop(supervisor);
     drop(donor);

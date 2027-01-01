@@ -24,8 +24,11 @@ the #762 reuse decisions. Publication itself belongs to the v0.13.0 release.
   contents. Use the same `compile_time` binary in both warmups. Repeat the run
   and check dependency fingerprints for recompilation.
 - [x] Run make check-fmt, make test-workflow-contracts, make typecheck,
-  make lint, make test, make markdownlint and make nixie. Run the Windows
-  cross-check and hosted Windows and Linux builds before handover.
+  make lint, make markdownlint and make nixie. Run the Windows cross-check and
+  hosted Windows and Linux builds before handover.
+- [ ] Run local make test to completion. The shared host was saturated, so the
+  hosted `build-test` jobs on Linux and Windows substitute for this local run;
+  see "Evidence and decisions".
 
 ## Boundaries and recovery
 
@@ -85,3 +88,13 @@ returned once the job emptied; polling now observes the retained root handle,
 and a regression with a wrapper that fabricates exit while the root and its
 nested member run checks both the returned status and that neither process is
 terminated early. ADR 0037 carries the corresponding amendments.
+
+A fourth review found that a spawn lease opened by the spawner still did not
+prove the command belonged to the supervisor: after one configured spawn, an
+unconfigured `CommandWrap` handed the same supervisor could start a process and
+overwrite the retained root of the first tree. Spawns now require an
+invocation-specific acknowledgement from the matching owner's `pre_spawn` hook,
+consumed before any process starts, and both an unconfigured reuse and a second
+spawn through the same command are refused without changing supervision state.
+A regression proves the first root keeps beating after the refused spawns. ADR
+0037 carries the corresponding amendment.

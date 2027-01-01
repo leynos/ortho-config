@@ -373,3 +373,6 @@ mod spawn_tests;
 
 #[path = "tree_windows_polling_tests.rs"]
 mod polling_tests;
+
+#[path = "tree_windows_lease_tests.rs"]
+mod lease_tests;

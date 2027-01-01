@@ -310,8 +310,24 @@ def test_windows_support_precedes_both_consumers() -> None:
     ):
         manifest = _manifest(REPOSITORY_ROOT / member / "Cargo.toml")
         dependency = manifest["target"]["cfg(windows)"][table][support]
-        assert dependency["workspace"] is True
+        assert dependency["workspace"] is True, (
+            f"{consumer} must inherit the {support} dependency from the "
+            f"workspace; got workspace={dependency['workspace']!r}"
+        )
         workspace = _manifest(WORKSPACE_MANIFEST)["workspace"]
-        assert workspace["dependencies"][support]["version"] == version
-        assert support in edges[consumer]
-        assert _publish_order().index(support) < _publish_order().index(consumer)
+        workspace_version = workspace["dependencies"][support]["version"]
+        assert workspace_version == version, (
+            f"workspace {support} version {workspace_version!r} must match "
+            f"the crate version {version!r}"
+        )
+        assert support in edges[consumer], (
+            f"{consumer} must depend on {support}; known dependencies: "
+            f"{sorted(edges[consumer])}"
+        )
+        order = _publish_order()
+        support_index = order.index(support)
+        consumer_index = order.index(consumer)
+        assert support_index < consumer_index, (
+            f"{support} (position {support_index}) must publish before "
+            f"{consumer} (position {consumer_index})"
+        )

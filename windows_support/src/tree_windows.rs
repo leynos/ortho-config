@@ -21,6 +21,8 @@ mod context;
 mod control;
 #[path = "tree_windows_job.rs"]
 mod job;
+#[path = "tree_windows_lease.rs"]
+mod lease;
 #[path = "tree_windows_owner.rs"]
 mod owner;
 #[path = "supervisor_windows.rs"]
@@ -72,21 +74,26 @@ impl RootHandle {
 ///
 /// The returned [`Supervisor`] shares the single owned job handle with the
 /// command wrapper and the child wrapper. Spawn the command through [`spawn`]
-/// rather than `CommandWrap::spawn`; a direct spawn is refused in `pre_spawn`
-/// before a job is created or a child starts. The configured spawner verifies
-/// that the command's owner created the job in this supervisor's slot,
-/// reapplies `CREATE_SUSPENDED` after every `pre_spawn` hook (superseding any
-/// wrapper that sets creation flags, including `process-wrap`'s optional
-/// `CreationFlags` wrapper), and binds the raw child to the job before any
-/// `post_spawn` or `wrap_child` hook runs. The supervisor can later terminate
-/// the job and confirm through the job's aggregated accounting that no process
-/// in the hierarchy remains.
+/// rather than `CommandWrap::spawn`; a direct spawn finds no open spawn lease
+/// and is refused in `pre_spawn` before a job or a child exists. The spawner
+/// opens an invocation lease on the supervisor, and the command's owner
+/// acknowledges that exact invocation in `pre_spawn` after creating the job
+/// in the supervisor's slot. The spawner requires that acknowledgement for its
+/// own invocation before starting a process, so an unconfigured command
+/// handed a supervisor that already owns a tree is refused before a process
+/// starts or supervision state changes. After every `pre_spawn` hook the
+/// spawner reapplies `CREATE_SUSPENDED` (superseding any wrapper that sets
+/// creation flags, including `process-wrap`'s optional `CreationFlags`
+/// wrapper), and it binds the raw child to the job before any `post_spawn` or
+/// `wrap_child` hook runs. The supervisor can later terminate the job and
+/// confirm through the job's aggregated accounting that no process in the
+/// hierarchy remains.
 pub fn configure(command: &mut CommandWrap) -> Supervisor {
     let supervisor = Supervisor::new();
     command.wrap(JobObjectOwner::new(
         supervisor.shared_job(),
         supervisor.shared_root(),
-        supervisor.shared_spawn_armed(),
+        supervisor.shared_spawn_lease(),
     ));
     supervisor
 }
@@ -102,19 +109,25 @@ pub fn configure_session(command: &mut CommandWrap) -> Supervisor {
 /// Spawn a configured command through the supervisor's Job Object spawner.
 ///
 /// The command must have been configured by [`configure`] or
-/// [`configure_session`] with the same supervisor. The spawner arms the owner
-/// before the hook chain, verifies the shared job slot before spawning,
-/// reapplies `CREATE_SUSPENDED` after every `pre_spawn` hook (superseding any
-/// wrapper that sets creation flags, including `process-wrap`'s optional
-/// `CreationFlags` wrapper), and binds the raw child to the job before any
-/// `post_spawn` or `wrap_child` hook runs. If a hook fails after binding, the
-/// bound root is terminated and its exit confirmed before the error returns.
+/// [`configure_session`] with the same supervisor. The spawner opens an
+/// invocation lease on the supervisor; the command's owner acknowledges that
+/// exact invocation in `pre_spawn` after creating the job in the supervisor's
+/// slot, and the spawner consumes the acknowledgement before starting a
+/// process. A command without that acknowledgement for this invocation, such
+/// as an unconfigured command or one configured with another supervisor, is
+/// refused with [`io::ErrorKind::InvalidInput`] before a process starts or
+/// supervision state changes. After every `pre_spawn` hook the spawner
+/// reapplies `CREATE_SUSPENDED` (superseding any wrapper that sets creation
+/// flags, including `process-wrap`'s optional `CreationFlags` wrapper), and
+/// it binds the raw child to the job before any `post_spawn` or `wrap_child`
+/// hook runs. If a hook fails after binding, the bound root is terminated and
+/// its exit confirmed before the error returns.
 ///
 /// # Errors
 ///
-/// Returns an error when the command is not configured with `supervisor`, the
-/// spawn or a wrapper hook fails, or the bound root's termination cannot be
-/// confirmed.
+/// Returns an error when the command is not configured with `supervisor` or
+/// its owner did not acknowledge this invocation, the spawn or a wrapper hook
+/// fails, or the bound root's termination cannot be confirmed.
 pub fn spawn(
     command: &mut CommandWrap,
     supervisor: &Supervisor,
@@ -123,13 +136,13 @@ pub fn spawn(
 }
 
 /// Recover the retained job even after a panic.
-fn lock_job(job: &Mutex<Option<OwnedHandle>>) -> MutexGuard<'_, Option<OwnedHandle>> {
+pub(super) fn lock_job(job: &Mutex<Option<OwnedHandle>>) -> MutexGuard<'_, Option<OwnedHandle>> {
     job.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Lock a shared root-state slot, recovering from a poisoned mutex.
-fn lock_job_state<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn lock_job_state<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
     state
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)

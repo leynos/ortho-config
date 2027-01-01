@@ -1,13 +1,18 @@
 //! Binding the spawned root to its Job Object before any wrapper hook runs.
 //!
 //! The spawner closure runs after every `pre_spawn` hook and before any
-//! `post_spawn` or `wrap_child` hook. The spawner first arms the command's
-//! owner so `pre_spawn` refuses a direct `CommandWrap::spawn` before a job or
-//! child exists. It then verifies that the owner created the job in this
-//! supervisor's slot, reapplies `CREATE_SUSPENDED`, starts the child, assigns
-//! the raw child to the job and records the retained root handle. If a later
-//! hook fails the spawn, the bound root is terminated and its exit confirmed
-//! before the error is returned.
+//! `post_spawn` or `wrap_child` hook. Before the hook chain the spawner opens
+//! an invocation lease on the supervisor; the command's owner acknowledges
+//! that exact invocation in `pre_spawn` after creating the job in the
+//! supervisor's slot, and a direct `CommandWrap::spawn` finds no open lease
+//! and is refused before a job or child exists. The spawner consumes the
+//! acknowledgement before starting the child, so an unconfigured command
+//! handed a supervisor that already owns a tree is refused without starting a
+//! process or changing supervision state. It then reapplies
+//! `CREATE_SUSPENDED`, starts the child, assigns the raw child to the job and
+//! records the retained root handle. If a later hook fails the spawn, the
+//! bound root is terminated and its exit confirmed before the error is
+//! returned.
 
 use super::super::owner::bind_spawned_root;
 use super::super::{active_processes, terminate_job};
@@ -25,33 +30,38 @@ const FAILED_SPAWN_CLEANUP_BOUND: Duration = Duration::from_secs(2);
 
 /// Spawn `command` through the configured Job Object spawner.
 ///
-/// The owner installed by `configure` creates the job in the supervisor's
-/// shared slot during `pre_spawn`, but only while the spawner has armed the
-/// spawn; a direct `CommandWrap::spawn` is therefore refused before a job or
-/// child exists. The spawner checks that slot before spawning, so a command
-/// configured with another supervisor, or not configured at all, is refused
-/// with [`io::ErrorKind::InvalidInput`] without starting a process. The
-/// spawner then reapplies `CREATE_SUSPENDED` after every `pre_spawn` hook,
-/// superseding any wrapper that sets creation flags (including `process-wrap`'s
-/// optional `CreationFlags` wrapper), starts the child, and binds the raw
-/// child to the job before any `post_spawn` or `wrap_child` hook can observe
-/// it. If a hook fails after binding, the bound root is terminated and its
-/// exit confirmed before the error is returned.
+/// The owner installed by `configure` acknowledges the invocation lease in
+/// `pre_spawn` by creating the job in the supervisor's shared slot, but only
+/// while the spawner holds that lease; a direct `CommandWrap::spawn`
+/// therefore finds no open lease and is refused before a job or child exists.
+/// The spawner consumes the acknowledgement for this invocation before
+/// starting a process, so a command configured with another supervisor, not
+/// configured at all, or handed a supervisor that already owns a tree is
+/// refused with [`io::ErrorKind::InvalidInput`] without starting a process or
+/// changing supervision state. The spawner then reapplies `CREATE_SUSPENDED`
+/// after every `pre_spawn` hook, superseding any wrapper that sets creation
+/// flags (including `process-wrap`'s optional `CreationFlags` wrapper), starts
+/// the child, and binds the raw child to the job before any `post_spawn` or
+/// `wrap_child` hook can observe it. If a hook fails after binding, the bound
+/// root is terminated and its exit confirmed before the error is returned.
 ///
 /// # Errors
 ///
-/// Returns an error when the command is not configured with `supervisor`,
-/// the spawn or a wrapper hook fails, or terminating the bound root after a
-/// failed spawn cannot be confirmed.
+/// Returns an error when the command is not configured with `supervisor` or
+/// its owner did not acknowledge this invocation, the spawn or a wrapper hook
+/// fails, or terminating the bound root after a failed spawn cannot be
+/// confirmed.
 pub(in crate::tree) fn spawn_command(
     supervisor: &Supervisor,
     command: &mut CommandWrap,
 ) -> io::Result<Box<dyn ChildWrapper>> {
+    let invocation = supervisor.spawn_lease.open()?;
     let bound = AtomicBool::new(false);
-    supervisor.spawn_armed.store(true, Ordering::Release);
-    let result =
-        command.spawn_with(|spawn_command| spawn_bound_root(supervisor, spawn_command, &bound));
-    supervisor.spawn_armed.store(false, Ordering::Release);
+    let result = command.spawn_with(|spawn_command| {
+        spawn_bound_root(supervisor, spawn_command, &invocation, &bound)
+    });
+    // `invocation` drops here, returning the lease to idle on every path,
+    // including a hook that unwound.
     match result {
         Ok(child) => Ok(child),
         Err(error) => {
@@ -71,16 +81,29 @@ pub(in crate::tree) fn spawn_command(
     }
 }
 
-/// Require the shared job, reapply suspension, spawn the root, and bind it.
+/// Require this invocation's acknowledgement, reapply suspension, spawn, and bind.
 ///
 /// `bound` is set only after the root has been assigned, resumed and recorded,
 /// so a failure before binding is not mistaken for a bound root that needs
-/// termination.
+/// termination. The acknowledgement is consumed before `Command::spawn`, so a
+/// refused invocation starts no process and leaves the shared job and root
+/// slots unchanged.
 fn spawn_bound_root(
     supervisor: &Supervisor,
     command: &mut Command,
+    invocation: &super::super::lease::SpawnInvocation<'_>,
     bound: &AtomicBool,
 ) -> io::Result<Child> {
+    if !invocation.consume_acknowledgement() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            concat!(
+                "the command must be configured with this Supervisor; ",
+                "call configure or configure_session on the command before spawning, ",
+                "and create a new CommandWrap and Supervisor for each spawn",
+            ),
+        ));
+    }
     let has_job = lock(&supervisor.job).is_some();
     if !has_job {
         return Err(io::Error::new(
@@ -96,7 +119,19 @@ fn spawn_bound_root(
     // regardless of any `pre_spawn` wrapper that set creation flags later.
     command.creation_flags(CREATE_SUSPENDED.0);
     let mut child = command.spawn()?;
-    bind_spawned_root(&supervisor.job, &supervisor.root, &mut child)?;
+    let mut bound_root = false;
+    bind_spawned_root(
+        &supervisor.job,
+        &supervisor.root,
+        &mut child,
+        &mut bound_root,
+    )?;
+    if !bound_root {
+        return Err(io::Error::other(concat!(
+            "the spawned root was not bound to the Job Object; ",
+            "refusing to return an unowned child",
+        )));
+    }
     bound.store(true, Ordering::Release);
     Ok(child)
 }

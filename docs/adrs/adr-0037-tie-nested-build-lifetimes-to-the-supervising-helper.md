@@ -442,3 +442,23 @@ wrapper is still retained for stream access and delegation of the other
 `ChildWrapper` methods, and the job's aggregated active-process count still has
 to reach zero before the tree completes. Previously stated confirmation and
 identity requirements stand.
+
+### 2027-01-01: require an invocation acknowledgement for Windows spawns
+
+Opening a spawn lease is not by itself proof that the command about to spawn
+was configured by the supervisor running it. After one successful configured
+spawn through a supervisor, a second unconfigured `CommandWrap` handed that
+same supervisor has no owner hook to refuse it; it could pass the shared job
+slot check, start a process, and overwrite the retained root of the first tree.
+The supervisor and its configured owner now share a `SpawnLease` whose
+invocation token changes on every spawn. The spawner opens a fresh invocation
+before the `process-wrap` hook chain runs, and the owner acknowledges that
+exact token from `pre_spawn` only after creating its job and confirming that
+neither the job slot nor the root slot is already occupied. The spawner
+consumes the acknowledgement before starting a process and refuses an
+unacknowledged invocation with `InvalidInput` without touching supervision
+state. The invocation guard returns the lease to idle on every exit path,
+including a hook that unwinds, and a supervisor refuses a concurrent spawn
+while its lease is open. Previously stated confirmation and identity
+requirements stand; only the proof that the owner prepared the current spawn
+changed.

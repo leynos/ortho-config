@@ -115,12 +115,30 @@ def test_the_build_test_install_stays_guarded_to_its_linux_leg() -> None:
 def test_both_jobs_share_the_install_revision_and_make_handoff() -> None:
     """Keep one installer revision and preserve the platform-specific gates."""
     installs = _install_steps()
-    assert {name for name, _ in installs} >= {"build-test", "lint-whitaker-windows"}
-    assert len({step["uses"] for _, step in installs}) == 1
-    for _, step in installs:
-        assert "installer-version" not in step.get("with", {})
-        assert "suite-version" not in step.get("with", {})
+    installed_jobs = {name for name, _ in installs}
+    assert installed_jobs >= {"build-test", "lint-whitaker-windows"}, (
+        "both build-test and lint-whitaker-windows must install Whitaker; "
+        f"got jobs {sorted(installed_jobs)}"
+    )
+    revisions = {step["uses"] for _, step in installs}
+    assert len(revisions) == 1, (
+        f"all Whitaker install steps must share one action revision; got "
+        f"{sorted(revisions)}"
+    )
+    for job_name, step in installs:
+        inputs = step.get("with", {})
+        assert "installer-version" not in inputs, (
+            f"{job_name} must not override installer-version; got {inputs!r}"
+        )
+        assert "suite-version" not in inputs, (
+            f"{job_name} must not override suite-version; got {inputs!r}"
+        )
     steps = _jobs()["build-test"]["steps"]
     runs = {step.get("run"): step.get("if") for step in steps}
-    assert runs["make lint"] == LINUX_ONLY
-    assert runs["make lint-clippy"] == "${{ matrix.platform != 'linux' }}"
+    assert runs["make lint"] == LINUX_ONLY, (
+        f"make lint must stay guarded to the Linux leg; got {runs['make lint']!r}"
+    )
+    assert runs["make lint-clippy"] == "${{ matrix.platform != 'linux' }}", (
+        "make lint-clippy must be guarded to non-Linux platforms; got "
+        f"{runs['make lint-clippy']!r}"
+    )
