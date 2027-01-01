@@ -61,6 +61,8 @@ pub(super) struct ClapArgBuilder {
     action_takes_value: Option<bool>,
     /// Whether clap hides the argument.
     hide: bool,
+    /// Whether clap suppresses its accepted names.
+    hide_possible_values: bool,
     /// Explicit requiredness.
     required: Option<bool>,
     /// Whether the argument consumes trailing values without `--`.
@@ -180,6 +182,8 @@ impl ClapArgBuilder {
     fn consume_toggle_key(&mut self, meta: &ParseNestedMeta) -> syn::Result<bool> {
         if meta.path.is_ident("hide") {
             self.hide = self.bool_argument(meta)?;
+        } else if meta.path.is_ident("hide_possible_values") {
+            self.hide_possible_values = self.bool_argument(meta)?;
         } else if meta.path.is_ident("required") {
             self.required = self.optional_bool_argument(meta)?;
         } else if meta.path.is_ident("trailing_var_arg") {

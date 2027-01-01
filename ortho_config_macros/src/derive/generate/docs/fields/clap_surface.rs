@@ -46,6 +46,8 @@ pub(super) struct ResolvedClapArg {
     pub(super) is_unpublished: bool,
     /// Whether a custom `value_parser` hides the argument's accepted literals.
     pub(super) has_custom_value_parser: bool,
+    /// Whether clap suppresses its accepted names.
+    pub(super) hide_possible_values: bool,
 }
 
 /// Positional settings with the field's index resolved.
@@ -237,6 +239,7 @@ fn resolve_declared_argument(
         takes_value: decl.takes_value,
         value_optional: decl.value_optional,
         multiple: decl.multiple,
+        hide_possible_values: decl.hide_possible_values,
         hide_in_help: decl.hide_in_help,
         required: decl.required,
         is_skipped: decl.is_skipped,
@@ -340,6 +343,7 @@ fn infer_undeclared_argument(
         is_skipped: false,
         is_unpublished: false,
         has_custom_value_parser: false,
+        hide_possible_values: false,
     }))
 }
 

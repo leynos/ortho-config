@@ -3821,9 +3821,9 @@ the canonical replacement in the message and in the machine-readable
   so other values, including `text`, are left to the project. Nothing recommends
   `--plain` for `--format text`.
 
-The `--format` and `--output` rules see declared values only. OrthoConfig
-records them when the field carries the value-type override, which is the only
-route by which enumerated values reach agent context:
+The `--format` and `--output` rules read the choices published in agent
+context. For example, clap supplies `json` and `yaml` for this long option. The
+vocabulary check recommends `--json` even without a value-type override.
 
 <!-- tested-example: guide-check-vocabulary-derive -->
 ```rust
@@ -3846,7 +3846,7 @@ enum Format {
 struct ExportArgs {
     /// Output encoding.
     #[arg(long)]
-    #[ortho_config(default = Format::Yaml, value(type = "enum(Json, Yaml)"))]
+    #[ortho_config(default = Format::Yaml)]
     format: Format,
 }
 
@@ -3856,11 +3856,20 @@ fn main() {
 }
 ```
 
-A clap `ValueEnum` without that override reaches agent context as a custom type
-with no declared values, so the rule stays silent rather than guessing. The
-same limit applies to clap subcommand and flag aliases, short-only flags, and
-hidden fields: agent context does not carry them. Recording clap's own possible
-values is a follow-up roadmap item.
+For a named, value-taking `#[arg]` or `#[clap]` option, OrthoConfig reads the
+scalar parser through supported `Option` and `Vec` wrappers. It keeps visible
+canonical names in parser order. Aliases, hidden values, skipped variants and
+options with `hide_possible_values = true` supply no automatic choices. A
+hidden or alias-only `json` spelling therefore earns no advice. The vocabulary
+rule needs a long spelling. Positional operands, switches, maps and fields
+without explicit clap flags gain no choices.
+
+An explicit `value_parser` disables discovery. Use
+`#[ortho_config(value(type = "enum(Json, Yaml)"))]` to document a custom
+parser's choices for agents or retain deliberate spelling. An override replaces
+inference even when empty. Booleans retain their existing handling. Review
+[migration guidance](unreleased-migration-notes.md#refresh-clap-choices) before
+enabling deny mode on regenerated output.
 
 A `command_path` scope matches exactly: it must equal the command's path, its
 segments joined by single spaces, starting with the binary name. Copy that
