@@ -452,13 +452,17 @@ same supervisor has no owner hook to refuse it; it could pass the shared job
 slot check, start a process, and overwrite the retained root of the first tree.
 The supervisor and its configured owner now share a `SpawnLease` whose
 invocation token changes on every spawn. The spawner opens a fresh invocation
-before the `process-wrap` hook chain runs, and the owner acknowledges that
-exact token from `pre_spawn` only after creating its job and confirming that
-neither the job slot nor the root slot is already occupied. The spawner
-consumes the acknowledgement before starting a process and refuses an
-unacknowledged invocation with `InvalidInput` without touching supervision
-state. The invocation guard returns the lease to idle on every exit path,
-including a hook that unwinds, and a supervisor refuses a concurrent spawn
-while its lease is open. Previously stated confirmation and identity
-requirements stand; only the proof that the owner prepared the current spawn
-changed.
+before the `process-wrap` hook chain runs, binding it to the address of the
+`CommandWrap` being spawned, and the owner acknowledges that exact token from
+`pre_spawn` only after creating its job and confirming that neither the job
+slot nor the root slot is already occupied. Because `pre_spawn` receives the
+`CommandWrap` whose hook chain is running, a re-entrant spawn that calls
+`spawn_with` on a configured command from inside another command's hook cannot
+lend that command's acknowledgement: its hook chain carries a different
+`CommandWrap` address and is refused. The spawner consumes the acknowledgement
+before starting a process and refuses an unacknowledged invocation with
+`InvalidInput` without touching supervision state. The invocation guard returns
+the lease to idle on every exit path, including a hook that unwinds, and a
+supervisor refuses a concurrent spawn while its lease is open. Previously
+stated confirmation and identity requirements stand; only the proof that the
+owner prepared the current spawn changed.

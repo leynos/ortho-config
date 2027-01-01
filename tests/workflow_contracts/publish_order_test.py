@@ -317,8 +317,9 @@ def test_windows_support_precedes_both_consumers() -> None:
         workspace = _manifest(WORKSPACE_MANIFEST)["workspace"]
         workspace_version = workspace["dependencies"][support]["version"]
         assert workspace_version == version, (
-            f"workspace {support} version {workspace_version!r} must match "
-            f"the crate version {version!r}"
+            f"{consumer} inherits workspace {support} version "
+            f"{workspace_version!r}, which must match the crate version "
+            f"{version!r}"
         )
         assert support in edges[consumer], (
             f"{consumer} must depend on {support}; known dependencies: "

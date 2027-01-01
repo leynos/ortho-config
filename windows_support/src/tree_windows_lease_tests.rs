@@ -11,10 +11,11 @@ use super::{BOUND, NESTED_HEARTBEAT_VARIABLE, NESTED_PROBE, process_is_active};
 use crate::tree::RootHandle;
 use crate::tree::configure;
 use crate::tree::spawn;
-use process_wrap::std::CommandWrap;
+use process_wrap::std::{CommandWrap, CommandWrapper};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 
 /// Build a heartbeat probe command for `heartbeat_path`.
 fn heartbeat_command(heartbeat_path: &Path) -> Command {
@@ -149,4 +150,89 @@ fn an_unconfigured_command_cannot_reuse_a_supervisor_with_a_bound_root() {
         .supervisor
         .terminate(root.child.as_mut(), BOUND)
         .expect("the bound root should terminate cleanly after the refused spawns");
+}
+
+/// An unconfigured command whose hook re-entrantly spawns a configured one.
+#[derive(Debug)]
+struct ReentrantSpawn {
+    /// The command configured with the supervisor under test.
+    configured: Arc<Mutex<CommandWrap>>,
+    /// Receives the inner spawn's error kind.
+    inner_error: Arc<Mutex<Option<io::ErrorKind>>>,
+}
+
+impl CommandWrapper for ReentrantSpawn {
+    fn pre_spawn(&mut self, _command: &mut Command, _core: &CommandWrap) -> io::Result<()> {
+        let mut configured = self
+            .configured
+            .lock()
+            .expect("the configured wrapper should not be poisoned");
+        let inner = configured
+            .spawn_with(|_| Err(io::Error::other("the inner spawner deliberately fails")));
+        let kind = inner.err().map(|error| error.kind());
+        *self
+            .inner_error
+            .lock()
+            .expect("the inner error slot should not be poisoned") = kind;
+        Ok(())
+    }
+}
+
+/// A re-entrant spawn through another command cannot lend its acknowledgement.
+#[test]
+fn a_reentrant_spawn_cannot_acknowledge_an_unconfigured_command() {
+    let directory = HeartbeatDirectory::new().expect("the heartbeat directory should be created");
+    let configured_heartbeat = directory.file("configured");
+    let intruder_heartbeat = directory.file("intruder");
+    let mut configured_wrap = CommandWrap::from(heartbeat_command(&configured_heartbeat));
+    let supervisor = configure(&mut configured_wrap);
+    let configured = Arc::new(Mutex::new(configured_wrap));
+    let inner_error = Arc::new(Mutex::new(None));
+    let mut wrapped_intruder = CommandWrap::from(heartbeat_command(&intruder_heartbeat));
+    wrapped_intruder.wrap(ReentrantSpawn {
+        configured: Arc::clone(&configured),
+        inner_error: Arc::clone(&inner_error),
+    });
+    let result = spawn(&mut wrapped_intruder, &supervisor);
+    let error = match result {
+        Err(error) => error,
+        Ok(mut child) => {
+            let _terminate = supervisor.terminate(child.as_mut(), BOUND);
+            panic!("an unconfigured command reused a supervisor through its hook");
+        }
+    };
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::InvalidInput,
+        "the refusal is invalid input: {error}",
+    );
+    let inner_kind = *inner_error
+        .lock()
+        .expect("the inner error slot should not be poisoned");
+    assert_eq!(
+        inner_kind,
+        Some(io::ErrorKind::InvalidInput),
+        "the re-entrant owner must refuse the foreign hook chain: {inner_kind:?}",
+    );
+    assert_eq!(
+        heartbeat::length(&intruder_heartbeat).expect("the intruder heartbeat should be readable"),
+        0,
+        "no process should start for the refused re-entrant spawn",
+    );
+    assert!(
+        supervisor
+            .job
+            .lock()
+            .expect("the job slot should not be poisoned")
+            .is_none(),
+        "a refused re-entrant spawn must not leave a job",
+    );
+    assert!(
+        recorded_root(&supervisor).is_none(),
+        "a refused re-entrant spawn must not record a root",
+    );
+    drop(wrapped_intruder);
+    drop(configured);
+    drop(supervisor);
+    drop(directory);
 }

@@ -55,7 +55,8 @@ pub(in crate::tree) fn spawn_command(
     supervisor: &Supervisor,
     command: &mut CommandWrap,
 ) -> io::Result<Box<dyn ChildWrapper>> {
-    let invocation = supervisor.spawn_lease.open()?;
+    let command_address = std::ptr::from_ref(command) as usize;
+    let invocation = supervisor.spawn_lease.open(command_address)?;
     let bound = AtomicBool::new(false);
     let result = command.spawn_with(|spawn_command| {
         spawn_bound_root(supervisor, spawn_command, &invocation, &bound)

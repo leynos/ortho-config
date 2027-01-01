@@ -4,11 +4,14 @@
 //! belongs to it: after one successful spawn, an unconfigured `CommandWrap`
 //! has no owner hook to refuse it, and binding would overwrite the retained
 //! root of the first tree. The spawner therefore opens a fresh invocation
-//! lease before the `process-wrap` hook chain runs. Only the owner sharing
-//! this lease can acknowledge that exact token from `pre_spawn`, after it has
-//! created the job, and the spawner consumes the acknowledgement before
-//! starting a process. A direct `CommandWrap::spawn` finds no open lease and
-//! is refused before a job exists.
+//! lease before the `process-wrap` hook chain runs, binding it to the address
+//! of the `CommandWrap` being spawned. Only an owner sharing this lease whose
+//! `pre_spawn` runs inside that exact command's hook chain can acknowledge the
+//! token, after it has created the job; a re-entrant spawn through another
+//! command's owner is refused because its hook chain carries a different
+//! `CommandWrap`. The spawner consumes the acknowledgement before starting a
+//! process. A direct `CommandWrap::spawn` finds no open lease and is refused
+//! before a job exists.
 
 use std::io;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -23,8 +26,14 @@ enum LeaseState {
     /// No spawner invocation is open.
     #[default]
     Idle,
-    /// The spawner opened the invocation identified by the token.
-    Armed(u64),
+    /// The spawner opened the invocation identified by the token for one
+    /// `CommandWrap` address.
+    Armed {
+        /// The invocation the spawner issued.
+        token: u64,
+        /// The address of the `CommandWrap` whose hook chain may acknowledge.
+        command: usize,
+    },
     /// The command's owner acknowledged the armed invocation in `pre_spawn`.
     Acknowledged(u64),
     /// The spawner consumed the acknowledgement before starting the process.
@@ -61,7 +70,7 @@ impl Drop for SpawnInvocation<'_> {
     fn drop(&mut self) {
         let mut state = lock(&self.lease.state);
         let belongs_to_this_invocation = match *state {
-            LeaseState::Armed(token)
+            LeaseState::Armed { token, .. }
             | LeaseState::Acknowledged(token)
             | LeaseState::Consumed(token) => token == self.token,
             LeaseState::Idle => false,
@@ -82,7 +91,7 @@ impl SpawnLease {
     /// # Errors
     ///
     /// Returns an error when another spawn invocation still holds the lease.
-    pub(super) fn open(&self) -> io::Result<SpawnInvocation<'_>> {
+    pub(super) fn open(&self, command: usize) -> io::Result<SpawnInvocation<'_>> {
         let mut state = lock(&self.state);
         if !matches!(*state, LeaseState::Idle) {
             return Err(io::Error::other(concat!(
@@ -91,14 +100,19 @@ impl SpawnLease {
             )));
         }
         let token = NEXT_INVOCATION.fetch_add(1, Ordering::Relaxed);
-        *state = LeaseState::Armed(token);
+        *state = LeaseState::Armed { token, command };
         Ok(SpawnInvocation { lease: self, token })
     }
 
-    /// The token of the armed invocation, or `None` when none is open.
-    pub(super) fn armed_token(&self) -> Option<u64> {
-        if let LeaseState::Armed(token) = *lock(&self.state) {
-            Some(token)
+    /// The token of the armed invocation for `command`, or `None` when none is
+    /// open for that command.
+    pub(super) fn armed_token(&self, command: usize) -> Option<u64> {
+        if let LeaseState::Armed {
+            token,
+            command: armed,
+        } = *lock(&self.state)
+        {
+            (armed == command).then_some(token)
         } else {
             None
         }
@@ -106,12 +120,17 @@ impl SpawnLease {
 
     /// Acknowledge the armed invocation from the matching owner's `pre_spawn`.
     ///
+    /// `command` is the address of the `CommandWrap` whose hook chain is
+    /// running, so a re-entrant spawn through another command's owner cannot
+    /// acknowledge this invocation.
+    ///
     /// # Errors
     ///
-    /// Returns an error when the invocation is no longer armed with `token`.
-    pub(super) fn acknowledge(&self, token: u64) -> io::Result<()> {
+    /// Returns an error when the invocation is no longer armed with `token`
+    /// for `command`.
+    pub(super) fn acknowledge(&self, token: u64, command: usize) -> io::Result<()> {
         let mut state = lock(&self.state);
-        if *state != LeaseState::Armed(token) {
+        if *state != (LeaseState::Armed { token, command }) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 concat!(

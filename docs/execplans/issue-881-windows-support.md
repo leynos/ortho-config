@@ -96,5 +96,13 @@ overwrite the retained root of the first tree. Spawns now require an
 invocation-specific acknowledgement from the matching owner's `pre_spawn` hook,
 consumed before any process starts, and both an unconfigured reuse and a second
 spawn through the same command are refused without changing supervision state.
-A regression proves the first root keeps beating after the refused spawns. ADR
-0037 carries the corresponding amendment.
+A regression proves the first root keeps beating after the refused spawns.
+Accompanying review follow-ups recorded the ADR 0039 acceptance date and
+decision, moved the Kani command into a fenced block, corrected the stale
+workspace unsafe-code paragraph, separated the incomplete local `make test`
+from its hosted substitute, and gave the workflow contract assertions
+descriptive failure messages. A fifth review found that a re-entrant spawn from
+another command's hook could borrow a configured owner's acknowledgement; the
+lease is now bound to the `CommandWrap` address of the running hook chain, and
+a regression proves the re-entrant spawn is refused before a job or process
+exists. ADR 0037 carries the corresponding amendment.

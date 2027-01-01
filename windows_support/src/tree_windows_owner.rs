@@ -61,8 +61,14 @@ impl JobObjectOwner {
 }
 
 impl CommandWrapper for JobObjectOwner {
-    fn pre_spawn(&mut self, command: &mut Command, _core: &CommandWrap) -> io::Result<()> {
-        let Some(token) = self.lease.armed_token() else {
+    fn pre_spawn(&mut self, command: &mut Command, core: &CommandWrap) -> io::Result<()> {
+        // Bind the acknowledgement to the hook chain that is actually running:
+        // `process-wrap` passes the `CommandWrap` being spawned, so a
+        // re-entrant spawn through another configured command's owner, whose
+        // hook chain is a different `CommandWrap`, cannot acknowledge this
+        // invocation.
+        let command_address = std::ptr::from_ref(core) as usize;
+        let Some(token) = self.lease.armed_token(command_address) else {
             // A direct `CommandWrap::spawn` does not run the supervisor's
             // spawner, so no invocation lease is open. Refuse before creating
             // a job or starting a suspended root: a later failing `post_spawn`
@@ -108,7 +114,7 @@ impl CommandWrapper for JobObjectOwner {
         // create its job is never accepted by the spawner. Undo the job if the
         // lease is no longer armed for this token, leaving supervision state
         // unchanged for a refused spawn.
-        if let Err(error) = self.lease.acknowledge(token) {
+        if let Err(error) = self.lease.acknowledge(token, command_address) {
             *lock_job(&self.job) = None;
             return Err(error);
         }
