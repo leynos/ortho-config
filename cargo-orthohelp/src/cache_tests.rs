@@ -163,6 +163,7 @@ fn cache_key_hash_tracks_every_input(#[case] varied: CacheKey) {
     );
 }
 
+/// An unchanged source must miss the cache when parser evidence becomes available.
 #[rstest]
 fn cache_key_hash_separates_ir_2_1_from_ir_2_2() {
     let previous = CacheKey {

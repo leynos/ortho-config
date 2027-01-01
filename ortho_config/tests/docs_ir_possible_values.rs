@@ -9,24 +9,32 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::str::FromStr;
 
+/// Shared choices for scalar, wrapper and precedence cases.
 #[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, clap::ValueEnum)]
 #[serde(rename_all = "kebab-case")]
 enum Format {
+    /// First choice and default for skipped fields.
     #[default]
     Json,
+    /// Second choice in parser order.
     Yaml,
 }
 
+/// An unrelated enum guards against hard-coded output spellings.
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, clap::ValueEnum)]
 #[serde(rename_all = "kebab-case")]
 enum ArchiveFormat {
+    /// First archive choice.
     Tar,
+    /// Second archive choice.
     Zip,
 }
 
+/// A scalar with a factory and no enum or string conversion fallback.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct FactoryFormat(String);
 
+/// A parser convertible only through the contract required by clap.
 struct FactoryParser;
 
 impl ValueParserFactory for FactoryFormat {
@@ -49,6 +57,7 @@ impl Into<ValueParser> for FactoryParser {
     }
 }
 
+/// A string parser without enumerated choices.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(transparent)]
 struct FromStrOnly(String);
@@ -61,6 +70,7 @@ impl FromStr for FromStrOnly {
     }
 }
 
+/// A collection outside the supported wrapper set.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(transparent)]
 struct CustomCollection(Vec<String>);
@@ -73,10 +83,12 @@ impl FromStr for CustomCollection {
     }
 }
 
+/// A value requiring an explicit parser.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(transparent)]
 struct ExplicitParserOnly(String);
 
+/// Supply a valid parser for a type without an inferred clap parser.
 fn parse_explicit_only(value: &str) -> std::result::Result<ExplicitParserOnly, String> {
     if value.is_empty() {
         return Err("expected a value".to_owned());
@@ -84,6 +96,7 @@ fn parse_explicit_only(value: &str) -> std::result::Result<ExplicitParserOnly, S
     Ok(ExplicitParserOnly(value.to_owned()))
 }
 
+/// Exercise explicit parser precedence on a type with inferable choices.
 fn parse_enum_with_custom_parser(value: &str) -> std::result::Result<Format, String> {
     match value {
         "json" => Ok(Format::Json),
@@ -92,6 +105,7 @@ fn parse_enum_with_custom_parser(value: &str) -> std::result::Result<Format, Str
     }
 }
 
+/// Named and positional arguments covering the extraction rules.
 #[derive(Debug, Parser, Serialize, Deserialize, OrthoConfig)]
 #[ortho_config(prefix = "APP")]
 struct ClapValues {
@@ -147,6 +161,7 @@ struct ClapValues {
     boolean: bool,
 }
 
+/// A documentation-only field without an implicit parser.
 #[derive(Debug, Deserialize, Serialize, OrthoConfig)]
 #[ortho_config(prefix = "APP")]
 struct DocsOnlyCustom {
@@ -154,6 +169,7 @@ struct DocsOnlyCustom {
     custom: ExplicitParserOnly,
 }
 
+/// Read generated choices and distinguish absent flags from empty choice lists.
 fn possible_values<T: OrthoConfigDocs>(name: &str) -> Result<Vec<String>> {
     let metadata = T::get_doc_metadata();
     let field = metadata
@@ -178,6 +194,7 @@ fn possible_values<T: OrthoConfigDocs>(name: &str) -> Result<Vec<String>> {
     Ok(cli.possible_values.clone())
 }
 
+/// Check parser eligibility and precedence at the public metadata boundary.
 #[rstest]
 #[case::scalar("scalar", &["json", "yaml"])]
 #[case::second_enum("second_enum", &["tar", "zip"])]
@@ -212,6 +229,7 @@ fn clap_possible_values_follow_declaration_and_shape(
     Ok(())
 }
 
+/// Documentation alone must impose no clap parser bound.
 #[test]
 fn docs_only_custom_type_has_no_cli_values() -> Result<()> {
     let metadata = DocsOnlyCustom::get_doc_metadata();

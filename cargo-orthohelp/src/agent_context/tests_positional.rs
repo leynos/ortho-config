@@ -163,6 +163,7 @@ fn a_last_operand_carries_the_delimiter_requirement() {
     assert!(input.last, "a last operand must require the -- delimiter");
 }
 
+/// Only the IR retains repetition when a list projects to an agent enum.
 #[rstest]
 #[case::ir_2_0("2.0", &[], "list")]
 #[case::ir_2_1("2.1", &[], "list")]
@@ -221,6 +222,7 @@ fn repeated_choices_keep_repeatability_in_ir(
     );
 }
 
+/// Older agent inputs without choices must decode to an empty list.
 #[test]
 fn missing_legacy_agent_enum_values_default_to_empty() {
     let legacy = serde_json::json!({"name": "format", "long": "format"});

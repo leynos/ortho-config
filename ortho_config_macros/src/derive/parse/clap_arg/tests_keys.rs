@@ -244,6 +244,7 @@ fn raw_implies_last_and_an_open_value_count() {
     );
 }
 
+/// Default declarations must leave clap choice visibility unchanged.
 #[rstest]
 #[case::arg(quote::quote!(#[arg(long, hide_possible_values = true)]), true)]
 #[case::clap(quote::quote!(#[clap(short, hide_possible_values = false)]), false)]

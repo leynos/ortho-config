@@ -67,6 +67,7 @@ fn positional_metadata_round_trips_and_is_omitted_when_absent() {
     );
 }
 
+/// Preserve the legacy IR version and empty choices across a JSON round trip.
 #[rstest::rstest]
 #[case::ir_2_0("2.0")]
 #[case::ir_2_1("2.1")]
