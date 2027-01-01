@@ -222,6 +222,9 @@ mod depth_prop_tests;
 #[cfg(test)]
 mod prop_tests;
 #[cfg(test)]
+#[path = "schema_tests.rs"]
+mod schema_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_scoped_props;

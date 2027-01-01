@@ -9,10 +9,6 @@ use std::fmt;
 
 pub use super::stack::RequiredSchemaStack;
 
-#[cfg(test)]
-#[path = "schema_tests.rs"]
-mod tests;
-
 /// Whether an absent node is an error, and which layer tolerates it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Activation {

@@ -16,7 +16,7 @@ use super::schema::{MAX_REQUIRED_SCHEMA_DEPTH, RequiredSchemaError, RequiredSche
 macro_rules! declare_probes {
     ($($index:literal),* $(,)?) => {
         /// The type name a probe index selects.
-        fn probe_name(index: usize) -> &'static str {
+        pub(super) fn probe_name(index: usize) -> &'static str {
             match index {
                 $($index => std::any::type_name::<[u8; $index]>(),)*
                 _ => panic!("probe index {index} is out of range"),
@@ -36,7 +36,7 @@ macro_rules! declare_probes {
 
         /// Enter the probe type at `index` through a scoped call whose closure
         /// records that it ran.
-        fn enter_scoped_at(
+        pub(super) fn enter_scoped_at(
             stack: &mut RequiredSchemaStack,
             index: usize,
             invoked: &mut bool,
@@ -171,6 +171,18 @@ fn apply_op(
         }
     }
     Ok(())
+}
+
+/// Build a stack holding the first `depth` probe types as active ancestors.
+///
+/// Every probe index within the ceiling names a distinct type, so each direct
+/// entry is admitted until the stack is full.
+pub(super) fn filled_stack(depth: usize) -> RequiredSchemaStack {
+    let mut stack = RequiredSchemaStack::new();
+    for index in 0..depth {
+        enter_at(&mut stack, index).expect("a distinct probe enters below the ceiling");
+    }
+    stack
 }
 
 /// Build the active chain by repeated direct entries.
