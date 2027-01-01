@@ -7,7 +7,7 @@
 //! the distinct-type refusal (`DepthExceeded` with the ordered chain). Each
 //! case also asserts that the composition callback is not invoked and that
 //! the stack is unchanged after a refusal. The generated cases live in the
-//! sibling `depth_prop_tests` module.
+//! `depth_prop_tests` module, mounted from `required_values/mod.rs`.
 
 use super::{MAX_REQUIRED_SCHEMA_DEPTH, RequiredSchemaError, RequiredSchemaStack};
 use anyhow::{Result, ensure};
