@@ -443,15 +443,28 @@ planning commit can be reverted independently.
 
 EP-M1 evidence (2027-01-01, against base `7a832d24`, staged before commit):
 
-| Check                                                                                    | Result                                                                                                 |
-| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `cargo test -p ortho_config --all-features --lib boot_localizer`                         | 4 passed, 569 filtered                                                                                 |
-| `cargo test -p ortho_config --all-features --test locale_resolver --test boot_localizer` | `locale_resolver` 37 passed; `boot_localizer` 34 passed                                                |
-| `cargo check -p ortho_config --no-default-features`                                      | finished successfully (pre-existing unused `clap-dispatch` manifest warning)                           |
-| `cargo test -p ortho_config --all-features --test localization_trybuild`                 | 8 fixtures: 3 pass, 5 compile-fail (4 new `boot_*` UI fixtures plus the existing locale-resolver ones) |
-| `cargo clippy -p ortho_config --lib --all-features -- -D warnings`                       | clean                                                                                                  |
-| `cargo clippy -p ortho_config --test boot_localizer --all-features -- -D warnings`       | clean                                                                                                  |
-| `make fmt`, `make check-fmt`, `git diff --check`                                         | clean                                                                                                  |
+- `cargo test -p ortho_config --all-features --lib boot_localizer`: 4 passed,
+  569 filtered.
+- `cargo test -p ortho_config --all-features --test locale_resolver --test boot_localizer`:
+  `locale_resolver` 37 passed; `boot_localizer` 34 passed.
+- `cargo check -p ortho_config --no-default-features`: passed (pre-existing
+  unused `clap-dispatch` manifest warning).
+- `cargo test -p ortho_config --all-features --test localization_trybuild`:
+  8 fixtures, 3 pass and 5 compile-fail, including the 4 new `boot_*` UI
+  fixtures.
+- `cargo clippy -p ortho_config --lib --all-features -- -D warnings` and the
+  same for `--test boot_localizer`: clean.
+- `make fmt`, `make check-fmt`, `make markdownlint`, `make nixie` and
+  `git diff --check`: clean.
+- `make test-warmup-full`: partial. `compile_fail` (including the 4 new UI
+  fixtures) and 10 later binaries passed. `cargo-orthohelp` bridge tests failed
+  on the stale `orthohelp-bridge-build.in-progress` marker, which was cleared
+  after confirming its pid was dead, and on the environment-bound 900 s and 480
+  s child deadlines under compile-admission saturation. The wrapper hit the
+  harness time limit before `localization_trybuild` ran.
+- `make lint` and `make test`: not completed; implementation stopped at the
+  tolerance ceiling while the host compile queue was saturated by other
+  worktrees.
 
 ## Surprises & discoveries
 
