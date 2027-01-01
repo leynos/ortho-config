@@ -551,8 +551,13 @@ distinct copy of the full prefix, retaining the quadratic snapshot cost this
 design removes. The separate depth-limit task, #768, remains independently
 reviewable. The regression and property tests in
 `ortho_config/src/required_values/tests_scoped.rs` and `tests_scoped_props.rs`
-pin restoration on every exit, including a displaced stack; the trybuild
-fixture and generated-token assertion pin the dependency boundary.
+pin restoration on every exit, including a displaced stack. The trybuild
+fixture pins the public `enter_scoped` signature and the runtime path the
+generated code resolves, but it inherits the parent package's `scopeguard`
+dependency and so cannot establish dependency isolation; that boundary is
+pinned by the generated-token assertion in
+`ortho_config_macros/src/derive/generate/required_schema/tests.rs` and by the
+fresh-consumer canary workflow.
 
 ## References
 
