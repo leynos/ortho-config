@@ -147,7 +147,7 @@ fn parser_choices(decl: &ResolvedClapArg, ty: &syn::Type, krate: &TokenStream) -
     };
     quote! {
         #krate::__private::visible_canonical_values(
-            &#krate::__private::clap::builder::ValueParser::from(
+            &::core::convert::Into::<#krate::__private::clap::builder::ValueParser>::into(
                 #krate::__private::clap::value_parser!(#leaf)
             )
         )

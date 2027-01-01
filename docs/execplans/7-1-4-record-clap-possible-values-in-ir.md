@@ -5,8 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: Implemented, pending final validation and delivery. The user approved
-implementation on 2026-12-26.
+Status: Implemented, in review on PR #815. The user approved implementation on
+2026-12-26.
 
 Branch: `7-1-4-record-clap-possible-values-in-ir`
 
@@ -331,7 +331,8 @@ wrong and the work must be re-planned.
   contracts through existing harnesses.
 - [x] (2026-12-31) `EP-M3` Record the ADR, migration, design, guide, and
       roadmap closure.
-- [ ] `EP-M4` Complete final evidence, diff review, and delivery handoff.
+- [x] (2027-01-01) `EP-M4` Reviewed the complete diff and recorded local
+  evidence. Track repair validation, hosted review and merge on PR #815.
 
 ## Surprises & discoveries
 
@@ -413,6 +414,15 @@ wrong and the work must be re-planned.
 
 ## Decision log
 
+- (2027-01-01) CodeRabbit reviewed all 36 paths after all eight gates passed
+  on `b29e81ab9`. Replayed ten patches unchanged on `8b917da5a`. The updated
+  required-schema exports coexist with the hidden parser hooks. A factory
+  returning a parser with only `Into<ValueParser>` reproduced E0271 at the
+  derive. Use the conversion supported by clap's `ValueParserFactory`, keeping
+  the helper signature unchanged. The regression fixture deliberately
+  implements only `Into`. Implementing `From` would mask the defect. The
+  expanded derive matrix passed all 22 cases, including both existing enums.
+
 - (2026-12-31) Interpret the direction to continue after reporting the
   35-file requirement as covering the seven named EP-M3 documents only. Retain
   every line limit. Replayed all nine patches unchanged on `7a832d246`.
@@ -479,9 +489,9 @@ wrong and the work must be re-planned.
 - D7. Decision: put the small conversion helper and clap re-export under
   `ortho_config::__private`, not in the stable docs API. Rationale: generated
   code needs one clap instance and one tested conversion boundary. The helper
-  takes `&clap::builder::ValueParser`, with generated `ValueParser::from(...)`
-  conversion. It is doc-hidden but public because macro expansion executes
-  downstream.
+  takes `&clap::builder::ValueParser`, with generated
+  `Into::<ValueParser>::into(...)` conversion. It is doc-hidden but public
+  because macro expansion executes downstream.
 - D8. Decision: reuse existing test targets and exact assertions rather than
   adding a bridge binary or a new snapshot family. Rationale: one vocabulary
   spawn already covers all modes; the existing agent-context BDD target owns
@@ -636,7 +646,7 @@ The original 28 files included four documents and 24 code and test files. EP-M3
 adds [ADR-0040](../adrs/adr-0040-record-visible-clap-choices.md), the amendment
 to ADR-0008, the contents index, three design documents and the roadmap. Only
 item 7.1.4 and its two criteria close. The combined change uses 35 files
-excluding this plan, with 667 net code lines, 171 net documentation lines and
+excluding this plan, with 696 net code lines, 171 net documentation lines and
 no configuration changes. PR
 [#815](https://github.com/leynos/ortho-config/pull/815) carries the final gate,
 assessment and delivery evidence for each published revision.
@@ -1099,8 +1109,8 @@ Green:
    emits a default-inference diagnostic.
 3. Add `ortho_config::__private::clap` and a small hidden child helper that
    accepts `&clap::builder::ValueParser` and returns visible canonical names.
-   Generate `ValueParser::from(value_parser!(leaf))`; document the helper with
-   a compile checked example.
+   Generate `Into::<ValueParser>::into(value_parser!(leaf))`. Document the
+   helper with a compile checked example.
 4. Emit one vector expression in `clap_tokens` via `clap_possible_values`.
    Preserve existing switch, boolean, explicit-parser and override results. Add
    the fallback only on eligible declarations.
@@ -1448,7 +1458,7 @@ values and one with visible values. The generated expression is equivalent to:
 
 ```rust
 let parser = #krate::__private::clap::value_parser!(#leaf_type);
-let parser = #krate::__private::clap::builder::ValueParser::from(parser);
+let parser = ::core::convert::Into::<#krate::__private::clap::builder::ValueParser>::into(parser);
 let values = #krate::__private::visible_canonical_values(&parser);
 ```
 
