@@ -15,8 +15,8 @@ use rstest::rstest;
 use super::compare_count;
 use super::files::read_text;
 use super::identity::{
-    REVIEWED_ANSTYLE, REVIEWED_CLAP, REVIEWED_CLAP_BUILDER, resolved_dependency, verify_lock_edge,
-    verify_lock_identity, verify_lock_stage, verify_metadata_identity,
+    REVIEWED_ANSTYLE, REVIEWED_CLAP, REVIEWED_CLAP_BUILDER, ReviewedPackage, resolved_dependency,
+    verify_lock_edge, verify_lock_identity, verify_lock_stage, verify_metadata_identity,
 };
 use super::library::unique_library_root;
 use super::lock::{Lockfile, select_unique};
@@ -100,6 +100,54 @@ fn another_release_is_accepted(#[case] fixture: &str) -> Result<()> {
     let facade = select_unique(lock.packages(), REVIEWED_CLAP.name)?;
 
     verify_lock_identity(facade, &REVIEWED_CLAP)
+}
+
+/// The lock stage the gate runs accepts a later release of all three crates.
+///
+/// Versions and checksums are changed together, and the resolved versions match
+/// the lock, as they would after a routine update.
+#[test]
+fn a_later_release_passes_the_lock_stage() -> Result<()> {
+    let mut later = read_fixture("lock/reviewed_stage.lock")?
+        .replace("\"4.6.7\"", "\"9.9.9\"")
+        .replace("\"1.0.14\"", "\"9.0.0\"");
+    let checksums: Vec<String> = later
+        .lines()
+        .filter(|line| line.starts_with("checksum = "))
+        .map(str::to_owned)
+        .collect();
+    for checksum in checksums {
+        later = later.replace(&checksum, &format!("checksum = \"{}\"", "0".repeat(64)));
+    }
+
+    verify_lock_stage(
+        &later,
+        &[
+            (REVIEWED_CLAP.name, "9.9.9"),
+            (REVIEWED_CLAP_BUILDER.name, "9.9.9"),
+            (REVIEWED_ANSTYLE.name, "9.0.0"),
+        ],
+    )
+}
+
+/// The metadata check the gate runs accepts a later release of each crate.
+#[rstest]
+#[case::clap(&REVIEWED_CLAP)]
+#[case::clap_builder(&REVIEWED_CLAP_BUILDER)]
+#[case::anstyle(&REVIEWED_ANSTYLE)]
+fn a_later_release_passes_the_metadata_check(#[case] reviewed: &ReviewedPackage) -> Result<()> {
+    let package: Package = serde_json::from_value(serde_json::json!({
+        "name": reviewed.name,
+        "version": "9.9.9",
+        "id": "later-release",
+        "source": reviewed.source,
+        "targets": [],
+        "features": {},
+        "dependencies": [],
+        "manifest_path": "/later/Cargo.toml",
+    }))?;
+
+    verify_metadata_identity(&package, reviewed)
 }
 
 /// A lock that lost the builder edge fails, naming the missing dependency.
