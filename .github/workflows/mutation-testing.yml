@@ -26,7 +26,7 @@ jobs:
     permissions:
       contents: read
       id-token: write # OIDC workflow-source resolution
-    uses: leynos/shared-actions/.github/workflows/mutation-cargo.yml@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
+    uses: leynos/shared-actions/.github/workflows/mutation-cargo.yml@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
     with:
       # Virtual workspace: the library, derive macro, orthohelp cargo
       # subcommand, and example crates all live in subdirectories, so
@@ -66,7 +66,7 @@ jobs:
       group: report-failure-mutation-testing
       cancel-in-progress: false
     steps:
-      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
+      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         with:
           lane: mutation-testing
           needs: ${{ toJSON(needs) }}
