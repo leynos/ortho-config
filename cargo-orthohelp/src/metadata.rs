@@ -309,3 +309,7 @@ fn find_ortho_config_dependency(
         path: dependency.path.clone(),
     })
 }
+
+#[cfg(test)]
+#[path = "metadata_tests.rs"]
+mod tests;

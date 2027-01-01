@@ -15,10 +15,10 @@ use rstest::rstest;
 use ortho_config::agent_context::PolicyException;
 use ortho_config::{AgentContext, AgentInput, InteractionMode, MutationEffect};
 
-use super::global_options::check_global_options;
+use super::global_options::check_global_options as check;
 use super::global_options_tests::{context_for, input_with};
 use super::tests::{command, context_with};
-use crate::policy::{PolicyMode, PolicySeverity};
+use crate::policy::{PolicyInputs as Inputs, PolicyMode, PolicySeverity};
 
 /// One row of [`undeclared_shapes_are_silent`].
 ///
@@ -56,7 +56,7 @@ struct ShapeCase {
 fn undeclared_shapes_are_silent(#[case] row: ShapeCase) {
     let values: Vec<String> = row.values.iter().map(|value| (*value).to_owned()).collect();
     let context = context_for(row.spelling, row.is_root, row.value_type, &values);
-    let report = check_global_options(&context, PolicyMode::Deny);
+    let report = check(&context, PolicyMode::Deny, &Inputs::default());
 
     assert_eq!(
         report.results.len(),
@@ -124,7 +124,7 @@ fn projection_edges(#[case] row: ProjectionCase) {
         short: None,
         last: false,
     });
-    let report = check_global_options(&context_with(cmd), PolicyMode::Deny);
+    let report = check(&context_with(cmd), PolicyMode::Deny, &Inputs::default());
 
     assert_eq!(
         report.results.len(),
@@ -144,7 +144,7 @@ fn empty_path_is_nested() {
         MutationEffect::ReadOnly,
     );
     cmd.inputs.push(input_with("no-emoji", Some("bool"), &[]));
-    let report = check_global_options(&context_with(cmd), PolicyMode::Deny);
+    let report = check(&context_with(cmd), PolicyMode::Deny, &Inputs::default());
 
     assert_eq!(
         report.results.len(),
@@ -174,7 +174,7 @@ fn wrapper_rooted_context_is_nested_throughout() {
         MutationEffect::ReadOnly,
     );
     cmd.inputs.push(input_with("colour-policy", None, &[]));
-    let report = check_global_options(&context_with(cmd), PolicyMode::Deny);
+    let report = check(&context_with(cmd), PolicyMode::Deny, &Inputs::default());
 
     assert!(
         report.results.is_empty(),
@@ -214,7 +214,7 @@ fn root_reports_every_glossary_spelling() {
     ] {
         cmd.inputs.push(input_with(spelling, None, &[]));
     }
-    let report = check_global_options(&context_with(cmd), PolicyMode::Warn);
+    let report = check(&context_with(cmd), PolicyMode::Warn, &Inputs::default());
 
     assert_eq!(
         report.results.len(),
@@ -246,14 +246,15 @@ fn a_value_change_shifts_findings_without_altering_their_text() {
     cmd.inputs
         .push(input_with("output-format", Some("string"), &[]));
     cmd.inputs.push(input_with("silent", Some("string"), &[]));
-    let before = check_global_options(&context_with(cmd.clone()), PolicyMode::Deny);
+    let context = context_with(cmd.clone());
+    let before = check(&context, PolicyMode::Deny, &Inputs::default());
 
     cmd.inputs
         .first_mut()
         .expect("the control declares one input")
         .enum_values
         .push("foreign".to_owned());
-    let after = check_global_options(&context_with(cmd), PolicyMode::Deny);
+    let after = check(&context_with(cmd), PolicyMode::Deny, &Inputs::default());
 
     assert_eq!(
         before.results.len(),
@@ -281,7 +282,7 @@ fn off_mode_reports_nothing() {
         MutationEffect::ReadOnly,
     );
     cmd.inputs.push(input_with("no-emoji", Some("bool"), &[]));
-    let report = check_global_options(&context_with(cmd), PolicyMode::Off);
+    let report = check(&context_with(cmd), PolicyMode::Off, &Inputs::default());
 
     assert_eq!(report.results.len(), 0, "off mode must report nothing");
     assert_eq!(report.summary.total, 0);
@@ -304,7 +305,7 @@ fn severity_follows_the_mode_argument(#[case] mode: PolicyMode, #[case] severity
     });
     context.policy.agent_native = ortho_config::agent_context::PolicyMode::Off;
 
-    let report = check_global_options(&context, mode);
+    let report = check(&context, mode, &Inputs::default());
 
     assert_eq!(report.results.len(), 1);
     assert_eq!(
@@ -315,28 +316,6 @@ fn severity_follows_the_mode_argument(#[case] mode: PolicyMode, #[case] severity
 
 /// The summary counts the findings, the vocabulary is canonical, and no
 /// exception is advertised.
-#[test]
-fn report_summary_and_vocabulary_are_consistent() {
-    let mut cmd = command(
-        &["demo"],
-        InteractionMode::NonInteractive,
-        MutationEffect::ReadOnly,
-    );
-    cmd.inputs.push(input_with("no-emoji", Some("bool"), &[]));
-    cmd.inputs.push(input_with("progress", Some("bool"), &[]));
-    let report = check_global_options(&context_with(cmd), PolicyMode::Warn);
-
-    assert_eq!(report.summary.total, 2);
-    assert_eq!(report.summary.warn, 2);
-    assert_eq!(report.summary.deny, 0);
-    assert_eq!(report.summary.off, 0);
-    assert_eq!(report.vocabulary, crate::policy::Vocabulary::canonical());
-    assert!(
-        report.exceptions.is_empty(),
-        "rule groups report findings, not the configured exception list"
-    );
-}
-
 /// A `flag` exception suppresses the finding it names, on its own scope only.
 #[test]
 fn scoped_flag_exception_suppresses_only_its_command() {
@@ -356,7 +335,7 @@ fn scoped_flag_exception_suppresses_only_its_command() {
         command_path: Some("demo build".to_owned()),
     });
 
-    let report = check_global_options(&context, PolicyMode::Deny);
+    let report = check(&context, PolicyMode::Deny, &Inputs::default());
 
     assert_eq!(report.results.len(), 1, "only `demo render` should remain");
     let message = report
@@ -390,7 +369,7 @@ fn non_flag_exception_suppresses_nothing(#[case] kind: &str) {
         command_path: None,
     });
 
-    let report = check_global_options(&context, PolicyMode::Deny);
+    let report = check(&context, PolicyMode::Deny, &Inputs::default());
 
     assert_eq!(
         report.results.len(),

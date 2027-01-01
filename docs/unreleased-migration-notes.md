@@ -222,6 +222,36 @@ trigger advice, while a closed list excluding JSON can rule it out. Hidden
 names and aliases remain undisclosed. Custom parsers need explicit metadata to
 publish their choices.
 
+## Configure per-rule severity levels
+
+`cargo_orthohelp::policy::config::PolicyConfigMetadata` now accepts the
+`policy.rules` table under `[package.metadata.ortho_config.policy]`. Each
+quoted key is an exact stable rule identifier mapped to `"off"`, `"warn"` or
+`"deny"`; unknown identifiers, codes, case or whitespace variants, non-string
+levels, nested values and duplicate keys reject the whole table even in `off`
+mode. See
+[Agent-native policy checking](users-guide.md#agent-native-policy-checking) for
+the full identifier inventory, the substitution and suppression semantics, and
+the exit-status rule: a `deny` level in a `warn` run changes counts but exits
+0, while a surviving deny row in an effective `deny` run exits 1 after the
+report is written and emitted. A configured level can suppress a semantic
+malformed-exception finding, but never a metadata parse failure. Upgrade
+`cargo-orthohelp` before enabling `rules` in a shared manifest because older
+tools reject the unknown key.
+
+`PolicyConfigMetadata` no longer implements the lossy `From` conversions to
+`PolicyConfig`. Library callers use the consuming `resolve()` to obtain
+`(PolicyConfig, PolicyInputs)` and the borrowed `advertisement()` projection
+when feeding agent context; levels and report-mode overrides deliberately stay
+out of agent context. `PolicyInputs` stays `#[non_exhaustive]` and gains
+`with_rule_levels` and `rule_levels()`; `RuleLevels` is constructed through
+`RuleLevels::try_new` (returning `RuleLevelError` for unknown identifiers) or
+deserialization. The four rule groups `check_behaviour`, `check_output`,
+`check_vocabulary` and `check_global_options` now take a trailing
+`&PolicyInputs` argument; pass `&PolicyInputs::default()` when no levels are
+configured, or the inputs returned by `resolve()` so configured levels apply.
+The report schema remains version 1.
+
 ## New vocabulary rule group
 
 `cargo_orthohelp::policy::rules::vocabulary::check_vocabulary(context, mode)`

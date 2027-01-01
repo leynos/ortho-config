@@ -314,13 +314,15 @@ with generic tool failures, so `summary.deny` is the authoritative CI signal.
 Clap usage errors keep exit code 2.
 
 The configuration surface is `[package.metadata.ortho_config.policy]` in the
-target package's `Cargo.toml` (see ADR-0008). The enforcement default is `off`
-(the check is opt-in and checks nothing without a policy table); the
-agent-context advertisement default remains the shipped `warn` value. Both
-defaults are distinct, and the transient `--policy-mode` override affects only
-the report's effective mode, never the generated agent context. Configured
-exceptions are visible in the report with their reasons and in agent context
-without reasons (see ADR-0008).
+target package's `Cargo.toml` (see ADR-0008 and its 2027-01-01 per-rule
+severity amendment). The enforcement default is `off` (the check is opt-in and
+checks nothing without a policy table); the agent-context advertisement default
+remains the shipped `warn` value. Both defaults are distinct, and the transient
+`--policy-mode` override affects only the report's effective mode, never the
+generated agent context. Configured exceptions are visible in the report with
+their reasons and in agent context without reasons (see ADR-0008). Configured
+per-rule levels under `rules` change only matching findings' severities or
+suppress them; they never enter agent context or alter rule predicates.
 
 ### 3.4 Long-form workflow material
 
@@ -510,8 +512,9 @@ names the accepted set and never echoes the supplied value.
 ### 5.1 The agent-context lint
 
 `cargo_orthohelp::policy::rules::global_options::check_global_options(context,
-mode)`
-holds a compiled agent context to the glossary. It reports two rules:
+mode, inputs)`
+holds a compiled agent context and resolved `&PolicyInputs` to the glossary.
+It reports two rules:
 
 - `agent-native.global-options.near-miss` / `global_option_near_miss` — a
   declared spelling from the near-miss column above.
@@ -944,16 +947,19 @@ contract and do not imply that those fields exist today.
 | `renderer.human`            | `{ "supported": true }`  | planned | Existing documentation IR already supports human help material.               |
 | `renderer.machine`          | `{ "supported": false }` | planned | Machine renderer support must be declared before agents depend on it.         |
 
-The configuration-only evaluator keeps `PolicyInputs` empty and never inspects
-bridge metadata, so it reports no `warn` or `deny` findings about a command
-surface. The bridge-metadata rule groups are separate library entry points over
-a compiled `AgentContext`: `check_behaviour` (7.2.1), `check_output` (7.2.3),
-`check_vocabulary` (7.1.2), and `check_global_options` (7.1.3), with 7.2.9
-composing them. Each group follows the selected mode in the report it returns:
-`off` reports nothing, `warn` labels findings as warnings, and `deny` labels
-them as failures. A library group does not itself fail a process; 7.2.9, the
-planned composition point, turns deny-severity findings into a failing exit
-status.
+The configuration-only evaluator never evaluates command rules: it resolves the
+policy table into `PolicyConfig` plus `PolicyInputs` carrying configured
+per-rule levels (7.1.5), and inspects no bridge metadata. The bridge-metadata
+rule groups are separate library entry points over a compiled `AgentContext`,
+each taking mode and the resolved `&PolicyInputs`: `check_behaviour` (7.2.1),
+`check_output` (7.2.3), `check_vocabulary` (7.1.2), and `check_global_options`
+(7.1.3), with 7.2.9 composing them. Each group follows the selected mode in the
+report it returns: `off` reports nothing, `warn` labels findings as warnings,
+and `deny` labels them as failures, then applies any configured level for each
+finding's stable identifier (`off` omits the row, `warn`/`deny` substitutes
+severity). A library group does not itself fail a process; 7.2.9, the planned
+composition point, turns deny-severity findings into a failing exit status when
+the effective mode is `deny`.
 
 The first implementation phase should introduce agent-native support behind
 explicit formats, commands, or metadata attributes. Existing generated

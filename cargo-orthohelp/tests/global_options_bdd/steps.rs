@@ -8,7 +8,7 @@
 
 use cargo_orthohelp::policy::PolicyMode;
 use cargo_orthohelp::policy::rules::global_options::check_global_options;
-use cargo_orthohelp::policy::{PolicyReport, PolicySeverity};
+use cargo_orthohelp::policy::{PolicyInputs, PolicyReport, PolicySeverity};
 use ortho_config::agent_context::PolicyException;
 use rstest_bdd_macros::{given, then, when};
 
@@ -92,7 +92,7 @@ fn wire_exception(state: &mut GlobalOptionsState, kind: String, name: String, sc
 
 /// Runs the public rule over the accumulated context.
 fn check_in_mode(state: &mut GlobalOptionsState, mode: PolicyMode) {
-    let report = check_global_options(&context_of(state), mode);
+    let report = check_global_options(&context_of(state), mode, &PolicyInputs::default());
     state.report.set(report);
 }
 

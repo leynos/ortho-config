@@ -44,7 +44,7 @@ use camino::Utf8PathBuf;
 use cap_std::ambient_authority;
 use cap_std::fs_utf8::Dir;
 use cargo_orthohelp::policy::rules::vocabulary::check_vocabulary;
-use cargo_orthohelp::policy::{PolicyMode, PolicySeverity};
+use cargo_orthohelp::policy::{PolicyInputs, PolicyMode, PolicySeverity};
 use ortho_config::AgentContext;
 use ortho_config::agent_context::PolicyException;
 use serde_json::Value;
@@ -79,7 +79,7 @@ fn the_real_agent_context_reports_the_off_policy_spellings() -> Result<()> {
 
 /// Warn and deny report the same five findings with different severities.
 fn assert_enforcing_modes(context: &AgentContext) -> Result<()> {
-    let warn = check_vocabulary(context, PolicyMode::Warn);
+    let warn = check_vocabulary(context, PolicyMode::Warn, &PolicyInputs::default());
     ensure!(
         warn.results.len() == 5 && warn.summary.warn == 5,
         "the fixture must report the two verbs and the three flags, got {:#?}",
@@ -96,7 +96,7 @@ fn assert_enforcing_modes(context: &AgentContext) -> Result<()> {
         "every replacement must be the canonical spelling"
     );
 
-    let deny = check_vocabulary(context, PolicyMode::Deny);
+    let deny = check_vocabulary(context, PolicyMode::Deny, &PolicyInputs::default());
     ensure!(
         deny.summary.deny == 5,
         "deny mode must count all five findings as failures"
@@ -106,7 +106,7 @@ fn assert_enforcing_modes(context: &AgentContext) -> Result<()> {
         "only the severity differs between the enforcing modes"
     );
 
-    let off = check_vocabulary(context, PolicyMode::Off);
+    let off = check_vocabulary(context, PolicyMode::Off, &PolicyInputs::default());
     ensure!(off.results.is_empty(), "off mode must report nothing");
     Ok(())
 }
@@ -140,7 +140,7 @@ fn assert_output_is_left_alone(context: &AgentContext) -> Result<()> {
         "info must publish the parser's canonical names, got {output:?}"
     );
 
-    let report = check_vocabulary(context, PolicyMode::Deny);
+    let report = check_vocabulary(context, PolicyMode::Deny, &PolicyInputs::default());
     let mut findings = report
         .results
         .iter()
@@ -186,7 +186,7 @@ fn assert_text_values_are_left_alone(context: &AgentContext) -> Result<()> {
         "the fixture must declare exactly `Json` and `Yaml`, got {:?}",
         format.enum_values
     );
-    let report = check_vocabulary(context, PolicyMode::Deny);
+    let report = check_vocabulary(context, PolicyMode::Deny, &PolicyInputs::default());
     let format_findings = report
         .results
         .iter()
@@ -216,7 +216,7 @@ fn assert_scoped_exception_removes_only_its_finding(mut context: AgentContext) -
         command_path: Some(info_path),
     });
 
-    let report = check_vocabulary(&context, PolicyMode::Deny);
+    let report = check_vocabulary(&context, PolicyMode::Deny, &PolicyInputs::default());
     ensure!(
         report.results.len() == 4,
         "the exception must remove exactly the `info` finding, got {:#?}",

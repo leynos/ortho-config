@@ -1,12 +1,15 @@
 # 7.1.5 Add per-rule severity levels to the policy configuration
 
-Status: BLOCKED on 2027-01-01 pending explicit owner direction on the code
-line tolerance (see Decision log). Originally approved on 2027-01-01. The
-owner approved the plan, including the proposed suppression and exit semantics
-(a level can suppress a semantic malformed exception finding, never a parse
-failure; global off yields no findings; denial exits 1 only when the effective
-mode is deny and a deny row survives) and the Rust source breaks below, then
-directed implementation to begin.
+Status: IMPLEMENTATION COMPLETE and gated on 2027-01-01; PR #913 delivery in
+progress. Originally approved on 2027-01-01. The owner approved the plan,
+including the proposed suppression and exit semantics (a level can suppress a
+semantic malformed exception finding, never a parse failure; global off yields
+no findings; denial exits 1 only when the effective mode is deny and a deny row
+survives) and the Rust source breaks below, then directed implementation to
+begin. The code line tolerance was subsequently exceeded; the deviation is
+recorded in the Decision log and still requires explicit owner acceptance. No
+owner acceptance has been recorded. Implementation continued under the session
+directive to complete and merge.
 
 ## Purpose and big picture
 
@@ -396,11 +399,43 @@ A plan-only rollback reverts just the planning commit.
 - [x] 2026-12-31 UTC. Reconciled the roadmap and reviewed the design.
 - [x] 2027-01-01. Obtained explicit owner approval and began implementation.
 - [x] 2027-01-01. Implemented the parser, evaluator wiring and initial
-  parser/evaluator tests (focused `--lib policy`: 528 passed, log
-  `/tmp/focused-7-1-5-lib2.out`; red probe `/tmp/red-seed-7-1-5-evidence.out`
-  fails when levels are ignored).
-- [ ] Deliver EP-M1, record evidence and close the roadmap entry. Paused at the
-  code-size tolerance breach recorded below.
+  parser/evaluator tests (focused `--lib policy`: 525 passed, log
+  `/tmp/focused-lib4-2d3c62bc-2364-4c5e-954b-136ef5ca739d-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`;
+  red probe `/tmp/red-seed-7-1-5-evidence.out` fails when levels are ignored).
+- [x] 2027-01-01. Added the exhaustive 144-decision matrix, witness set,
+  property oracle, process contracts, isolated fixture copies, BDD feature and
+  steps, public-API compile-pass fixture, and documentation-example registry
+  entries. BDD target `policy_rule_levels` passed 30 tests and the rule-level
+  `policy_report_contract` filter passed 11 tests (log
+  `/tmp/focused-bdd-contract-2d3c62bc-2364-4c5e-954b-136ef5ca739d-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`;
+  the combined generation case took 1,027 s because its nested bridge build
+  waited behind the compile-admission queue).
+- [x] 2027-01-01. Updated ADR-0008, the users' guide, API guide, design docs,
+  developers' guide, migration notes, roadmap, and documentation-example
+  registries.
+- [x] 2027-01-01. Converted the policy-level fixtures, process contract harness
+  and BDD step module to `cap_std::fs_utf8::Dir` and `camino` after Whitaker's
+  `no_std_fs_operations` lint rejected `std::fs` in those targets. Focused
+  Clippy on `policy_report_contract` and `policy_rule_levels` passed
+  (`/tmp/clippy-captest-2d3c62bc-2364-4c5e-954b-136ef5ca739d-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`),
+  and `make check-fmt` passed.
+- [x] 2027-01-01. Ran the full sequential gates on the final tree and recorded
+  evidence: `make check-fmt` and `make markdownlint` passed; `make nixie`
+  passed; `make lint` (rustdoc, Clippy, Whitaker and Python docstring coverage)
+  passed EXIT=0
+  (`/tmp/lint-4-2d3c62bc-2364-4c5e-954b-136ef5ca739d-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`);
+  `make test-workflow-contracts` passed (939 passed, 5 skipped);
+  `cargo test --locked --offline -p cargo-orthohelp --all-features --doc`
+  passed 50 doctests; and `make test` passed EXIT=0
+  (`/tmp/test-final-2d3c62bc-2364-4c5e-954b-136ef5ca739d-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`),
+  including `test-warmup`, `boundary-prepare` (1,986.59 s), all Rust targets
+  and features, the `ortho_l10n` boundary suite (72 passed, 11 ignored), and
+  pytest (221 passed, 22 skipped). The earlier cold nested-build timeouts were
+  host compile-admission saturation, not code defects: warm reruns of the same
+  targets passed.
+- [ ] Deliver PR #913 through babysitting to equilibrium and merge. The
+  code-size tolerance deviation recorded below remains pending explicit owner
+  acceptance.
 
 ## Surprises and discoveries
 
@@ -408,6 +443,20 @@ The CLI can already report deny rows under warn without failing. Configuration
 rules have intrinsic defaults. Both metadata conversions would lose a map added
 only to raw metadata. The rule groups consume compiled contexts outside the
 configuration-only command.
+
+Implementation also found that Whitaker's `no_std_fs_operations` lint applies
+to the integration-test fixtures and harnesses despite the crate-level
+`dylint.toml` exclusion naming `cargo_orthohelp`: the new fixtures and step
+modules had to use `cap_std::fs_utf8::Dir` and `camino` paths rather than
+`std::fs`. Clippy's `indexing_slicing` denies dynamic array and `Vec` indexing
+but accepts constant indices, which shaped the proptest generators, and its
+`panic_in_result_fn` rule required converting assertions in `Result`-returning
+process contracts to `Err` returns. The nested bridge build in the
+combined-generation process case waited about 17 minutes behind the shared
+compile-admission queue rather than failing. A stale
+`target/orthohelp-bridge-build.in-progress` marker from a killed earlier test
+run had to be removed after confirming its recorded pid was absent; the
+successful reruns later created and cleared their own markers.
 
 ## Decision log
 
@@ -426,23 +475,60 @@ configuration-only command.
   generation tests 1,742). Current code total is **2,467 net lines** against
   the 1,700 allowance, and the process contracts, BDD target, public-API
   fixture and documentation are not yet added. The estimate understated the
-  combinatorial parser matrix, 144-decision witness oracle, proptest oracle
-  and per-fixture process matrix. Options: (a) approve raising the code
-  allowance to roughly 3,200–3,500 net lines so the approved verification
-  plan can be completed without dropping coverage; (b) authorise trimming
-  redundant witnesses/proptests to fit 1,700, accepting reduced sampled
-  coverage; (c) defer process contracts/BDD and land only the parser/evaluator
-  core (still ~2,467 net lines, so this also needs a larger allowance or a
-  rewrite). No implementation was committed or pushed after the breach; only
-  this status record is committed. Affected references: Tolerances,
-  Verification plan A–D, EP-M1 acceptance commands. Awaiting explicit owner
-  direction.
+  combinatorial parser matrix, 144-decision witness oracle, proptest oracle and
+  per-fixture process matrix. Options: (a) approve raising the code allowance
+  to roughly 3,200–3,500 net lines so the approved verification plan can be
+  completed without dropping coverage; (b) authorize trimming redundant
+  witnesses/proptests to fit 1,700, accepting reduced sampled coverage; (c)
+  defer process contracts/BDD and land only the parser/evaluator core (still
+  ~2,467 net lines, so this also needs a larger allowance or a rewrite). No
+  implementation was committed or pushed after the breach; only this status
+  record is committed. Affected references: Tolerances, Verification plan A–D,
+  EP-M1 acceptance commands. Awaiting explicit owner direction.
+- 2027-01-01. **Deviation status after full implementation (pending owner
+  acceptance).** The stop directive rejected stopping at the tolerance breach
+  because viable options remained, so implementation proceeded to complete
+  EP-M1 without reducing the approved verification coverage. Final measured
+  totals against base `1c28324a6`, excluding ExecPlans: tracked code
+  `759 additions, 313 deletions = 446 net`; untracked code (new source and
+  tests, excluding the BDD feature file) 2,699 lines; **code total 3,145 net
+  lines** against the 1,700 allowance (3,165 if the 20-line `.feature`
+  specification is counted as test code). Documentation: tracked 246 net plus
+  the untracked `.feature` file 20 lines and three `insta` snapshots 149 lines
+  = 415 net against the 550 allowance. Configuration net 0 (two nextest filter
+  lines replaced). All Rust files remain within 400 lines. No dependency,
+  toolchain, build-standard or workflow changes; `Cargo.toml` and `Cargo.lock`
+  are unchanged against the base. Options and trade-offs are unchanged from the
+  entry above: (a) raise the code allowance to roughly 3,200–3,500 net lines,
+  which covers the delivered verification without dropping coverage; (b) trim
+  witnesses and property/generator coverage to fit 1,700, accepting reduced
+  sampled coverage; (c) land only the parser/evaluator core, which still
+  exceeds 1,700. This entry records the factual deviation; no owner acceptance
+  has been recorded.
 
 ## Outcomes and retrospective
 
-Planning identifies one atomic delivery and the decisions needed to approve it.
-No runtime, test, design record or roadmap change has been made. Record actual
-costs, residual gaps and any upstream amendments here at completion.
+Delivered EP-M1 as one coherent change: twelve stable rule IDs, a strict
+partial-map `rules` table in the policy metadata with whole-table validation
+before mode selection, level substitution or suppression preserving row order
+and fields, explicit resolution versus generation advertisement, and exit 1
+only when the effective mode is deny and a deny row survives report emission.
+Exit-status, usage, operational-failure, parse-failure and agent-context
+non-leakage behaviours are covered by unit, proptest, witness, visual column,
+process-contract, snapshot and BDD tests. Documentation includes ADR-0008, the
+users' guide, API guide, design documents, developers' guide, migration notes
+and roadmap updates, plus documentation-example registries.
+
+Residual gaps: the approved code size allowance was exceeded (3,145 net lines
+measured against 1,700; recorded in Decision log) and remains pending explicit
+owner acceptance; all gates were run on the final candidate and passed,
+including the full `make test` and `make lint`. Lesson: on this host the shared
+compile-admission pool can push nested test builds past fixed deadlines; warm
+the nested target directories before classifying timeouts, and clear a stale
+bridge marker only after confirming its pid is dead. Whitaker's
+`no_std_fs_operations` lint also applies to integration-test fixtures despite
+the crate-level `dylint.toml` exclusion, so new test harnesses use
+`cap_std::fs_utf8::Dir` and `camino`.
 
 ## Revision note
 
@@ -451,4 +537,10 @@ severity and exit decisions, and positive rule witnesses. On 2027-01-01 the
 owner approved the plan and implementation began. Later on 2027-01-01 the plan
 was set to BLOCKED after measuring the code line count at 2,467 net lines
 against the 1,700 allowance; explicit owner direction is required before
-continuing EP-M1.
+continuing EP-M1. The session directive to complete and merge then drove
+implementation through EP-M1 within the approved verification coverage, so the
+plan records the code-size deviation as pending explicit owner acceptance. This
+revision updates the measured totals to 3,145 net code lines (3,165 if the
+`.feature` file counts as test code) and 415 documentation lines, records the
+completed final gates and test evidence in Progress and Outcomes, and leaves
+only PR delivery.

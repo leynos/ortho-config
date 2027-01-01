@@ -14,7 +14,7 @@ use ortho_config::{InteractionMode, MutationEffect};
 use super::global_options::check_global_options;
 use super::global_options_tests::input_with;
 use super::tests::{command, context_with};
-use crate::policy::{PolicyMode, PolicySeverity};
+use crate::policy::{PolicyInputs, PolicyMode, PolicySeverity};
 
 /// Each spelling the roadmap bullet names is reported on the root, with the
 /// message the decision log fixes.
@@ -46,7 +46,11 @@ fn roadmap_spellings(#[case] spelling: &str, #[case] expected_message: &str) {
         MutationEffect::ReadOnly,
     );
     cmd.inputs.push(input_with(spelling, None, &[]));
-    let report = check_global_options(&context_with(cmd), PolicyMode::Warn);
+    let report = check_global_options(
+        &context_with(cmd),
+        PolicyMode::Warn,
+        &PolicyInputs::default(),
+    );
 
     let finding = report
         .results
@@ -70,7 +74,11 @@ fn boolean_progress_is_reported_in_both_places(#[case] path: &[&str], #[case] ex
         MutationEffect::ReadOnly,
     );
     cmd.inputs.push(input_with("progress", Some("bool"), &[]));
-    let report = check_global_options(&context_with(cmd), PolicyMode::Deny);
+    let report = check_global_options(
+        &context_with(cmd),
+        PolicyMode::Deny,
+        &PolicyInputs::default(),
+    );
 
     assert_eq!(
         report.results.len(),
@@ -159,7 +167,11 @@ fn nested_domain_options_are_silent(
         MutationEffect::ReadOnly,
     );
     cmd.inputs.push(input_with(spelling, declared, &values));
-    let report = check_global_options(&context_with(cmd), PolicyMode::Deny);
+    let report = check_global_options(
+        &context_with(cmd),
+        PolicyMode::Deny,
+        &PolicyInputs::default(),
+    );
 
     assert!(
         report.results.is_empty(),

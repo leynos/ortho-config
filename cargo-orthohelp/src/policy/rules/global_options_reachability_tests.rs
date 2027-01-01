@@ -17,7 +17,7 @@ use super::global_options::check_global_options;
 use super::global_options_generators::{
     any_context, any_context_and_exception, command_of, spelling_of,
 };
-use crate::policy::{PolicyMode, PolicyReport, PolicyResult};
+use crate::policy::{PolicyInputs, PolicyMode, PolicyReport, PolicyResult};
 
 /// Every finding code the rule can emit.
 const CODES: [&str; 2] = ["global_option_near_miss", "global_option_value"];
@@ -70,7 +70,9 @@ struct ReachedCombinations {
 impl ReachedCombinations {
     /// Records every finding initially reported and its place.
     fn record_verdicts(&mut self, context: &AgentContext) {
-        for finding in &check_global_options(context, PolicyMode::Deny).results {
+        for finding in
+            &check_global_options(context, PolicyMode::Deny, &PolicyInputs::default()).results
+        {
             let place = place_of(context, &finding.message);
             self.combinations
                 .insert(format!("{} {place} reported", finding.code));
@@ -84,13 +86,13 @@ impl ReachedCombinations {
     /// distinguishes the one the exception covers from the one it leaves,
     /// which a context-wide count cannot do.
     fn record_suppression(&mut self, context: &AgentContext, exception: &PolicyException) {
-        let plain = check_global_options(context, PolicyMode::Deny);
+        let plain = check_global_options(context, PolicyMode::Deny, &PolicyInputs::default());
         if plain.results.is_empty() {
             return;
         }
         let mut with = context.clone();
         with.policy.exceptions.push(exception.clone());
-        let after = check_global_options(&with, PolicyMode::Deny);
+        let after = check_global_options(&with, PolicyMode::Deny, &PolicyInputs::default());
 
         for finding in &plain.results {
             let Some(outcome) = outcome_for(finding, exception, &plain, &after) else {

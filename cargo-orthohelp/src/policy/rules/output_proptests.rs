@@ -29,7 +29,7 @@ use ortho_config::{AgentCommand, AgentContext, InteractionMode, MutationEffect, 
 
 use super::output::check_output;
 use super::proptests::slug;
-use crate::policy::{PolicyMode, PolicySeverity};
+use crate::policy::{PolicyInputs, PolicyMode, PolicySeverity};
 
 /// Generates every stdout purpose, including the undeclared and tolerant
 /// unknown states.
@@ -161,7 +161,7 @@ proptest! {
             Just(PolicyMode::Deny),
         ],
     ) {
-        let report = check_output(&context(commands.clone()), mode);
+        let report = check_output(&context(commands.clone()), mode, &PolicyInputs::default());
 
         let mut actual = report
             .results
@@ -205,10 +205,10 @@ proptest! {
             entry.path.insert(0, format!("c{index}"));
         }
 
-        let forward = check_output(&context(uniquely_named.clone()), PolicyMode::Deny);
+        let forward = check_output(&context(uniquely_named.clone()), PolicyMode::Deny, &PolicyInputs::default());
         let mut reversed_commands = uniquely_named;
         reversed_commands.reverse();
-        let backward = check_output(&context(reversed_commands), PolicyMode::Deny);
+        let backward = check_output(&context(reversed_commands), PolicyMode::Deny, &PolicyInputs::default());
 
         prop_assert_eq!(forward.results, backward.results);
         prop_assert_eq!(forward.summary, backward.summary);
@@ -223,9 +223,9 @@ proptest! {
         let boundary = split.min(commands.len());
         let (left, right) = commands.split_at(boundary);
 
-        let whole = check_output(&context(commands.clone()), PolicyMode::Deny);
-        let left_report = check_output(&context(left.to_vec()), PolicyMode::Deny);
-        let right_report = check_output(&context(right.to_vec()), PolicyMode::Deny);
+        let whole = check_output(&context(commands.clone()), PolicyMode::Deny, &PolicyInputs::default());
+        let left_report = check_output(&context(left.to_vec()), PolicyMode::Deny, &PolicyInputs::default());
+        let right_report = check_output(&context(right.to_vec()), PolicyMode::Deny, &PolicyInputs::default());
 
         prop_assert_eq!(
             whole.results.len(),
@@ -243,7 +243,7 @@ proptest! {
     fn checking_does_not_mutate_the_context(commands in vec(command(), 0..=32)) {
         let context = context(commands);
         let snapshot = context.clone();
-        let checked = check_output(&context, PolicyMode::Deny);
+        let checked = check_output(&context, PolicyMode::Deny, &PolicyInputs::default());
 
         prop_assert_eq!(context, snapshot);
         prop_assert_eq!(checked.summary.total, checked.results.len());
@@ -253,7 +253,7 @@ proptest! {
     #[test]
     fn equal_paths_are_not_deduplicated(count in 0..=8usize) {
         let commands = (0..count).map(|_| firing_command()).collect::<Vec<_>>();
-        let report = check_output(&context(commands), PolicyMode::Deny);
+        let report = check_output(&context(commands), PolicyMode::Deny, &PolicyInputs::default());
 
         prop_assert_eq!(report.results.len(), count);
         prop_assert_eq!(report.summary.deny, count);

@@ -17,7 +17,7 @@ use ortho_config::{AgentContext, AgentInput, InteractionMode, MutationEffect};
 
 use super::global_options::check_global_options;
 use super::tests::{command, context_with};
-use crate::policy::{PolicyMode, PolicyReport};
+use crate::policy::{PolicyInputs, PolicyMode, PolicyReport};
 
 /// The values the exhaustive enumeration permutes.
 ///
@@ -323,7 +323,7 @@ fn compare_every_declared_form(name: &str, is_root: bool, totals: &mut Totals) {
             .map(|(_, value)| (*value).to_owned())
             .collect();
         let context = context_for(name, is_root, Some("string"), &values);
-        let report = check_global_options(&context, PolicyMode::Deny);
+        let report = check_global_options(&context, PolicyMode::Deny, &PolicyInputs::default());
         let expected = expected_results(name, is_root, OracleForm::Enumerated(&values));
         assert_eq!(
             observed(&report),
@@ -334,7 +334,7 @@ fn compare_every_declared_form(name: &str, is_root: bool, totals: &mut Totals) {
     }
     // `Other`: declared with neither a boolean type nor values.
     let other = context_for(name, is_root, Some("string"), &[]);
-    let other_report = check_global_options(&other, PolicyMode::Deny);
+    let other_report = check_global_options(&other, PolicyMode::Deny, &PolicyInputs::default());
     let other_expected = expected_results(name, is_root, OracleForm::Other);
     assert_eq!(
         observed(&other_report),
@@ -344,7 +344,7 @@ fn compare_every_declared_form(name: &str, is_root: bool, totals: &mut Totals) {
     totals.record(&other_expected, is_root);
 
     let boolean = context_for(name, is_root, Some("bool"), &[]);
-    let boolean_report = check_global_options(&boolean, PolicyMode::Deny);
+    let boolean_report = check_global_options(&boolean, PolicyMode::Deny, &PolicyInputs::default());
     let boolean_expected = expected_results(name, is_root, OracleForm::Boolean);
     assert_eq!(
         observed(&boolean_report),

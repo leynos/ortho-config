@@ -12,13 +12,13 @@ use serde_json::Value;
 
 use super::super::behaviour::check_behaviour;
 use super::*;
-use crate::policy::{PolicyMode, PolicyResult, PolicySeverity, Vocabulary};
+use crate::policy::{PolicyInputs, PolicyMode, PolicyResult, PolicySeverity, Vocabulary};
 
 /// A package with no commands is vacuously compliant.
 #[test]
 fn empty_command_list_yields_empty_report() {
     let context = ortho_config::AgentContext::new("empty");
-    let report = check_behaviour(&context, PolicyMode::Warn);
+    let report = check_behaviour(&context, PolicyMode::Warn, &PolicyInputs::default());
     assert_eq!(report.results, [] as [PolicyResult; 0]);
 }
 
@@ -33,7 +33,7 @@ fn off_mode_returns_empty_report_without_evaluating_rules() {
         InteractionMode::Unknown,
         MutationEffect::Unknown,
     ));
-    let report = check_behaviour(&context, PolicyMode::Off);
+    let report = check_behaviour(&context, PolicyMode::Off, &PolicyInputs::default());
     assert_eq!(report.results, [] as [PolicyResult; 0]);
     assert_eq!(report.mode, PolicyMode::Off);
 }
@@ -55,7 +55,7 @@ fn policy_mode_assigns_the_expected_severity_to_every_finding(
         MutationEffect::Unknown,
     ));
     let is_warn = mode == PolicyMode::Warn;
-    let report = check_behaviour(&context, mode);
+    let report = check_behaviour(&context, mode, &PolicyInputs::default());
     assert!(
         report
             .results
@@ -82,7 +82,7 @@ fn findings_carry_expected_rule_and_code_identifiers() {
         InteractionMode::Interactive,
         MutationEffect::Delete,
     ));
-    let report = check_behaviour(&context, PolicyMode::Warn);
+    let report = check_behaviour(&context, PolicyMode::Warn, &PolicyInputs::default());
     let result = report
         .results
         .iter()
@@ -122,7 +122,7 @@ fn behaviour_report_advertises_the_canonical_vocabulary(#[case] mode: PolicyMode
         MutationEffect::Delete,
     ));
 
-    let report = check_behaviour(&context, mode);
+    let report = check_behaviour(&context, mode, &PolicyInputs::default());
 
     assert_eq!(report.vocabulary, Vocabulary::canonical());
 }
@@ -143,7 +143,7 @@ fn bypass_flag_unknown_remedy_names_the_cli_long_attribute() {
     cmd.inputs.push(input("recipient", "string"));
     let context = ctx_for_command(cmd);
 
-    let report = check_behaviour(&context, PolicyMode::Warn);
+    let report = check_behaviour(&context, PolicyMode::Warn, &PolicyInputs::default());
     let message = report
         .results
         .iter()
@@ -231,7 +231,7 @@ fn every_rule_context() -> AgentContext {
 #[test]
 fn behaviour_report_snapshot_locks_the_full_document() {
     let context = every_rule_context();
-    let report = check_behaviour(&context, PolicyMode::Warn);
+    let report = check_behaviour(&context, PolicyMode::Warn, &PolicyInputs::default());
     let json = serde_json::to_string_pretty(&report).expect("serialize behaviour report");
 
     assert_snapshot!("behaviour_report__every_rule", json);
@@ -248,7 +248,7 @@ fn report_serializes_as_a_single_json_document() {
         InteractionMode::Interactive,
         MutationEffect::Delete,
     ));
-    let report = check_behaviour(&context, PolicyMode::Warn);
+    let report = check_behaviour(&context, PolicyMode::Warn, &PolicyInputs::default());
     let json = serde_json::to_string(&report).expect("serialize");
     let value: Value = serde_json::from_str(&json).expect("deserialize report document");
     assert_eq!(value.get("version").and_then(Value::as_str), Some("1"));

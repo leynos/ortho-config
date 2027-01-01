@@ -13,6 +13,7 @@ use ortho_config::{AgentContext, InteractionMode, MutationEffect};
 use super::global_options::check_global_options;
 use super::global_options_tests::input_with;
 use super::tests::{command, context_with};
+use crate::policy::PolicyInputs;
 use crate::policy::PolicyMode;
 
 /// Both enforcing modes render as the documented wire shape.
@@ -44,8 +45,12 @@ fn global_options_report_snapshots_lock_each_mode(#[case] mode: PolicyMode) {
     context.commands.push(root);
     context.commands.push(nested);
 
-    let json = serde_json::to_string_pretty(&check_global_options(&context, mode))
-        .expect("serialize the policy report");
+    let json = serde_json::to_string_pretty(&check_global_options(
+        &context,
+        mode,
+        &PolicyInputs::default(),
+    ))
+    .expect("serialize the policy report");
     assert_snapshot!(format!("global_options_report__{mode}"), json);
 }
 
@@ -75,10 +80,10 @@ fn equal_paths_keep_their_context_order() {
     let mut context = AgentContext::new("fixture");
     context.commands.push(first);
     context.commands.push(second);
-    let forward = check_global_options(&context, PolicyMode::Deny);
+    let forward = check_global_options(&context, PolicyMode::Deny, &PolicyInputs::default());
 
     context.commands.reverse();
-    let backward = check_global_options(&context, PolicyMode::Deny);
+    let backward = check_global_options(&context, PolicyMode::Deny, &PolicyInputs::default());
 
     assert_eq!(
         forward
@@ -123,7 +128,11 @@ fn findings_match_a_googletest_matcher() {
         MutationEffect::ReadOnly,
     );
     cmd.inputs.push(input_with("no-emoji", Some("bool"), &[]));
-    let report = check_global_options(&context_with(cmd), PolicyMode::Warn);
+    let report = check_global_options(
+        &context_with(cmd),
+        PolicyMode::Warn,
+        &PolicyInputs::default(),
+    );
 
     let codes: Vec<String> = report
         .results
@@ -153,7 +162,7 @@ fn findings_follow_path_order_then_context_order() {
     context.commands.push(zebra);
     context.commands.push(alpha);
 
-    let report = check_global_options(&context, PolicyMode::Warn);
+    let report = check_global_options(&context, PolicyMode::Warn, &PolicyInputs::default());
     let paths: Vec<&str> = report
         .results
         .iter()
@@ -188,5 +197,31 @@ fn findings_follow_path_order_then_context_order() {
             .map(|message| message.contains("--colour-policy")),
         Some(true),
         "the second zebra input follows it"
+    );
+}
+
+#[test]
+fn report_summary_and_vocabulary_are_consistent() {
+    let mut cmd = command(
+        &["demo"],
+        InteractionMode::NonInteractive,
+        MutationEffect::ReadOnly,
+    );
+    cmd.inputs.push(input_with("no-emoji", Some("bool"), &[]));
+    cmd.inputs.push(input_with("progress", Some("bool"), &[]));
+    let report = check_global_options(
+        &context_with(cmd),
+        PolicyMode::Warn,
+        &PolicyInputs::default(),
+    );
+
+    assert_eq!(report.summary.total, 2);
+    assert_eq!(report.summary.warn, 2);
+    assert_eq!(report.summary.deny, 0);
+    assert_eq!(report.summary.off, 0);
+    assert_eq!(report.vocabulary, crate::policy::Vocabulary::canonical());
+    assert!(
+        report.exceptions.is_empty(),
+        "rule groups report findings, not the configured exception list"
     );
 }

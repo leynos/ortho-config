@@ -28,7 +28,7 @@ use ortho_config::{
 };
 
 use super::behaviour::check_behaviour;
-use crate::policy::{PolicyMode, PolicySeverity};
+use crate::policy::{PolicyInputs, PolicyMode, PolicySeverity};
 
 /// Strategy over a short lowercase slug with optional digits, hyphens, and
 /// underscores (matching CLI-path segment rules without flag dashes).
@@ -287,7 +287,7 @@ fn assert_report_matches_specification(
     context: &AgentContext,
     mode: PolicyMode,
 ) -> Result<(), TestCaseError> {
-    let report = check_behaviour(context, mode);
+    let report = check_behaviour(context, mode, &PolicyInputs::default());
 
     let mut actual = report
         .results
@@ -347,7 +347,7 @@ proptest! {
         ],
     ) {
         let requested = mode;
-        let report = check_behaviour(&context, mode);
+        let report = check_behaviour(&context, mode, &PolicyInputs::default());
         prop_assert_eq!(report.mode, requested);
         prop_assert_eq!(
             report.summary.total,
@@ -366,7 +366,7 @@ proptest! {
             Just(PolicyMode::Warn),
         ],
     ) {
-        let report = check_behaviour(&context, mode);
+        let report = check_behaviour(&context, mode, &PolicyInputs::default());
         for result in &report.results {
             prop_assert_ne!(
                 &result.severity,
@@ -380,7 +380,7 @@ proptest! {
     /// Off mode always yields an empty result list.
     #[test]
     fn off_mode_always_yields_empty_results(context in context()) {
-        let report = check_behaviour(&context, PolicyMode::Off);
+        let report = check_behaviour(&context, PolicyMode::Off, &PolicyInputs::default());
         prop_assert!(report.results.is_empty());
         prop_assert_eq!(report.summary.total, 0);
         prop_assert_eq!(report.summary.warn, 0);

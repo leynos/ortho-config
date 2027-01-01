@@ -10,17 +10,18 @@
 //! a finding must not echo a supplied value, and the type signature is what
 //! keeps that true rather than a review note.
 
+use crate::policy::config::rule_levels::{GLOBAL_OPTIONS_NEAR_MISS, GLOBAL_OPTIONS_VALUE};
 use crate::policy::vocabulary::global_options::{GlobalOptionConcept, replacement_hint};
 use crate::policy::{PolicyResult, PolicySeverity};
 
 /// Stable rule identifier for a legacy or improvised glossary spelling.
-pub(super) const NEAR_MISS_RULE_ID: &str = "agent-native.global-options.near-miss";
+pub(super) const NEAR_MISS_RULE_ID: &str = GLOBAL_OPTIONS_NEAR_MISS;
 
 /// Machine-readable code emitted by [`NEAR_MISS_RULE_ID`].
 pub(super) const NEAR_MISS_CODE: &str = "global_option_near_miss";
 
 /// Stable rule identifier for a boolean policy option.
-pub(super) const VALUE_RULE_ID: &str = "agent-native.global-options.value";
+pub(super) const VALUE_RULE_ID: &str = GLOBAL_OPTIONS_VALUE;
 
 /// Machine-readable code emitted by [`VALUE_RULE_ID`].
 pub(super) const VALUE_CODE: &str = "global_option_value";

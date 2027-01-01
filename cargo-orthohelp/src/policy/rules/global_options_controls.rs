@@ -14,7 +14,9 @@
 use ortho_config::{AgentCommand, AgentContext, AgentInput, InteractionMode, MutationEffect};
 
 use super::global_options::check_global_options;
-use crate::policy::{PolicyMode, PolicyReport, PolicyResult, PolicySeverity, Vocabulary};
+use crate::policy::{
+    PolicyInputs, PolicyMode, PolicyReport, PolicyResult, PolicySeverity, Vocabulary,
+};
 
 /// Builds a one-input context at the root, for controls that need one.
 pub(super) fn root_context(
@@ -69,7 +71,11 @@ pub(super) fn report_of(mode: PolicyMode, results: Vec<PolicyResult>) -> PolicyR
 }
 
 /// Reports an absent `--no-emoji` concept from nothing at all.
-pub(super) fn reports_a_missing_option(context: &AgentContext, mode: PolicyMode) -> PolicyReport {
+pub(super) fn reports_a_missing_option(
+    context: &AgentContext,
+    mode: PolicyMode,
+    _inputs: &PolicyInputs,
+) -> PolicyReport {
     let mut results = Vec::new();
     let names: Vec<&str> = context
         .commands
@@ -92,7 +98,11 @@ pub(super) fn reports_a_missing_option(context: &AgentContext, mode: PolicyMode)
 }
 
 /// Reports `--no-emoji` only when its canonical sibling is also absent.
-pub(super) fn conditional_near_miss(context: &AgentContext, mode: PolicyMode) -> PolicyReport {
+pub(super) fn conditional_near_miss(
+    context: &AgentContext,
+    mode: PolicyMode,
+    _inputs: &PolicyInputs,
+) -> PolicyReport {
     let has_canonical = context
         .commands
         .iter()
@@ -142,8 +152,9 @@ fn declares_enumeration(command: &AgentCommand) -> bool {
 pub(super) fn deduplicates_across_commands(
     context: &AgentContext,
     mode: PolicyMode,
+    inputs: &PolicyInputs,
 ) -> PolicyReport {
-    let mut report = check_global_options(context, mode);
+    let mut report = check_global_options(context, mode, inputs);
     let mut seen: Vec<String> = Vec::new();
     report.results.retain(|finding| {
         let key = finding_attachment(finding);
@@ -157,11 +168,15 @@ pub(super) fn deduplicates_across_commands(
 }
 
 /// Walks the context in declaration order instead of path order.
-pub(super) fn skips_the_sort(context: &AgentContext, mode: PolicyMode) -> PolicyReport {
+pub(super) fn skips_the_sort(
+    context: &AgentContext,
+    mode: PolicyMode,
+    inputs: &PolicyInputs,
+) -> PolicyReport {
     let mut results = Vec::new();
     for command in &context.commands {
         let single = context_with_commands(std::slice::from_ref(command));
-        results.extend(check_global_options(&single, mode).results);
+        results.extend(check_global_options(&single, mode, inputs).results);
     }
     report_of(mode, results)
 }
@@ -179,8 +194,12 @@ pub(super) fn context_with_commands(commands: &[AgentCommand]) -> AgentContext {
 /// models is a builder that took the input as well. Appending each command's
 /// values to that command's findings reproduces it without needing to know
 /// which input produced which finding.
-pub(super) fn echoes_declared_values(context: &AgentContext, mode: PolicyMode) -> PolicyReport {
-    let mut report = check_global_options(context, mode);
+pub(super) fn echoes_declared_values(
+    context: &AgentContext,
+    mode: PolicyMode,
+    inputs: &PolicyInputs,
+) -> PolicyReport {
+    let mut report = check_global_options(context, mode, inputs);
     let declared: Vec<String> = context
         .commands
         .iter()
@@ -204,19 +223,27 @@ pub(super) fn echoes_declared_values(context: &AgentContext, mode: PolicyMode) -
 }
 
 /// Reads the context's advertised mode instead of the mode argument.
-pub(super) fn reads_the_context_mode(context: &AgentContext, mode: PolicyMode) -> PolicyReport {
+pub(super) fn reads_the_context_mode(
+    context: &AgentContext,
+    mode: PolicyMode,
+    inputs: &PolicyInputs,
+) -> PolicyReport {
     let _ = mode;
     let advertised = match context.policy.agent_native {
         ortho_config::agent_context::PolicyMode::Off => PolicyMode::Off,
         ortho_config::agent_context::PolicyMode::Warn => PolicyMode::Warn,
         ortho_config::agent_context::PolicyMode::Deny => PolicyMode::Deny,
     };
-    check_global_options(context, advertised)
+    check_global_options(context, advertised, inputs)
 }
 
 /// Matches exception names by prefix rather than by equality.
-pub(super) fn scope_by_prefix(context: &AgentContext, mode: PolicyMode) -> PolicyReport {
-    let mut report = check_global_options(context, mode);
+pub(super) fn scope_by_prefix(
+    context: &AgentContext,
+    mode: PolicyMode,
+    inputs: &PolicyInputs,
+) -> PolicyReport {
+    let mut report = check_global_options(context, mode, inputs);
     report.results.retain(|finding| {
         let bare = finding_attachment(finding);
         !context.policy.exceptions.iter().any(|exception| {
@@ -239,21 +266,29 @@ pub(super) fn finding_attachment(finding: &PolicyResult) -> String {
 }
 
 /// Ignores an exception's scope, so a scoped exception covers every command.
-pub(super) fn ignores_scope(context: &AgentContext, mode: PolicyMode) -> PolicyReport {
+pub(super) fn ignores_scope(
+    context: &AgentContext,
+    mode: PolicyMode,
+    inputs: &PolicyInputs,
+) -> PolicyReport {
     let mut unscoped = context.clone();
     for exception in &mut unscoped.policy.exceptions {
         exception.command_path = None;
     }
-    check_global_options(&unscoped, mode)
+    check_global_options(&unscoped, mode, inputs)
 }
 
 /// Ignores an exception's kind, so a verb exception covers a flag.
-pub(super) fn ignores_kind(context: &AgentContext, mode: PolicyMode) -> PolicyReport {
+pub(super) fn ignores_kind(
+    context: &AgentContext,
+    mode: PolicyMode,
+    inputs: &PolicyInputs,
+) -> PolicyReport {
     let mut any_kind = context.clone();
     for exception in &mut any_kind.policy.exceptions {
         exception.kind = "flag".to_owned();
     }
-    check_global_options(&any_kind, mode)
+    check_global_options(&any_kind, mode, inputs)
 }
 
 /// Promotes every nested command for which `should_promote` holds to the root.
@@ -264,6 +299,7 @@ pub(super) fn ignores_kind(context: &AgentContext, mode: PolicyMode) -> PolicyRe
 fn promote_nested(
     context: &AgentContext,
     mode: PolicyMode,
+    inputs: &PolicyInputs,
     should_promote: impl Fn(&AgentCommand) -> bool,
 ) -> PolicyReport {
     let mut promoted = context.clone();
@@ -276,12 +312,16 @@ fn promote_nested(
                 .unwrap_or_default();
         }
     }
-    check_global_options(&promoted, mode)
+    check_global_options(&promoted, mode, inputs)
 }
 
 /// Treats a boolean declaration as evidence for every concept.
-pub(super) fn any_boolean_is_evidence(context: &AgentContext, mode: PolicyMode) -> PolicyReport {
-    promote_nested(context, mode, |_| true)
+pub(super) fn any_boolean_is_evidence(
+    context: &AgentContext,
+    mode: PolicyMode,
+    inputs: &PolicyInputs,
+) -> PolicyReport {
+    promote_nested(context, mode, inputs, |_| true)
 }
 
 /// Treats any enumerated declaration as evidence, whatever it names.
@@ -293,13 +333,18 @@ pub(super) fn any_boolean_is_evidence(context: &AgentContext, mode: PolicyMode) 
 pub(super) fn any_enumeration_is_evidence(
     context: &AgentContext,
     mode: PolicyMode,
+    inputs: &PolicyInputs,
 ) -> PolicyReport {
-    promote_nested(context, mode, declares_enumeration)
+    promote_nested(context, mode, inputs, declares_enumeration)
 }
 
 /// Drops the boolean-policy rule, reporting only near-miss spellings.
-pub(super) fn drops_the_boolean_rule(context: &AgentContext, mode: PolicyMode) -> PolicyReport {
-    let mut report = check_global_options(context, mode);
+pub(super) fn drops_the_boolean_rule(
+    context: &AgentContext,
+    mode: PolicyMode,
+    inputs: &PolicyInputs,
+) -> PolicyReport {
+    let mut report = check_global_options(context, mode, inputs);
     report
         .results
         .retain(|finding| finding.code == "global_option_near_miss");

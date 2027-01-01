@@ -41,6 +41,8 @@
 
 use ortho_config::{AgentCommand, AgentContext, AgentInput};
 
+use crate::policy::config::PolicyInputs;
+use crate::policy::config::rule_levels::apply_rule_levels;
 use crate::policy::vocabulary::global_options::{
     GlobalOptionConcept, concept_for_long_name, near_miss_concept,
 };
@@ -87,6 +89,8 @@ enum Declared {
 /// The function is total. [`PolicyMode::Off`] returns an empty report without
 /// evaluating anything, and `warn` and `deny` produce the same findings with
 /// the mode's severity, whatever policy mode the context itself records.
+/// Per-rule levels in [`PolicyInputs`] replace each finding's severity or
+/// suppress it with `off`, after exceptions have filtered the inputs.
 ///
 /// Findings are ordered by command path, and equal paths keep the order the
 /// context declares. Each input yields at most one finding, and an input whose
@@ -98,7 +102,7 @@ enum Declared {
 /// canonical usage in both the message and the machine-readable replacement:
 ///
 /// ```
-/// use cargo_orthohelp::policy::PolicyMode;
+/// use cargo_orthohelp::policy::{PolicyInputs, PolicyMode};
 /// use cargo_orthohelp::policy::rules::global_options::check_global_options;
 /// use ortho_config::{AgentContext, AgentInput};
 ///
@@ -117,7 +121,8 @@ enum Declared {
 /// }))
 /// .expect("the example context should decode");
 ///
-/// let report = check_global_options(&context, PolicyMode::Warn);
+/// let inputs = PolicyInputs::default();
+/// let report = check_global_options(&context, PolicyMode::Warn, &inputs);
 /// assert_eq!(report.summary.warn, 1);
 /// let finding = report.results.first().expect("one finding is emitted");
 /// assert_eq!(finding.code, "global_option_near_miss");
@@ -136,10 +141,14 @@ enum Declared {
 ///     short: None,
 ///     last: false,
 /// }];
-/// assert!(check_global_options(&context, PolicyMode::Deny).results.is_empty());
+/// assert!(check_global_options(&context, PolicyMode::Deny, &inputs).results.is_empty());
 /// ```
 #[must_use]
-pub fn check_global_options(context: &AgentContext, mode: PolicyMode) -> PolicyReport {
+pub fn check_global_options(
+    context: &AgentContext,
+    mode: PolicyMode,
+    inputs: &PolicyInputs,
+) -> PolicyReport {
     if mode == PolicyMode::Off {
         return PolicyReport::with_details(mode, Vec::new(), Vec::new(), Vocabulary::canonical());
     }
@@ -149,7 +158,8 @@ pub fn check_global_options(context: &AgentContext, mode: PolicyMode) -> PolicyR
     for command in sorted_commands(context) {
         collect_command(command, &scopes, severity, &mut results);
     }
-    PolicyReport::with_details(mode, results, Vec::new(), Vocabulary::canonical())
+    let levelled = apply_rule_levels(mode, results, inputs);
+    PolicyReport::with_details(mode, levelled, Vec::new(), Vocabulary::canonical())
 }
 
 /// Borrows every configured exception as a scope.

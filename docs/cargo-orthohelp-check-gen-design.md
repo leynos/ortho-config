@@ -224,17 +224,17 @@ separately. There is no new dependency on those later features.
 ## 6. Parallel delivery and cross-over contract
 
 7.2.3 remains the producer. It owns output declarations, derive parsing, docs
-IR and mirror types, conversion into `AgentContext`, the reusable
-`check_output(context: &AgentContext, mode: PolicyMode) -> PolicyReport` API,
-and its rule semantics, stable identifiers, and public consumer examples. It
-also owns evidence for the existing exit statuses. Its current scope and
-completion criteria remain unchanged; it does not wait for 7.2.9.
+IR and mirror types, conversion into `AgentContext`, and the reusable
+`check_output(context, mode, inputs) -> PolicyReport` API. It also owns that
+API's rule semantics, stable identifiers, and public consumer examples. It owns
+evidence for the existing exit statuses. Its current scope and completion
+criteria remain unchanged; it does not wait for 7.2.9.
 
 7.2.9 is the consumer. It owns `check`/`gen` routing, deprecated aliases,
 metadata acquisition orchestration, composition of the behaviour, output, and
 vocabulary reports, execution coverage, process tests, and command migration
 guidance. The vocabulary group is
-`cargo_orthohelp::policy::rules::vocabulary::check_vocabulary(context, mode)`,
+`cargo_orthohelp::policy::rules::vocabulary::check_vocabulary(context, mode, inputs)`,
 separate from 7.1.3's glossary group `check_global_options`, so the composed
 report can name which rules it evaluated. It reads exceptions from the acquired
 context's `policy.exceptions`, so 7.2.9 must apply the configured policy to
@@ -246,13 +246,19 @@ established interfaces while 7.2.3 proceeds.
 ### 6.1 Rule groups 7.2.9 composes
 
 Four reusable groups exist for composition, each a total function over a
-compiled agent context:
+compiled agent context, mode, and resolved `&PolicyInputs`:
 
-- `check_behaviour(context, mode)` — `agent-native.behaviour.*` (7.2.1);
-- `check_output(context, mode)` — `agent-native.output.json-missing` (7.2.3);
-- `check_vocabulary(context, mode)` — `agent-native.vocabulary.*` (7.1.2);
-- `check_global_options(context, mode)` — `agent-native.global-options.*`
-  (7.1.3).
+- `check_behaviour(context, mode, inputs)` — `agent-native.behaviour.*` (7.2.1);
+- `check_output(context, mode, inputs)` — `agent-native.output.json-missing`
+  (7.2.3);
+- `check_vocabulary(context, mode, inputs)` — `agent-native.vocabulary.*`
+  (7.1.2);
+- `check_global_options(context, mode, inputs)` —
+  `agent-native.global-options.*` (7.1.3).
+
+The trailing `&PolicyInputs` carries per-rule severity levels (7.1.5); pass
+`PolicyConfigMetadata::resolve()` inputs so configured levels reach the group,
+or `&PolicyInputs::default()` for unconfigured callers.
 
 `apply_policy_to_context` must run before `check_global_options`: the rule
 group suppresses a finding from the exceptions in the context's own policy, and

@@ -1,8 +1,9 @@
 //! Compile-pass test for the public policy API.
 
+use cargo_orthohelp::policy::config::PolicyConfigMetadata;
 use cargo_orthohelp::policy::{
     ExceptionKind, ExceptionScope, PolicyConfig, PolicyException, PolicyInputs, PolicyMode,
-    PolicyResult, PolicySeverity, SourceLocation, evaluate,
+    PolicyResult, PolicySeverity, RuleLevelError, RuleLevels, SourceLocation, evaluate,
 };
 
 fn main() {
@@ -15,8 +16,36 @@ fn main() {
         }],
         ..PolicyConfig::default()
     };
-    let report = evaluate(&config, &PolicyInputs::default());
+    let levels = RuleLevels::try_new([(
+        "agent-native.config.redundant-exception",
+        PolicySeverity::Deny,
+    )])
+    .expect("inventory rule id is accepted");
+    assert_eq!(
+        levels.level_for("agent-native.config.redundant-exception"),
+        Some(PolicySeverity::Deny)
+    );
+    let invalid: Result<RuleLevels, RuleLevelError> = RuleLevels::try_new([(
+        "agent-native.config.unknown",
+        PolicySeverity::Warn,
+    )]);
+    assert!(invalid.is_err());
+    let inputs = PolicyInputs::with_rule_levels(levels);
+    assert_eq!(
+        inputs
+            .rule_levels()
+            .level_for("agent-native.config.redundant-exception"),
+        Some(PolicySeverity::Deny)
+    );
+    let report = evaluate(&config, &inputs);
     assert_eq!(report.exceptions, config.exceptions);
+
+    let metadata = PolicyConfigMetadata::default();
+    let advertised = metadata.advertisement();
+    assert_eq!(advertised.mode, PolicyMode::Off);
+    let (resolved, resolved_inputs) = metadata.resolve();
+    assert_eq!(resolved.mode, PolicyMode::Off);
+    assert!(resolved_inputs.rule_levels().is_empty());
 
     // `PolicyResult` is `#[non_exhaustive]`, so it is built through its
     // constructors rather than a struct literal; an additive field must not
