@@ -6,5 +6,5 @@
 //! [`CLAP_ERROR_IDS`](ortho_config::CLAP_ERROR_IDS) together; the matrix test
 //! fails to compile if only one side moves.
 
-/// Total `ErrorKind` variants declared by the supported `clap_builder` 4.6.7.
+/// Total `ErrorKind` variants declared by the `clap_builder` in use.
 pub(crate) const CLAP_ERROR_KIND_COUNT: usize = 17;

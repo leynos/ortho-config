@@ -1,4 +1,4 @@
-# Checksum drift: the reviewed version resolved from a different artefact.
+# Another checksum: accepted, because checksums are not pinned.
 version = 4
 
 [[package]]

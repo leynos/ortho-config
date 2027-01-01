@@ -1,6 +1,6 @@
 # A synthetic lock carrying the three reviewed identities and the
 # `clap` -> `clap_builder` edge. The gate's lock stage is driven with it so a
-# changed checksum is refused by the same code path the real gate uses.
+# changed source is refused by the same code path the real gate uses.
 
 version = 3
 

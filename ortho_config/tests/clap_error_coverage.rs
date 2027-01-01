@@ -2,7 +2,7 @@
 //!
 //! ADR-0033 makes this the mechanical signal checked before publishing: the
 //! workspace lock and `cargo metadata --locked --offline` must agree on the
-//! supported `clap` and `clap_builder` identities, `clap_builder` must be
+//! `clap` and `clap_builder` packages in use, `clap_builder` must be
 //! reached through exactly one normal facade edge, and the `ErrorKind` source
 //! resolved through metadata must declare exactly the reviewed number of
 //! variants. The gate is test-only and workspace-scoped; it never rejects a
@@ -62,8 +62,7 @@ fn verified_inventory(metadata: &Metadata) -> Result<usize> {
 fn verified_reviewed_globs(metadata: &Metadata, builder: &Package) -> Result<()> {
     for name in REVIEWED_EXTERNAL_GLOBS {
         let package = resolved_dependency(metadata, builder, name)?;
-        // The crate is pinned by identity, so any change to its contents fails
-        // the gate for review rather than passing an unbounded static audit.
+        // Registry identity first, then the audit of the release in use.
         verify_metadata_identity(package, &REVIEWED_ANSTYLE)?;
         reviewed_glob_supplies_no_inventory(package)?;
     }

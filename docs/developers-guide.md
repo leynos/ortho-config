@@ -2077,7 +2077,8 @@ build script, writes no `rustc-env` value, and runs in no consumer build.
   functions, one module per subject:
   - `mod` re-exports the gate's helpers and owns the workspace layout.
   - `lock` parses `Cargo.lock` and selects entries.
-  - `identity` holds the reviewed identities and the metadata cross-checks.
+  - `identity` holds the reviewed names and registry source, and the metadata
+    cross-checks.
   - `library` selects the crate root Cargo reports.
   - `source` locates and counts `ErrorKind`.
   - `reachability` proves the compiler compiles a module file whenever it
@@ -2210,7 +2211,7 @@ cargo test -p ortho_config --test clap_error_translations --locked --offline
 ```
 
 `make test` runs all three as part of the suite. Run them directly when
-changing the matrix, the reviewed identity, or the resolved `clap` version.
+changing the matrix or the reviewed total, and after updating `clap`.
 `clap_error_matrix` proves which identifiers exist and which kinds are
 display-only; `clap_error_translations` proves the other half of the contract,
 that every `Translated` identifier has an embedded en-US message, that the
@@ -2258,8 +2259,6 @@ decision, never widening the gate.
 | Refusal                                                                  | Meaning                                                                                                               | Repair                                                                                                                            |
 | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `clap_builder declares N ErrorKind variants but the reviewed total is M` | Upstream added, removed, or merged a variant                                                                          | Review the release, then follow "When clap adds a variant"                                                                        |
-| `... but the reviewed version is ...`                                    | The lock moved to a new release                                                                                       | Review that release, then update `ReviewedPackage`                                                                                |
-| `... but the reviewed checksum is ...`                                   | A different artefact for the same version                                                                             | Treat it as a new identity: review it, or restore the intended version                                                            |
 | `... but the reviewed source is ...`                                     | A `[patch]`, path, or git override                                                                                    | Remove the override, or review it deliberately and record why                                                                     |
 | `Cargo.lock has no package named ...`                                    | The lock lost an expected entry                                                                                       | Rebuild the lock; confirm the facade edge still resolves                                                                          |
 | `Cargo.lock lists more than one package named ...`                       | Two versions are locked                                                                                               | Make one version apply, or the review must cover both                                                                             |
@@ -2294,14 +2293,15 @@ instead.
    display-only set in `tests/clap_error_matrix.rs`.
 5. Update `CLAP_ERROR_KIND_COUNT` in `tests/support/clap_reviewed.rs` and the
    matching fixture at
-   `tests/fixtures/clap_publication/sources/error_kind_reviewed.rs`. If the
-   resolved version, source, or checksum moved, update `REVIEWED_CLAP` and
-   `REVIEWED_CLAP_BUILDER` in `tests/support/clap_publication/identity.rs`.
-6. Update the reviewed date, identity, and total in
+   `tests/fixtures/clap_publication/sources/error_kind_reviewed.rs`.
+6. Update the total in
    [design §6.1.1](cli-localization-design.md#611-pre-publication-coverage-gate)
    and the table in the
    [users' guide](users-guide.md#translate-or-override-clap-parse-errors).
 7. Run both targets, then the full gates.
+
+A `clap`, `clap_builder`, or `anstyle` update that leaves the count unchanged
+needs no edit here.
 
 ### Boundary
 

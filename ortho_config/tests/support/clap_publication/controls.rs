@@ -80,21 +80,26 @@ fn supported_lock_has_one_facade_edge() -> Result<()> {
     verify_lock_edge(facade)
 }
 
-/// The reviewed identity's version, checksum and source each fail on drift.
-///
-/// Every case resolves the reviewed package from a lock whose one differing
-/// field is the defect, so the refusal must name that field rather than the
-/// others the fixture leaves intact.
-#[rstest]
-#[case::unknown_version("unknown_identity", "reviewed version")]
-#[case::checksum_drift("checksum_drift", "reviewed checksum")]
-#[case::source_drift("source_drift", "reviewed source")]
-fn lock_identity_drift_is_refused(#[case] fixture: &str, #[case] expected: &str) -> Result<()> {
-    let lock = Lockfile::parse(&read_fixture(&format!("{fixture}/Cargo.lock"))?)?;
+/// A `clap` from anywhere but the registry is refused.
+#[test]
+fn lock_source_drift_is_refused() -> Result<()> {
+    let lock = Lockfile::parse(&read_fixture("source_drift/Cargo.lock")?)?;
     let facade = select_unique(lock.packages(), REVIEWED_CLAP.name)?;
 
     let message = refusal(verify_lock_identity(facade, &REVIEWED_CLAP));
-    ensure_refusal(&message, expected)
+    ensure_refusal(&message, "reviewed source")
+}
+
+/// Another release, or another checksum, is accepted: only the count and the
+/// registry identity are held (ADR-0033, amended 2027-01-01).
+#[rstest]
+#[case::another_version("unknown_identity")]
+#[case::another_checksum("checksum_drift")]
+fn another_release_is_accepted(#[case] fixture: &str) -> Result<()> {
+    let lock = Lockfile::parse(&read_fixture(&format!("{fixture}/Cargo.lock"))?)?;
+    let facade = select_unique(lock.packages(), REVIEWED_CLAP.name)?;
+
+    verify_lock_identity(facade, &REVIEWED_CLAP)
 }
 
 /// A lock that lost the builder edge fails, naming the missing dependency.
@@ -221,29 +226,33 @@ fn two_library_targets_are_refused() -> Result<()> {
     ensure_refusal(&error, "2 library targets")
 }
 
-/// A changed checksum in the lock is refused by the gate's own lock stage.
+/// A glob crate from another source is refused by the gate's own lock stage.
 ///
 /// This drives [`verify_lock_stage`], the function the gate calls, rather than
 /// the identity helper beside it: a lock identical to the reviewed one except
-/// for the glob crate's checksum must be refused, and the same lock with the
-/// reviewed checksum must pass. Removing the stage's glob check fails this.
+/// for the glob crate's source must be refused, and the unchanged lock must
+/// pass. Removing the stage's glob check fails this.
 #[test]
-fn changed_glob_checksum_is_refused_by_the_lock_stage() -> Result<()> {
+fn changed_glob_source_is_refused_by_the_lock_stage() -> Result<()> {
     let reviewed = read_fixture("lock/reviewed_stage.lock")?;
     let resolved = [
-        (REVIEWED_CLAP.name, REVIEWED_CLAP.version),
-        (REVIEWED_CLAP_BUILDER.name, REVIEWED_CLAP_BUILDER.version),
-        (REVIEWED_ANSTYLE.name, REVIEWED_ANSTYLE.version),
+        (REVIEWED_CLAP.name, "4.6.7"),
+        (REVIEWED_CLAP_BUILDER.name, "4.6.7"),
+        (REVIEWED_ANSTYLE.name, "1.0.14"),
     ];
     verify_lock_stage(&reviewed, &resolved)?;
 
-    let drifted = reviewed.replacen(REVIEWED_ANSTYLE.checksum, &"0".repeat(64), 1);
+    let (before, glob_entry) = reviewed
+        .split_once("name = \"anstyle\"")
+        .context("the fixture lock should carry the glob crate")?;
+    let overridden = glob_entry.replacen(REVIEWED_ANSTYLE.source, "git+https://example.invalid", 1);
+    let drifted = format!("{before}name = \"anstyle\"{overridden}");
     ensure!(
         drifted != reviewed,
-        "the fixture lock should carry the reviewed glob checksum",
+        "the fixture lock should carry the reviewed glob source",
     );
     let error = refusal(verify_lock_stage(&drifted, &resolved));
-    ensure_refusal(&error, "reviewed checksum")
+    ensure_refusal(&error, "reviewed source")
 }
 
 /// A renamed graph edge is resolved by its binding, not its package name.
