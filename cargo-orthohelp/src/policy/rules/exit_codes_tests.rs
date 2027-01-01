@@ -1,6 +1,6 @@
 //! Truth table and negative controls for the exit-code coverage rule.
 //!
-//! The expectations restate the specification from ADR-0040 and
+//! The expectations restate the specification from ADR-0041 and
 //! `docs/agent-native-cli-design.md` §6.2.2 rather than calling the production
 //! predicates: every taxonomy shape is named together with the findings the
 //! rule must emit in each enforcement mode.

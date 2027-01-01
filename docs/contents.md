@@ -161,7 +161,7 @@
   `cargo_subcommand` syntax, and the revisit trigger for a metadata helper.
 - [ADR-0040: Record visible clap choices](adrs/adr-0040-record-visible-clap-choices.md):
   review parser eligibility, precedence and agent compatibility.
-- [ADR-0040: Exit-code taxonomy metadata](adrs/adr-0040-exit-code-taxonomy-metadata.md):
+- [ADR-0041: Exit-code taxonomy metadata](adrs/adr-0041-exit-code-taxonomy-metadata.md):
   review the keyed numeric exit-code map, duplicate-key decoding, the separate
   static coverage and observed-diagnostic rules, and the adoption path for
   existing declarations.

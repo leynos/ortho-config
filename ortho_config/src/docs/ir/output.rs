@@ -11,7 +11,7 @@
 //! the tolerant `unknown` wire state.
 //!
 //! See ADR-0023 for the accepted vocabulary, the omission rules, and the
-//! no-inference contract, and ADR-0040 for the numeric [`ExitCode`] mapping
+//! no-inference contract, and ADR-0041 for the numeric [`ExitCode`] mapping
 //! added by roadmap 7.2.5.
 
 use std::collections::BTreeMap;

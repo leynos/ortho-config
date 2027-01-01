@@ -4,7 +4,7 @@
 
 Accepted.
 
-Amended by [ADR-0040](adr-0040-exit-code-taxonomy-metadata.md) (2027-01-01).
+Amended by [ADR-0041](adr-0041-exit-code-taxonomy-metadata.md) (2027-01-01).
 
 Date: 2026-11-14.
 
@@ -265,7 +265,7 @@ discard an author's declaration.
 
 ### 2027-01-01 — numeric exit-code taxonomy
 
-[ADR-0040](adr-0040-exit-code-taxonomy-metadata.md) resolves the numeric
+[ADR-0041](adr-0041-exit-code-taxonomy-metadata.md) resolves the numeric
 exit-code mapping this decision deferred to roadmap 7.2.5. The `output(...)`
 group gains a repeatable `exit_code(code = …, class = "…")` entry, and both
 schema owners gain an ordered `exit_codes` map keyed by a byte code whose

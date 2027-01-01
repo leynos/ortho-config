@@ -534,12 +534,13 @@ through an older reader.
   documentation drift (see Surprises & discoveries).
 - [ ] EP-M1 mapping and compatibility evidence. In progress: parser, emission,
   shared key decoder, both schema owners, bridge mapping and first-boundary
-  validation, fixture extension, ADR-0040 with the ADR-0023 amendment, design
-  and guide updates, migration notes, changelog, repository layout, focused
-  parser/IR/context/bridge tests, and UI fixtures are drafted. Focused evidence
-  on 2027-01-01: `ortho_config_macros --lib exit_code` passes (22 passed, plus
-  `--lib output` 54 passed); `ortho_config --test docs_ir_output` passes (41
-  passed); `ortho_config --lib exit_code` passes (15 passed);
+  validation, fixture extension, ADR-0041 (renumbered from 0040) with the
+  ADR-0023 amendment, design and guide updates, migration notes, changelog,
+  repository layout, focused parser/IR/context/bridge tests, and UI fixtures
+  are drafted. Focused evidence on 2027-01-01:
+  `ortho_config_macros --lib exit_code` passes (22 passed, plus `--lib output`
+  54 passed); `ortho_config --test docs_ir_output` passes (41 passed);
+  `ortho_config --lib exit_code` passes (15 passed);
   `ortho_config --test compile_fail` passes with generated `.stderr` for the
   seven new UI fixtures; `cargo-orthohelp --lib` passes (818 passed, including
   the new bridge/schema/context cases); `cargo-orthohelp --test golden_tests`
@@ -644,7 +645,7 @@ through an older reader.
   `f9ad64a0ec0f96e19476973e190f42a522317f2f`, head
   `17b502b176881b23454e73febadcf9055b598ed4`). Two minor findings, both valid
   and repaired: the `check_exit_codes` doctest assertions lacked custom
-  diagnostic messages, and ADR-0040's technical requirement forbade field text
+  diagnostic messages, and ADR-0041's technical requirement forbade field text
   in every finding while the static rule must name the uncovered class (now
   scoped to observed-diagnostic findings). Repair gates on the two-file
   worktree delta: `make fmt`, `make check-fmt`, `make lint` (2418 s, all three
@@ -748,6 +749,20 @@ item inherits the producer at `2.2`, never edits `ORTHO_DOCS_IR_VERSION`, keeps
 restating a version. §12's text belongs to the parent plans; this item only
 removes its own stale numeric deferrals.
 
+2027-01-01. The stack below moved mid-review. PR #815 (7.1.4) and PR #732
+(7.2.4) were rewritten onto newer history; the 7.2.4 tip moved from `f9ad64a0e`
+to `ce715553e`, which made PR #912 conflict (`DIRTY`) against its base. The
+five exclusive commits were replayed with
+`git rebase --merge --onto ce715553e f9ad64a0e`, preserving recovery refs
+`refs/backup/7-2-5-pre-restack/*` and `restack/7-2-5-pre-restack`. Only
+`docs/contents.md` conflicted: the rewritten base carries 7.1.4's ADR-0040
+(`adr-0040-record-visible-clap-choices.md`), so both ADR-0040 entries would
+have coexisted. Under the documentation style guide's duplicate-number rule the
+later record (this item's, which first appears later in shared history) was
+renumbered to ADR-0041 with a banner and every inbound link updated. The
+replayed series is `059395f98`, `20a381aec`, `c61afe3d8`, `52c1541ec`,
+`a89371d44`; `git range-diff` shows only the `docs/contents.md` context change.
+
 2027-01-01. Host compile admission is heavily saturated (capacity 4, held 4,
 healthy, 40–130+ queued requests). `make test-warmup-full` ran for over an hour
 before its first nested trybuild compile resumed; a cold `ortho_config` test
@@ -827,7 +842,11 @@ implementation. Working decisions taken under that approval:
   JSON bytes. `code` must be a non-negative integer that fits `u16` range check
   against 1..=255; floats and strings are rejected.
 - D6. ADR number: on 2027-01-01 `main` ends at ADR-0038; open PRs claim
-  ADR-0037 (#882) and ADR-0039 (#882). Next free number is ADR-0040.
+  ADR-0037 (#882) and ADR-0039 (#882). Next free number is ADR-0040. Renumbered
+  at restack, same day: the lower stack layer (7.1.4, #815) landed
+  `adr-0040-record-visible-clap-choices.md` first in shared history, so under
+  the documentation style guide's duplicate-number rule this record became
+  ADR-0041, with the banner and every inbound link updated.
 - D7. The bridge's first decode boundary (`render_bridge_json`) parses the
   bytes as `DocMetadata` before materializing a generic `Value`, so a raw
   duplicate `exit_codes` key fails there instead of being overwritten (Risks,

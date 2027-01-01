@@ -254,7 +254,7 @@ serializes as `{}` and claims nothing. The block contains no translatable text
 and is copied verbatim into each per-locale artefact. Stream framing remains
 roadmap 7.2.4 work. See
 [ADR-0023](adrs/adr-0023-explicit-structured-output-declarations.md) and
-[ADR-0040](adrs/adr-0040-exit-code-taxonomy-metadata.md).
+[ADR-0041](adrs/adr-0041-exit-code-taxonomy-metadata.md).
 
 ### 2.2 Field-level metadata
 
@@ -655,7 +655,7 @@ Namespace: `#[ortho_config(…)]`. Selected keys:
   each number maps once, must name a declared class, and a class cannot be
   mapped to both zero and a positive code. See
   [ADR-0023](adrs/adr-0023-explicit-structured-output-declarations.md) and
-  [ADR-0040](adrs/adr-0040-exit-code-taxonomy-metadata.md).
+  [ADR-0041](adrs/adr-0041-exit-code-taxonomy-metadata.md).
 
 ### 3.3 Diagnostics
 
@@ -942,7 +942,7 @@ signal; the report is written before the error is returned. Signals, forced
 termination, and launcher failures are outside the contract. These are process
 facts rather than new diagnostic fields: numeric exit-code metadata for target
 commands is described by
-[ADR-0040](adrs/adr-0040-exit-code-taxonomy-metadata.md), and JSON stream
+[ADR-0041](adrs/adr-0041-exit-code-taxonomy-metadata.md), and JSON stream
 framing remains 7.2.4.
 
 `Cargo.toml` defaults:

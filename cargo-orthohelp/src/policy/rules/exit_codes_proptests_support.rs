@@ -1,6 +1,6 @@
 //! Strategies and linear oracle for the exit-code coverage properties.
 //!
-//! The oracle restates ADR-0040 independently of the production predicates
+//! The oracle restates ADR-0041 independently of the production predicates
 //! over the raw class list and code pairs, so a rule that stops firing, fires
 //! for a covered class, or reports the wrong set fails rather than passing
 //! silently.

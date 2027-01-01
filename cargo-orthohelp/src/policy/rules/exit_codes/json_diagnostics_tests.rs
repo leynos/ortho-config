@@ -1,6 +1,6 @@
 //! Truth table and negative controls for the observed diagnostics rule.
 //!
-//! The expectations restate ADR-0040, A3 and `docs/agent-native-cli-design.md`
+//! The expectations restate ADR-0041, A3 and `docs/agent-native-cli-design.md`
 //! §6.2.2: a record is checked only when the observation is checkable, a
 //! malformed record is invalid, a well-formed disagreement is a mismatch, and
 //! untrusted record text never reaches a finding.

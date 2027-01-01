@@ -24,7 +24,7 @@
 //! [`check_output`](super::output::check_output), and neither extends any
 //! existing policy group.
 //!
-//! The contract follows ADR-0040 and `docs/agent-native-cli-design.md`
+//! The contract follows ADR-0041 and `docs/agent-native-cli-design.md`
 //! §6.2.2. Codes are command-local unsigned bytes: zero denotes success when
 //! mapped, several positive codes may map to the same class (an alias), and no
 //! class may be mapped by both zero and a positive code. Every declared class

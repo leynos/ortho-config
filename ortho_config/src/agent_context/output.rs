@@ -10,7 +10,7 @@
 //! agent can tell "the author refused JSON" from "the author said nothing".
 //!
 //! See ADR-0023 for the vocabulary, the omission rules, and the no-inference
-//! contract, and ADR-0040 for the numeric [`ExitCode`] mapping.
+//! contract, and ADR-0041 for the numeric [`ExitCode`] mapping.
 
 use std::collections::BTreeMap;
 

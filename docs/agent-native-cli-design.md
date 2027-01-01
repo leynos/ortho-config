@@ -681,7 +681,7 @@ and that JSON diagnostics report the class and code consistently.
 Roadmap 7.2.3 stopped at the declaration: `exit_classes` carries a `name` and a
 `meaning` and no number, and the only process statuses documented today belong
 to `cargo-orthohelp` itself (§6.2).
-[ADR-0040](adrs/adr-0040-exit-code-taxonomy-metadata.md) resolves the mapping.
+[ADR-0041](adrs/adr-0041-exit-code-taxonomy-metadata.md) resolves the mapping.
 An author declares it with a repeatable `exit_code(code = 5, class = "…")`
 entry: codes are bytes `0` through `255`, zero denotes success, one class may
 own several positive codes, and a class cannot span success and failure. Both
@@ -963,7 +963,7 @@ contract and do not imply that those fields exist today.
 | `output.stdout`             | absent                   | v1      | Purpose is never inferred from a verb, flag, or output format.                |
 | `output.stderr_diagnostics` | absent                   | v1      | Diagnostic stderr remains unspecified until declared.                         |
 | `output.exit_classes`       | `[]`, omitted            | v1      | An empty list documents no class; it never asserts failure is impossible.     |
-| `output.exit_codes`         | `{}`, omitted            | v1      | A map keyed by a byte status, omitted while empty (ADR-0040).                 |
+| `output.exit_codes`         | `{}`, omitted            | v1      | A map keyed by a byte status, omitted while empty (ADR-0041).                 |
 | `interaction_mode`          | `"unknown"`              | v1      | Legacy derives cannot prove whether a command prompts.                        |
 | `mutation_effect`           | `"unknown"`              | v1      | Read/write/delete boundaries must not be inferred from names.                 |
 | `pagination`                | `null`                   | v1      | List bounds and cursors require explicit command metadata.                    |

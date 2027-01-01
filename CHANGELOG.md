@@ -25,7 +25,7 @@ All notable changes to this project will be documented in this file.
   - [Declare structured output and exit classes](docs/users-guide.md#declare-structured-output-and-exit-classes)
   - [Lint exit-code taxonomy metadata](docs/users-guide.md#lint-exit-code-taxonomy-metadata)
   - [Declare numeric exit codes](docs/unreleased-migration-notes.md#declare-numeric-exit-codes)
-  - [ADR-0040](docs/adrs/adr-0040-exit-code-taxonomy-metadata.md)
+  - [ADR-0041](docs/adrs/adr-0041-exit-code-taxonomy-metadata.md)
 
 ### Changed (YAML parser) — breaking
 

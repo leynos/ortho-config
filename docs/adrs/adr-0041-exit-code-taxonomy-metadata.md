@@ -1,4 +1,8 @@
-# Architectural decision record (ADR) 0040: Exit-code taxonomy metadata
+# Architectural decision record (ADR) 0041: Exit-code taxonomy metadata
+
+Renumbered from 0040 on 2027-01-01, after
+[ADR-0040: Record visible clap choices](adr-0040-record-visible-clap-choices.md)
+claimed the number first in shared history.
 
 ## Status
 
