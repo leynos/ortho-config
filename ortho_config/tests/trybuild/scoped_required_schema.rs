@@ -1,11 +1,16 @@
-//! Trybuild fixture for `RequiredSchemaStack::enter_scoped` and the generated
-//! schema dependency boundary.
+//! Trybuild fixture for `RequiredSchemaStack::enter_scoped` and the derive's
+//! generated scoped entry.
 //!
-//! A downstream crate declares only `ortho_config` and `serde`, never
-//! `scopeguard`, yet it must compile the derive's generated `enter_scoped`
-//! call and its own handwritten scoped collector. A change that leaked
-//! `scopeguard` into generated output, or that altered the public
-//! `enter_scoped` signature, would fail to compile this fixture.
+//! The fixture source names only `ortho_config` and `serde`, and it compiles
+//! both the derive's generated `enter_scoped` call and a handwritten scoped
+//! collector. It pins the public `enter_scoped` signature and the runtime path
+//! the generated code resolves.
+//!
+//! Trybuild copies the parent package's dependencies, including `scopeguard`,
+//! into the scratch manifest, so this fixture alone does not prove dependency
+//! isolation. That boundary is evidenced by the generated-token assertion in
+//! `ortho_config_macros/src/derive/generate/required_schema/tests.rs` and by
+//! the fresh-consumer canary workflow.
 
 use ortho_config::{RequiredConfigSchema, RequiredSchemaError, RequiredSchemaStack};
 use serde::{Deserialize, Serialize};

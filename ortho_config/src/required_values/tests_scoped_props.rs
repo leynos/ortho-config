@@ -7,6 +7,12 @@
 //! step, so incorrect cleanup at any depth or failure position fails the
 //! property.
 //!
+//! The walker's deliberate unwind carries a private marker payload, so an
+//! assertion failure inside a nested check escapes instead of being mistaken
+//! for a generated unwind. Under `ortho_config_dev_fast` the Cranelift backend
+//! does not run destructors during unwinding, so unwind cases are left out of
+//! the generated strategy there.
+//!
 //! The module is mounted from `required_values/mod.rs` as
 //! `tests_scoped_props` and uses the same `super::schema` types as the unit
 //! tests.
@@ -69,19 +75,44 @@ enum Walk {
     Unwind,
 }
 
+/// Marker payload for the deliberate unwind a generated scope raises.
+///
+/// `classify_caught` recognises only this type as an expected unwind, so any
+/// other panic is re-raised rather than recorded as a `Walk::Unwind`.
+struct GeneratedUnwind;
+
+/// Unwind with the marker payload the walker classifies as `Walk::Unwind`.
+fn generated_unwind() -> ! {
+    std::panic::resume_unwind(Box::new(GeneratedUnwind))
+}
+
 /// Build a strategy for plans up to three levels deep.
 fn plan_strategy() -> impl Strategy<Value = Plan> {
     prop::collection::vec(node_strategy(3), 0..=3).prop_map(|roots| Plan { roots })
 }
 
+/// Build a strategy for how a generated scope ends.
+///
+/// The Cranelift backend used under `ortho_config_dev_fast` does not run
+/// destructors during unwinding, so the unwind end is generated only when that
+/// cfg is absent.
+fn end_strategy() -> BoxedStrategy<End> {
+    if cfg!(ortho_config_dev_fast) {
+        prop_oneof![Just(End::Ok), Just(End::Fail), Just(End::Displace)].boxed()
+    } else {
+        prop_oneof![
+            Just(End::Ok),
+            Just(End::Fail),
+            Just(End::Unwind),
+            Just(End::Displace),
+        ]
+        .boxed()
+    }
+}
+
 /// Build a strategy for one node at `depth`.
 fn node_strategy(depth: u32) -> impl Strategy<Value = Node> {
-    let end = prop_oneof![
-        Just(End::Ok),
-        Just(End::Fail),
-        Just(End::Unwind),
-        Just(End::Displace),
-    ];
+    let end = end_strategy();
     let children = if depth == 0 {
         Just(Vec::new()).boxed()
     } else {
@@ -172,10 +203,19 @@ fn walk(stack: &mut RequiredSchemaStack, node: &Node) -> Walk {
         outer.as_slice(),
         "scope exit must restore the chain it entered with"
     );
+    classify_caught(outcome)
+}
+
+/// Convert a caught scope exit into the walker's outcome.
+///
+/// Only `GeneratedUnwind` counts as an expected unwind; any other panic comes
+/// from a failed assertion or a harness defect and is re-raised unchanged.
+fn classify_caught(outcome: std::thread::Result<Result<(), RequiredSchemaError>>) -> Walk {
     match outcome {
         Ok(Ok(())) => Walk::Ok,
         Ok(Err(RequiredSchemaError::CyclicSchema { chain })) => Walk::Cycle(chain),
-        Err(_) => Walk::Unwind,
+        Err(payload) if payload.is::<GeneratedUnwind>() => Walk::Unwind,
+        Err(payload) => std::panic::resume_unwind(payload),
     }
 }
 
@@ -188,12 +228,12 @@ fn compose(stack: &mut RequiredSchemaStack, node: &Node) -> Result<(), RequiredS
         match walk(stack, child) {
             Walk::Ok => {}
             Walk::Cycle(chain) => return Err(RequiredSchemaError::CyclicSchema { chain }),
-            Walk::Unwind => std::panic::resume_unwind(Box::new("generated unwind")),
+            Walk::Unwind => generated_unwind(),
         }
     }
     match node.end {
         End::Fail => enter_probe(stack, node.probe, |_| Ok(())),
-        End::Unwind => std::panic::resume_unwind(Box::new("generated unwind")),
+        End::Unwind => generated_unwind(),
         End::Ok | End::Displace => Ok(()),
     }
 }
@@ -229,6 +269,25 @@ proptest! {
     fn enter_scoped_restores_the_chain_after_every_scope(generated in plan_strategy()) {
         walk_plan(&generated)?;
     }
+}
+
+/// A foreign panic payload must propagate rather than being recorded as the
+/// generated unwind.
+#[test]
+fn a_foreign_panic_payload_propagates() {
+    let outcome = std::panic::catch_unwind(|| -> Result<(), RequiredSchemaError> {
+        std::panic::resume_unwind(Box::new("assertion failure"));
+    });
+    let escaped =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| classify_caught(outcome)));
+    let Err(payload) = escaped else {
+        panic!("a foreign panic must propagate instead of classifying as an unwind");
+    };
+    assert_eq!(
+        payload.downcast_ref::<&str>().copied(),
+        Some("assertion failure"),
+        "the original panic payload must be preserved"
+    );
 }
 
 /// The regression from #766: a pre-entered child must reject the generated
