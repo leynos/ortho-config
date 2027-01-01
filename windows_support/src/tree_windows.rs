@@ -28,7 +28,7 @@ mod supervisor;
 #[path = "tree_windows_threads.rs"]
 mod threads;
 
-use control::ProcessId;
+use control::process_id_of;
 use threads::resume_root_threads;
 
 pub use supervisor::{Supervisor, TreeTermination};
@@ -36,11 +36,11 @@ pub use supervisor::{Supervisor, TreeTermination};
 /// The recorded root process identifier and a retained handle to its process.
 ///
 /// The handle is duplicated from the spawned child before the child can be
-/// reaped and is owned by the supervisor, so exit observation does not depend
-/// on a caller-supplied wrapper's `try_wait` or `id`.
+/// reaped and is owned by the supervisor, so exit observation and the root
+/// identifier do not depend on a caller-supplied wrapper's `try_wait` or `id`.
 #[derive(Debug)]
 pub(super) struct RootHandle {
-    /// The root process identifier observed when the command spawned.
+    /// The root process identifier, read from the retained handle.
     pid: u32,
     /// A retained process handle used to observe exit.
     handle: OwnedHandle,
@@ -48,6 +48,9 @@ pub(super) struct RootHandle {
 
 impl RootHandle {
     /// Pair a recorded identifier with its retained process handle.
+    ///
+    /// The identifier must be the one bound to `handle`, for example a value
+    /// returned by [`process_id_of`] for that handle.
     pub(super) const fn new(pid: u32, handle: OwnedHandle) -> Self {
         Self { pid, handle }
     }
@@ -154,14 +157,23 @@ impl CommandWrapper for JobObjectOwner {
                 return Err(error);
             }
         };
-        if let Err(error) = resume_root_threads(ProcessId::new(process_id)) {
+        // Read the identifier from the retained handle so the recorded root
+        // and the handle observed for exit name the same process.
+        let process_id = match process_id_of(&retained) {
+            Ok(process_id) => process_id,
+            Err(error) => {
+                let _terminate = terminate_job(job);
+                return Err(error);
+            }
+        };
+        if let Err(error) = resume_root_threads(process_id) {
             // The root is suspended inside the job. Returning without ending
             // the job would leave it suspended until the supervisor is
             // dropped, so terminate it before reporting the failure.
             let _terminate = terminate_job(job);
             return Err(error);
         }
-        *lock_job_state(&self.root) = Some(RootHandle::new(process_id, retained));
+        *lock_job_state(&self.root) = Some(RootHandle::new(process_id.raw(), retained));
         drop(job_guard);
         Ok(Box::new(JobObjectChild {
             child,

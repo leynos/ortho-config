@@ -1469,8 +1469,9 @@ member handle signals within the deadline — a denied `TerminateProcess` from a
 nested job already terminating a member proves nothing — and reports completion
 only after both the root process handle retained at spawn signals and the
 aggregated active-process count is zero; a caller-supplied wrapper's reported
-exit status is not trusted for confirmation. Once `TerminateJobObject` has
-succeeded a retry records that final termination was requested and resumes
+identifier and exit status are not trusted, because the root identifier and the
+exit observation both come from the retained handle. Once `TerminateJobObject`
+has succeeded a retry records that final termination was requested and resumes
 confirmation rather than suspending an already-exited root; thread collection
 and suspension also check the deadline before each per-thread operation. The
 identifier-artefact harness wraps this in `Helper::expire_and_teardown`: an

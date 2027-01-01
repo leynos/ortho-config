@@ -5,8 +5,9 @@
 //! any native call can act on it. `tree_windows_job.rs` and `native.rs` are
 //! the only consumers, so the adapter's unsafe boundary receives inputs that
 //! are already validated. The module compiles for `windows`, `test` and `kani`,
-//! so deterministic tests and the Kani harness run the same validation on any
-//! host.
+//! so deterministic tests run the same validation on any host. The Kani
+//! harness in the crate root exercises the portable confirmation decision, not
+//! these checks.
 use std::io;
 
 /// Reject partial or inconsistent snapshots before acting on any member.

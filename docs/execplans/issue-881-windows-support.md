@@ -60,6 +60,9 @@ Windows cross-check is `cargo clippy --target x86_64-pc-windows-msvc`.
 
 Review found that the Windows confirmation trusted the caller-supplied
 `ChildWrapper` for root exit. The supervisor now retains a duplicated root
-process handle from the spawn and observes root exit on that handle; a
-regression passes a wrapper that reports the recorded PID and a fabricated
-exit. ADR 0037 carries the corresponding amendment.
+process handle from the spawn and observes root exit on that handle, and reads
+the root identifier from that handle with `GetProcessId` so a wrapper that
+overrides `id` cannot misdirect resumption or teardown. Regressions pass
+wrappers that report another process's identifier, forge a recorded root PID
+with a fabricated exit, and forge an exit while the real root is alive. ADR
+0037 carries the corresponding amendment.

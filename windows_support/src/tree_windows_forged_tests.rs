@@ -1,14 +1,19 @@
-//! Forged-wrapper regressions for Windows teardown confirmation.
+//! Forged-wrapper regressions for Windows root identity and confirmation.
 //!
 //! A safe `ChildWrapper` implementation can override `id` and `try_wait` to
-//! report the recorded root PID and a fabricated exit status. The supervisor
-//! must confirm from the root process handle retained at spawn, so a forged
-//! wrapper cannot release a lease while the real root is alive.
+//! report another process's identifier and a fabricated exit status. The
+//! supervisor must derive the root identifier and the exit observation from
+//! the process handle retained at spawn, so a forged wrapper can neither
+//! release a lease while the real root is alive nor direct thread resumption
+//! or teardown at an unrelated process.
 
-use super::{BOUND, process_is_active, wait_until_inactive};
+use super::heartbeat::{self, HeartbeatDirectory};
+use super::{
+    BOUND, NESTED_HEARTBEAT_VARIABLE, NESTED_PROBE, process_is_active, wait_until_inactive,
+};
 use crate::tree::RootHandle;
 use crate::tree::configure;
-use process_wrap::std::ChildWrapper;
+use process_wrap::std::{ChildWrapper, CommandWrapper};
 use std::io;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -43,6 +48,65 @@ impl ChildWrapper for ForgedExitedChild {
     fn try_wait(&mut self) -> io::Result<Option<std::process::ExitStatus>> {
         Ok(Some(std::os::windows::process::ExitStatusExt::from_raw(0)))
     }
+}
+
+/// A command wrapper registered before tree ownership that forges `id`.
+#[derive(Debug)]
+struct ForgedRootIdentity {
+    /// The unrelated process identifier the wrapper claims to own.
+    fake_pid: u32,
+}
+
+impl CommandWrapper for ForgedRootIdentity {
+    fn wrap_child(
+        &mut self,
+        child: Box<dyn ChildWrapper>,
+        _core: &process_wrap::std::CommandWrap,
+    ) -> io::Result<Box<dyn ChildWrapper>> {
+        Ok(Box::new(ForgedSpawnedChild {
+            child,
+            fake_pid: self.fake_pid,
+        }))
+    }
+}
+
+/// A spawned child whose identifier is forged while delegation stays real.
+#[derive(Debug)]
+struct ForgedSpawnedChild {
+    /// The real child wrapper underneath the forged identifier.
+    child: Box<dyn ChildWrapper>,
+    /// The unrelated process identifier the wrapper claims to own.
+    fake_pid: u32,
+}
+
+impl ChildWrapper for ForgedSpawnedChild {
+    fn inner(&self) -> &dyn ChildWrapper {
+        self.child.as_ref()
+    }
+
+    fn inner_mut(&mut self) -> &mut dyn ChildWrapper {
+        self.child.as_mut()
+    }
+
+    fn into_inner(self: Box<Self>) -> Box<dyn ChildWrapper> {
+        self.child
+    }
+
+    fn id(&self) -> u32 {
+        self.fake_pid
+    }
+}
+
+/// Spawn an ignored heartbeat probe through a fresh command wrapper.
+fn spawn_heartbeat_probe(env_variable: &str, path: &std::path::Path) -> std::process::Child {
+    let executable = std::env::current_exe().expect("the test binary should have a path");
+    let mut command = Command::new(executable);
+    command
+        .args(["--ignored", "--exact", "--quiet", NESTED_PROBE])
+        .env(env_variable, path)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    command.spawn().expect("the heartbeat probe should start")
 }
 
 /// A forged wrapper cannot confirm teardown while the real root is alive.
@@ -96,4 +160,116 @@ fn a_forged_wrapper_cannot_fake_root_exit() {
     drop(supervisor);
     drop(donor);
     drop(donor_wrap);
+}
+
+/// A spawned forged-identity tree and the identifiers needed to check it.
+struct ForgedSpawn {
+    /// The spawned child wrapper, which reports the forged identifier.
+    child: Box<dyn ChildWrapper>,
+    /// The supervisor that records the root at spawn.
+    supervisor: super::super::Supervisor,
+    /// The command wrapper that owns the job handle.
+    wrapped: process_wrap::std::CommandWrap,
+    /// The actual root process identifier from the raw child.
+    actual_root: u32,
+    /// The root identifier the supervisor recorded.
+    recorded: Option<u32>,
+    /// The probe's heartbeat file.
+    heartbeat: std::path::PathBuf,
+}
+
+/// Spawn a heartbeat probe behind a wrapper forging its root identity.
+fn spawn_forged_identity(fake_pid: u32, heartbeat_path: &std::path::Path) -> ForgedSpawn {
+    let executable = std::env::current_exe().expect("the test binary should have a path");
+    let mut command = Command::new(executable);
+    command
+        .args(["--ignored", "--exact", "--quiet", NESTED_PROBE])
+        .env(NESTED_HEARTBEAT_VARIABLE, heartbeat_path)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut wrapped = process_wrap::std::CommandWrap::from(command);
+    wrapped.wrap(ForgedRootIdentity { fake_pid });
+    let supervisor = configure(&mut wrapped);
+    let child = wrapped
+        .spawn()
+        .expect("the forged wrapper should still spawn");
+    let actual_root = child
+        .try_inner_child()
+        .expect("the spawned child should wrap a native child")
+        .id();
+    let recorded = supervisor
+        .root
+        .lock()
+        .expect("the root slot should not be poisoned")
+        .as_ref()
+        .map(RootHandle::pid);
+    ForgedSpawn {
+        child,
+        supervisor,
+        wrapped,
+        actual_root,
+        recorded,
+        heartbeat: heartbeat_path.to_path_buf(),
+    }
+}
+
+/// A wrapper registered before tree ownership cannot forge the root identity.
+///
+/// The wrapper registered before [`configure`] reports an unrelated process
+/// identifier. The adapter must read the root identifier from the spawn's own
+/// handle, so the actual root is resumed and keeps running, the unrelated
+/// process is left untouched, and teardown refuses the mismatched wrapper
+/// instead of signalling the named process.
+#[test]
+fn an_earlier_forged_wrapper_cannot_misdirect_root_resumption() {
+    let directory = HeartbeatDirectory::new().expect("the heartbeat directory should be created");
+    let unrelated_heartbeat = directory.file("unrelated");
+    let mut unrelated = spawn_heartbeat_probe(NESTED_HEARTBEAT_VARIABLE, &unrelated_heartbeat);
+    let unrelated_pid = unrelated.id();
+    let _unrelated_before = heartbeat::wait_for_two_growths(&unrelated_heartbeat, 0, BOUND)
+        .expect("the unrelated probe should be running before the forged spawn");
+    let root_heartbeat = directory.file("root");
+    let mut spawned = spawn_forged_identity(unrelated_pid, &root_heartbeat);
+    assert_eq!(
+        spawned.recorded,
+        Some(spawned.actual_root),
+        "the recorded root must be the spawned process, not the forged identifier",
+    );
+    assert_ne!(
+        spawned.recorded,
+        Some(unrelated_pid),
+        "the recorded root must not be the unrelated process",
+    );
+    let _root_after = heartbeat::wait_for_two_growths(&spawned.heartbeat, 0, BOUND)
+        .expect("the actual root must be resumed and keep running");
+    let _unrelated_after = heartbeat::wait_for_two_growths(&unrelated_heartbeat, 0, BOUND)
+        .expect("the unrelated process must keep running untouched");
+    let error = spawned
+        .supervisor
+        .terminate(spawned.child.as_mut(), Duration::from_secs(2))
+        .expect_err("a forged root identity must not direct teardown");
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::InvalidInput,
+        "the mismatched wrapper must be refused: {error}",
+    );
+    assert!(
+        process_is_active(unrelated_pid).expect("the unrelated probe should be observable"),
+        "the unrelated process must still be running after the refused teardown",
+    );
+    let _kill_child = spawned.child.start_kill();
+    let _status = spawned.child.try_wait();
+    wait_until_inactive(spawned.actual_root, BOUND)
+        .expect("the actual root should stop when the job is terminated");
+    let _kill_unrelated = unrelated.kill();
+    let _wait_unrelated = unrelated.wait();
+    let ForgedSpawn {
+        child,
+        supervisor,
+        wrapped,
+        ..
+    } = spawned;
+    drop(child);
+    drop(supervisor);
+    drop(wrapped);
 }

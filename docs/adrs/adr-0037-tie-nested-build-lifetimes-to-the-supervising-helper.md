@@ -388,4 +388,6 @@ override `id` and `try_wait`, so a wrapper could report the recorded root PID
 and a fabricated exit while the real root had not signalled. The original
 decision's joint requirement stands: confirmation still needs both a signalled
 root and an aggregated active count of zero. The change is the source of the
-root observation.
+root observation. The recorded root identifier is likewise read from that
+retained handle with `GetProcessId`, so a wrapper that overrides `id` cannot
+misdirect thread resumption or teardown at another process.
