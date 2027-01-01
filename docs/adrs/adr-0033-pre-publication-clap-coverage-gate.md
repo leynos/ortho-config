@@ -5,7 +5,7 @@
 Accepted. Supersedes the build-time identity gate proposed in
 [CLI localization design](../cli-localization-design.md) §6.1.1.
 
-Amended on 2027-01-01: see "Amendment: releases are not pinned".
+Amended by ADR-0042 (2027-01-01).
 
 ## Date
 
@@ -66,7 +66,7 @@ It does not run for consumers and makes no claim about their resolutions.
 
 1. Read the root workspace `Cargo.lock` and select the unique locked `clap` that
    `ortho_config` uses as a normal production dependency for the configured
-   target and features, recording its version and source identity.
+   target and features, recording its version, source identity, and checksum.
 2. Follow the `clap` → `clap_builder` normal dependency edge to exactly one
    `clap_builder` identity.
 3. Cross-check both package identities and the edge against
@@ -107,16 +107,6 @@ updated. Once the total is updated, a matrix that omits the new variant, or
 duplicates another to preserve its length, fails the const assertion or the
 semantic inventory test. Neither comparison parses source on its own.
 
-## Amendment: releases are not pinned
-
-Decided on 2027-01-01. The gate no longer pins the exact versions or checksums
-of `clap`, `clap_builder`, or `anstyle`. Those pins failed every routine update
-of the three crates, including updates that added no `ErrorKind` variant. The
-gate still requires the registry source, agreement between `Cargo.lock` and
-`cargo metadata`, and the single facade edge, and it still counts the variants
-in whichever `clap_builder` is in use against the reviewed total. This
-amendment replaces every version or checksum requirement below and above.
-
 ## Known risks and limitations
 
 - **Workspace-only assurance.** A consumer that resolves a different
@@ -152,42 +142,43 @@ matrix row together, choosing a translated identifier or the `DisplayOnly`
 sentinel. No `build.rs`, `rustc-env` value, or `OUT_DIR` artefact is introduced.
 
 `syn`, `cargo_metadata`, and `static_assertions` are test-only dependencies
-with caret requirements. Negative controls alter the source identity or facade
-edge and require failure; alter the version or checksum and require acceptance;
-alter only the parsed count and require the publication comparison to fail;
-change the total without the matrix and require compile failure; and introduce
-a duplicate with an omission at unchanged length and require the semantic
-inventory test to fail. Each source shape the walk refuses also has its own
-control: a conditional module hop, a `#[path]` declaration, a declaration
-nested in an inline module whether or not the module is conditional, a compiled
-decoy whose inventory `include!` splices from a contained file — directly,
-behind a locally defined wrapper whose own transcription names no `ErrorKind`,
-through a local definition that shadows the standard macro an inert list would
-otherwise trust, at item level and nested, through a `use` item that binds an
-imported macro to such a name, again at item level and nested, through a
-`#[macro_use]` module that imports a plain `macro_rules!` definition of such a
-name without any `use` item at the call, through a `cfg_attr` that applies such
-a `#[macro_use]` (a nested `cfg_attr` included), through a transcription that
-spells a splicing macro with a raw identifier such as `r#include!`, through a
-call that precedes a redefinition of the same name, or through an item argument
-the invoking macro re-emits — and a declared module file staged as a symlink
-whose target resolves within its own directory, whether its declaration is
-unconditional, carries a condition that can hold, or is nested below a
-conditional inline module. A procedural macro can replace an annotated item
-before the walk parses it, so an attribute path that is not one of the
-compiler's own names is refused: a multi-segment path directly, the same macro
-applied through `cfg_attr`, an unknown `derive`, and a `use` item that binds an
-imported macro to a one-segment name. A built-in derive name is resolved
-through its bindings too: an explicit `use` item that rebinds one is refused,
-and so is one rooted at `std` once a local `mod std` or `extern crate … as std`
-gives that root a local meaning. Every binding of the name is judged, not only
-the last, because a type and a derive macro occupy different namespaces: a
-procedural import masked by a `std`-rooted type import of the same spelling
-still owns the macro namespace, and each order of those two imports is a
-refusal fixture. The controls also show the direction they must not take: the
-reviewed `use std::fmt::Debug;` trait import stays counted beside the built-in
-`Debug` derive, an alias of the declaring module stays uncounted rather than
-refused, and a tree using only the compiler's attributes stays counted.
+with caret requirements. Negative controls required by the ExecPlan alter the
+checksum, source identity, or facade edge and require identity failure; supply
+an unknown identity and require a fail-closed diagnostic; alter only the parsed
+count and require the publication comparison to fail; change the total without
+the matrix and require compile failure; and introduce a duplicate with an
+omission at unchanged length and require the semantic inventory test to fail.
+Each source shape the walk refuses also has its own control: a conditional
+module hop, a `#[path]` declaration, a declaration nested in an inline module
+whether or not the module is conditional, a compiled decoy whose inventory
+`include!` splices from a contained file — directly, behind a locally defined
+wrapper whose own transcription names no `ErrorKind`, through a local
+definition that shadows the standard macro an inert list would otherwise trust,
+at item level and nested, through a `use` item that binds an imported macro to
+such a name, again at item level and nested, through a `#[macro_use]` module
+that imports a plain `macro_rules!` definition of such a name without any `use`
+item at the call, through a `cfg_attr` that applies such a `#[macro_use]` (a
+nested `cfg_attr` included), through a transcription that spells a splicing
+macro with a raw identifier such as `r#include!`, through a call that precedes
+a redefinition of the same name, or through an item argument the invoking macro
+re-emits — and a declared module file staged as a symlink whose target resolves
+within its own directory, whether its declaration is unconditional, carries a
+condition that can hold, or is nested below a conditional inline module. A
+procedural macro can replace an annotated item before the walk parses it, so an
+attribute path that is not one of the compiler's own names is refused: a
+multi-segment path directly, the same macro applied through `cfg_attr`, an
+unknown `derive`, and a `use` item that binds an imported macro to a
+one-segment name. A built-in derive name is resolved through its bindings too:
+an explicit `use` item that rebinds one is refused, and so is one rooted at
+`std` once a local `mod std` or `extern crate … as std` gives that root a local
+meaning. Every binding of the name is judged, not only the last, because a type
+and a derive macro occupy different namespaces: a procedural import masked by a
+`std`-rooted type import of the same spelling still owns the macro namespace,
+and each order of those two imports is a refusal fixture. The controls also
+show the direction they must not take: the reviewed `use std::fmt::Debug;`
+trait import stays counted beside the built-in `Debug` derive, an alias of the
+declaring module stays uncounted rather than refused, and a tree using only the
+compiler's attributes stays counted.
 
 The count is bound to a declaration, not to the path a consumer resolves, so
 the gate also refuses every other way of giving the name `ErrorKind` to
@@ -205,11 +196,13 @@ exports. Each refusal applies at any depth, conditional or not. The reviewed
 and stays accepted.
 
 One external glob is accepted, and it is reviewed rather than inferred: the
-resolved source's `pub use anstyle::*;`. Its crate is held to its name and
-registry source, checked against `Cargo.lock`, and the gate refuses the crate
-if any name in its sources is `ErrorKind`. A glob rooted anywhere else fails
-the gate until it is reviewed. The static walk over that crate's sources is the
-guard for a new release; it is not a proof about arbitrary dependency sources.
+resolved source's `pub use anstyle::*;`. Its crate is pinned by name, version,
+source and checksum, the pin is compared against `Cargo.lock`, and the gate
+refuses the crate if any name in its sources is `ErrorKind`. A glob rooted
+anywhere else, or at a changed version of that crate, fails the gate until it
+is reviewed. The static walk over that crate's sources is defence in depth; it
+is not a proof about arbitrary dependency sources, and the guarantee rests on
+the pinned identity.
 
 ## Alternatives rejected
 
@@ -224,6 +217,15 @@ guard for a new release; it is not a proof about arbitrary dependency sources.
   equally blind to its dependent's resolution, so its metadata value would be a
   hard-coded literal.
 - **Manual audit only.** Silent fall-through is the defect being fixed.
+
+## Amendments
+
+### 2027-01-01: releases are no longer pinned
+
+[ADR-0042](adr-0042-stop-pinning-clap-releases-in-the-coverage-gate.md) drops
+the exact version and checksum requirements for `clap`, `clap_builder`, and
+`anstyle`. The sections above preserve the decision as first accepted. Where
+they require a version or a checksum, ADR-0042 applies instead.
 
 ## References
 
