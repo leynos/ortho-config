@@ -11,16 +11,16 @@ read further:
 - Any derive carrying a struct-level `cargo_subcommand` or `cargo_bin` key must
   read section 2, because those previously ignored keys are now rejected.
 - Code that names the `cargo_metadata` error type inside `cargo_orthohelp`'s
-  error must read section 3.
+  error, or calls `run_policy_check`, must read section 3.
 
 ## Impact at a glance
 
-| Priority     | Area                             | What to do                                                            |
-| ------------ | -------------------------------- | --------------------------------------------------------------------- |
-| **Required** | Dependency versions              | Update every OrthoConfig crate requirement to v0.13.0 together.       |
-| **Required** | `PolicyResult` construction      | Read section 1 if you build policy findings yourself.                 |
-| **Required** | Retired Cargo wrapper attributes | Read section 2 if a derive carries `cargo_subcommand` or `cargo_bin`. |
-| **Required** | `cargo_metadata` error type      | Read section 3 if you name the type wrapped by cargo-orthohelp.       |
+| Priority     | Area                             | What to do                                                               |
+| ------------ | -------------------------------- | ------------------------------------------------------------------------ |
+| **Required** | Dependency versions              | Update every OrthoConfig crate requirement to v0.13.0 together.          |
+| **Required** | `PolicyResult` construction      | Read section 1 if you build policy findings yourself.                    |
+| **Required** | Retired Cargo wrapper attributes | Read section 2 if a derive carries `cargo_subcommand` or `cargo_bin`.    |
+| **Required** | `cargo_metadata` types           | Read section 3 if you name the wrapped error or call `run_policy_check`. |
 
 _Table 1: Application-facing work when moving from v0.12.0 to v0.13.0._
 
@@ -108,7 +108,12 @@ struct-level `bin_name` key instead of `cargo_bin`.
 
 ## 3. Match the new cargo_metadata version
 
-`cargo_orthohelp`'s public error type wraps `cargo_metadata::Error`, which now
-comes from `cargo_metadata` 0.21 instead of 0.18. Code that only displays or
-propagates the error needs no change. Code that names the wrapped type, or
-matches its variants, must depend on `cargo_metadata` 0.21.
+`cargo_orthohelp` now uses `cargo_metadata` 0.21 instead of 0.18, and two parts
+of its public API expose that crate's types:
+
+- The public error type wraps `cargo_metadata::Error`. Code that only displays
+  or propagates the error needs no change. Code that names the wrapped type, or
+  matches its variants, must depend on `cargo_metadata` 0.21.
+- `cargo_orthohelp::policy::check::run_policy_check` takes a
+  `&cargo_metadata::Package`. Every caller must obtain that value with
+  `cargo_metadata` 0.21, even if it only propagates the returned error.
