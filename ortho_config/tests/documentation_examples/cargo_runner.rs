@@ -8,7 +8,7 @@ use cap_std::{ambient_authority, fs::Dir};
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 #[cfg(all(windows, target_env = "msvc", target_arch = "x86_64"))]
 use crate::process_runner::{self, Operation, Policy};
@@ -42,7 +42,7 @@ pub(crate) fn prepare_cargo_command_for_target_before(
     deadline: Instant,
 ) -> Result<Command> {
     let prepared_environment = prepare_cargo_environment(state_directory, deadline)?;
-    remaining_discovery_time(deadline, "prepare Cargo command")?;
+    ensure_before_deadline(deadline, "prepare Cargo command")?;
     Ok(with_prepared_environment(
         cargo_command(
             working_directory,
@@ -110,7 +110,7 @@ fn prepare_cargo_environment(
     }
     #[cfg(not(all(windows, target_env = "msvc", target_arch = "x86_64")))]
     {
-        remaining_discovery_time(deadline, "prepare Cargo environment")?;
+        ensure_before_deadline(deadline, "prepare Cargo environment")?;
         Ok(PreparedCargoEnvironment::default())
     }
 }
@@ -262,8 +262,8 @@ fn run_process_before(
     deadline: Instant,
 ) -> Result<std::process::Output> {
     CargoEnvironment::build().apply(command);
-    let remaining = remaining_discovery_time(deadline, operation.0)?;
-    let policy = Policy::discovery().bounded_by(remaining);
+    ensure_before_deadline(deadline, operation.0)?;
+    let policy = Policy::discovery().bounded_until(deadline);
     let output = process_runner::run_with_policy(command, operation, policy)?;
     let Operation(operation_name) = operation;
     ensure!(
@@ -275,13 +275,12 @@ fn run_process_before(
     Ok(output)
 }
 
-fn remaining_discovery_time(deadline: Instant, operation: &str) -> Result<Duration> {
-    let remaining = deadline.saturating_duration_since(Instant::now());
+fn ensure_before_deadline(deadline: Instant, operation: &str) -> Result<()> {
     ensure!(
-        !remaining.is_zero(),
+        Instant::now() < deadline,
         "{operation}: Cargo discovery deadline elapsed"
     );
-    Ok(remaining)
+    Ok(())
 }
 
 #[cfg(all(windows, target_env = "msvc", target_arch = "x86_64"))]

@@ -91,6 +91,11 @@ struct DrainState<Observer> {
     /// Shared with [`Reader`] so a runner can tie reader completion to the
     /// operation deadline while the drain thread is parked in a poll wait.
     stop_deadline: Arc<Mutex<Option<Instant>>>,
+    /// How long one pending poll parks before draining again.
+    ///
+    /// Production readers use [`PIPE_POLL_INTERVAL`]; tests lengthen it to
+    /// expose a stop-deadline change that failed to wake the parked thread.
+    poll_interval: Duration,
     output_limit: usize,
     observer: Observer,
     observer_panicked: bool,
@@ -110,11 +115,12 @@ where
                 Ok(None)
             }
             ReadProgress::Pending => {
-                // Park rather than sleep so a stop request can wake the drain
-                // thread at once instead of waiting for the poll interval. The
-                // stop deadline caps the wait, so an exhausted window leaves
-                // the reader immediately cancellable.
-                let wait = pending_wait(&self.stop_deadline);
+                // Park rather than sleep so a stop request or an earlier stop
+                // deadline can wake the drain thread at once instead of
+                // waiting for the poll interval. The stop deadline caps the
+                // wait, so the reader wakes at its cutoff rather than at the
+                // next interval tick.
+                let wait = pending_wait(&self.stop_deadline, self.poll_interval);
                 thread::park_timeout(wait);
                 Ok(None)
             }
@@ -145,10 +151,19 @@ where
     }
 }
 
+/// Capture and polling limits shared by the reader's spawn entry points.
+#[derive(Clone, Copy, Debug)]
+struct ReaderLimits {
+    /// Maximum bytes retained per stream.
+    output_limit: usize,
+    /// How long one pending poll parks before checking stop conditions again.
+    poll_interval: Duration,
+}
+
 /// How long one pending poll parks before checking stop conditions again.
-fn pending_wait(stop_deadline: &Mutex<Option<Instant>>) -> Duration {
-    lock_optional(stop_deadline).map_or(PIPE_POLL_INTERVAL, |deadline| {
-        PIPE_POLL_INTERVAL.min(deadline.saturating_duration_since(Instant::now()))
+fn pending_wait(stop_deadline: &Mutex<Option<Instant>>, poll_interval: Duration) -> Duration {
+    lock_optional(stop_deadline).map_or(poll_interval, |deadline| {
+        poll_interval.min(deadline.saturating_duration_since(Instant::now()))
     })
 }
 
@@ -211,6 +226,31 @@ impl Reader {
         PipeHandle: super::pipe::Input,
         Observer: FnMut(&[u8]) + Send + 'static,
     {
+        let limits = ReaderLimits {
+            output_limit,
+            poll_interval: PIPE_POLL_INTERVAL,
+        };
+        Self::spawn_with_limits(stream, pipe_handle, limits, observer)
+    }
+
+    /// Start a reader with explicit capture and polling limits.
+    ///
+    /// Tests use a longer poll interval to prove an earlier stop deadline
+    /// wakes the parked thread.
+    fn spawn_with_limits<PipeHandle, Observer>(
+        stream: &'static str,
+        pipe_handle: PipeHandle,
+        limits: ReaderLimits,
+        observer: Observer,
+    ) -> io::Result<Self>
+    where
+        PipeHandle: super::pipe::Input,
+        Observer: FnMut(&[u8]) + Send + 'static,
+    {
+        let ReaderLimits {
+            output_limit,
+            poll_interval,
+        } = limits;
         #[cfg(unix)]
         let pipe = Pipe::new(pipe_handle)?;
         #[cfg(windows)]
@@ -223,6 +263,7 @@ impl Reader {
             progress: Arc::clone(&progress),
             cancellation: Arc::clone(&cancellation),
             stop_deadline: Arc::clone(&stop_deadline),
+            poll_interval,
             output_limit,
             observer,
             observer_panicked: false,
@@ -303,14 +344,17 @@ impl Reader {
 
     /// Bound how long the reader may keep polling without finishing.
     ///
-    /// A drain thread that reaches `deadline` stops before its next poll and
-    /// reports cancellation, so reader completion cannot outlive the
-    /// operation's overall deadline even when cleanup receives no further time.
+    /// The drain thread parks between polls, so every change wakes it. A
+    /// deadline that was narrowed to an earlier future instant would otherwise
+    /// wait out the previous park before noticing that the cutoff moved; once
+    /// woken, the thread re-reads the bound and parks until the earlier of it
+    /// and the poll interval. A thread descheduled across the cutoff is not
+    /// guaranteed to finish at the instant itself; the runner's bounded join
+    /// detaches it and reports unconfirmed reader state rather than claiming
+    /// wall-clock completion for a thread the operating system has not run.
     pub fn set_stop_deadline(&self, deadline: Option<Instant>) {
         *lock_optional(&self.stop_deadline) = deadline;
-        if deadline.is_some_and(|bound| Instant::now() >= bound)
-            && let Some(join) = self.join.as_ref()
-        {
+        if let Some(join) = self.join.as_ref() {
             join.thread().unpark();
         }
     }

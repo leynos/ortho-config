@@ -164,11 +164,12 @@ fn the_runner_deadline_kill_releases_an_inherited_lease() -> Result<()> {
     // This process releases its own handle before the runner starts, so the
     // refusal below can only come from the duplicate the child inherits.
     drop(lease);
+    let runner_deadline = Instant::now() + RUNNER_DEADLINE;
     let runner = std::thread::spawn(move || {
         process_runner::run_with_policy_with_stdin(
             &mut command,
             process_runner::Operation("hold the leased target past the runner deadline"),
-            process_runner::Policy::build().bounded_by(RUNNER_DEADLINE),
+            process_runner::Policy::build().bounded_until(runner_deadline),
             stdin,
         )
     });

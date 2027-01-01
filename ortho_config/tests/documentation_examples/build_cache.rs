@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 pub(super) use super::build_state::BuildState as BuildCache;
 use super::build_state::finish_owned;
@@ -33,8 +33,8 @@ pub(super) struct BuildInputs<'a> {
 struct BuildRequest<'a> {
     package: &'a Path,
     destination: &'a Path,
-    started: Instant,
-    timeout: Duration,
+    /// The absolute deadline shared with the scenario and every earlier phase.
+    deadline: Instant,
 }
 
 impl BuildCache {
@@ -47,35 +47,29 @@ impl BuildCache {
         inputs: BuildInputs<'_>,
         deadline: Instant,
     ) -> Result<BTreeMap<String, PathBuf>> {
-        let started = Instant::now();
-        let timeout = deadline
-            .checked_duration_since(started)
-            .context("documentation scenario exhausted before build")?;
-        let cache = Self::discover(repository, timeout)?;
-        cache.build_in(inputs, started, timeout)
+        let cache = Self::discover(repository, deadline)?;
+        cache.build_in(inputs, deadline)
     }
 
     fn build_in(
         &self,
         inputs: BuildInputs<'_>,
-        started: Instant,
-        timeout: Duration,
+        deadline: Instant,
     ) -> Result<BTreeMap<String, PathBuf>> {
         self.build_with(
             BuildRequest {
                 package: inputs.package,
                 destination: inputs.destination,
-                started,
-                timeout,
+                deadline,
             },
-            |_cache, deadline| {
+            |_cache, operation_deadline| {
                 // Linker-discovery scripts are invocation inputs, so keep them
                 // in this private workspace rather than shared ownership state.
                 let mut command = cargo_runner::prepare_cargo_command_for_target_before(
                     inputs.package,
                     inputs.package,
                     &self.target,
-                    deadline,
+                    operation_deadline,
                 )?;
                 command
                     .args([
@@ -96,7 +90,7 @@ impl BuildCache {
         request: BuildRequest<'_>,
         prepare: impl FnOnce(&Path, Instant) -> Result<Command>,
     ) -> Result<BTreeMap<String, PathBuf>> {
-        let deadline = request.started + request.timeout;
+        let deadline = request.deadline;
         let _ownership = self.acquire(deadline)?;
         let directory = Dir::open_ambient_dir(&self.root, ambient_authority())?;
         // An interrupted build may leave a compiler owned by an external
@@ -125,27 +119,22 @@ impl BuildCache {
         prepare: impl FnOnce(&Path, Instant) -> Result<Command>,
         is_build_lifetime_unconfirmed: &mut bool,
     ) -> Result<BTreeMap<String, PathBuf>> {
-        let deadline = request.started + request.timeout;
+        let deadline = request.deadline;
         let mut command = prepare(&self.root, deadline)?;
         let artifacts = Arc::new(Mutex::new(Artifacts::default()));
         let observed = Arc::clone(&artifacts);
-        let remaining = deadline
-            .checked_duration_since(Instant::now())
-            .context("documentation build deadline elapsed during preparation")?;
         *is_build_lifetime_unconfirmed = true;
         let output = process_runner::run_with_observer(
             &mut command,
             Operation("build documented Rust and snapshot executables"),
-            Policy::build().bounded_by(remaining),
+            Policy::build().bounded_until(deadline),
             move |bytes| observe_artifacts(&observed, bytes),
         )
         .with_context(|| {
             format!(
-                "workspace={} cache={} lock_wait_included=true elapsed={:?} deadline={:?}",
+                "workspace={} cache={} lock_wait_included=true deadline={deadline:?}",
                 request.package.display(),
                 self.root.display(),
-                request.started.elapsed(),
-                request.timeout,
             )
         })?;
         *is_build_lifetime_unconfirmed = false;

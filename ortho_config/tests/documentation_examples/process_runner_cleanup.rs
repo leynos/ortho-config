@@ -67,8 +67,10 @@ where
         process.context.deadline,
     );
     // Readers stop by the cleanup deadline even when the operation deadline
-    // has already passed, so an exhausted cleanup window leaves them finished
-    // rather than parked past the operation's end.
+    // has already passed; narrowing to an exhausted window unparks them, so a
+    // scheduled reader ends at the cutoff instead of remaining parked past the
+    // operation's end. The bounded join below detaches and reports one the
+    // scheduler has not run by the cutoff.
     for reader in process.readers.iter() {
         reader.set_stop_deadline(Some(cleanup_deadline));
     }

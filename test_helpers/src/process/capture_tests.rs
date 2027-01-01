@@ -6,7 +6,7 @@
 //! expires must be detachable so the runner can report it instead of blocking
 //! forever. Both are only reachable with a real pipe, so the probes spawn one.
 
-use super::Reader;
+use super::{Reader, ReaderLimits};
 
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -164,6 +164,53 @@ fn an_unexpired_stop_deadline_leaves_the_reader_draining() {
     assert!(
         !reader.was_cancelled(),
         "a reader with a future deadline has not reported cancellation"
+    );
+
+    child.kill().expect("the probe is still running");
+    child.wait().expect("the probe is reaped");
+}
+
+/// Narrowing a future deadline must wake the parked drain thread.
+///
+/// The reader parks for ten seconds between polls, so a thread that was only
+/// woken by an already-expired deadline would sleep past the new 150 ms cutoff
+/// and still be draining when the join bound expires. Completion at the
+/// cutoff proves the deadline change itself wakes the thread and re-arms its
+/// park for the earlier instant.
+#[test]
+fn narrowing_the_stop_deadline_wakes_a_parked_reader_until_its_cutoff() {
+    let (mut child, stdout) = probe("printf 'x'; sleep 5").expect("the probe starts");
+    let mut reader = Reader::spawn_with_limits(
+        "stdout",
+        stdout,
+        ReaderLimits {
+            output_limit: 1024,
+            poll_interval: Duration::from_secs(30),
+        },
+        |_| {},
+    )
+    .expect("the reader starts over the probe pipe");
+    std::thread::sleep(Duration::from_millis(50));
+    let cutoff = Instant::now() + Duration::from_millis(150);
+    reader.set_stop_deadline(Some(cutoff));
+    reader.join_until(cutoff + Duration::from_secs(2));
+
+    assert!(
+        reader.is_finished(),
+        "the narrowed deadline did not wake the parked reader"
+    );
+    assert!(
+        reader.was_cancelled(),
+        "cancellation at the narrowed deadline reports before end-of-file"
+    );
+    assert!(
+        Instant::now() >= cutoff,
+        "the reader stopped before its narrowed deadline"
+    );
+    assert!(
+        Instant::now() < cutoff + Duration::from_secs(2),
+        "the reader did not finish at its narrowed cutoff: {:?} after",
+        Instant::now().saturating_duration_since(cutoff)
     );
 
     child.kill().expect("the probe is still running");

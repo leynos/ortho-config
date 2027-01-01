@@ -234,14 +234,13 @@ pub(super) fn resolve_target_dir(
     command
         .args(["metadata", "--offline", "--no-deps", "--format-version=1"])
         .current_dir(workspace_root.as_str());
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
+    if Instant::now() >= deadline {
         return Err("BDD scenario deadline elapsed before Cargo target discovery".into());
     }
     let output = process_runner::run_with_policy(
         &mut command,
         process_runner::Operation("discover the BDD Cargo target"),
-        process_runner::Policy::discovery().bounded_by(remaining),
+        process_runner::Policy::discovery().bounded_until(deadline),
     )?;
     if !output.status.success() {
         return Err(format!(

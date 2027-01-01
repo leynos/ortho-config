@@ -28,13 +28,13 @@ impl BuildState {
     /// A target `/repo/target` remains the compiler cache. Its sidecar lock
     /// lives under `/repo/target/documentation-examples/v2`. Cargo releases its
     /// build lock before executing tests; a regression checks that contract.
-    pub(super) fn discover(repository: &Path, remaining: Duration) -> Result<Self> {
+    pub(super) fn discover(repository: &Path, deadline: Instant) -> Result<Self> {
         let mut command = cargo_runner::prepare_metadata_command(repository);
         command.args(["metadata", "--offline", "--no-deps", "--format-version=1"]);
         let output = process_runner::run_with_policy(
             &mut command,
             Operation("discover documentation build cache"),
-            Policy::discovery().bounded_by(remaining),
+            Policy::discovery().bounded_until(deadline),
         )?;
         ensure!(
             output.status.success(),
@@ -61,17 +61,14 @@ impl BuildState {
     /// Hold the same ownership lock while a documented CLI builds its bridge.
     ///
     /// The callback receives sidecar state and the Cargo-resolved target. It
-    /// must not recursively acquire
-    /// this lock, and must supervise its child with the supplied remaining time.
+    /// must not recursively acquire this lock, and must supervise its child
+    /// with its policy bounded by the absolute `deadline` it receives.
     pub(super) fn with_owned_state<T>(
         repository: &Path,
         deadline: Instant,
-        run: impl FnOnce(&Path, &Path, Duration) -> Result<T>,
+        run: impl FnOnce(&Path, &Path, Instant) -> Result<T>,
     ) -> Result<T> {
-        let initial_remaining = deadline
-            .checked_duration_since(Instant::now())
-            .context("documentation scenario deadline elapsed before cache discovery")?;
-        let cache = Self::discover(repository, initial_remaining)?;
+        let cache = Self::discover(repository, deadline)?;
         cache.run_owned_state(deadline, run)
     }
 
@@ -80,12 +77,13 @@ impl BuildState {
     pub(super) fn run_owned_state<T>(
         &self,
         deadline: Instant,
-        run: impl FnOnce(&Path, &Path, Duration) -> Result<T>,
+        run: impl FnOnce(&Path, &Path, Instant) -> Result<T>,
     ) -> Result<T> {
         let _ownership = self.acquire(deadline)?;
-        let owned_remaining = deadline
-            .checked_duration_since(Instant::now())
-            .context("documentation scenario deadline elapsed waiting for cache ownership")?;
+        ensure!(
+            Instant::now() < deadline,
+            "documentation scenario deadline elapsed waiting for cache ownership"
+        );
         let directory = Dir::open_ambient_dir(&self.root, ambient_authority())?;
         ensure!(
             !directory.exists("build.in-progress"),
@@ -96,7 +94,7 @@ impl BuildState {
             "build.in-progress",
             "documented CLI owns nested build paths\n",
         )?;
-        match run(&self.root, &self.target, owned_remaining) {
+        match run(&self.root, &self.target, deadline) {
             Ok(value) => finish_owned(&directory, Ok(value)),
             Err(error) => Err(error.context(
                 "opaque nested build failed; cache recovery requires confirmation that its compiler writers stopped",

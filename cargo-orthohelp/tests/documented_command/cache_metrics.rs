@@ -9,7 +9,7 @@ use super::{DOCUMENTED_RUN_MUTEX, build_state, run_documented_command};
 use anyhow::{Context, Result, ensure};
 use std::path::Path;
 use std::sync::PoisonError;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// One bridge-cache operation, as its bounded metric label names it.
 #[derive(Clone, Copy, Debug)]
@@ -105,7 +105,8 @@ fn cache_metrics_reach_stderr_through_the_cli_recorder() -> Result<()> {
     let _run_guard = DOCUMENTED_RUN_MUTEX
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    let state = build_state::BuildState::discover(repository, Duration::from_secs(30))?;
+    let state =
+        build_state::BuildState::discover(repository, Instant::now() + Duration::from_secs(30))?;
     clear_cached_ir(&state.target, "hello_world")?;
 
     let first = run_documented_command(&ARGS, &ENVIRONMENT)?;

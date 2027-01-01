@@ -140,8 +140,7 @@ pub fn run_orthohelp(ctx: &OrthoHelpContext, args: &[&str]) -> StepResult<std::p
         .deadline
         .with_ref(|deadline| *deadline)
         .ok_or("BDD scenario deadline should be set")?;
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
+    if Instant::now() >= deadline {
         return Err("BDD scenario deadline elapsed before cargo-orthohelp execution".into());
     }
     let default_policy = if args.contains(&"--no-build") {
@@ -149,16 +148,13 @@ pub fn run_orthohelp(ctx: &OrthoHelpContext, args: &[&str]) -> StepResult<std::p
     } else {
         bdd_build_policy()
     };
-    let timeout = remaining
-        .saturating_sub(default_policy.cleanup_timeout())
-        .min(default_policy.timeout());
-    if timeout.is_zero() {
-        return Err("BDD scenario deadline leaves no time for subprocess cleanup".into());
-    }
+    // The absolute deadline reserves cleanup and reporting inside the
+    // scenario's nextest override, so the runner fits its own budget from its
+    // start rather than from a snapshot taken here.
     crate::process_runner::run_with_policy(
         &mut command,
         crate::process_runner::Operation("run cargo-orthohelp BDD scenario"),
-        default_policy.bounded_by(timeout),
+        default_policy.bounded_until(deadline),
     )
     .map_err(|error| classify_runner_error(&error))
 }

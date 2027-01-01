@@ -1,7 +1,8 @@
 //! Regressions for operation deadline origin and cleanup reservation.
 
 use super::super::{
-    Operation, RunHooks, Timing, deadline_exceeded, kill_child, poll_child, run_with_timing,
+    Operation, RunHooks, Timing, deadline_exceeded, kill_child, no_before_spawn, poll_child,
+    run_with_timing,
 };
 use super::{execution_policy, probe_command};
 use anyhow::{Result, ensure};
@@ -30,6 +31,7 @@ fn work_window_shares_the_deadline_origin() -> Result<()> {
             observer: |_: &[u8]| {},
             poll: poll_child,
             kill: kill_child,
+            before_spawn: no_before_spawn,
         },
     )
     .expect_err("the sleeping probe should exceed the work window");

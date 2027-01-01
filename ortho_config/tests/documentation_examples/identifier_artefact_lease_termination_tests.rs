@@ -100,7 +100,7 @@ fn nested_build_helper() -> Result<()> {
     let _run = process_runner::run_with_policy_with_stdin(
         &mut command,
         process_runner::Operation("hold the leased target beneath the helper"),
-        process_runner::Policy::build().bounded_by(HELPER_WORK_BOUND),
+        process_runner::Policy::build().bounded_until(deadline),
         cargo.inherited_lease()?,
     );
     Ok(())

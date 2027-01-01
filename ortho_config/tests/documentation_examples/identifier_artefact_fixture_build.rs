@@ -81,6 +81,7 @@ fn run_observed_build(
             observer: move |chunk: &[u8]| lock_cargo_messages(&observed_messages).observe(chunk),
             poll: process_runner::poll_child,
             kill: process_runner::kill_child,
+            before_spawn: process_runner::no_before_spawn,
         },
     )
     .map_err(|error| retain_runner_error(error, "build identifier artefact fixture"))?;

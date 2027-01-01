@@ -252,11 +252,11 @@ impl ExampleWorkspace {
                     .map(|EnvironmentVariable { name, value }| (name, value)),
             );
         let operation = format!("run documented binary {id}");
+        scenario::ensure_before(self.deadline)?;
         process_runner::run_with_policy(
             &mut command,
             Operation(&operation),
-            crate::process_runner_execution_policy::policy()
-                .bounded_by(scenario::remaining(self.deadline)?),
+            crate::process_runner_execution_policy::policy().bounded_until(self.deadline),
         )
     }
 
@@ -301,7 +301,7 @@ impl ExampleWorkspace {
         build_cache::BuildCache::with_owned_state(
             repository,
             self.deadline,
-            |cache, target, remaining| {
+            |cache, target, operation_deadline| {
                 let mut command = cargo_runner::prepare_cargo_command_for_target_before(
                     self.root.path(),
                     cache,
@@ -309,11 +309,12 @@ impl ExampleWorkspace {
                     self.deadline,
                 )?;
                 command.env("PATH", path).arg(subcommand).args(args);
+                scenario::ensure_before(operation_deadline)?;
                 process_runner::run_with_policy(
                     &mut command,
                     Operation(&operation),
                     crate::process_runner_execution_policy::policy()
-                        .bounded_by(scenario::remaining(self.deadline)?.min(remaining)),
+                        .bounded_until(operation_deadline),
                 )
             },
         )

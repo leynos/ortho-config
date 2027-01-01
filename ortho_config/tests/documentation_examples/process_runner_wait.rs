@@ -1,6 +1,7 @@
 //! Poll an owned subprocess while draining its captured output before deadline.
 
 use super::POLL_INTERVAL;
+use super::Policy;
 use super::capture::Reader;
 use anyhow::{Context, Result, anyhow};
 use process_wrap::std::ChildWrapper;
@@ -23,22 +24,77 @@ pub(crate) struct WaitProcess<'a> {
 pub(super) struct DeadlineExceeded {
     operation: String,
     reason: &'static str,
-    timeout: Duration,
+    timeout: Option<Duration>,
+}
+
+impl DeadlineExceeded {
+    /// A running operation that reached its deadline after `timeout`.
+    pub(super) fn after(operation: &str, reason: &'static str, timeout: Duration) -> Self {
+        Self {
+            operation: operation.to_owned(),
+            reason,
+            timeout: Some(timeout),
+        }
+    }
+
+    /// An operation refused before starting because its deadline had already
+    /// passed, so there is no elapsed timeout to report.
+    pub(super) fn before_start(operation: &str, reason: &'static str) -> Self {
+        Self {
+            operation: operation.to_owned(),
+            reason,
+            timeout: None,
+        }
+    }
 }
 
 impl fmt::Display for DeadlineExceeded {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "{}: {} after {}ms",
-            self.operation,
-            self.reason,
-            self.timeout.as_millis()
-        )
+        match self.timeout {
+            Some(timeout) => write!(
+                formatter,
+                "{}: {} after {}ms",
+                self.operation,
+                self.reason,
+                timeout.as_millis()
+            ),
+            None => write!(formatter, "{}: {}", self.operation, self.reason),
+        }
     }
 }
 
 impl std::error::Error for DeadlineExceeded {}
+
+/// Build the typed refusal for an operation with no time left to start.
+pub(super) fn refused_start(policy: Policy, operation: &str) -> anyhow::Error {
+    let reason = if policy.enclosing_deadline().is_some() {
+        "could not start before its enclosing deadline"
+    } else {
+        "could not start before its operation deadline"
+    };
+    DeadlineExceeded::before_start(operation, reason).into()
+}
+
+/// Fit an operation policy to its enclosing deadline at the instant it starts.
+///
+/// Returns the fitted policy and the operation deadline derived from it, or
+/// the typed refusal when the enclosing deadline leaves no time to spawn.
+pub(super) fn fit_start(
+    policy: Policy,
+    started: Instant,
+    operation: &str,
+) -> Result<(Policy, Instant)> {
+    let fitted = policy
+        .fitted_to(started)
+        .ok_or_else(|| refused_start(policy, operation))?;
+    let deadline = started
+        .checked_add(fitted.timeout())
+        .ok_or_else(|| anyhow!("{operation}: operation deadline is out of range"))?;
+    if deadline <= started {
+        return Err(refused_start(policy, operation));
+    }
+    Ok((fitted, deadline))
+}
 
 pub(crate) fn wait_for_exit<Poll>(
     mut process: WaitProcess<'_>,
@@ -111,10 +167,5 @@ fn expired_operation_error(process: &WaitProcess<'_>) -> anyhow::Error {
         (true, false) => "captured output remained open",
         (false, _) => "subprocess timed out",
     };
-    DeadlineExceeded {
-        operation: process.operation.to_owned(),
-        reason,
-        timeout: process.timeout,
-    }
-    .into()
+    DeadlineExceeded::after(process.operation, reason, process.timeout).into()
 }

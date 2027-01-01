@@ -7,7 +7,9 @@
 //! last reported only its opening bytes, which is how earlier deadline failures
 //! lost the compile-admission queue lines that explained them.
 
-use super::super::{Operation, RunHooks, Timing, kill_child, poll_child, run_with_timing};
+use super::super::{
+    Operation, RunHooks, Timing, kill_child, no_before_spawn, poll_child, run_with_timing,
+};
 use super::probes::OUTPUT_READY_MARKER;
 use super::{cleanup_incomplete, deadline_exceeded, execution_policy, probe_command};
 use anyhow::{Context, Result, ensure};
@@ -41,6 +43,7 @@ fn timeout_diagnostic_keeps_bounded_output_and_truncation_evidence() -> Result<(
             observer: on_marker(OUTPUT_READY_MARKER, ready_sender),
             poll: poll_child,
             kill: kill_child,
+            before_spawn: no_before_spawn,
         },
     )
     .expect_err("the sleeping output probe should time out");

@@ -55,7 +55,14 @@ pub(crate) struct RunHooks<Observer, Poll, Kill> {
     pub(crate) observer: Observer,
     pub(crate) poll: Poll,
     pub(crate) kill: Kill,
+    /// Runs after the operation deadline is fitted and before the child is
+    /// spawned. Tests use it to model work that consumes the budget; the
+    /// deadline was already fixed at `started`, so the delay cannot extend it.
+    pub(crate) before_spawn: BeforeSpawn,
 }
+
+/// A hook invoked after the operation deadline is fitted, before spawning.
+pub(crate) type BeforeSpawn = fn(&mut Command);
 
 /// An operation's policy, with the point from which its deadline counts.
 pub(crate) struct Timing<Origin> {
@@ -129,9 +136,13 @@ where
             observer,
             poll: poll_child,
             kill: kill_child,
+            before_spawn: no_before_spawn,
         },
     )
 }
+
+/// A before-spawn hook that does nothing.
+pub(crate) const fn no_before_spawn(_command: &mut Command) {}
 
 /// Poll a wrapped child without reaping it.
 pub(crate) fn poll_child(child: &mut dyn ChildWrapper) -> io::Result<Option<ExitStatus>> {
@@ -188,14 +199,17 @@ where
         observer,
         poll,
         mut kill,
+        before_spawn,
     } = hooks;
     let started = Instant::now();
-    let deadline = started
-        .checked_add(policy.timeout())
-        .ok_or_else(|| anyhow!("{operation_name}: operation deadline is out of range"))?;
+    let (fitted, deadline) = wait::fit_start(policy, started, operation_name)?;
     let workspace = workspace_identity(command, std::env::current_dir);
     let environment = environment_evidence(command);
 
+    before_spawn(command);
+    if Instant::now() >= deadline {
+        return Err(wait::refused_start(policy, operation_name));
+    }
     let child = spawn_captured(command, stdin)
         .with_context(|| format!("{operation_name}: start subprocess"))?;
     let process_id = child.id();
@@ -205,13 +219,16 @@ where
         environment,
         started,
         deadline,
-        policy,
+        policy: fitted,
         process_id,
     };
     let mut process = start_captured_process(child, &context, observer, &mut kill)?;
-    context.deadline = deadline_origin(started)
-        .checked_add(policy.timeout())
-        .unwrap_or(context.deadline);
+    let origin_deadline = deadline_origin(started)
+        .checked_add(fitted.timeout())
+        .unwrap_or(deadline);
+    context.deadline = fitted
+        .enclosing_deadline()
+        .map_or(origin_deadline, |enclosing| origin_deadline.min(enclosing));
     let status = wait_for_captured_process(&mut process, &context, poll, &mut kill)?;
     let captures = capture_snapshots(&process.readers);
     Ok(Output {
