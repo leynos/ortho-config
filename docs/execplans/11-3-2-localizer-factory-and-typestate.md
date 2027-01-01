@@ -462,9 +462,18 @@ EP-M1 evidence (2027-01-01, against base `7a832d24`, staged before commit):
   after confirming its pid was dead, and on the environment-bound 900 s and 480
   s child deadlines under compile-admission saturation. The wrapper hit the
   harness time limit before `localization_trybuild` ran.
-- `make lint` and `make test`: not completed; implementation stopped at the
-  tolerance ceiling while the host compile queue was saturated by other
-  worktrees.
+- `make lint`: clean, exit 0 (rustdoc, Clippy, Whitaker and docstring
+  coverage; log
+  `/tmp/oc916-lint-a651414b-92da-498b-a15d-0ed0a334bd37-11-3-2-localizer-factory-and-typestate.out`).
+- `cargo test --doc -p ortho_config`: exit 0, 107 passed, 10 ignored.
+- `make test`: exit 2. `test-warmup` reached `cargo-orthohelp` `golden_tests`
+  and stopped on 2 load-bound failures, `case_4_nested` (`orthohelp_fixture`)
+  and `case_5_policy_warn` (`orthohelp_policy_warn_fixture`), each
+  `agent-context generation for ... exceeded the 480s command deadline`. The
+  diff touches no `cargo-orthohelp` file and the sibling fail-fast binaries
+  passed (`compile_time` 19, `boolean_cli_trybuild` 1, `compile_fail` 2,
+  `evidence_trybuild` 2, `ortho_config_test_helpers` `compile_time` 1). The full
+  `--all-targets` run did not start.
 
 ## Surprises & discoveries
 
@@ -515,7 +524,10 @@ under its 700-line allowance (570), so the entire overage is evidence.
 
 ## Outcomes & retrospective
 
-EP-M1 is implemented, tested and gated; EP-M2 and EP-M3 are not started.
+EP-M1 is implemented, tested and gated locally; EP-M2 and EP-M3 are not started.
+`make lint`, `cargo test --doc -p ortho_config` and the focused suites passed;
+`make test` stopped in `test-warmup` on the environment-bound `cargo-orthohelp`
+`golden_tests` 480 s child deadlines, in binaries the diff does not touch.
 Delivered: `BootLocalizer`, `BootHandle`, `CompletionGuard`,
 `LocalizerSnapshot`, `LocalizerBuildFailure`, `LocalizerBuildPhase`,
 `LocalizerSelection` and `TerminalReason`, re-exported from both
