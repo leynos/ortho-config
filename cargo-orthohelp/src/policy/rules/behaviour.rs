@@ -15,10 +15,9 @@
 use ortho_config::{AgentCommand, AgentContext, InteractionMode, MutationEffect};
 
 use crate::policy::Vocabulary;
-use crate::policy::config::PolicyInputs;
-use crate::policy::config::rule_levels::{
+use crate::policy::levels::{
     BEHAVIOUR_BYPASS_UNKNOWN, BEHAVIOUR_DESTRUCTIVE_BYPASS, BEHAVIOUR_PROMPT_BYPASS,
-    BEHAVIOUR_UNDECLARED, apply_rule_levels,
+    BEHAVIOUR_UNDECLARED, PolicyInputs, apply_rule_levels,
 };
 use crate::policy::{PolicyMode, PolicyReport, PolicyResult, PolicySeverity};
 

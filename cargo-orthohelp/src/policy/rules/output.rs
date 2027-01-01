@@ -25,8 +25,7 @@ use ortho_config::{AgentCommand, AgentContext};
 
 use super::severity_for;
 use crate::policy::Vocabulary;
-use crate::policy::config::PolicyInputs;
-use crate::policy::config::rule_levels::{OUTPUT_JSON_MISSING, apply_rule_levels};
+use crate::policy::levels::{OUTPUT_JSON_MISSING, PolicyInputs, apply_rule_levels};
 use crate::policy::{PolicyMode, PolicyReport, PolicyResult, PolicySeverity};
 
 /// Stable policy rule identifier for a data command without JSON support.

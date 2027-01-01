@@ -3,9 +3,7 @@
 use proptest::prelude::*;
 
 use super::rule_levels_witnesses::witness_for;
-use crate::policy::config::rule_levels::{
-    CONFIG_DUPLICATE_EXCEPTION, CONFIG_REDUNDANT_EXCEPTION, RULE_IDS,
-};
+use crate::policy::levels::{CONFIG_DUPLICATE_EXCEPTION, CONFIG_REDUNDANT_EXCEPTION, RULE_IDS};
 use crate::policy::{
     ExceptionKind, PolicyConfig, PolicyException, PolicyInputs, PolicyMode, PolicyReport,
     PolicySeverity, PolicySummary, RuleLevels, evaluate::evaluate,

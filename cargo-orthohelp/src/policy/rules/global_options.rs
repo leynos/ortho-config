@@ -41,8 +41,7 @@
 
 use ortho_config::{AgentCommand, AgentContext, AgentInput};
 
-use crate::policy::config::PolicyInputs;
-use crate::policy::config::rule_levels::apply_rule_levels;
+use crate::policy::levels::{PolicyInputs, apply_rule_levels};
 use crate::policy::vocabulary::global_options::{
     GlobalOptionConcept, concept_for_long_name, near_miss_concept,
 };

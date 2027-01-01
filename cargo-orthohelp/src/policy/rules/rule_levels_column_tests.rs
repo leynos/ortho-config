@@ -5,7 +5,7 @@ use pretty_assertions::assert_eq;
 use rstest::rstest;
 
 use super::rule_levels_witnesses::{Witness, witness_for};
-use crate::policy::config::rule_levels::RULE_IDS;
+use crate::policy::levels::RULE_IDS;
 use crate::policy::{
     PolicyInputs, PolicyMode, PolicyReport, PolicyResult, PolicySeverity, RuleLevels,
 };

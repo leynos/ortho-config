@@ -10,7 +10,7 @@ use ortho_config::{AgentCommand, AgentInput, InteractionMode};
 
 use super::rule_levels_witnesses::{Witness, witness_for};
 use super::tests::{command, context_with, input};
-use crate::policy::config::rule_levels::{
+use crate::policy::levels::{
     CONFIG_DUPLICATE_EXCEPTION, CONFIG_REDUNDANT_EXCEPTION, VOCABULARY_NONCANONICAL_FLAG,
     VOCABULARY_NONCANONICAL_VERB,
 };

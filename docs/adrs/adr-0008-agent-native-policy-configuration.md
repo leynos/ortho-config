@@ -375,9 +375,11 @@ with checked construction, lookup, length and iteration; it is reachable on
 `rule_levels()`. `PolicyConfigMetadata` exposes consuming
 `resolve() -> (PolicyConfig, PolicyInputs)` and a borrowed `advertisement()`
 projection for agent context, replacing lossy `From` conversions. The private
-`apply_rule_levels` helper in `policy/config/rule_levels.rs` is the only
-placement of level policy and is called once by each evaluator before report
-construction; renderers and the skill validator never read it.
+`apply_rule_levels` helper in the serde-free `policy/levels.rs` domain module
+is the only placement of level policy and is called once by each evaluator
+before report construction; `policy/config/rule_levels.rs` keeps only the
+strict serde adapter and bounded wire diagnostics; renderers and the skill
+validator never read it.
 
 **Status, reporting and isolation (D18).** Summary counts derive from the
 surviving rows, with total equal to warn plus deny. The report mode stays

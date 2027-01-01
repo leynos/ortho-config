@@ -10,7 +10,7 @@
 //! a finding must not echo a supplied value, and the type signature is what
 //! keeps that true rather than a review note.
 
-use crate::policy::config::rule_levels::{GLOBAL_OPTIONS_NEAR_MISS, GLOBAL_OPTIONS_VALUE};
+use crate::policy::levels::{GLOBAL_OPTIONS_NEAR_MISS, GLOBAL_OPTIONS_VALUE};
 use crate::policy::vocabulary::global_options::{GlobalOptionConcept, replacement_hint};
 use crate::policy::{PolicyResult, PolicySeverity};
 

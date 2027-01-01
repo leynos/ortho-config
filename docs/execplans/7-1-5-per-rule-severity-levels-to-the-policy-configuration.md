@@ -433,9 +433,12 @@ A plan-only rollback reverts just the planning commit.
   pytest (221 passed, 22 skipped). The earlier cold nested-build timeouts were
   host compile-admission saturation, not code defects: warm reruns of the same
   targets passed.
-- [ ] Deliver PR #913 through babysitting to equilibrium and merge. The
-  code-size tolerance deviation recorded below remains pending explicit owner
-  acceptance.
+- [ ] Address PR #913 review findings and deliver through babysitting to
+  equilibrium and merge. Repair scope: move serde-free policy vocabulary to
+  `policy/levels.rs` (CodeRabbit Domain Architecture warning), clear the five
+  CodeScene advisory findings, and remove the unfulfilled `dead_code`
+  expectation that failed the MSRV 1.89 build. The code-size tolerance
+  deviation recorded below remains pending explicit owner acceptance.
 
 ## Surprises and discoveries
 
@@ -457,6 +460,18 @@ compile-admission queue rather than failing. A stale
 `target/orthohelp-bridge-build.in-progress` marker from a killed earlier test
 run had to be removed after confirming its recorded pid was absent; the
 successful reruns later created and cleared their own markers.
+
+PR #913 review also found three classes of follow-up. CodeRabbit's Domain
+Architecture pre-merge warning showed that rule evaluators imported domain
+vocabulary from the serde-facing `policy/config` module, so the serde-free
+vocabulary moved to `policy/levels.rs` with `policy/config/rule_levels.rs`
+keeping only the wire adapter and re-exports preserving public paths. CodeScene
+reported five advisory findings (three code-duplication pairs and two
+string-heavy argument lists), resolved by parameterizing or merging duplicate
+tests and simplifying harness helpers rather than suppressing rules. The MSRV
+1.89 build failed on an unfulfilled `#[expect(dead_code)]` on a shared BDD step
+module that the target actually uses; removing that stale expectation fixed the
+build.
 
 ## Decision log
 
@@ -505,6 +520,16 @@ successful reruns later created and cleared their own markers.
   sampled coverage; (c) land only the parser/evaluator core, which still
   exceeds 1,700. This entry records the factual deviation; no owner acceptance
   has been recorded.
+- 2027-01-01. **Review-driven boundary and quality repair.** CodeRabbit's
+  Domain Architecture pre-merge warning, CodeScene's five advisory findings on
+  `5e00e2c`, and the MSRV 1.89 build failure were repaired on the same branch
+  without changing behaviour or public paths. The serde-free domain vocabulary
+  (`RULE_IDS`, rule identifier constants, `RuleLevels`, `PolicyInputs`,
+  `apply_rule_levels`) now lives in `policy/levels.rs`; `policy/config` keeps
+  the strict serde adapter and re-exports for public path stability. Duplicate
+  tests were parameterized or merged, and the process-contract harness reduced
+  string-typed parameters through expectation structs, an entry-presence enum
+  and an expected-value wrapper. No CodeScene rule was suppressed.
 
 ## Outcomes and retrospective
 
@@ -543,4 +568,7 @@ plan records the code-size deviation as pending explicit owner acceptance. This
 revision updates the measured totals to 3,145 net code lines (3,165 if the
 `.feature` file counts as test code) and 415 documentation lines, records the
 completed final gates and test evidence in Progress and Outcomes, and leaves
-only PR delivery.
+only PR delivery. A later revision records the review-driven boundary and
+quality repair (CodeRabbit Domain Architecture warning, five CodeScene advisory
+findings and the MSRV 1.89 build fix) and updates the module paths in the
+developers' guide and ADR-0008.

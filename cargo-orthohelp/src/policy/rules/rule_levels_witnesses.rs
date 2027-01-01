@@ -3,7 +3,7 @@
 use ortho_config::agent_context::{OutputContract, StdoutPurpose};
 use ortho_config::{InteractionMode, MutationEffect};
 
-use crate::policy::config::rule_levels::{
+use crate::policy::levels::{
     BEHAVIOUR_BYPASS_UNKNOWN, BEHAVIOUR_DESTRUCTIVE_BYPASS, BEHAVIOUR_PROMPT_BYPASS,
     BEHAVIOUR_UNDECLARED, CONFIG_DUPLICATE_EXCEPTION, CONFIG_MALFORMED_EXCEPTION,
     CONFIG_REDUNDANT_EXCEPTION, GLOBAL_OPTIONS_NEAR_MISS, GLOBAL_OPTIONS_VALUE,
