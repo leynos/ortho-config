@@ -10,6 +10,7 @@ use anyhow::{Context, Result, anyhow, ensure};
 use ortho_config::docs::{DocMetadata, FieldMetadata, OrthoConfigDocs, ProfileFieldExposure};
 use ortho_config::{MapEnv, OrthoConfig};
 
+/// A public field whose choices must remain visible during projection.
 #[derive(
     Clone,
     Copy,
@@ -22,12 +23,15 @@ use ortho_config::{MapEnv, OrthoConfig};
     clap::ValueEnum,
 )]
 enum PublicFormat {
+    /// A unique spelling that must remain visible.
     #[default]
     #[value(name = "PUBLICENUMSENTINEL")]
     Sentinel,
+    /// An alternative that keeps the parser multi-valued.
     Other,
 }
 
+/// A sensitive field whose choices must be redacted during projection.
 #[derive(
     Clone,
     Copy,
@@ -40,9 +44,11 @@ enum PublicFormat {
     clap::ValueEnum,
 )]
 enum SecretFormat {
+    /// A unique spelling that must be redacted.
     #[default]
     #[value(name = "PROTECTED-ENUM-SENTINEL")]
     Sentinel,
+    /// An alternative that keeps the parser multi-valued.
     Other,
 }
 

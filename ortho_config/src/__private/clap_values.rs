@@ -31,24 +31,32 @@ mod tests {
     use clap::{ValueEnum, builder::PossibleValue};
     use rstest::rstest;
 
+    /// Visible, hidden and skipped variants in declaration order.
     #[derive(Clone, ValueEnum)]
     enum Format {
+        /// The alias must never replace or supplement the canonical name.
         #[value(alias = "json")]
         TextFile,
+        /// Accepted by the parser but hidden from help.
         #[value(hide = true)]
         Hidden,
+        /// Omitted by clap before metadata collection.
         #[value(skip)]
         Skipped,
+        /// A case-sensitive spelling supplied by the author.
         #[value(name = "CSV")]
         CommaSeparated,
     }
 
+    /// An enum with a non-default naming convention.
     #[derive(Clone, ValueEnum)]
     #[value(rename_all = "snake_case")]
     enum Mode {
+        /// A compound name that exposes the separator.
         DryRun,
     }
 
+    /// A custom implementation with no possible value for its sole variant.
     #[derive(Clone)]
     struct Omitted;
 
@@ -62,9 +70,11 @@ mod tests {
         }
     }
 
+    /// An enumeration without variants.
     #[derive(Clone, ValueEnum)]
     enum Empty {}
 
+    /// Verify the skipped variant disappears before canonical name collection.
     #[test]
     fn skipped_variant_is_not_a_parser_choice() {
         assert!(
@@ -73,6 +83,7 @@ mod tests {
         );
     }
 
+    /// Preserve parser order and exact spelling while excluding hidden records.
     #[rstest]
     #[case::canonical(clap::value_parser!(Format).into(), &["text-file", "CSV"])]
     #[case::renamed(clap::value_parser!(Mode).into(), &["dry_run"])]

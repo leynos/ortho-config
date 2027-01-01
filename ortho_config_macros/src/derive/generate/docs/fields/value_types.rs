@@ -363,6 +363,7 @@ mod tests {
     use rstest::rstest;
     use syn::{Type, parse_quote};
 
+    /// Traverse supported wrappers and reject leaves that cannot supply choices.
     #[rstest]
     #[case::nested_list(parse_quote!(Vec<Vec<Format>>), Some(parse_quote!(Format)))]
     #[case::nested_option(parse_quote!(Option<Option<Format>>), Some(parse_quote!(Format)))]

@@ -62,6 +62,7 @@ fn run_with_format_agent_context(orthohelp_context: &mut OrthoHelpContext) -> St
     run_with_agent_context_args(orthohelp_context, &BASE_AGENT_CONTEXT_ARGS)
 }
 
+/// Generate agent context for the fixture selected by the scenario.
 #[when("I run cargo-orthohelp with format agent-context for the {fixture} fixture")]
 fn run_named_fixture(orthohelp_context: &mut OrthoHelpContext, fixture: String) -> StepResult<()> {
     let root = match fixture.as_str() {
@@ -75,6 +76,7 @@ fn run_named_fixture(orthohelp_context: &mut OrthoHelpContext, fixture: String) 
     run_with_agent_context_args(orthohelp_context, &args)
 }
 
+/// Require info --output to retain its enum type and ordered choices.
 #[then("info offers json and yaml as output choices in that order")]
 fn info_choices(orthohelp_context: &mut OrthoHelpContext) -> StepResult<()> {
     let json = read_agent_context(orthohelp_context)?;

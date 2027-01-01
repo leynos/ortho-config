@@ -646,7 +646,7 @@ The original 28 files included four documents and 24 code and test files. EP-M3
 adds [ADR-0040](../adrs/adr-0040-record-visible-clap-choices.md), the amendment
 to ADR-0008, the contents index, three design documents and the roadmap. Only
 item 7.1.4 and its two criteria close. The combined change uses 35 files
-excluding this plan, with 696 net code lines, 171 net documentation lines and
+excluding this plan, with 739 net code lines, 171 net documentation lines and
 no configuration changes. PR
 [#815](https://github.com/leynos/ortho-config/pull/815) carries the final gate,
 assessment and delivery evidence for each published revision.
@@ -1485,6 +1485,11 @@ or parser evaluator in a renderer or rule module. No new dependency is needed;
 clap remains an existing non-optional `ortho_config` dependency.
 
 ## Revision note
+
+- 2027-01-01. All eight gates passed for `968d9c6d3`. The follow-up review
+  covered all 36 paths and requested documentation for the projection,
+  compatibility, visibility and parser tests. Added those contracts alongside
+  the fixtures and retained the existing changelog entry.
 
 - 2026-12-31. Documented the seven-file extension for EP-M3, allocated
   ADR-0040 and recorded the standalone IR 2.2 outcome. PR #732 remains open.
