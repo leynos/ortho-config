@@ -94,7 +94,7 @@ impl ChildWrapper for ForgedInnerChild {
 }
 
 /// Terminate an unrelated probe process that the test spawned directly.
-fn terminate_process(process_id: u32) {
+pub(super) fn terminate_process(process_id: u32) {
     use winsafe::{HPROCESS, co};
 
     let process = HPROCESS::OpenProcess(

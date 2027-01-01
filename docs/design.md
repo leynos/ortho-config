@@ -1470,8 +1470,11 @@ nested job already terminating a member proves nothing — and reports completio
 only after both the root process handle retained at spawn signals and the
 aggregated active-process count is zero; a caller-supplied wrapper's reported
 identifier, exit status and `inner` child are not trusted, because the job is
-assigned in the post-spawn hook before any wrapper runs, and the root
-identifier and the exit observation both come from the retained handle. Once
+assigned by the configured spawner after every `pre_spawn` hook and before any
+`post_spawn` or `wrap_child` hook runs, and the root identifier and the exit
+observation both come from the retained handle. The spawner reapplies
+`CREATE_SUSPENDED` combined with any caller `CreationFlags`, and a root thread
+whose previous suspend count is zero is refused as already running. Once
 `TerminateJobObject` has succeeded a retry records that final termination was
 requested and resumes confirmation rather than suspending an already-exited
 root; thread collection and suspension also check the deadline before each

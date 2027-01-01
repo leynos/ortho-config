@@ -72,7 +72,7 @@ impl Helper {
     /// Add the session tree owner to a guarded command and spawn it.
     fn finish_spawn(mut wrapped: CommandWrap, guard: &SpawnGuard) -> Result<Self> {
         let tree = tree::configure_session(&mut wrapped);
-        let child = process_runner::finish_wrapped_spawn(&mut wrapped, guard)
+        let child = process_runner::finish_wrapped_spawn(&mut wrapped, guard, &tree)
             .context("start the second test process")?;
         Ok(Self {
             handles: Some(HelperHandles {

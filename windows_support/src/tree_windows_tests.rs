@@ -218,7 +218,8 @@ fn spawn_heartbeat_probe() -> HeartbeatProbe {
         .stderr(Stdio::null());
     let mut wrapped = process_wrap::std::CommandWrap::from(command);
     let supervisor = configure(&mut wrapped);
-    let mut child = wrapped.spawn().expect("the supervised root should start");
+    let mut child =
+        super::super::spawn(&mut wrapped, &supervisor).expect("the supervised root should start");
     let root = child.id();
     let stdout = child
         .stdout()
@@ -366,3 +367,6 @@ mod retry_tests;
 
 #[path = "tree_windows_suspension_tests.rs"]
 mod suspension_tests;
+
+#[path = "tree_windows_spawn_tests.rs"]
+mod spawn_tests;

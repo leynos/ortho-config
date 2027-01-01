@@ -35,10 +35,10 @@ pub use supervisor::{Supervisor, TreeTermination};
 
 /// The recorded root process identifier and a retained handle to its process.
 ///
-/// The handle is duplicated from the spawned child by the post-spawn hook
-/// before any wrapper's `wrap_child` runs, and is owned by the supervisor, so
-/// exit observation and the root identifier do not depend on a caller-supplied
-/// wrapper's `try_wait`, `id` or `inner`.
+/// The handle is duplicated from the raw spawned child by the configured
+/// spawner before any `post_spawn` or `wrap_child` hook runs, and is owned by
+/// the supervisor, so exit observation and the root identifier do not depend
+/// on a caller-supplied wrapper's `try_wait`, `id` or `inner`.
 #[derive(Debug)]
 pub(super) struct RootHandle {
     /// The root process identifier, read from the retained handle.
@@ -71,7 +71,12 @@ impl RootHandle {
 /// Configure a wrapped command to own a Windows Job Object.
 ///
 /// The returned [`Supervisor`] shares the single owned job handle with the
-/// command wrapper and the child wrapper. It can later terminate the job and
+/// command wrapper and the child wrapper. Spawn the command through [`spawn`]
+/// rather than `CommandWrap::spawn`; the configured spawner applies
+/// `CREATE_SUSPENDED` plus any caller
+/// [`CreationFlags`](process_wrap::std::CreationFlags) after every `pre_spawn`
+/// hook and binds the raw child to the job before any `post_spawn` or
+/// `wrap_child` hook runs. The supervisor can later terminate the job and
 /// confirm through the job's aggregated accounting that no process in the
 /// hierarchy remains.
 pub fn configure(command: &mut CommandWrap) -> Supervisor {
@@ -79,6 +84,7 @@ pub fn configure(command: &mut CommandWrap) -> Supervisor {
     command.wrap(JobObjectOwner::new(
         supervisor.shared_job(),
         supervisor.shared_root(),
+        supervisor.shared_creation_flags(),
     ));
     supervisor
 }
@@ -89,6 +95,28 @@ pub fn configure(command: &mut CommandWrap) -> Supervisor {
 /// contains every descendant, so this is the same owner as [`configure`].
 pub fn configure_session(command: &mut CommandWrap) -> Supervisor {
     configure(command)
+}
+
+/// Spawn a configured command through the supervisor's Job Object spawner.
+///
+/// The command must have been configured by [`configure`] or
+/// [`configure_session`] with the same supervisor. The spawner reapplies
+/// `CREATE_SUSPENDED` plus the caller's
+/// [`CreationFlags`](process_wrap::std::CreationFlags), read before the
+/// wrapper map is taken, and binds the raw child to the job before any
+/// `post_spawn` or `wrap_child` hook runs. If a hook fails after binding, the
+/// bound root is terminated and its exit confirmed before the error returns.
+///
+/// # Errors
+///
+/// Returns an error when the command is not configured with `supervisor`, the
+/// spawn or a wrapper hook fails, or the bound root's termination cannot be
+/// confirmed.
+pub fn spawn(
+    command: &mut CommandWrap,
+    supervisor: &Supervisor,
+) -> io::Result<Box<dyn ChildWrapper>> {
+    supervisor::spawn_command(supervisor, command)
 }
 
 /// Recover the retained job even after a panic.

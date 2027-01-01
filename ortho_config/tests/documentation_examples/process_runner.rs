@@ -17,7 +17,6 @@ pub(crate) mod wait;
 
 pub(crate) use test_helpers::process::capture;
 pub(crate) use test_helpers::process::spawn_guard;
-#[cfg(any(unix, windows))]
 pub(crate) use test_helpers::process::tree;
 
 use diagnostics::{capture_snapshots, environment_evidence, stream_bytes, workspace_identity};
@@ -329,22 +328,26 @@ where
 pub(crate) fn spawn_owned(command: Command) -> Result<Box<dyn ChildWrapper>> {
     let mut wrapped_command = CommandWrap::from(command);
     let guard = SpawnGuard::new();
-    guard.install(&mut wrapped_command);
     #[cfg(any(unix, windows))]
-    tree::configure(&mut wrapped_command);
+    {
+        guard.install(&mut wrapped_command);
+        let supervisor = tree::configure(&mut wrapped_command);
+        finish_wrapped_spawn(&mut wrapped_command, &guard, &supervisor)
+    }
     #[cfg(not(any(unix, windows)))]
-    return Err(
-        io::Error::other("process-tree supervision is unsupported on this platform").into(),
-    );
-    #[cfg(any(unix, windows))]
-    finish_wrapped_spawn(&mut wrapped_command, &guard)
+    {
+        drop((&mut wrapped_command, &guard));
+        Err(io::Error::other("process-tree supervision is unsupported on this platform").into())
+    }
 }
 
+/// Finish a guarded spawn using the configured tree owner's spawner.
 pub(crate) fn finish_wrapped_spawn(
     command: &mut CommandWrap,
     guard: &SpawnGuard,
+    supervisor: &tree::Supervisor,
 ) -> Result<Box<dyn ChildWrapper>> {
-    match command.spawn() {
+    match tree::spawn(command, supervisor) {
         Ok(child) => {
             guard.disarm();
             Ok(child)

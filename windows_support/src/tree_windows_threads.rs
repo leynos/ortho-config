@@ -1,18 +1,15 @@
 //! Windows thread suspension for supervisor-tree teardown.
 //!
-//! The teardown suspends every thread of the supervised root before killing
-//! the root's descendants so repeated snapshots converge on a suspended set.
-//! Threads are identified by ID and creation time (IDs can be reused), and
-//! suspension is confirmed through the thread's control context; a thread at
-//! the maximum suspend count is reported rather than assumed stopped. Failed
-//! suspensions retry with fresh snapshots until the deadline.
+//! The teardown suspends every thread of the supervised root before killing its
+//! descendants so snapshots converge on a suspended set. Threads are identified
+//! by ID and creation time; suspension is confirmed through the control
+//! context, and a thread at the maximum count is reported, not assumed.
 
 use super::context::confirm_thread_stopped;
 use super::control::ProcessId;
 use super::{as_handle, windows_api_error};
 use std::collections::BTreeSet;
 use std::io;
-
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{ERROR_INVALID_PARAMETER, FILETIME};
@@ -27,6 +24,12 @@ use windows::core::HRESULT;
 
 /// How often a failed suspension is retried before the deadline.
 const SUSPEND_POLL: Duration = Duration::from_millis(10);
+
+/// The refusal for a root thread whose previous suspend count was zero.
+const NOT_SUSPENDED: &str = concat!(
+    "the spawned root thread was not suspended; ",
+    "refusing to admit a root that ran before job assignment",
+);
 
 /// A Windows thread identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -298,8 +301,7 @@ fn suspend_handle(thread: &OwnedHandle) -> io::Result<()> {
 
 /// Apply a suspension change to one opened thread.
 fn apply_thread_suspension(thread: &OwnedHandle, change: ThreadSuspension) -> io::Result<()> {
-    let previous_suspend_count = change.apply(thread);
-    if previous_suspend_count == u32::MAX {
+    if change.apply(thread) == u32::MAX {
         Err(io::Error::last_os_error())
     } else {
         Ok(())
@@ -357,11 +359,19 @@ impl ThreadSuspension {
 }
 
 /// Resume one enumerated thread that still belongs to `owner`.
+///
+/// A thread whose previous suspend count is zero was already running, so the root
+/// started before its Job Object assignment. Refuse rather than treat a no-op
+/// `ResumeThread` as a successful resume; the caller terminates the job.
 fn resume_thread(thread_id: ThreadId, owner: ProcessId) -> io::Result<()> {
     let Some(thread) = open_root_thread(thread_id, owner)? else {
         return Ok(());
     };
-    apply_thread_suspension(&thread.handle, ThreadSuspension::Resume)
+    match ThreadSuspension::Resume.apply(&thread.handle) {
+        u32::MAX => Err(io::Error::last_os_error()),
+        0 => Err(io::Error::other(NOT_SUSPENDED)),
+        _ => Ok(()),
+    }
 }
 
 /// Exercise the real suspend-count limit with the production identity checks.

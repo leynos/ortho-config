@@ -106,6 +106,23 @@ pub fn configure_session(command: &mut CommandWrap) -> Supervisor {
     supervisor
 }
 
+/// Spawn a configured command and record its root in the tree owner.
+///
+/// Unix process-group ownership is installed during `configure` or
+/// `configure_session`, so the spawn is the usual wrapped spawn. The
+/// supervisor parameter mirrors the Windows API, where the spawner must bind
+/// the raw child to its Job Object before any wrapper hook runs.
+///
+/// # Errors
+///
+/// Returns the spawn or wrapper error.
+pub fn spawn(
+    command: &mut CommandWrap,
+    _supervisor: &Supervisor,
+) -> io::Result<Box<dyn ChildWrapper>> {
+    command.spawn()
+}
+
 #[derive(Debug)]
 struct ProcessGroupChild {
     child: Option<Box<dyn ChildWrapper>>,

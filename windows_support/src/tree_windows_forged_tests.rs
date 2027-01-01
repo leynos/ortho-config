@@ -137,7 +137,8 @@ fn a_forged_wrapper_cannot_fake_root_exit() {
     donor_command.args(["/C", "exit"]);
     let mut donor_wrap = process_wrap::std::CommandWrap::from(donor_command);
     let donor = configure(&mut donor_wrap);
-    let mut donor_child = donor_wrap.spawn().expect("the donor child should start");
+    let mut donor_child =
+        crate::tree::spawn(&mut donor_wrap, &donor).expect("the donor child should start");
     let _status = donor_child.wait();
     drop(donor_child);
 
@@ -145,6 +146,7 @@ fn a_forged_wrapper_cannot_fake_root_exit() {
     let supervisor = super::super::Supervisor {
         job: donor.job.clone(),
         root: Arc::new(Mutex::new(Some(RootHandle::new(root, retained)))),
+        creation_flags: Arc::new(Mutex::new(None)),
         termination_requested: Arc::new(AtomicBool::new(false)),
     };
     let error = supervisor
@@ -196,8 +198,7 @@ where
     let mut wrapped = process_wrap::std::CommandWrap::from(command);
     wrapped.wrap(earlier);
     let supervisor = configure(&mut wrapped);
-    let child = wrapped
-        .spawn()
+    let child = crate::tree::spawn(&mut wrapped, &supervisor)
         .expect("the forged wrapper should still spawn");
     let recorded = supervisor
         .root

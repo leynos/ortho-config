@@ -22,7 +22,8 @@ fn a_failed_suspension_keeps_the_root_and_job_alive() {
         .stderr(Stdio::null());
     let mut wrapped = process_wrap::std::CommandWrap::from(command);
     let supervisor = configure(&mut wrapped);
-    let mut child = wrapped.spawn().expect("the supervised root should start");
+    let mut child =
+        crate::tree::spawn(&mut wrapped, &supervisor).expect("the supervised root should start");
     let root = child.id();
     let stdout = child
         .stdout()

@@ -56,3 +56,18 @@ pub fn configure(_command: &mut CommandWrap) -> Supervisor {
 pub fn configure_session(_command: &mut CommandWrap) -> Supervisor {
     Supervisor
 }
+
+/// Spawn a command without a tree owner.
+///
+/// Platform support for process-tree ownership is unavailable here, so this
+/// is the ordinary wrapped spawn. Teardown still reports `Unsupported`.
+///
+/// # Errors
+///
+/// Returns the spawn or wrapper error.
+pub fn spawn(
+    command: &mut CommandWrap,
+    _supervisor: &Supervisor,
+) -> io::Result<Box<dyn ChildWrapper>> {
+    command.spawn()
+}

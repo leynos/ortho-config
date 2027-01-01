@@ -3188,17 +3188,22 @@ each suspension by reading the thread's control context with a 16-byte-aligned
 `CONTEXT`, terminates the job's descendants, then terminates the job and polls
 until both its aggregated active-process count is zero and the root process
 handle retained at spawn has signalled; the job is assigned and the recorded
-root identifier read in the post-spawn hook before any wrapper runs, so a
-wrapper overriding `id` or `inner` cannot direct resumption or teardown
-elsewhere. Once the job termination request succeeds, a retry resumes
-confirmation instead of suspending the root again, and thread collection and
-suspension check the deadline before each per-thread operation. A terminated
-member whose request is denied because a nested job is already tearing it down
-is confirmed only by its retained handle signalling within the budget; denial
-alone is not treated as exit. The runner's own deadline kill is unchanged, so a
-nested build that outlives its bound still takes its tree with it without
-waiting for the helper to die. A regression kills a helper mid-build and proves
-a second process acquires the lease only after the writer has stopped.
+root identifier read by the configured spawner after every `pre_spawn` hook and
+before any `post_spawn` or `wrap_child` hook runs, so a wrapper overriding `id`,
+`inner` or the raw child cannot direct resumption or teardown elsewhere. The
+spawner reapplies `CREATE_SUSPENDED` with any caller `CreationFlags`, and a
+root thread that was not suspended is refused. Spawn a tree-configured command
+through `tree::spawn(command, &supervisor)`; `configure` alone no longer makes
+a plain `CommandWrap::spawn` bind the job. Once the job termination request
+succeeds, a retry resumes confirmation instead of suspending the root again,
+and thread collection and suspension check the deadline before each per-thread
+operation. A terminated member whose request is denied because a nested job is
+already tearing it down is confirmed only by its retained handle signalling
+within the budget; denial alone is not treated as exit. The runner's own
+deadline kill is unchanged, so a nested build that outlives its bound still
+takes its tree with it without waiting for the helper to die. A regression
+kills a helper mid-build and proves a second process acquires the lease only
+after the writer has stopped.
 
 The helper's explicit `finish` returns a `FinishFailure` carrying the retained
 handles, and the probe fixture's `finish_retaining` returns the retained tree

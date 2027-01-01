@@ -61,9 +61,18 @@ Windows cross-check is `cargo clippy --target x86_64-pc-windows-msvc`.
 Review found that the Windows confirmation trusted the caller-supplied
 `ChildWrapper` for root exit and identity, and then that wrapper substitution
 through `inner` could redirect the job. Job assignment, handle duplication and
-the root identifier read now run in the `post_spawn` hook on the child the
-spawner returned, before any wrapper's `wrap_child`, and the identifier is read
-from the duplicated handle with `GetProcessId`. Regressions pass wrappers that
+the root identifier read now run in the spawner closure on the raw child the
+spawner started, before any wrapper's `post_spawn` or `wrap_child`, and the
+identifier is read from the duplicated handle with `GetProcessId`. A second
+review found that an earlier `post_spawn` hook could still replace the raw
+child, a later `pre_spawn` wrapper could clear `CREATE_SUSPENDED`, and a
+failing earlier `post_spawn` hook dropped the bound child without killing it.
+Binding therefore moved into the spawner itself; the spawner reapplies
+`CREATE_SUSPENDED` with any caller `CreationFlags`, resumption refuses a thread
+whose previous suspend count is zero, and a hook failure after binding
+terminates the job and confirms the root exited. Regressions pass wrappers that
 report another process's identifier, substitute an unrelated child through
-`inner`, forge a recorded root PID with a fabricated exit, and forge an exit
-while the real root is alive. ADR 0037 carries the corresponding amendment.
+`inner`, forge a recorded root PID with a fabricated exit, forge an exit while
+the real root is alive, replace the raw child in `post_spawn`, clear creation
+flags after `configure`, fail in an earlier `post_spawn`, and resume an
+already-running root. ADR 0037 carries the corresponding amendments.

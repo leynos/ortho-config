@@ -395,3 +395,23 @@ handle duplication and the identifier read run in the `post_spawn` hook, which
 receives the child the spawner returned before any wrapper's `wrap_child`, so
 an earlier wrapper cannot substitute another process through
 `ChildWrapper::inner`.
+
+### 2027-01-01: bind the Windows root in the spawner closure
+
+The 2026-12-31 amendment's `post_spawn` hook does not close two gaps in the
+pinned `process-wrap` hook order. Every `post_spawn` hook runs with
+`&mut std::process::Child`, so an earlier safe wrapper can replace the raw
+child before the job binds it; and every `pre_spawn` hook runs before the
+spawner, so a later `CreationFlags` wrapper can replace the `CREATE_SUSPENDED`
+flag that `pre_spawn` set. A later failing `post_spawn` hook also dropped the
+raw child without killing it. Job assignment, handle duplication, the
+`GetProcessId` read, and thread resumption now run inside the spawner closure
+passed to `CommandWrap::spawn_with`, after all `pre_spawn` hooks and before any
+`post_spawn` or `wrap_child` hook. The spawner reapplies `CREATE_SUSPENDED`
+combined with the caller's `CreationFlags` read before the wrapper map is
+taken, and resumption refuses a root thread whose previous suspend count is
+zero. `spawn` is the public entry point that pairs the command with the
+supervisor that configured it. If a hook fails after binding, the job is
+terminated and the retained root handle and aggregated count are observed
+before the error returns. All previously stated confirmation and identity
+requirements stand; only the hook that performs binding changed.

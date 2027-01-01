@@ -138,8 +138,8 @@ fn spawn_owned(command: Command) -> Result<Box<dyn ChildWrapper>> {
     let mut wrapped_command = CommandWrap::from(command);
     let guard = spawn_guard::SpawnGuard::new();
     guard.install(&mut wrapped_command);
-    tree::configure(&mut wrapped_command);
-    match wrapped_command.spawn() {
+    let supervisor = tree::configure(&mut wrapped_command);
+    match tree::spawn(&mut wrapped_command, &supervisor) {
         Ok(child) => {
             guard.disarm();
             Ok(child)
