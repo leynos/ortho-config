@@ -25,15 +25,14 @@
 //!     fn collect_required_schema(
 //!         stack: &mut RequiredSchemaStack,
 //!     ) -> Result<Vec<SchemaField>, RequiredSchemaError> {
-//!         stack.enter::<Self>()?;
-//!         let fields = vec![SchemaField::new(
-//!             "endpoint",
-//!             Vec::new(),
-//!             Activation::Required,
-//!             SchemaChildren::Leaf,
-//!         )];
-//!         stack.leave::<Self>();
-//!         Ok(fields)
+//!         stack.enter_scoped::<Self, _>(|_| {
+//!             Ok(vec![SchemaField::new(
+//!                 "endpoint",
+//!                 Vec::new(),
+//!                 Activation::Required,
+//!                 SchemaChildren::Leaf,
+//!             )])
+//!         })
 //!     }
 //! }
 //!
@@ -45,6 +44,7 @@
 mod collect;
 mod env_route;
 mod schema;
+mod stack;
 
 pub(crate) use collect::RouteScope;
 
@@ -91,14 +91,14 @@ const SCHEMA_ERROR_KEY: &str = "required_values_schema";
 ///     fn collect_required_schema(
 ///         stack: &mut RequiredSchemaStack,
 ///     ) -> Result<Vec<SchemaField>, RequiredSchemaError> {
-///         stack.enter::<Self>()?;
-///         stack.leave::<Self>();
-///         Ok(vec![SchemaField::new(
-///             "url",
-///             Vec::new(),
-///             Activation::Required,
-///             SchemaChildren::Leaf,
-///         )])
+///         stack.enter_scoped::<Self, _>(|_| {
+///             Ok(vec![SchemaField::new(
+///                 "url",
+///                 Vec::new(),
+///                 Activation::Required,
+///                 SchemaChildren::Leaf,
+///             )])
+///         })
 ///     }
 /// }
 ///
@@ -218,3 +218,5 @@ pub fn program_label_from_args(args: &[std::ffi::OsString]) -> Option<String> {
 mod prop_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_scoped_props;

@@ -1,0 +1,8 @@
+error[E0308]: mismatched types
+  --> tests/ui/enter_scoped_requires_schema_error.rs:10:51
+   |
+10 |     let _ = stack.enter_scoped::<u8, _>(|_active| Ok::<(), ()>(()));
+   |                                                   ^^^^^^^^^^^^^^^^ expected `Result<_, RequiredSchemaError>`, found `Result<(), ()>`
+   |
+   = note: expected enum `Result<_, RequiredSchemaError>`
+              found enum `Result<(), ()>`

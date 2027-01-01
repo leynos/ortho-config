@@ -282,3 +282,18 @@ value.
 For a numeric field, write the number without the leading zero, such as
 `port: 80` instead of `port: 080`. For a text field, write `"null"` or `"~"` to
 keep either as text, and quote them when they are mapping keys.
+
+## Use the scoped schema-stack entry for handwritten collectors
+
+`RequiredSchemaStack::enter_scoped` is a new runtime entry for recursive schema
+composition. It admits the type before running the closure and restores the
+complete prior chain when the closure returns, returns an error or unwinds, so
+a handwritten collector can replace paired `enter` and `leave` calls with one
+call. No action is required: manual `enter` and `leave` remain available for
+existing collectors, which must still balance them on every exit.
+
+Generated collectors, including those emitted by the `RequiredConfigSchema`
+derive, now restore the caller's schema stack after a child fails, so a later
+collection can reuse that stack. See
+[the requirement-schema contract](users-guide.md#recover-from-missing-required-values)
+for the collection workflow.

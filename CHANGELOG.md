@@ -253,6 +253,21 @@ All notable changes to this project will be documented in this file.
   [migration guide](docs/v0-12-0-migration-guide.md#6-set-the-new-documentation-metadata-fields)
   ([#717](https://github.com/leynos/ortho-config/issues/717)).
 
+### Added (scoped schema traversal)
+
+- **Scoped schema entry restores the caller's ancestors on every exit.**
+  `RequiredSchemaStack::enter_scoped` admits a type before running the
+  composition closure and restores the complete prior chain when the closure
+  returns, returns an error or unwinds, so a child failure no longer leaves
+  ancestors on a caller-owned, reusable stack. Generated
+  `collect_required_schema` implementations use it, as do the handwritten
+  examples; `scopeguard` 1.2.0 is a runtime dependency, so generated consumers
+  declare nothing extra. Manual `enter` and `leave` remain available. See
+  [the requirement-schema contract](docs/developers-guide.md#the-manual-requirement-schema-contract)
+  and the
+  [unreleased migration notes](docs/unreleased-migration-notes.md#use-the-scoped-schema-stack-entry-for-handwritten-collectors)
+  ([#766](https://github.com/leynos/ortho-config/issues/766)).
+
 ### Added (bounded `extends` resolution)
 
 - **`extends` chains are bounded and resolved iteratively.**

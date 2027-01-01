@@ -7,6 +7,8 @@
 
 use std::fmt;
 
+pub use super::stack::RequiredSchemaStack;
+
 /// Whether an absent node is an error, and which layer tolerates it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Activation {
@@ -232,9 +234,8 @@ pub struct CliFlagHint {
 pub trait RequiredConfigSchema {
     /// Collect this type's requirements in declaration order.
     ///
-    /// `stack` guards against recursive types; an implementation must call
-    /// [`RequiredSchemaStack::enter`] before composing children and
-    /// [`RequiredSchemaStack::leave`] afterwards.
+    /// Use [`RequiredSchemaStack::enter_scoped`] to guard recursive composition
+    /// and restore the caller's ancestors on every exit.
     ///
     /// # Errors
     ///
@@ -291,54 +292,3 @@ impl fmt::Display for RequiredSchemaError {
 }
 
 impl std::error::Error for RequiredSchemaError {}
-
-/// Guards schema composition against recursive types.
-///
-/// The stack keys on `std::any::type_name`, so it is independent of instanti-
-/// ation details that cannot appear in a name. A type may legitimately appear
-/// twice in a tree at different depths; only an occurrence inside its own
-/// ancestor chain is a cycle.
-#[derive(Clone, Debug, Default)]
-pub struct RequiredSchemaStack {
-    /// Type names from the root to the innermost type being composed.
-    chain: Vec<&'static str>,
-}
-
-impl RequiredSchemaStack {
-    /// Build an empty stack.
-    #[must_use]
-    pub const fn new() -> Self {
-        Self { chain: Vec::new() }
-    }
-
-    /// Record that `T` is now being composed.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`RequiredSchemaError::CyclicSchema`] when `T` is already an
-    /// ancestor, because composing it again cannot terminate.
-    pub fn enter<T: ?Sized>(&mut self) -> Result<(), RequiredSchemaError> {
-        let name = std::any::type_name::<T>();
-        if self.chain.contains(&name) {
-            let mut chain = self.chain.clone();
-            chain.push(name);
-            return Err(RequiredSchemaError::CyclicSchema { chain });
-        }
-        self.chain.push(name);
-        Ok(())
-    }
-
-    /// Record that composition of the innermost type has finished.
-    pub fn leave<T: ?Sized>(&mut self) {
-        let name = std::any::type_name::<T>();
-        if self.chain.last() == Some(&name) {
-            self.chain.pop();
-        }
-    }
-
-    /// Return the type names currently being composed.
-    #[must_use]
-    pub fn chain(&self) -> &[&'static str] {
-        &self.chain
-    }
-}

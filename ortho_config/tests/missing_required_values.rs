@@ -356,3 +356,30 @@ fn a_recursive_schema_is_a_validation_error_not_a_stack_overflow() -> Result<()>
     );
     Ok(())
 }
+
+#[rstest]
+fn generated_child_failure_restores_the_callers_stack() -> Result<()> {
+    use ortho_config::{RequiredConfigSchema, RequiredSchemaError, RequiredSchemaStack};
+
+    let mut stack = RequiredSchemaStack::new();
+    stack.enter::<Database>()?;
+    let before = stack.chain().to_vec();
+    let result = NestedRoot::collect_required_schema(&mut stack);
+    ensure!(
+        matches!(result, Err(RequiredSchemaError::CyclicSchema { .. })),
+        "the active Database must reject the generated child"
+    );
+    ensure!(
+        stack.chain() == before,
+        "failed root leaked into {:?}",
+        stack.chain()
+    );
+    stack.leave::<Database>();
+    let fields = NestedRoot::collect_required_schema(&mut stack)?;
+    ensure!(fields.len() == 1, "expected the database field after retry");
+    ensure!(
+        stack.chain().is_empty(),
+        "successful root leaked an ancestor"
+    );
+    Ok(())
+}

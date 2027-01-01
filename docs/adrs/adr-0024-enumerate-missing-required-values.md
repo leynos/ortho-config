@@ -526,6 +526,39 @@ calls `render_segment` directly for each table header and each assignment. One
 key still has one spelling, because every caller quotes segments through the
 same function; the report only adds the joining.
 
+### 2027-01-01 — scoped entry and shared chain snapshots
+
+`RequiredSchemaStack::enter_scoped` admits a type before the composition
+closure runs and restores the complete prior chain on success, `Err`, and panic
+unwinding. Generated `collect_required_schema` implementations enter through
+this runtime method, so a downstream crate that derives a schema needs no direct
+`scopeguard` dependency. [scopeguard](https://docs.rs/scopeguard/1.2.0/) 1.2.0
+is a runtime dependency of `ortho_config` and stays private to the runtime. The
+manual `enter` and `leave` methods remain public and unchanged for existing
+callers, which must still balance them on every exit.
+
+The stack keeps the active type names as an immutable linked chain of `Arc`
+nodes alongside a contiguous `Vec` view for `chain()`. A scope records a shared
+reference to the node it entered under rather than copying the ancestor names,
+so nested scopes share their ancestors and retain one pointer per depth. A
+length checkpoint that popped back to the recorded depth would lose ancestors
+that a handwritten child displaced by calling `leave` or replacing the stack;
+the shared node chain restores the exact chain the scope entered with. Normal
+exits pop the contiguous view in constant time; only a displaced stack rebuilds
+the view from the shared nodes. A shared reference-counted vector with
+copy-on-write was rejected because each nesting level would still allocate a
+distinct copy of the full prefix, retaining the quadratic snapshot cost this
+design removes. The separate depth-limit task, #768, remains independently
+reviewable. The regression and property tests in
+`ortho_config/src/required_values/tests_scoped.rs` and `tests_scoped_props.rs`
+pin restoration on every exit, including a displaced stack. The trybuild
+fixture pins the public `enter_scoped` signature and the runtime path the
+generated code resolves, but it inherits the parent package's `scopeguard`
+dependency and so cannot establish dependency isolation; that boundary is
+pinned by the generated-token assertion in
+`ortho_config_macros/src/derive/generate/required_schema/tests.rs` and by the
+fresh-consumer canary workflow.
+
 ## References
 
 - [Execplan: Enumerate missing required configuration values](../execplans/7-3-1-enumerating-missing-required-values.md).

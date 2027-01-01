@@ -277,10 +277,7 @@ impl RequiredConfigSchema for Recursive {
     fn collect_required_schema(
         stack: &mut RequiredSchemaStack,
     ) -> Result<Vec<SchemaField>, RequiredSchemaError> {
-        stack.enter::<Self>()?;
-        let fields = Self::collect_required_schema(stack)?;
-        stack.leave::<Self>();
-        Ok(fields)
+        stack.enter_scoped::<Self, _>(Self::collect_required_schema)
     }
 }
 
@@ -306,10 +303,10 @@ impl RequiredConfigSchema for IndirectA {
     fn collect_required_schema(
         stack: &mut RequiredSchemaStack,
     ) -> Result<Vec<SchemaField>, RequiredSchemaError> {
-        stack.enter::<Self>()?;
-        let composed = IndirectB::collect_required_schema(stack);
-        stack.leave::<Self>();
-        Ok(vec![required_object("b", composed?)])
+        stack.enter_scoped::<Self, _>(|active| {
+            let fields = IndirectB::collect_required_schema(active)?;
+            Ok(vec![required_object("b", fields)])
+        })
     }
 }
 
@@ -317,10 +314,7 @@ impl RequiredConfigSchema for IndirectB {
     fn collect_required_schema(
         stack: &mut RequiredSchemaStack,
     ) -> Result<Vec<SchemaField>, RequiredSchemaError> {
-        stack.enter::<Self>()?;
-        let composed = IndirectA::collect_required_schema(stack);
-        stack.leave::<Self>();
-        composed
+        stack.enter_scoped::<Self, _>(IndirectA::collect_required_schema)
     }
 }
 
@@ -380,3 +374,6 @@ fn program_labels_come_from_the_invoked_path() {
     assert_eq!(program_label_from_args(&[OsString::from("")]), None);
     assert_eq!(program_label_from_args(&[]), None);
 }
+
+#[path = "tests_scoped.rs"]
+mod scoped;

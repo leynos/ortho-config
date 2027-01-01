@@ -152,11 +152,11 @@ pub(crate) fn generate_required_schema_impl(
                 ::std::vec::Vec<#krate::SchemaField>,
                 #krate::RequiredSchemaError,
             > {
-                stack.enter::<Self>()?;
-                #fields_decl
-                #( #statements )*
-                stack.leave::<Self>();
-                ::std::result::Result::Ok(fields)
+                stack.enter_scoped::<Self, _>(|stack| {
+                    #fields_decl
+                    #( #statements )*
+                    ::std::result::Result::Ok(fields)
+                })
             }
 
             #declares_nested_object

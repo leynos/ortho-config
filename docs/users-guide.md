@@ -1457,7 +1457,74 @@ and adding both produces a duplicate-implementation error. See
 [subcommand loader migration](v0-12-0-migration-guide.md#update-subcommand-bounds)
 for the corresponding trait bounds. See the
 [requirement-schema contract](developers-guide.md#the-manual-requirement-schema-contract)
-when implementing the trait by hand.
+when implementing the trait by hand. Both derives restore the caller's schema
+stack after a child fails, so a later collection can reuse that stack.
+Handwritten collectors can use `RequiredSchemaStack::enter_scoped` for the same
+behaviour; pass the `active` argument it gives the closure to each child, so a
+failed child cannot leave this type on the caller's stack:
+
+<!-- tested-example: guide-scoped-schema -->
+```rust
+use ortho_config::{
+    Activation, RequiredConfigSchema, RequiredSchemaError, RequiredSchemaStack, SchemaChildren,
+    SchemaField,
+};
+
+struct Service;
+
+impl RequiredConfigSchema for Service {
+    fn collect_required_schema(
+        stack: &mut RequiredSchemaStack,
+    ) -> Result<Vec<SchemaField>, RequiredSchemaError> {
+        stack.enter_scoped::<Self, _>(|_active| {
+            Ok(vec![SchemaField::new(
+                "endpoint",
+                Vec::new(),
+                Activation::Required,
+                SchemaChildren::Leaf,
+            )])
+        })
+    }
+}
+
+struct Root;
+
+impl RequiredConfigSchema for Root {
+    fn collect_required_schema(
+        stack: &mut RequiredSchemaStack,
+    ) -> Result<Vec<SchemaField>, RequiredSchemaError> {
+        stack.enter_scoped::<Self, _>(|active| {
+            let children = Service::collect_required_schema(active)?;
+            Ok(vec![SchemaField::new(
+                "service",
+                Vec::new(),
+                Activation::Required,
+                SchemaChildren::Nested(children),
+            )])
+        })
+    }
+}
+
+fn main() {
+    let mut stack = RequiredSchemaStack::new();
+    match Root::collect_required_schema(&mut stack) {
+        Ok(fields) => {
+            let nested = fields
+                .first()
+                .is_some_and(|field| matches!(&field.children, SchemaChildren::Nested(_)));
+            println!(
+                "fields={} nested={nested} ancestors={}",
+                fields.len(),
+                stack.chain().len()
+            );
+        }
+        Err(error) => eprintln!("schema error: {error}"),
+    }
+}
+```
+
+This prints `fields=1 nested=true ancestors=0`: the collector releases itself
+after composing its child and leaves the caller's stack as it found it.
 
 ## Localize help and parse failures together
 
