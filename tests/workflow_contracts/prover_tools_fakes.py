@@ -42,6 +42,13 @@ def fake_uv(tmp_path: Path) -> tuple[Path, Path]:
         import sys
         from pathlib import Path
 
+        # The two calls scripts/uv_gate.py makes before the tool itself.
+        if sys.argv[1:] == ["--no-config", "cache", "dir"]:
+            print(Path(os.environ["PROVER_TOOLS_CAPTURE"]).parent / "uv-cache")
+            raise SystemExit(0)
+        if sys.argv[-5:] == ["--", "python", "-I", "-c", "pass"]:
+            raise SystemExit(0)
+
         record = {
             "args": sys.argv[1:],
             "cargo_home": os.environ.get("CARGO_HOME"),
@@ -209,7 +216,14 @@ def assert_kani_check_call(
     # The pinned build tools lead PATH so `-fuse-ld=mold` outranks a
     # distribution linker, and the chosen Cargo home leads that so the
     # conflicting `cargo` can never win.
-    assert records[0]["path"].split(os.pathsep) == [
+    # scripts/uv_gate.py puts its own Git shim directory first, and the Makefile
+    # puts the directory of an overriding UV on PATH.
+    searched = [
+        entry
+        for entry in records[0]["path"].split(os.pathsep)
+        if "uv-gate-git-" not in entry and entry != str(layout.capture.parent / "bin")
+    ]
+    assert searched == [
         str(layout.cargo_bin),
         str(layout.build_tools_bin),
         str(layout.conflict_bin),
