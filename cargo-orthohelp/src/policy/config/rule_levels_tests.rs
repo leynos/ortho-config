@@ -3,8 +3,8 @@
 use rstest::rstest;
 use serde_json::{Map, Value, json};
 
-use super::rule_levels::RULE_IDS;
 use super::{PolicyConfigMetadata, RuleLevelError, RuleLevels};
+use crate::policy::levels::RULE_IDS;
 use crate::policy::{PolicyMode, PolicySeverity};
 
 const SECRET: &str = "sentinel-do-not-echo-7f3a";
@@ -46,16 +46,18 @@ fn absent_and_empty_rules_keep_every_default() {
 }
 
 #[rstest]
-#[case("off", PolicySeverity::Off)]
-#[case("warn", PolicySeverity::Warn)]
-#[case("deny", PolicySeverity::Deny)]
-fn every_rule_identifier_accepts_each_level(#[case] wire: &str, #[case] expected: PolicySeverity) {
+#[case(PolicySeverity::Off)]
+#[case(PolicySeverity::Warn)]
+#[case(PolicySeverity::Deny)]
+fn every_rule_identifier_accepts_each_level(#[case] expected: PolicySeverity) {
+    let wire = serde_json::to_value(expected).expect("severity serialises to its wire name");
     for rule_id in RULE_IDS {
-        let parsed = parse_rules(rules_with(&[(rule_id, json!(wire))])).expect("valid pair parses");
+        let parsed =
+            parse_rules(rules_with(&[(rule_id, wire.clone())])).expect("valid pair parses");
         assert_eq!(
             parsed.level_for(rule_id),
             Some(expected),
-            "{rule_id} accepts {wire}"
+            "{rule_id} accepts {expected:?}"
         );
         assert_eq!(parsed.len(), 1, "one rule stored");
         assert_eq!(
@@ -135,21 +137,22 @@ fn invalid_rule_levels_are_rejected(#[case] level: Value) {
 }
 
 #[rstest]
-#[case(json!(null), "null")]
-#[case(json!(true), "boolean")]
-#[case(json!(1), "integer")]
-#[case(json!(-2), "negative integer")]
-#[case(json!(1.5), "float")]
-#[case(json!("deny"), "string")]
-#[case(json!(["deny"]), "array")]
-#[case(json!({"agent-native.config.redundant-exception": {"level": "deny"}}), "nested value")]
-#[case(json!({"agent-native": {"config": {"redundant-exception": "deny"}}}), "dotted key")]
-fn wrong_table_shapes_are_rejected(#[case] rules: Value, #[case] description: &str) {
+#[case(json!(null))]
+#[case(json!(true))]
+#[case(json!(1))]
+#[case(json!(-2))]
+#[case(json!(1.5))]
+#[case(json!("deny"))]
+#[case(json!(["deny"]))]
+#[case(json!({"agent-native.config.redundant-exception": {"level": "deny"}}))]
+#[case(json!({"agent-native": {"config": {"redundant-exception": "deny"}}}))]
+fn wrong_table_shapes_are_rejected(#[case] rules: Value) {
+    let shape = rules.to_string();
     let error = parse_rules(rules).expect_err("wrong shape fails");
-    assert!(error.is_data(), "{description} is data error: {error}");
+    assert!(error.is_data(), "{shape} is data error: {error}");
     assert!(
         error.to_string().contains("policy rules table"),
-        "{description} names table: {error}"
+        "{shape} names table: {error}"
     );
 }
 
@@ -172,10 +175,10 @@ fn mixed_tables_reject_the_whole_table() {
 }
 
 #[rstest]
-#[case("off")]
-#[case("warn")]
-#[case("deny")]
-fn invalid_rules_fail_in_every_mode_including_inactive_groups(#[case] mode: &str) {
+#[case(PolicyMode::Off)]
+#[case(PolicyMode::Warn)]
+#[case(PolicyMode::Deny)]
+fn invalid_rules_fail_in_every_mode_including_inactive_groups(#[case] mode: PolicyMode) {
     let rules = rules_with(&[
         ("agent-native.vocabulary.noncanonical-verb", json!("deny")),
         ("agent-native.global-options.unknown", json!("off")),
@@ -189,9 +192,9 @@ fn invalid_rules_fail_in_every_mode_including_inactive_groups(#[case] mode: &str
 }
 
 #[rstest]
-#[case("off")]
-#[case("warn")]
-fn valid_rules_for_inactive_groups_are_accepted(#[case] mode: &str) {
+#[case(PolicyMode::Off)]
+#[case(PolicyMode::Warn)]
+fn valid_rules_for_inactive_groups_are_accepted(#[case] mode: PolicyMode) {
     let rules = rules_with(&[
         ("agent-native.vocabulary.noncanonical-verb", json!("off")),
         ("agent-native.vocabulary.noncanonical-flag", json!("deny")),

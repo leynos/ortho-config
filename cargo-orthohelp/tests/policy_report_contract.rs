@@ -16,6 +16,8 @@ mod rule_levels_support;
 
 #[path = "policy_report_contract/rule_levels.rs"]
 mod rule_levels;
+#[path = "policy_report_contract/rule_levels_snapshots.rs"]
+mod rule_levels_snapshots;
 
 use camino::Utf8PathBuf;
 use cap_std::ambient_authority;

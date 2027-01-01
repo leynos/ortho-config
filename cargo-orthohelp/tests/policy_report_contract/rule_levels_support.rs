@@ -40,6 +40,48 @@ pub(super) const DENY_OFF_RULE: &str = r#"
 "agent-native.config.malformed-exception" = "off"
 "#;
 
+/// One expected substring in a text surface such as stderr.
+pub(super) struct TextNeedle<'a> {
+    /// Text expected to be present.
+    pub(super) text: &'a str,
+    /// Human-readable expectation used in the failure diagnostic.
+    pub(super) expectation: &'a str,
+}
+
+/// One forbidden substring in a text surface such as stderr.
+pub(super) struct TextForbidden<'a> {
+    /// Text that must not be present.
+    pub(super) text: &'a str,
+    /// Human-readable expectation used in the failure diagnostic.
+    pub(super) expectation: &'a str,
+}
+
+/// One required or forbidden output-directory entry.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum EntryPresence {
+    /// The entry must exist.
+    Present,
+    /// The entry must not exist.
+    Absent,
+}
+
+/// A borrowed actual value and its expectation text.
+#[derive(Debug)]
+pub(super) struct Expected<'a, T> {
+    /// Actual value under test.
+    pub(super) actual: &'a T,
+    /// Human-readable context for a mismatch.
+    pub(super) expectation: &'a str,
+}
+
+impl<T> Clone for Expected<'_, T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Expected<'_, T> {}
+
 /// Runs one isolated policy check and returns its output directory and output.
 pub(super) fn run(
     package: &str,
@@ -136,10 +178,10 @@ fn value_at<'a>(value: &'a Value, path: &[&str]) -> TestResult<&'a Value> {
 }
 
 /// Asserts the process exit status and includes stderr in the diagnostic.
-pub(super) fn assert_status(output: &Output, expected: i32, context: &str) -> TestResult<()> {
+pub(super) fn assert_status(output: &Output, expected: i32, expectation: &str) -> TestResult<()> {
     if output.status.code() != Some(expected) {
         return Err(format!(
-            "{context}: expected exit {expected}, got {:?}: {}",
+            "{expectation}: expected exit {expected}, got {:?}: {}",
             output.status.code(),
             String::from_utf8_lossy(&output.stderr)
         )
@@ -148,51 +190,79 @@ pub(super) fn assert_status(output: &Output, expected: i32, context: &str) -> Te
     Ok(())
 }
 
-/// Fails unless `text` contains `needle`.
-pub(super) fn ensure_contains(text: &str, needle: &str, context: &str) -> TestResult<()> {
-    if text.contains(needle) {
-        Ok(())
-    } else {
-        Err(format!("{context}: expected {needle:?} in {text:?}").into())
-    }
-}
-
-/// Fails if `text` contains `forbidden`.
-pub(super) fn ensure_excludes(text: &str, forbidden: &str, context: &str) -> TestResult<()> {
-    if text.contains(forbidden) {
-        Err(format!("{context}: value must not contain {forbidden:?}: {text:?}").into())
-    } else {
-        Ok(())
-    }
-}
-
-/// Fails unless `name` is absent from the output directory.
-pub(super) fn ensure_absent(out_dir: &TempDir, name: &str, context: &str) -> TestResult<()> {
-    if open_out_dir(out_dir)?.exists(name) {
-        Err(format!("{context}: {name} should not exist").into())
-    } else {
-        Ok(())
-    }
-}
-
-/// Fails unless `name` exists in the output directory.
-pub(super) fn ensure_present(out_dir: &TempDir, name: &str, context: &str) -> TestResult<()> {
-    if open_out_dir(out_dir)?.exists(name) {
-        Ok(())
-    } else {
-        Err(format!("{context}: {name} should exist").into())
-    }
-}
-
-/// Fails unless `actual` equals `expected`.
-pub(super) fn ensure_eq<T: PartialEq + std::fmt::Debug>(
-    actual: &T,
-    expected: &T,
-    context: &str,
+/// Fails unless stderr contains every required needle and none of the
+/// forbidden text.
+pub(super) fn ensure_stderr(
+    output: &Output,
+    required: &[TextNeedle<'_>],
+    forbidden: &[TextForbidden<'_>],
 ) -> TestResult<()> {
-    if actual == expected {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for needle in required {
+        ensure_contains(&stderr, needle)?;
+    }
+    for banned in forbidden {
+        ensure_excludes(&stderr, banned)?;
+    }
+    Ok(())
+}
+
+/// Fails unless `stderr` contains one required needle.
+fn ensure_contains(stderr: &str, needle: &TextNeedle<'_>) -> TestResult<()> {
+    if stderr.contains(needle.text) {
         Ok(())
     } else {
-        Err(format!("{context}: expected {expected:?}, got {actual:?}").into())
+        Err(format!(
+            "{}: expected {:?} in {:?}",
+            needle.expectation, needle.text, stderr
+        )
+        .into())
+    }
+}
+
+/// Fails if `stderr` contains one forbidden substring.
+fn ensure_excludes(stderr: &str, forbidden: &TextForbidden<'_>) -> TestResult<()> {
+    if stderr.contains(forbidden.text) {
+        Err(format!(
+            "{}: value must not contain {:?}: {:?}",
+            forbidden.expectation, forbidden.text, stderr
+        )
+        .into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Fails unless the named output entry has the expected presence.
+pub(super) fn ensure_entry(
+    out_dir: &TempDir,
+    name: &str,
+    presence: EntryPresence,
+) -> TestResult<()> {
+    let exists = open_out_dir(out_dir)?.exists(name);
+    let satisfied = match presence {
+        EntryPresence::Present => exists,
+        EntryPresence::Absent => !exists,
+    };
+    if satisfied {
+        Ok(())
+    } else {
+        Err(format!("{name}: unexpected {presence:?} state in output directory").into())
+    }
+}
+
+/// Fails unless the actual value equals the expected value.
+pub(super) fn ensure_eq<T: PartialEq + std::fmt::Debug>(
+    actual: Expected<'_, T>,
+    expected: &T,
+) -> TestResult<()> {
+    if actual.actual == expected {
+        Ok(())
+    } else {
+        Err(format!(
+            "{}: expected {:?}, got {:?}",
+            actual.expectation, expected, actual.actual
+        )
+        .into())
     }
 }

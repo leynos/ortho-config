@@ -10,11 +10,11 @@
 //! Roadmap 7.1.2 adds vocabulary lint rules on the bridge IR passed through
 //! [`PolicyInputs`].
 
-use crate::policy::config::rule_levels::{
+use crate::policy::config::{ExceptionKind, PolicyConfig, PolicyException};
+use crate::policy::levels::{
     CONFIG_DUPLICATE_EXCEPTION, CONFIG_MALFORMED_EXCEPTION, CONFIG_REDUNDANT_EXCEPTION,
-    apply_rule_levels,
+    PolicyInputs, apply_rule_levels,
 };
-use crate::policy::config::{ExceptionKind, PolicyConfig, PolicyException, PolicyInputs};
 use crate::policy::vocabulary::{is_canonical_flag, is_canonical_verb};
 use crate::policy::{PolicyMode, PolicyReport, PolicyResult, PolicySeverity, Vocabulary};
 

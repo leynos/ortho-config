@@ -2883,16 +2883,21 @@ retained and emitted, before any generator artefacts are created.
 
 ### Per-rule severity levels
 
-Roadmap 7.1.5 adds `policy/config/rule_levels.rs`, which owns the single
-inventory of twelve stable rule identifiers (`RULE_IDS`) and the opaque
-`RuleLevels` map from identifier to `PolicySeverity`. `PolicyConfigMetadata`
-deserializes `rules` strictly: unknown identifiers, finding codes, case or
-whitespace variants, non-string levels, nested tables and duplicate keys are
-rejected with category-only diagnostics that never echo raw input.
-`PolicyConfigMetadata::resolve()` consumes the metadata into
-`(PolicyConfig, PolicyInputs)`, while `advertisement()` borrows only mode and
-exceptions for agent context; neither levels nor report-mode overrides reach
-generated context.
+Roadmap 7.1.5 adds `policy/levels.rs`, the serde-free domain module that owns
+the single inventory of twelve stable rule identifiers (`RULE_IDS`), the opaque
+`RuleLevels` map from identifier to `PolicySeverity`, `PolicyInputs` and the
+private `apply_rule_levels` helper. `policy/config/rule_levels.rs` holds only
+the strict serde adapter and bounded wire diagnostics, translating the
+Cargo-metadata `rules` table into `RuleLevels`; `policy/config` re-exports the
+public types so existing `policy::config` paths stay stable. Rule evaluators
+import domain vocabulary from `policy::levels`, never from the configuration
+adapter. `PolicyConfigMetadata` deserializes `rules` strictly: unknown
+identifiers, finding codes, case or whitespace variants, non-string levels,
+nested tables and duplicate keys are rejected with category-only diagnostics
+that never echo raw input. `PolicyConfigMetadata::resolve()` consumes the
+metadata into `(PolicyConfig, PolicyInputs)`, while `advertisement()` borrows
+only mode and exceptions for agent context; neither levels nor report-mode
+overrides reach generated context.
 
 Every evaluator — `evaluate` and the four rule groups — routes its ordered
 eligible findings through the private `apply_rule_levels` helper before report
@@ -2907,8 +2912,9 @@ named and property coverage in `rule_levels_column_tests.rs`,
 `rule_levels_tests.rs` and `rule_levels_proptests.rs`. The CLI-facing
 behaviours live in `tests/features/policy_rule_levels.feature` with steps in
 `tests/rstest_bdd_support/behaviour/steps_rule_levels.rs`, and process
-contracts in `tests/policy_report_contract/rule_levels.rs` using isolated
-fixture copies from `tests/fixtures/policy_levels.rs`; snapshots are reviewed in
+contracts in `tests/policy_report_contract/rule_levels.rs` and
+`rule_levels_snapshots.rs` using isolated fixture copies from
+`tests/fixtures/policy_levels.rs`; snapshots are reviewed in
 `tests/policy_report_contract/snapshots/`. Levels add no exception support and
 cannot suppress a metadata parse failure.
 

@@ -99,19 +99,6 @@ fn fully_declared_destructive_tree_yields_empty_report_in_warn_mode() {
     );
 }
 
-/// A destructive command with no bypass flag is the primary deny case.
-#[test]
-fn destructive_without_bypass_triggers_destructive_bypass_missing() {
-    let context = ctx_for_command(command(
-        &["admin", "prune"],
-        InteractionMode::Interactive,
-        MutationEffect::Delete,
-    ));
-
-    let report = check_behaviour(&context, PolicyMode::Warn, &PolicyInputs::default());
-    assert!(codes(&report).contains(&"destructive_bypass_missing"));
-}
-
 /// An interactive command needs an escape hatch even when it mutates nothing.
 #[test]
 fn interactive_without_bypass_triggers_prompt_bypass_missing() {
@@ -122,13 +109,18 @@ fn interactive_without_bypass_triggers_prompt_bypass_missing() {
     ));
 
     let report = check_behaviour(&context, PolicyMode::Warn, &PolicyInputs::default());
-    assert!(codes(&report).contains(&"prompt_bypass_missing"));
+    assert!(
+        codes(&report).contains(&"prompt_bypass_missing"),
+        "interactive command should report missing prompt bypass: {:#?}",
+        report.results
+    );
 }
 
 /// A command that trips two rules reports the destructive rule first.
 ///
 /// The ordering is contractual for CLI consumers reading the report, so it is
-/// pinned here rather than left to rule registration order.
+/// pinned here rather than left to rule registration order. This also pins the
+/// primary destructive-bypass finding on an interactive destructive command.
 #[test]
 fn interactive_destructive_command_without_bypass_preserves_finding_order() {
     let context = ctx_for_command(command(
@@ -140,7 +132,9 @@ fn interactive_destructive_command_without_bypass_preserves_finding_order() {
     let report = check_behaviour(&context, PolicyMode::Warn, &PolicyInputs::default());
     assert_eq!(
         codes(&report),
-        ["destructive_bypass_missing", "prompt_bypass_missing"]
+        ["destructive_bypass_missing", "prompt_bypass_missing"],
+        "destructive finding should precede prompt finding: {:#?}",
+        report.results
     );
 }
 

@@ -30,9 +30,8 @@
 use ortho_config::agent_context::PolicyException;
 use ortho_config::{AgentCommand, AgentContext, AgentInput};
 
-use crate::policy::config::PolicyInputs;
-use crate::policy::config::rule_levels::{
-    VOCABULARY_NONCANONICAL_FLAG, VOCABULARY_NONCANONICAL_VERB, apply_rule_levels,
+use crate::policy::levels::{
+    PolicyInputs, VOCABULARY_NONCANONICAL_FLAG, VOCABULARY_NONCANONICAL_VERB, apply_rule_levels,
 };
 use crate::policy::vocabulary::global_options::{
     off_policy_flag_replacement, off_policy_verb_replacement,

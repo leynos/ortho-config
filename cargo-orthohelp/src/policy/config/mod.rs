@@ -21,7 +21,7 @@ pub mod scope;
 
 pub(crate) mod rule_levels;
 
-pub use rule_levels::{RuleLevelError, RuleLevels};
+pub use crate::policy::levels::{PolicyInputs, RuleLevelError, RuleLevels};
 
 use crate::policy::PolicyMode;
 
@@ -189,53 +189,6 @@ impl fmt::Display for ExceptionKind {
             Self::Verb => f.write_str("verb"),
             Self::Flag => f.write_str("flag"),
         }
-    }
-}
-
-/// Inputs to a policy evaluation besides the configuration.
-///
-/// Configuration-scoped inputs travel here so `evaluate` and the rule groups
-/// can share them without widening `PolicyConfig`. The struct is
-/// `#[non_exhaustive]` and its storage is private: callers build it through
-/// [`PolicyInputs::default`] or the checked constructors rather than a struct
-/// literal.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct PolicyInputs {
-    /// Validated per-rule severity levels from the policy configuration.
-    rule_levels: RuleLevels,
-}
-
-impl PolicyInputs {
-    /// Builds inputs carrying validated per-rule severity levels.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use cargo_orthohelp::policy::{PolicyInputs, PolicySeverity, RuleLevels};
-    ///
-    /// let levels = RuleLevels::try_new([(
-    ///     "agent-native.output.json-missing",
-    ///     PolicySeverity::Off,
-    /// )])?;
-    /// let inputs = PolicyInputs::with_rule_levels(levels);
-    /// assert_eq!(
-    ///     inputs
-    ///         .rule_levels()
-    ///         .level_for("agent-native.output.json-missing"),
-    ///     Some(PolicySeverity::Off)
-    /// );
-    /// # Ok::<(), cargo_orthohelp::policy::RuleLevelError>(())
-    /// ```
-    #[must_use]
-    pub const fn with_rule_levels(rule_levels: RuleLevels) -> Self {
-        Self { rule_levels }
-    }
-
-    /// Borrows the validated per-rule severity levels.
-    #[must_use]
-    pub const fn rule_levels(&self) -> &RuleLevels {
-        &self.rule_levels
     }
 }
 

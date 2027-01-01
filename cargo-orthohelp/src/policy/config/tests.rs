@@ -205,10 +205,10 @@ fn any_policy_config_metadata() -> impl Strategy<Value = PolicyConfigMetadata> {
 fn any_rule_levels() -> impl Strategy<Value = RuleLevels> {
     vec(
         (
-            prop::sample::select(super::rule_levels::RULE_IDS.to_vec()),
+            prop::sample::select(crate::policy::levels::RULE_IDS.to_vec()),
             any_policy_severity(),
         ),
-        0..=super::rule_levels::RULE_IDS.len(),
+        0..=crate::policy::levels::RULE_IDS.len(),
     )
     .prop_map(|entries| RuleLevels::try_new(entries).expect("generated rule identifiers are valid"))
 }

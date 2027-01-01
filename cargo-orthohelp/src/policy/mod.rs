@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 pub mod check;
 pub mod config;
 pub mod evaluate;
+pub(crate) mod levels;
 pub mod rules;
 pub mod vocabulary;
 

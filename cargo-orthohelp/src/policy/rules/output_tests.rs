@@ -211,24 +211,13 @@ fn absent_block_produces_no_finding() {
 
 /// A canonical verb is not evidence about stdout or JSON support.
 ///
-/// `get` is exactly the verb that invites inference, so the command declares
-/// it while declaring a non-data purpose. The rule must stay silent.
-#[test]
-fn canonical_verb_is_never_inferred_as_data() {
-    let mut cmd = command_with_output(&["get"], Some(contract(None, Some(StdoutPurpose::Summary))));
-    cmd.canonical_verb = Some("get".to_owned());
-    let report = check_output(
-        &ctx_for_command(cmd),
-        PolicyMode::Deny,
-        &PolicyInputs::default(),
-    );
-    assert_no_findings(&report);
-}
-
-/// A command named `get` with no output declaration is still undeclared.
-#[test]
-fn command_named_get_without_declaration_produces_no_finding() {
-    let mut cmd = command_with_output(&["get"], None);
+/// `get` is exactly the verb that invites inference, so a command declaring a
+/// non-data purpose or no output block at all must stay silent.
+#[rstest]
+#[case::declared_summary(Some(contract(None, Some(StdoutPurpose::Summary))))]
+#[case::no_output_declaration(None)]
+fn verb_named_get_is_never_inferred_as_data(#[case] output: Option<OutputContract>) {
+    let mut cmd = command_with_output(&["get"], output);
     cmd.canonical_verb = Some("get".to_owned());
     let report = check_output(
         &ctx_for_command(cmd),

@@ -27,10 +27,6 @@ mod rstest_bdd_support {
         )]
         #[path = "steps_cache.rs"]
         mod steps_cache;
-        #[expect(
-            dead_code,
-            reason = "shared BDD harness exposes more than this target calls"
-        )]
         #[path = "steps_cmd.rs"]
         mod steps_cmd;
         #[path = "steps_rule_levels.rs"]
