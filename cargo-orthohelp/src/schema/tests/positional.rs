@@ -66,3 +66,33 @@ fn positional_metadata_round_trips_and_is_omitted_when_absent() {
         "positional metadata must survive a round trip"
     );
 }
+
+/// Preserve the legacy IR version and empty choices across a JSON round trip.
+#[rstest::rstest]
+#[case::ir_2_0("2.0")]
+#[case::ir_2_1("2.1")]
+fn legacy_ir_versions_round_trip_empty_possible_values(#[case] version: &str) {
+    let mut metadata = super::sample_metadata();
+    metadata.ir_version = version.to_owned();
+    metadata
+        .fields
+        .first_mut()
+        .expect("sample field exists")
+        .cli
+        .as_mut()
+        .expect("sample field has CLI metadata")
+        .possible_values
+        .clear();
+
+    let encoded = serde_json::to_value(&metadata).expect("serialize legacy IR");
+    let decoded: ortho_docs::DocMetadata =
+        serde_json::from_value(encoded).expect("deserialize legacy IR");
+    let field = decoded.fields.first().expect("sample field exists");
+    let cli = field.cli.as_ref().expect("sample field has CLI metadata");
+
+    assert_eq!(decoded.ir_version, version, "IR version must be preserved");
+    assert!(
+        cli.possible_values.is_empty(),
+        "legacy IR {version} with empty values must stay empty"
+    );
+}

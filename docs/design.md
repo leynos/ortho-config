@@ -1688,6 +1688,11 @@ generated documentation, generated agent context, and enforceable CLI policy.
 
 ## 9. Decision log
 
+- **Record visible clap choices (2026-12-31).** IR 2.2 uses parser metadata
+  for eligible named options. A flag name alone cannot distinguish a path from
+  an output format. [ADR-0040](adrs/adr-0040-record-visible-clap-choices.md)
+  records the precedence rules and the effects on agents and policy checks.
+
 - **Adopt a trait-based declarative merge pipeline (2024-05-27):** The derive
   macro will generate `DeclarativeMerge`, `MergeLayer`, and `MergeComposer`
   scaffolding so applications and examples no longer hand-roll Figment

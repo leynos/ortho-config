@@ -243,3 +243,20 @@ fn raw_implies_last_and_an_open_value_count() {
         "an earlier num_args keeps its single-value arity"
     );
 }
+
+/// Default declarations must leave clap choice visibility unchanged.
+#[rstest]
+#[case::arg(quote::quote!(#[arg(long, hide_possible_values = true)]), true)]
+#[case::clap(quote::quote!(#[clap(short, hide_possible_values = false)]), false)]
+#[case::arg_default(quote::quote!(#[arg(long, default_value = "x", hide_possible_values = false)]), false)]
+#[case::clap_default(quote::quote!(#[clap(short, default_value = "x", hide_possible_values = true)]), true)]
+fn possible_value_visibility_is_independent_of_defaults(
+    #[case] attribute: proc_macro2::TokenStream,
+    #[case] hidden: bool,
+) {
+    let decl = declaration(&quote::quote! { #attribute input: String });
+    assert_eq!(
+        decl.hide_possible_values, hidden,
+        "visibility should follow the explicit toggle in {attribute}"
+    );
+}

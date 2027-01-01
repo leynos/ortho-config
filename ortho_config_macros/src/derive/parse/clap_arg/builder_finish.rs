@@ -46,16 +46,6 @@ impl ClapArgBuilder {
         let num_args = self.num_args;
         let takes_value = self.resolve_takes_value(is_positional, &field.ty);
         let value_optional = resolvers::value_optional(takes_value, num_args, &field.ty);
-        let multiple = resolvers::multiple(
-            RepetitionFlags {
-                action_appends: self.action_appends,
-                action_set: self.action_set,
-                action_counts: self.action_counts,
-                is_vec,
-                is_positional,
-            },
-            num_args,
-        );
         let positional = self.positional(is_positional, is_vec, num_args);
 
         Ok(ClapArgDecl {
@@ -65,7 +55,8 @@ impl ClapArgBuilder {
             positional,
             takes_value,
             value_optional,
-            multiple,
+            multiple: self.resolve_multiple(is_vec, is_positional),
+            hide_possible_values: self.hide_possible_values,
             hide_in_help: self.hide,
             required: resolvers::required(
                 resolvers::RequirednessSignals {
@@ -83,6 +74,20 @@ impl ClapArgBuilder {
                 || self.index_shape_unknown,
             has_custom_value_parser: self.value_parser_declared,
         })
+    }
+
+    /// Combines action, arity and collection evidence for repetition.
+    fn resolve_multiple(&self, is_vec: bool, is_positional: bool) -> bool {
+        resolvers::multiple(
+            RepetitionFlags {
+                action_appends: self.action_appends,
+                action_set: self.action_set,
+                action_counts: self.action_counts,
+                is_vec,
+                is_positional,
+            },
+            self.num_args,
+        )
     }
 
     /// Builds the positional settings when the argument is an operand.

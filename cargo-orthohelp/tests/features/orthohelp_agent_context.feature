@@ -64,3 +64,9 @@ Feature: cargo-orthohelp agent-context generation
     When I generate the nested fixture IR for two locales
     Then renderer field identifiers and policies agree across en-US and fr-FR
     And the en-US and fr-FR command summaries differ
+
+  Scenario: Clap choices reach agents without a metadata override
+    Given a temporary output directory
+    And the orthohelp cache is empty
+    When I run cargo-orthohelp with format agent-context for the vocabulary fixture
+    Then info offers json and yaml as output choices in that order

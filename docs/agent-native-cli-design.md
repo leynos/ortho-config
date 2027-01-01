@@ -493,10 +493,18 @@ the `json` value (`--format`, `--output`, matched ignoring ASCII case).
 Projects may still opt out or configure exceptions, but exceptions must be
 explicit and visible in generated context. The rules cannot see a command that
 never reaches agent context, so an option added to clap by hand is invisible to
-them. Nor can they see a value the bridge did not declare: a clap `ValueEnum`
-that lacks an `enum(...)` metadata override reaches agent context without its
-possible values, so a `--format=json` invocation can go unreported. It should
-also flag near-miss global options when a project uses legacy names for a
+them. The documentation IR now records eligible clap parser choices, so a
+declared `ValueEnum` can reach agent context without an `enum(...)` override.
+The parser fallback records choices for eligible named, value-taking options
+and excludes explicit parser or OrthoConfig type overrides, switches,
+positionals, hidden values, skipped or flattened fields, and unsupported
+collection shapes. A value-taking boolean can expose literal choices. Explicit
+parser expressions are not evaluated. Choices use visible canonical names
+without aliases. Agent-context schema 1 projects a non-empty choice list as an
+enum `value_type`. Only the IR retains `CliMetadata.multiple`. This can make a
+`--format=json` invocation visible to the vocabulary rule. See
+[ADR-0040](adrs/adr-0040-record-visible-clap-choices.md). The global-option
+rule also flags near-miss global options when a project uses legacy names for a
 concept in the glossary, such as `--output-format`, `--colour-policy`,
 `--diag-json`, boolean `--progress`, `--no-emoji`, or boolean `--accessible`.
 
@@ -914,7 +922,11 @@ same data is genuinely needed by human documentation.
 
 Older derives will not emit every new metadata field immediately. The
 agent-context schema, documentation IR, and man-page generation must therefore
-apply explicit defaults instead of guessing from absent data.
+apply explicit defaults instead of guessing from absent data. Documentation IR
+2.2 fills the existing `CliMetadata.possible_values` vector for eligible
+fields. Agent-context schema 1 is unchanged. A non-empty choice list can change
+`value_type` from list or custom to enum. Consumers needing repetition must
+consult `CliMetadata.multiple` in the IR.
 
 The table distinguishes fields realized in agent-context schema v1 from
 forward-looking fields planned for later schema versions. Readers for schema v1

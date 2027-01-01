@@ -251,6 +251,8 @@ fn protected_default_absent_from_context(
     let context = read_out_json(orthohelp_context, "agent-context.json")?;
     let command = context_command(&context, &["unsupported_redaction_fixture"])
         .ok_or("unsupported_redaction_fixture command missing from context")?;
+    require_context_enum_values(command, "public_format", &["PUBLICENUMSENTINEL", "other"])?;
+    require_context_enum_values(command, "secret_format", &[])?;
     let input = context_input(command, "token").ok_or("token input missing")?;
     require(
         input.get("default").is_some_and(Value::is_null),
@@ -273,8 +275,32 @@ fn protected_default_absent_from_context(
             cli_possible_values(field).is_some_and(Vec::is_empty),
             format!("{locale}: protected possible values retained"),
         )?;
+        let public = ir_field(&ir, "public_format").ok_or("public_format field missing")?;
+        require(
+            public.pointer("/cli/possible_values")
+                == Some(&serde_json::json!(["PUBLICENUMSENTINEL", "other"])),
+            format!("{locale}: ordinary parser values must survive IR projection"),
+        )?;
+        let protected = ir_field(&ir, "secret_format").ok_or("secret_format field missing")?;
+        require(
+            cli_possible_values(protected).is_some_and(Vec::is_empty),
+            format!("{locale}: protected parser values must be removed from IR"),
+        )?;
     }
-    Ok(())
+    let artefacts = read_artefacts(orthohelp_context)?;
+    require(
+        artefacts
+            .iter()
+            .any(|artefact| artefact.is_roff() && artefact.content.contains("PUBLICENUMSENTINEL")),
+        "the ordinary parser value must reach the roff renderer",
+    )?;
+    require(
+        artefacts
+            .iter()
+            .any(|artefact| artefact.is_maml() && artefact.content.contains("PUBLICENUMSENTINEL")),
+        "the ordinary parser value must reach the PowerShell renderer",
+    )?;
+    assert_sentinels_absent(&artefacts, &["PROTECTED-ENUM-SENTINEL"])
 }
 
 #[then("no unsupported sentinel appears in any generated artefact")]

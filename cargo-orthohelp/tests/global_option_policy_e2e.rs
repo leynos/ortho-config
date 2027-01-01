@@ -210,7 +210,7 @@ fn assert_declares_the_probed_inputs(context: &AgentContext) -> Result<(), TestE
             && input.enum_values == ["Auto".to_owned(), "Always".to_owned(), "Never".to_owned()]
     });
     assert_declares(root.inputs.as_slice(), "output-format", |input| {
-        input.enum_values.is_empty()
+        input.value_type.as_deref() == Some("enum") && input.enum_values == ["json", "yaml"]
     });
     assert_declares(render.inputs.as_slice(), "output-format", |input| {
         input.enum_values == ["png".to_owned(), "webp".to_owned()]

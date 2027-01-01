@@ -10,7 +10,49 @@ use anyhow::{Context, Result, anyhow, ensure};
 use ortho_config::docs::{DocMetadata, FieldMetadata, OrthoConfigDocs, ProfileFieldExposure};
 use ortho_config::{MapEnv, OrthoConfig};
 
-/// Configuration with one ordinary and two protected fields.
+/// A public field whose choices must remain visible during projection.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Deserialize,
+    serde::Serialize,
+    clap::ValueEnum,
+)]
+enum PublicFormat {
+    /// A unique spelling that must remain visible.
+    #[default]
+    #[value(name = "PUBLICENUMSENTINEL")]
+    Sentinel,
+    /// An alternative that keeps the parser multi-valued.
+    Other,
+}
+
+/// A sensitive field whose choices must be redacted during projection.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Deserialize,
+    serde::Serialize,
+    clap::ValueEnum,
+)]
+enum SecretFormat {
+    /// A unique spelling that must be redacted.
+    #[default]
+    #[value(name = "PROTECTED-ENUM-SENTINEL")]
+    Sentinel,
+    /// An alternative that keeps the parser multi-valued.
+    Other,
+}
+
+/// Configuration with ordinary and protected fields.
 #[derive(
     Debug,
     Default,
@@ -27,6 +69,15 @@ struct RedactionConfig {
     #[arg(long, default_value_t = 8080)]
     #[ortho_config(default = 8080)]
     port: u16,
+
+    /// Public parser values remain available to documentation.
+    #[arg(long)]
+    public_format: Option<PublicFormat>,
+
+    /// Protected parser values are removed by profile projection.
+    #[arg(long)]
+    #[ortho_config(profile_field = "secret")]
+    secret_format: Option<SecretFormat>,
 
     /// Confidential token.
     #[arg(long, default_value = "TOKEN-SENTINEL")]
@@ -62,9 +113,21 @@ fn ordinary_field_keeps_its_default() -> Result<()> {
 fn protected_fields_lose_their_literals() -> Result<()> {
     let metadata = RedactionConfig::get_doc_metadata();
 
+    let public_format = field(&metadata, "public_format")?;
+    let public_values = public_format
+        .cli
+        .as_ref()
+        .context("public format has CLI metadata")?
+        .possible_values
+        .as_slice();
+    ensure!(
+        public_values == ["PUBLICENUMSENTINEL", "other"],
+        "ordinary parser values must be present before protected values are checked, got {public_values:?}"
+    );
     for (name, expected) in [
         ("token", ProfileFieldExposure::Secret),
         ("locator", ProfileFieldExposure::ReferenceOnly),
+        ("secret_format", ProfileFieldExposure::Secret),
     ] {
         let protected = field(&metadata, name)?;
         ensure!(
@@ -82,7 +145,7 @@ fn protected_fields_lose_their_literals() -> Result<()> {
             "{name} has no possible values"
         );
         ensure!(
-            cli.long.as_deref() == Some(name),
+            cli.long.as_deref() == Some(name.replace('_', "-").as_str()),
             "{name} keeps its public CLI spelling"
         );
     }
