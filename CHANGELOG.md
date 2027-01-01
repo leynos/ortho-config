@@ -11,6 +11,22 @@ All notable changes to this project will be documented in this file.
   [Refresh generated output](docs/unreleased-migration-notes.md#refresh-clap-choices)
   before reviewing changes to help and deny-mode results.
 
+### Added (exit-code taxonomy)
+
+- **Commands can declare numeric process exit codes (roadmap 7.2.5).** A
+  repeatable `exit_code(code = 5, class = "usage")` member on `output(...)`
+  maps byte statuses to declared `exit_class` names, and the map travels into
+  documentation IR 2.2 and agent context JSON as `exit_codes`. Duplicate keys,
+  non-canonical spellings and null maps are rejected at decode. Two opt-in
+  library rules in `cargo_orthohelp::policy::rules::exit_codes` check declared
+  coverage (`check_exit_codes`) and compare observed failure records with the
+  declaration (`check_json_diagnostics`); neither is part of
+  `--check-agent-native`. See:
+  - [Declare structured output and exit classes](docs/users-guide.md#declare-structured-output-and-exit-classes)
+  - [Lint exit-code taxonomy metadata](docs/users-guide.md#lint-exit-code-taxonomy-metadata)
+  - [Declare numeric exit codes](docs/unreleased-migration-notes.md#declare-numeric-exit-codes)
+  - [ADR-0040](docs/adrs/adr-0040-exit-code-taxonomy-metadata.md)
+
 ### Changed (YAML parser) — breaking
 
 - **The YAML parser moves to `serde-saphyr` 2.2.0, and it now limits its

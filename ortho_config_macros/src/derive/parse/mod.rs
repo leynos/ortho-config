@@ -28,6 +28,7 @@ mod input;
 mod literals;
 mod localization;
 mod output_attrs;
+mod output_exit_code;
 mod renderer_attrs;
 mod renderer_values;
 mod serde_attrs;
@@ -54,7 +55,7 @@ pub(crate) use discovery_attrs::{DiscoveryAttrs, MergeStrategy, parse_prefix};
 use doc_attrs::apply_field_doc_attr;
 pub(crate) use doc_types::{
     BehaviourAttrs, DocExampleAttr, DocFieldAttrs, DocLinkAttr, DocNoteAttr, DocStructAttrs,
-    ExitClassAttr, HeadingOverrides, OutputAttrs, RenderWidthAttr, RendererFieldAttr,
+    ExitClassAttr, ExitCodeAttr, HeadingOverrides, OutputAttrs, RenderWidthAttr, RendererFieldAttr,
     RendererRecordAttrs,
 };
 pub(crate) use field_attrs::{
@@ -73,6 +74,7 @@ pub(crate) use literals::__doc_lit_str;
 pub(crate) use literals::lit_char;
 pub(crate) use literals::lit_crate_path;
 pub(crate) use output_attrs::parse_output_meta;
+pub(crate) use output_exit_code::validate_exit_code_mappings;
 pub(crate) use renderer_attrs::parse_renderer_meta;
 pub(crate) use serde_attrs::{
     SerdeRenameAll, SerdeRenameRules, serde_container_is_transparent, serde_deserialized_field_key,

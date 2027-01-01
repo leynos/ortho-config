@@ -42,6 +42,7 @@ const fn contract(supports_json: Option<bool>, stdout: Option<StdoutPurpose>) ->
         stdout,
         stderr_diagnostics: None,
         exit_classes: Vec::new(),
+        exit_codes: std::collections::BTreeMap::new(),
     }
 }
 

@@ -161,6 +161,10 @@
   `cargo_subcommand` syntax, and the revisit trigger for a metadata helper.
 - [ADR-0040: Record visible clap choices](adrs/adr-0040-record-visible-clap-choices.md):
   review parser eligibility, precedence and agent compatibility.
+- [ADR-0040: Exit-code taxonomy metadata](adrs/adr-0040-exit-code-taxonomy-metadata.md):
+  review the keyed numeric exit-code map, duplicate-key decoding, the separate
+  static coverage and observed-diagnostic rules, and the adoption path for
+  existing declarations.
 - [Archived v0.8.0 roadmap](archive/v0-8-0-roadmap.md): review completed
   phases, steps, and tasks from the roadmap that preceded the active
   agent-native plan.
@@ -328,6 +332,9 @@
     and stable protocol fields in roadmap 7.2.2.
   - [Structured output and exit metadata](execplans/7-2-3-structured-output-and-exit-metadata.md):
     review the proposed metadata, lint and exit-contract work for roadmap 7.2.3.
+  - [Add exit-code taxonomy metadata](execplans/7-2-5-exit-code-taxonomy-metadata.md):
+    review the approved numeric exit-code mapping, the static coverage rule,
+    and the observed diagnostic check for roadmap 7.2.5.
   - [Enumerate missing required values](execplans/7-3-1-enumerating-missing-required-values.md):
     review the plan and implementation record for typed missing-value
     diagnostics, schema coverage, and the proof-adoption test in roadmap 7.3.1.

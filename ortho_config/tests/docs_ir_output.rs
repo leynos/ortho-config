@@ -19,6 +19,9 @@ use rstest::rstest;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+#[path = "docs_ir_output/exit_codes.rs"]
+mod exit_codes_tests;
+
 /// Builds a minimal `DocMetadata` JSON document without an output block.
 ///
 /// Every required field is present and no optional metadata is declared, so the
@@ -135,6 +138,7 @@ fn test_fully_declared_output_decodes() -> Result<()> {
                 meaning: "The invocation was invalid".to_owned(),
             },
         ],
+        exit_codes: std::collections::BTreeMap::default(),
     };
     ensure!(output == expected, "decoded block: {output:?}");
     Ok(())
@@ -263,6 +267,10 @@ fn test_exit_classes_round_trip_verbatim() -> Result<()> {
 // Output-block emission from the derive attribute surface.
 // ---------------------------------------------------------------------------
 
+#[expect(
+    clippy::duplicated_attributes,
+    reason = "Clippy keys repeated non-string derive-helper members by name; the three `code =` entries are distinct (rust-lang/rust-clippy#13238)"
+)]
 #[derive(Debug, Deserialize, Serialize, OrthoConfig)]
 #[ortho_config(
     prefix = "APP",
@@ -271,8 +279,12 @@ fn test_exit_classes_round_trip_verbatim() -> Result<()> {
         stdout = "data",
         stderr_diagnostics = true,
         exit_class(name = "success", meaning = "The command completed"),
-        exit_class(name = "usage", meaning = "The invocation was invalid")
-    )
+        exit_class(name = "usage", meaning = "The invocation was invalid"),
+        exit_code(code = 5, class = "external_tool_failure"),
+        exit_code(code = 0, class = "success"),
+        exit_code(code = 2, class = "usage")
+    ),
+    output(exit_class(name = "external_tool_failure", meaning = "An external tool failed"))
 )]
 struct DeclaredOutputConfig {
     value: u8,
@@ -321,8 +333,17 @@ fn test_derive_emits_declared_output() -> Result<()> {
         .map(|class| class.name.as_str())
         .collect::<Vec<_>>();
     ensure!(
-        names == ["success", "usage"],
+        names == ["success", "usage", "external_tool_failure"],
         "declaration order should reach the IR, got: {names:?}"
+    );
+    let codes = output
+        .exit_codes
+        .iter()
+        .map(|(code, record)| format!("{code} -> {}", record.class))
+        .collect::<Vec<_>>();
+    ensure!(
+        codes == ["0 -> success", "2 -> usage", "5 -> external_tool_failure"],
+        "codes should reach the IR in numeric order, got: {codes:?}"
     );
     Ok(())
 }

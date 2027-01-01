@@ -1,0 +1,5 @@
+error: exit code `code` must be an unsuffixed decimal integer from 0 through 255
+  --> tests/ui/output_exit_code_negative.rs:13:26
+   |
+13 |         exit_code(code = -1, class = "success")
+   |                          ^^

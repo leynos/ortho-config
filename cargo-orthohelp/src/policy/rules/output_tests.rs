@@ -8,7 +8,7 @@
 //! than agreeing with itself.
 
 use insta::assert_snapshot;
-use ortho_config::agent_context::{ExitClass, OutputContract, StdoutPurpose};
+use ortho_config::agent_context::{ExitClass, ExitCode, OutputContract, StdoutPurpose};
 use ortho_config::{AgentCommand, InteractionMode, MutationEffect};
 use rstest::rstest;
 
@@ -29,6 +29,7 @@ pub(super) const fn contract(
         stdout,
         stderr_diagnostics: None,
         exit_classes: Vec::new(),
+        exit_codes: std::collections::BTreeMap::new(),
     }
 }
 
@@ -267,7 +268,7 @@ fn false_and_undeclared_json_support_have_distinct_explanations() {
     );
 }
 
-/// `stderr_diagnostics` and `exit_classes` cannot change the rule's verdict.
+/// `stderr_diagnostics`, `exit_classes` and `exit_codes` cannot change the rule's verdict.
 ///
 /// The baseline and the varied contract differ only in those unrelated leaves,
 /// so any difference in the reports would be an inference the rule must not
@@ -290,6 +291,18 @@ fn unrelated_output_fields_do_not_change_the_rule(
             .map(|index| ExitClass {
                 name: format!("class{index}"),
                 meaning: "generated".to_owned(),
+            })
+            .collect(),
+        exit_codes: (0..class_count)
+            .filter_map(|index| {
+                u8::try_from(index).ok().map(|code| {
+                    (
+                        code,
+                        ExitCode {
+                            class: format!("class{index}"),
+                        },
+                    )
+                })
             })
             .collect(),
         ..baseline.clone()

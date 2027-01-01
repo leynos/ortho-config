@@ -18,14 +18,14 @@ use syn::DeriveInput;
 
 /// A complete `output(...)` attribute body, exactly as it appears in the source.
 #[derive(Clone, Copy)]
-struct Declaration<'a>(&'a str);
+pub(super) struct Declaration<'a>(pub(super) &'a str);
 
 /// A diagnostic substring that a rejected declaration must contain.
 #[derive(Clone, Copy)]
-struct Needle<'a>(&'a str);
+pub(super) struct Needle<'a>(pub(super) &'a str);
 
 /// Parses a struct carrying only the given `output(...)` declaration.
-fn parse_output(decl: Declaration<'_>) -> Result<OutputAttrs> {
+pub(super) fn parse_output(decl: Declaration<'_>) -> Result<OutputAttrs> {
     let source = format!("#[ortho_config({})]\nstruct Demo {{ value: u8, }}", decl.0);
     let input: DeriveInput = syn::parse_str(&source).context("failed to parse test input")?;
     let (_, _, struct_attrs, _) = parse_input(&input).context("parse_input failed")?;
@@ -36,7 +36,7 @@ fn parse_output(decl: Declaration<'_>) -> Result<OutputAttrs> {
 }
 
 /// Asserts that the declaration is rejected with a message containing `needle`.
-fn assert_rejected(decl: Declaration<'_>, needle: Needle<'_>) {
+pub(super) fn assert_rejected(decl: Declaration<'_>, needle: Needle<'_>) {
     let Err(error) = parse_output(decl) else {
         panic!("expected `{}` to be rejected, but it parsed", decl.0);
     };

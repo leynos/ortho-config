@@ -98,6 +98,11 @@ targets. Each directory-style suite needs its own `[[test]]` stanza in
   contains CLI parsing tests across configuration sources in the `common`,
   `config_path`, `error_cases`, `option_cases`, and `parsing` modules, plus
   `xdg` on Unix and Redox.
+- `ortho_config/tests/docs_ir_output.rs` (target `docs_ir_output`) exercises
+  the public documentation IR output block, including the exit-code taxonomy
+  metadata; its dedicated cases live beside it under
+  `ortho_config/tests/docs_ir_output/` and are included with `#[path]` so they
+  are not a second Cargo target.
 - `ortho_config/tests/clap_error_coverage.rs` (target `clap_error_coverage`) is
   the pre-publication gate described in the
   [developers' guide](developers-guide.md#the-pre-publication-clap-coverage-gate).

@@ -15,5 +15,13 @@ expression: "snapshot_json(&OutputMetadata\n{\n    supports_json: Some(true), st
       "name": "usage",
       "meaning": "The invocation was invalid"
     }
-  ]
+  ],
+  "exit_codes": {
+    "0": {
+      "class": "success"
+    },
+    "5": {
+      "class": "external_tool_failure"
+    }
+  }
 }

@@ -1,0 +1,5 @@
+error: invalid exit code `256`; expected an unsuffixed decimal integer from 0 through 255
+  --> tests/ui/output_exit_code_above_byte.rs:13:26
+   |
+13 |         exit_code(code = 256, class = "success")
+   |                          ^^^

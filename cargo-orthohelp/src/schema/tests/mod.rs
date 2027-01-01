@@ -153,6 +153,20 @@ fn sample_output() -> ortho_docs::OutputMetadata {
                 meaning: "The invocation was invalid".to_owned(),
             },
         ],
+        exit_codes: std::collections::BTreeMap::from([
+            (
+                0,
+                ortho_docs::ExitCode {
+                    class: "success".to_owned(),
+                },
+            ),
+            (
+                2,
+                ortho_docs::ExitCode {
+                    class: "usage".to_owned(),
+                },
+            ),
+        ]),
     }
 }
 
@@ -166,6 +180,7 @@ fn sample_refused_output() -> ortho_docs::OutputMetadata {
         stdout: Some(ortho_docs::StdoutPurpose::None),
         stderr_diagnostics: None,
         exit_classes: Vec::new(),
+        exit_codes: std::collections::BTreeMap::default(),
     }
 }
 

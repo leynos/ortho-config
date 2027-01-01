@@ -532,9 +532,111 @@ through an older reader.
   approval of A1–A4 and this plan. Recorded implementation base
   `11e9069e18413e43995bf0cf2272c2d67928867c` and resolved the parent
   documentation drift (see Surprises & discoveries).
-- [ ] EP-M1 mapping and compatibility evidence.
-- [ ] EP-M2 coverage evidence.
-- [ ] EP-M3 observed diagnostics and roadmap closure.
+- [ ] EP-M1 mapping and compatibility evidence. In progress: parser, emission,
+  shared key decoder, both schema owners, bridge mapping and first-boundary
+  validation, fixture extension, ADR-0040 with the ADR-0023 amendment, design
+  and guide updates, migration notes, changelog, repository layout, focused
+  parser/IR/context/bridge tests, and UI fixtures are drafted. Focused evidence
+  on 2027-01-01: `ortho_config_macros --lib exit_code` passes (22 passed, plus
+  `--lib output` 54 passed); `ortho_config --test docs_ir_output` passes (41
+  passed); `ortho_config --lib exit_code` passes (15 passed);
+  `ortho_config --test compile_fail` passes with generated `.stderr` for the
+  seven new UI fixtures; `cargo-orthohelp --lib` passes (818 passed, including
+  the new bridge/schema/context cases); `cargo-orthohelp --test golden_tests`
+  passes (65 passed after the stale bridge marker was cleared and the one
+  queue-timed-out case rerun). Full M1 gates and snapshot acceptance remain. No
+  maintained guide translations exist in this repository, so translation parity
+  has no files to update.
+- [ ] EP-M2 coverage evidence. Drafted: `check_exit_codes`, unit table,
+  invalid-shape and ordering controls, off/warn/deny snapshots, properties and
+  oracle, `exit_codes.feature`, generated-context scenarios, and the users',
+  developers', API, component and check-gen guides. Focused evidence:
+  `cargo-orthohelp --lib exit_code` passes (75 passed) and the generated off,
+  warn and deny snapshots were created and inspected; scenario runs pass for
+  `exit_codes` (13 in-process) and `exit_codes_generated` (3 generated-context
+  scenarios), but the combined `rstest_bdd` target still needs one green run
+  after the stale-marker and deadline repairs. Full gates remain.
+- [ ] Gate repair 2027-01-01. The first full gate sequence passed `make fmt`
+  and `make check-fmt` and failed `make lint` at `lint-clippy` on three denials
+  in `ortho_config_macros`: `doc_markdown` for `BTreeMap` at
+  `derive/generate/docs/output.rs:57` and `clippy::shadow_reuse` for `code` and
+  `output` in `derive/parse/output_exit_code.rs:54,145`. Fixed by adding
+  backticks and renaming the bindings to `code_value` and `parsed_output`. The
+  full gate sequence must be re-run from step 1 on the frozen candidate because
+  the pre-fix logs no longer certify the current tree.
+- [ ] Lint repair 2027-01-01. Successive `make lint` runs unmasked further
+  Clippy denials: module layout (`exit_codes/mod.rs`), nesting, shadowing,
+  const fns, `Default::default()` trait access, `or_fun_call`, `for_kv_map`,
+  collapsible `if`, `format!` named arguments, `panic_in_result_fn` in new
+  BDD/result-returning tests (fixed as errors through shared
+  `step_assertions::require`), raw-string hashes, `err().expect()`,
+  `needless_pass_by_value`, and `mixed_attributes_style`. Three test/fixture
+  derive sites also need an item-scoped
+  `#[expect(clippy::duplicated_attributes, reason = "…")]` because Clippy keys
+  repeated non-string derive-helper members by name (upstream false positive
+  [rust-lang/rust-clippy#13238](https://github.com/rust-lang/rust-clippy/issues/13238)).
+  Focused Clippy on the three implementation crates and full
+  `make lint-clippy` both exit 0. Whitaker unmasked two `bumpy-road-function`
+  findings (`visit_map` and `collect_class_list_defects`), fixed by extracting
+  helpers, and then a missing module inner doc comment in the renamed-crate
+  test after the `mixed_attributes_style` change; `make lint-whitaker` exits 0
+  on this candidate. `make docstring-coverage` failed at 99.9% because the
+  scripted Python child lacked a `main` docstring, now added; the stage then
+  reports 100.0% and exits 0. The seven-step sequence from step 1 is being
+  re-run on the frozen candidate.
+- [ ] EP-M3 observed diagnostics and roadmap closure. Drafted:
+  `check_json_diagnostics`, typed failure-record parser, uncheckable cases,
+  malformed-shape table, snapshots, properties, `json_diagnostics.feature`,
+  scripted-child end-to-end test, and guide examples. Focused evidence:
+  `cargo-orthohelp --lib json_diagnostic` passes with generated snapshots
+  inspected; `rstest_bdd` passes for `json_diagnostics` (17 scenarios);
+  `agent_context_output_end_to_end` passes the scripted-child evidence plus the
+  locale-independence case (29 tests passing overall, with one later rerun of
+  the locale case alone after the comparison fix); the Rust guide-example
+  harness passes (66 passed, 13 ignored) and the `cargo-orthohelp` plus
+  `ortho_config` doctests pass (48 and 105 passed, including both new rule
+  doctests). Full gates, milestone CLI review, merged PR and only then roadmap
+  closure remain.
+- [x] 2027-01-01. Frozen-candidate gate sequence on HEAD
+  `be84a5525561fc18668c343235dd000e0815a938` plus the 90-entry working tree
+  (fingerprint identical before and after): `make fmt` exit 0 (16 s, no churn);
+  `make check-fmt` exit 0 (3 s); `make lint` exit 0 (183 s: rustdoc, Clippy,
+  Whitaker, docstring coverage 100.0%); `make markdownlint` exit 0 (15 s,
+  spellcheck clean); `make nixie` exit 0 (4 s); `git diff --check 11e9069e…`
+  exit 0. Logs
+  `/tmp/m1gate-final-{fmt-01,check-fmt-02,lint-03,markdownlint-05,nixie-06,diffcheck-07}-…out`,
+  exit table `/tmp/m1gate-exitcodes-final.txt`.
+- [ ] `make test` verdict. The single target never returned its own exit code
+  locally: the harness's 2-hour background cap killed it twice (first run, 30
+  min cap, 6 passing result lines; second run, 2 h cap, 148 `test result:`
+  lines all `ok`, 0 failures, killed inside the `ortho_l10n` boundary binary
+  with 67 boundary tests passed, 11 ignored and 5 still running:
+  `consumer::workspace_mixed_consumer_builds_and_tests`,
+  `consumer::every_packaged_consumer_shape_builds_and_tests`,
+  `closure::no_forbidden_package_appears_in_a_workspace_runtime_consumer`,
+  `boundary::fixture_cargo::process::serialization_probe_tests::concurrent_runs_are_serialized`,
+  `closure::negative_controls_reject_every_injected_edge::injection_2_Injection__BuildClap`).
+  Compile admission stayed at capacity 4 / held 4 / healthy with roughly
+  60–110 waiting requests host-wide; boundary-prepare alone took 3024 s in the
+  first capped run and 340 s warm. Coverage was assembled from the capped run
+  plus three green steps on the same frozen candidate: `make test-scripts`
+  (pytest) exit 0, 134 s, 221 passed, 22 skipped; the `ortho_config`
+  `compile_fail` and `boolean_cli_trybuild` tests (locked, all targets and
+  features, `--no-fail-fast`, under `GATE_RUSTFLAGS`) exit 0, 2200 s, 104
+  result lines, 1937 passed, 0 failed (`tests/trybuild/yaml_options.rs` and the
+  seven new `output_exit_code_*` UI cases included);
+  `cargo test --locked --workspace --all-features --doc` under `GATE_RUSTFLAGS`
+  exit 0, 329 s, 10 doc-test binaries, 193 passed, 0 failed (both new rule
+  doctests included, closing the gap created by the `exit_codes.rs` →
+  `exit_codes/mod.rs` move, because doctests are outside both `make test` and
+  `make lint`). Of the 143 non-build workspace test targets the capped run
+  executed 134; the five fixture libs it did not run (`orthohelp_fixture`, four
+  `orthohelp_policy_*_fixture`) have no `#[test]` bodies and are exercised
+  through their consumers. Logs
+  `/tmp/m2gate-{test-01.KILLED-AT-2H,trybuild-02a.KILLED-30MIN,test-scripts-02b,trybuild-02c,doc-03}-…out`,
+  exit table `/tmp/m2gate-exitcodes.txt`. Hosted `build-test` remains the
+  arbiter.
+- [ ] Milestone CLI review, merged PR, roadmap closure. Pending.
 
 ## Surprises & discoveries
 
@@ -553,6 +655,52 @@ item inherits the producer at `2.2`, never edits `ORTHO_DOCS_IR_VERSION`, keeps
 `"1"`, and cites §12/ADR-0003 for version policy in its ADR instead of
 restating a version. §12's text belongs to the parent plans; this item only
 removes its own stale numeric deferrals.
+
+2027-01-01. Host compile admission is heavily saturated (capacity 4, held 4,
+healthy, 40–130+ queued requests). `make test-warmup-full` ran for over an hour
+before its first nested trybuild compile resumed; a cold `ortho_config` test
+compile took 26m10s. Warmup failures observed so far are queue-deadline timeouts
+(`compile_time::must_use_compile_tests` trybuild child at 900s, seven golden
+agent-context cases at 480s) and a stale
+`target/orthohelp-bridge-build.in-progress` marker left by an earlier
+interrupted run (owner pid confirmed gone and the marker removed after
+checking). Do not treat these as code defects without rerunning on a quiet
+queue.
+
+2027-01-01. Clippy gate repair: the first `make lint` pass denied `BTreeMap`
+for missing doc backticks and two `shadow_reuse` bindings in
+`output_exit_code.rs`. The fixes landed after the lint log, so that gate run
+cannot certify the repaired tree; a full sequential re-run is required on the
+frozen candidate. Freeze the tree before dispatching gates: an edit between
+gate steps invalidates the earlier certificates.
+
+2027-01-01. Two false-positive classes needed item-scoped handling. Clippy's
+`duplicated_attributes` keys repeated non-string derive-helper members by their
+bare name, so `exit_code(code = 5, class = "...")` and
+`exit_code(code = 0, class = "...")` collide; upstream issue
+[rust-lang/rust-clippy#13238](https://github.com/rust-lang/rust-clippy/issues/13238)
+records the same case for other macros. Three test and fixture derive sites
+carry an item-scoped `#[expect(clippy::duplicated_attributes, reason = "...")]`
+naming the upstream issue. Whitaker's `bumpy-road-function` also counts a
+`match` inside a `while` as two clusters, so member reading moved into a helper
+(`fill_member`) and the class-list defect messages into helpers to keep the
+cluster count below the threshold. `panic_in_result_fn` is handled by returning
+errors through the shared `step_assertions::require` and a local
+`rejection_message` helper, not by suppressing the lint.
+
+2027-01-01. Frozen-candidate `make test` verdict: host saturation (compile
+admission capacity 4, held 4, healthy, 60–110 waiting requests) held
+`make test` past the harness's 2-hour background cap twice, both times with
+every observed `test result:` line `ok` and zero failures. The scrutineer
+refused `setsid` detachment (its operating rules require session-managed
+processes) and used the harness's background mode; a foreground command
+converted to background gets a 30-minute cap. The missing coverage was closed
+by separate green steps on the same frozen candidate (`make test-scripts`, the
+`ortho_config` trybuild pair under `GATE_RUSTFLAGS`, and the workspace
+doctests) rather than by editing the gates or raising the in-repo budgets. The
+`ortho_l10n` boundary binary is the only suite without a complete local
+verdict: 67 of its 72 non-ignored contracts passed and five were still running
+at the cap, all waiting on nested Cargo builds under the same admission queue.
 
 ## Decision log
 
@@ -583,6 +731,42 @@ implementation. Working decisions taken under that approval:
   against 1..=255; floats and strings are rejected.
 - D6. ADR number: on 2027-01-01 `main` ends at ADR-0038; open PRs claim
   ADR-0037 (#882) and ADR-0039 (#882). Next free number is ADR-0040.
+- D7. The bridge's first decode boundary (`render_bridge_json`) parses the
+  bytes as `DocMetadata` before materializing a generic `Value`, so a raw
+  duplicate `exit_codes` key fails there instead of being overwritten (Risks,
+  "If the bridge first constructs a generic value, validate at its first decode
+  boundary").
+- D8. Shared key validation lives in the private crate-internal
+  `ortho_config::exit_code_map` helper, wired into each owner's field by
+  `deserialize_with`; each owner keeps its own `ExitCode` record (ADR-0003).
+- D9. The `exit_code(...)` grammar is parsed in
+  `derive/parse/output_exit_code.rs` because `output_attrs.rs` and
+  `struct_attrs.rs` sit at the 400-line ceiling; relationship checks run in
+  `parse_input` after all `output(...)` groups are collected.
+- D10. The `exit_codes` coverage rule is split across `exit_codes/mod.rs`
+  (rule, shared taxonomy defects, messages), `exit_codes/failure_record.rs`
+  (typed record parser), and `exit_codes/json_diagnostics.rs` (observed rule),
+  with the unit, shape, snapshot, property and BDD suites in separately
+  registered modules, so every file stays below the 400-line ceiling. The
+  observed rule reuses the coverage rule's private `taxonomy_defects` and
+  `is_valid_class_name` helpers rather than restating the contradiction
+  predicate. `exit_codes/mod.rs` rather than `exit_codes.rs` satisfies
+  `clippy::self_named_module_files` once the directory exists.
+- D11. In the scripted-child end-to-end test, the child is the checked-in
+  Python fixture `cargo-orthohelp/tests/fixtures/exit_diagnostics_child.py`,
+  invoked through `process_runner::run_with_policy` with closed stdin, a
+  bounded deadline and capture limit, and the closed `CargoEnvironment`
+  allow-list; the parent verifies empty stdout, exact record count and observed
+  status before calling `check_json_diagnostics`. The fixture stays packaged
+  and contains no Cargo build.
+- D12. Roadmap 7.2.5 closure is deferred until the merged implementation
+  passes the final validation; the roadmap checkboxes were only set in the
+  working tree as a reminder and must be revalidated against the final
+  candidate before commit.
+- D13. EP-M1, EP-M2 and EP-M3 are interleaved in one working tree and are
+  validated as one candidate, so one gated milestone commit carries the
+  completed 7.2.5 change. The commit omits `[skip ci]` because it completes the
+  plan's implementation milestone.
 
 ## Artefacts and notes
 
@@ -594,12 +778,25 @@ candidate SHA and actual exit statuses.
 
 ## Outcomes & retrospective
 
-Only the draft has been prepared. No implementation evidence or roadmap
-completion is claimed. Update this section after each plateau with residual
-gaps and any deviations accepted by the owner.
+EP-M1, EP-M2 and EP-M3 are implemented and locally validated as one candidate
+(decision D13): the derive attribute and both schema owners carry the keyed
+taxonomy through shared raw-key validation, the bridge validates at its first
+decode boundary, and the two opt-in policy rules report static coverage and
+observed diagnostic evidence separately. Local deterministic gates are green
+except that a single `make test` invocation did not return its own exit code
+under host saturation; its coverage was assembled from the capped run plus
+`make test-scripts`, the `ortho_config` trybuild pair and the workspace
+doctests, all green. The `ortho_l10n` boundary binary has 67 of 72 non-ignored
+contracts passed locally and five still queued at the cap. No proof is
+introduced or materially changed. The milestone CodeRabbit CLI review, hosted
+CI, merge and roadmap 7.2.5 closure remain; roadmap closure follows the merge
+(D12).
 
 ## Revision note
 
 2026-12-31. Initial draft incorporates the parent version decision and
 independent reviews. Implementation remains subject to A1–A4 and explicit
 approval.
+
+2027-01-01. Records the approval baseline, implementation decisions D1–D13,
+gate-repair and false-positive findings, and the frozen-candidate gate evidence.

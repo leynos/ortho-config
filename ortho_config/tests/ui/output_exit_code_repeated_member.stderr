@@ -1,0 +1,5 @@
+error: duplicate exit code member `code`; assign it once per declaration
+  --> tests/ui/output_exit_code_repeated_member.rs:13:36
+   |
+13 |         exit_code(code = 5, code = 6, class = "success")
+   |                                    ^

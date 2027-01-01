@@ -27,6 +27,8 @@ const EXPECTED_EXAMPLE_IDS: &[&str] = &[
     "api-guide-policy-report-constructors",
     "api-guide-policy-report-json",
     "api-guide-output-policy",
+    "api-guide-exit-codes-policy",
+    "api-guide-exit-diagnostics-policy",
     "api-guide-global-options-policy",
     "guide-agent-context",
     "guide-alias-derive",

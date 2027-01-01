@@ -25,8 +25,40 @@ pub(crate) fn expected_greet_output() -> Value {
         "stderr_diagnostics": true,
         "exit_classes": [
             {"name": "success", "meaning": "The greeting was printed"},
-            {"name": "usage", "meaning": "The invocation was invalid"}
-        ]
+            {"name": "usage", "meaning": "The invocation was invalid"},
+            {
+                "name": "external_tool_failure",
+                "meaning": "A tool the greeting depends on failed"
+            }
+        ],
+        "exit_codes": {
+            "0": {"class": "success"},
+            "2": {"class": "usage"},
+            "5": {"class": "external_tool_failure"}
+        }
+    })
+}
+
+/// The output block `nested-fixture admin grant-access` declares.
+///
+/// Deliberately different from `greet`: code 5 maps to a different class and
+/// one declared class has no mapping, so a bridge that leaked declarations
+/// between siblings or required complete coverage would be caught here.
+pub(crate) fn expected_grant_access_output() -> Value {
+    json!({
+        "exit_classes": [
+            {
+                "name": "authorization_failure",
+                "meaning": "The principal was not authorized"
+            },
+            {
+                "name": "partial_grant",
+                "meaning": "Only some requested permissions were granted"
+            }
+        ],
+        "exit_codes": {
+            "5": {"class": "authorization_failure"}
+        }
     })
 }
 
@@ -41,6 +73,75 @@ pub(crate) fn assert_greet_output(document: &Value, origin: &str) -> Result<(), 
         Ok(())
     } else {
         Err(format!("{origin}: greet output should be {declared}, got {output}").into())
+    }
+}
+
+/// Requires localized IR `document` to carry the declared `greet` block.
+///
+/// The IR nests commands under `subcommands` keyed by `app_name`, so the
+/// lookup differs from the agent-context `commands`/`path` shape while the
+/// expected block itself is the same JSON.
+pub(crate) fn assert_ir_greet_output(document: &Value, origin: &str) -> Result<(), TestError> {
+    let greet = ir_command(document, &["greet"]).map_err(|error| format!("{origin}: {error}"))?;
+    let output = greet
+        .get("output")
+        .ok_or_else(|| format!("{origin}: IR greet carries no output block"))?;
+    let declared = expected_greet_output();
+    if *output == declared {
+        Ok(())
+    } else {
+        Err(format!("{origin}: IR greet output should be {declared}, got {output}").into())
+    }
+}
+
+/// Requires localized IR `document` to carry the declared `grant-access` block.
+pub(crate) fn assert_ir_grant_access_output(
+    document: &Value,
+    origin: &str,
+) -> Result<(), TestError> {
+    let command = ir_command(document, &["admin", "grant-access"])
+        .map_err(|error| format!("{origin}: {error}"))?;
+    let output = command
+        .get("output")
+        .ok_or_else(|| format!("{origin}: IR grant-access carries no output block"))?;
+    let declared = expected_grant_access_output();
+    if *output == declared {
+        Ok(())
+    } else {
+        Err(format!("{origin}: IR grant-access output should be {declared}, got {output}").into())
+    }
+}
+
+/// Finds an IR command by descending `subcommands` and matching `app_name`.
+fn ir_command<'a>(document: &'a Value, path: &[&str]) -> Result<&'a Value, TestError> {
+    let mut current = document;
+    for segment in path {
+        current = current
+            .get("subcommands")
+            .and_then(Value::as_array)
+            .ok_or_else(|| format!("IR command {segment:?} has no subcommands array"))?
+            .iter()
+            .find(|command| command.get("app_name").and_then(Value::as_str) == Some(*segment))
+            .ok_or_else(|| format!("IR command {segment:?} is missing"))?;
+    }
+    Ok(current)
+}
+
+/// Requires `document` to carry exactly the declared `grant-access` block.
+///
+/// Sibling declarations are independent: the numeric map and class list here
+/// must be the ones grant-access declared, not ones inherited from `greet`.
+pub(crate) fn assert_grant_access_output(document: &Value, origin: &str) -> Result<(), TestError> {
+    let command =
+        command_by_leaf(document, "grant-access").map_err(|error| format!("{origin}: {error}"))?;
+    let output = command
+        .get("output")
+        .ok_or_else(|| format!("{origin}: grant-access command carries no output block"))?;
+    let declared = expected_grant_access_output();
+    if *output == declared {
+        Ok(())
+    } else {
+        Err(format!("{origin}: grant-access output should be {declared}, got {output}").into())
     }
 }
 

@@ -127,20 +127,71 @@ fn a_successful_exit_returns_the_pretty_printed_document() {
     let rendered = run_bridge_with(&executable, |_| {
         Ok(BridgeOutput {
             status: 0,
-            stdout: br#"{"ir_version":"1.0.0","nested":{"b":2,"a":1}}"#.to_vec(),
+            stdout: minimal_ir_json(r#""output":{"exit_codes":{"0":{"class":"success"}}}"#)
+                .into_bytes(),
             stderr: Vec::new(),
         })
     })
     .expect("valid output must be returned");
 
-    let expected = concat!(
-        "{\n",
-        "  \"ir_version\": \"1.0.0\",\n",
-        "  \"nested\": {\n",
-        "    \"a\": 1,\n",
-        "    \"b\": 2\n",
-        "  }\n",
-        "}"
+    assert!(
+        rendered.contains("\"ir_version\": \"2.2\""),
+        "pretty output should keep the IR version: {rendered}"
     );
-    assert_eq!(rendered, expected);
+    assert!(
+        rendered.contains("\"exit_codes\""),
+        "pretty output should keep the exit-code map: {rendered}"
+    );
+    assert!(
+        rendered.lines().count() > 1,
+        "pretty output should span multiple lines: {rendered}"
+    );
+}
+
+/// A raw duplicate `exit_codes` key is rejected at the bridge's first decode.
+///
+/// Materialising the bridge output into a generic JSON value would overwrite
+/// one of the duplicate entries, so the schema parse must run first and refuse
+/// the document rather than cache a silently collapsed mapping.
+#[test]
+fn duplicate_exit_code_keys_in_bridge_output_are_rejected() {
+    let executable = Utf8PathBuf::from("/private/bridge/runtime");
+
+    let error = run_bridge_with(&executable, |_| {
+        Ok(BridgeOutput {
+            status: 0,
+            stdout: minimal_ir_json(
+                r#""output":{"exit_codes":{"2":{"class":"usage"},"2":{"class":"usage"}}}"#,
+            )
+            .into_bytes(),
+            stderr: Vec::new(),
+        })
+    })
+    .expect_err("a duplicate mapping must be rejected before materialisation");
+
+    assert!(
+        matches!(error, OrthohelpError::IrJson(_)),
+        "a duplicate mapping should surface as invalid IR JSON, got {error:?}"
+    );
+    assert!(
+        error.to_string().contains("duplicate exit code `2`"),
+        "the diagnostic should name the duplicate code: {error}"
+    );
+}
+
+/// Builds a minimal valid IR document, optionally carrying extra members.
+fn minimal_ir_json(extra_members: &str) -> String {
+    let separator = if extra_members.is_empty() { "" } else { "," };
+    format!(
+        concat!(
+            r#"{{"ir_version":"2.2","app_name":"demo","bin_name":null,"about_id":"demo.about","#,
+            r#""synopsis_id":null,"sections":{{"headings_ids":{{"name":"n","synopsis":"s","#,
+            r#""description":"d","options":"o","environment":"e","files":"f","precedence":"p","#,
+            r#""exit_status":"x","examples":"ex","see_also":"se"}},"discovery":null,"#,
+            r#""precedence":null,"examples":[],"links":[],"notes":[]}},"fields":[],"#,
+            r#""subcommands":[],"windows":null{separator}{extra_members}}}"#
+        ),
+        separator = separator,
+        extra_members = extra_members
+    )
 }

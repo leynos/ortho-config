@@ -12,6 +12,7 @@ mod lit;
 mod ortho_attrs;
 mod ortho_attrs_unknown_keys;
 mod output_attrs;
+mod output_exit_codes;
 mod profile_field;
 mod renderer_attrs;
 mod renderer_fields;

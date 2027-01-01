@@ -63,6 +63,7 @@ fn output_contract() -> impl Strategy<Value = OutputContract> {
                         meaning: "generated meaning".to_owned(),
                     })
                     .collect(),
+                exit_codes: std::collections::BTreeMap::default(),
             },
         )
 }
@@ -146,6 +147,7 @@ fn firing_command() -> AgentCommand {
             stdout: Some(StdoutPurpose::Data),
             stderr_diagnostics: None,
             exit_classes: Vec::new(),
+            exit_codes: std::collections::BTreeMap::default(),
         }),
     )
 }

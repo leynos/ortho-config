@@ -11,10 +11,12 @@
 //! the tolerant `unknown` wire state.
 //!
 //! See ADR-0023 for the accepted vocabulary, the omission rules, and the
-//! no-inference contract. A later roadmap item (7.2.5) owns numeric exit-code
-//! mappings, so [`ExitClass`] intentionally carries no code number.
+//! no-inference contract, and ADR-0040 for the numeric [`ExitCode`] mapping
+//! added by roadmap 7.2.5.
 
-use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// Declared structured-output capability for one command.
 ///
@@ -45,6 +47,25 @@ pub struct OutputMetadata {
     /// when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exit_classes: Vec<ExitClass>,
+    /// Numeric exit-code mappings keyed by status code, in numeric order.
+    ///
+    /// Each entry names a declared [`ExitClass`] for one byte-valued process
+    /// status. An empty map documents no mapping and is omitted from the wire;
+    /// an explicit `null` is a decode error rather than an empty map.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_exit_codes",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub exit_codes: BTreeMap<u8, ExitCode>,
+}
+
+/// Deserializes the IR exit-code map using the shared key validation.
+fn deserialize_exit_codes<'de, D>(deserializer: D) -> Result<BTreeMap<u8, ExitCode>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    crate::exit_code_map::deserialize_exit_codes(deserializer)
 }
 
 /// Purpose of a command's normal successful result on stdout.
@@ -69,12 +90,25 @@ pub enum StdoutPurpose {
 ///
 /// `name` is a stable, non-localized protocol identifier; `meaning` is a
 /// human-readable explanation carried verbatim and never resolved as a Fluent
-/// key. Neither member implies a numeric status: code-to-class mapping is
-/// roadmap 7.2.5 work.
+/// key. A class is named by an [`ExitClass`] entry and optionally mapped to
+/// numeric codes through [`OutputMetadata::exit_codes`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExitClass {
     /// Stable, non-localized identifier matching `[a-z][a-z0-9_]*`.
     pub name: String,
     /// Nonblank explanation of when the class applies.
     pub meaning: String,
+}
+
+/// One numeric exit-code mapping entry.
+///
+/// The enclosing map key is the numeric code, so the record carries only the
+/// declared class name it maps to. Structural decoding rejects a missing,
+/// repeated, `null`, or non-string `class`; whether the name is declared by an
+/// [`ExitClass`] is a semantic rule the derive enforces and policy rechecks
+/// for hand-built contexts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExitCode {
+    /// Stable, non-localized identifier of the class this code reports.
+    pub class: String,
 }

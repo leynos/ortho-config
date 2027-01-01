@@ -138,6 +138,7 @@ fn any_output() -> impl Strategy<Value = Option<IrOutput>> {
                 stdout,
                 stderr_diagnostics,
                 exit_classes,
+                exit_codes: std::collections::BTreeMap::default(),
             },
         )
     })

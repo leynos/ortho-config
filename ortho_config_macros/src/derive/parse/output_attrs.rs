@@ -21,6 +21,7 @@ use syn::spanned::Spanned;
 use syn::{Expr, Lit, MetaNameValue, Token};
 
 use super::doc_types::{ExitClassAttr, OutputAttrs};
+use super::output_exit_code::parse_exit_code;
 use super::renderer_values::{parse_bool, parse_token};
 
 /// Accepted `stdout` purpose tokens.
@@ -69,6 +70,10 @@ pub(crate) fn parse_output_meta(
                 output.exit_classes.push(class);
                 reject_duplicate_class(&output.exit_classes, &nested)
             }
+            "exit_code" => {
+                output.exit_codes.push(parse_exit_code(&nested)?);
+                Ok(())
+            }
             _ => unknown_output_key(&nested),
         }
     })
@@ -96,7 +101,7 @@ fn unknown_output_key(nested: &ParseNestedMeta) -> syn::Result<()> {
         path.span(),
         format!(
             "unknown output attribute `{key}`; expected `supports_json`, `stdout`, \
-             `stderr_diagnostics`, or `exit_class`"
+             `stderr_diagnostics`, `exit_class`, or `exit_code`"
         ),
     ))
 }
@@ -118,10 +123,10 @@ fn parse_exit_class(nested: &ParseNestedMeta) -> syn::Result<ExitClassAttr> {
             return Err(unknown_class_member(&member.path));
         };
         let key = ident.to_string();
-        let literal = string_literal(&member, &key)?;
+        let literal = string_literal(&member, &key, "exit class")?;
         match key.as_str() {
-            "name" => set_once_lit(&mut name, literal, &key)?,
-            "meaning" => set_once_lit(&mut meaning, literal, &key)?,
+            "name" => set_once_lit(&mut name, literal, &key, "exit class")?,
+            "meaning" => set_once_lit(&mut meaning, literal, &key, "exit class")?,
             _ => return Err(unknown_class_member(&member.path)),
         }
     }
@@ -165,28 +170,37 @@ fn unknown_class_member(path: &syn::Path) -> syn::Error {
 }
 
 /// Extracts a string literal from one `key = "value"` class member.
-fn string_literal<'a>(member: &'a MetaNameValue, key: &str) -> syn::Result<&'a syn::LitStr> {
+pub(super) fn string_literal<'a>(
+    member: &'a MetaNameValue,
+    key: &str,
+    owner: &str,
+) -> syn::Result<&'a syn::LitStr> {
     match &member.value {
         Expr::Lit(expr) => match &expr.lit {
             Lit::Str(literal) => Ok(literal),
             _ => Err(syn::Error::new(
                 expr.span(),
-                format!("exit class `{key}` must be a string literal"),
+                format!("{owner} `{key}` must be a string literal"),
             )),
         },
         other => Err(syn::Error::new(
             other.span(),
-            format!("exit class `{key}` must be a string literal"),
+            format!("{owner} `{key}` must be a string literal"),
         )),
     }
 }
 
 /// Stores a class member literal, rejecting a second assignment.
-fn set_once_lit(slot: &mut Option<syn::LitStr>, value: &syn::LitStr, key: &str) -> syn::Result<()> {
+pub(super) fn set_once_lit(
+    slot: &mut Option<syn::LitStr>,
+    value: &syn::LitStr,
+    key: &str,
+    owner: &str,
+) -> syn::Result<()> {
     if slot.is_some() {
         return Err(syn::Error::new(
             value.span(),
-            format!("duplicate exit class member `{key}`; assign it once per class"),
+            format!("duplicate {owner} member `{key}`; assign it once per declaration"),
         ));
     }
     *slot = Some(value.clone());
@@ -198,7 +212,7 @@ fn set_once_lit(slot: &mut Option<syn::LitStr>, value: &syn::LitStr, key: &str) 
 /// The grammar is what makes a name usable as a non-localized protocol
 /// identifier: no case folding, spacing, or punctuation can drift with a
 /// locale or a human-language setting.
-fn validate_class_name(name: &str, literal: &syn::LitStr) -> syn::Result<()> {
+pub(super) fn validate_class_name(name: &str, literal: &syn::LitStr) -> syn::Result<()> {
     let mut characters = name.chars();
     let is_valid = characters.next().is_some_and(|first| {
         first.is_ascii_lowercase()

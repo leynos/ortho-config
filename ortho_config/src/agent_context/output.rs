@@ -10,7 +10,9 @@
 //! agent can tell "the author refused JSON" from "the author said nothing".
 //!
 //! See ADR-0023 for the vocabulary, the omission rules, and the no-inference
-//! contract.
+//! contract, and ADR-0040 for the numeric [`ExitCode`] mapping.
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -81,6 +83,24 @@ pub struct OutputContract {
     /// that the command cannot fail.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exit_classes: Vec<ExitClass>,
+    /// Numeric exit-code mappings keyed by status code, in numeric order.
+    ///
+    /// Omitted when empty; an explicit `null` is a decode error rather than an
+    /// empty map, matching the omission convention of the other members.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_exit_codes",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub exit_codes: BTreeMap<u8, ExitCode>,
+}
+
+/// Deserializes the agent-context exit-code map using the shared key rules.
+fn deserialize_exit_codes<'de, D>(deserializer: D) -> Result<BTreeMap<u8, ExitCode>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    crate::exit_code_map::deserialize_exit_codes(deserializer)
 }
 
 /// Purpose of a command's normal successful result on stdout.
@@ -122,4 +142,15 @@ pub struct ExitClass {
     pub name: String,
     /// Explanation of when the class applies, carried verbatim.
     pub meaning: String,
+}
+
+/// One numeric exit-code mapping entry.
+///
+/// The enclosing map key is the numeric status; the record names the declared
+/// class it reports. The record mirrors the IR record field for field so the
+/// bridge copies it unchanged; semantic checks belong to the policy rules.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExitCode {
+    /// Stable, non-localized identifier of the class this code reports.
+    pub class: String,
 }

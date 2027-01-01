@@ -222,6 +222,7 @@ fn serialization_omits_absent_members_in_author_order() {
                 meaning: "The command completed".to_owned(),
             },
         ],
+        exit_codes: std::collections::BTreeMap::default(),
     };
     let encoded = serde_json::to_value(&contract).expect("the contract should encode");
 

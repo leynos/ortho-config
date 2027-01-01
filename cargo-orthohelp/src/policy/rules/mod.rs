@@ -4,6 +4,8 @@ use crate::policy::{PolicyMode, PolicySeverity};
 
 pub mod behaviour;
 
+pub mod exit_codes;
+
 pub mod global_options;
 
 pub mod output;
@@ -63,6 +65,21 @@ mod global_options_report_tests;
 mod global_options_tests;
 
 pub mod vocabulary;
+
+#[cfg(test)]
+mod exit_codes_proptests;
+
+#[cfg(test)]
+mod exit_codes_proptests_support;
+
+#[cfg(test)]
+mod exit_codes_shape_tests;
+
+#[cfg(test)]
+mod exit_codes_snapshot_tests;
+
+#[cfg(test)]
+mod exit_codes_tests;
 
 #[cfg(test)]
 mod output_proptests;

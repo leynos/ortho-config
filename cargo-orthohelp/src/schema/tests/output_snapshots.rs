@@ -11,7 +11,7 @@
 
 use insta::assert_snapshot;
 
-use super::super::{ExitClass, OutputMetadata, StdoutPurpose};
+use super::super::{ExitClass, ExitCode, OutputMetadata, StdoutPurpose};
 
 /// Renders one declaration as canonical pretty JSON for snapshotting.
 fn snapshot_json(metadata: &OutputMetadata) -> String {
@@ -41,6 +41,20 @@ fn fully_declared_output_serializes_every_member() {
                 meaning: "The invocation was invalid".to_owned(),
             },
         ],
+        exit_codes: std::collections::BTreeMap::from([
+            (
+                0,
+                ExitCode {
+                    class: "success".to_owned(),
+                }
+            ),
+            (
+                5,
+                ExitCode {
+                    class: "external_tool_failure".to_owned(),
+                }
+            ),
+        ]),
     }));
 }
 
@@ -52,6 +66,7 @@ fn refused_json_serializes_as_false() {
         stdout: Some(StdoutPurpose::None),
         stderr_diagnostics: None,
         exit_classes: Vec::new(),
+        exit_codes: std::collections::BTreeMap::default(),
     }));
 }
 

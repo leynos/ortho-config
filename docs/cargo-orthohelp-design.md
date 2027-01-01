@@ -246,13 +246,15 @@ and the reason each meaning is declared rather than inferred.
 `output` is absent unless the command declares an `output(...)` group, and its
 absence is deliberate: a defaulted `supports_json` of `false` would report a
 refusal the author never made. A present block holds `supports_json`, `stdout`
-(`data`, `path`, `summary`, or `none`), `stderr_diagnostics`, and an ordered
-`exit_classes` list of stable `name`/`meaning` pairs. Every undeclared member
-is omitted, and an empty class list is omitted, so an empty block serializes as
-`{}` and claims nothing. The block contains no translatable text and is copied
-verbatim into each per-locale artefact. Numeric exit codes and stream framing
-remain roadmap 7.2.5 and 7.2.4 work. See
-[ADR-0023](adrs/adr-0023-explicit-structured-output-declarations.md).
+(`data`, `path`, `summary`, or `none`), `stderr_diagnostics`, an ordered
+`exit_classes` list of stable `name`/`meaning` pairs, and an `exit_codes` map
+keyed by a byte status whose record names one declared class. Every undeclared
+member is omitted, and empty collections are omitted, so an empty block
+serializes as `{}` and claims nothing. The block contains no translatable text
+and is copied verbatim into each per-locale artefact. Stream framing remains
+roadmap 7.2.4 work. See
+[ADR-0023](adrs/adr-0023-explicit-structured-output-declarations.md) and
+[ADR-0040](adrs/adr-0040-exit-code-taxonomy-metadata.md).
 
 ### 2.2 Field-level metadata
 
@@ -645,11 +647,15 @@ Namespace: `#[ortho_config(…)]`. Selected keys:
   checked against a closed vocabulary at macro time, so a typo is a compile
   error rather than a silently absent claim.
 - Structured output (optional, per command): a sibling `output(…)` group
-  accepting `supports_json`, `stdout`, `stderr_diagnostics`, and repeated
-  `exit_class(name = "…", meaning = "…")` entries. Class names must match
+  accepting `supports_json`, `stdout`, `stderr_diagnostics`, repeated
+  `exit_class(name = "…", meaning = "…")` entries, and repeated
+  `exit_code(code = 5, class = "…")` entries. Class names must match
   `[a-z][a-z0-9_]*` and be unique within a command; meanings are nonblank and
-  carried verbatim. See
-  [ADR-0023](adrs/adr-0023-explicit-structured-output-declarations.md).
+  carried verbatim. Codes are unsuffixed decimal integers from 0 through 255;
+  each number maps once, must name a declared class, and a class cannot be
+  mapped to both zero and a positive code. See
+  [ADR-0023](adrs/adr-0023-explicit-structured-output-declarations.md) and
+  [ADR-0040](adrs/adr-0040-exit-code-taxonomy-metadata.md).
 
 ### 3.3 Diagnostics
 
@@ -935,7 +941,9 @@ retained and streamed report is the authoritative continuous-integration
 signal; the report is written before the error is returned. Signals, forced
 termination, and launcher failures are outside the contract. These are process
 facts rather than new diagnostic fields: numeric exit-code metadata for target
-commands remains roadmap 7.2.5, and JSON stream framing remains 7.2.4.
+commands is described by
+[ADR-0040](adrs/adr-0040-exit-code-taxonomy-metadata.md), and JSON stream
+framing remains 7.2.4.
 
 `Cargo.toml` defaults:
 
@@ -1066,11 +1074,11 @@ documentation-oriented metadata into the compact contract described in
 - include command semantics such as interaction mode, mutation boundaries,
   pagination, async job metadata, profile support, delivery support, feedback
   support, and output contracts when declared;
-- include renderer metadata, declared structured-output capability and exit
-  classes, skill manifest links, capability/provenance metadata, profile
-  redaction metadata, delivery/feedback parser contracts, and execution-ledger
-  nouns when declared. JSON mode stream contracts (7.2.4) and numeric exit-code
-  taxonomies (7.2.5) remain deferred;
+- include renderer metadata, declared structured-output capability, exit
+  classes and exit-code mappings, skill manifest links, capability/provenance
+  metadata, profile redaction metadata, delivery/feedback parser contracts, and
+  execution-ledger nouns when declared. JSON mode stream contracts (7.2.4)
+  remain deferred;
 - emit policy warnings or failures through the same validation path used by
   `--check-agent-native`.
 
@@ -1200,12 +1208,14 @@ and exits. This mirrors the `--format agent-context` stage's placement under
 or an `ortho_config` dependency).
 
 The stage evaluates configuration only. Reusable command-metadata rules such as
-`policy::rules::behaviour::check_behaviour` and
-`policy::rules::output::check_output` are library APIs over a compiled agent
-context and are not run by this stage. Wiring them in would need the bridge
-build that Decision D11 excludes, so expanding `--check-agent-native` to cover
-command metadata requires a separate accepted design decision rather than an
-incidental bridge build.
+`policy::rules::behaviour::check_behaviour`,
+`policy::rules::output::check_output`, and the two opt-in exit-code taxonomy
+rules `policy::rules::exit_codes::check_exit_codes` (declared coverage) and
+`check_json_diagnostics` (observed failure records) are library APIs over a
+compiled agent context and are not run by this stage. Wiring them in would need
+the bridge build that Decision D11 excludes, so expanding
+`--check-agent-native` to cover command metadata requires a separate accepted
+design decision rather than an incidental bridge build.
 
 ### 6.3.3 Bridge build ownership and recovery
 
@@ -1378,7 +1388,10 @@ sentinel so generators can surface gaps during development.
     "stdout": "data",
     "exit_classes": [
       { "name": "success", "meaning": "The command completed" }
-    ]
+    ],
+    "exit_codes": {
+      "0": { "class": "success" }
+    }
   }
 }
 ```

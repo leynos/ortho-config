@@ -41,7 +41,7 @@ mod renderer;
 
 mod renderer_wire;
 
-pub use output::{ExitClass, OutputContract, StdoutPurpose};
+pub use output::{ExitClass, ExitCode, OutputContract, StdoutPurpose};
 pub use renderer::{
     AccessibilityPolicy, ClosedStdinPolicy, InheritancePolicy, PlainPolicy, RenderWidth,
     RendererContract, RendererField, RendererFieldLocalization, RendererRecord, StreamContent,

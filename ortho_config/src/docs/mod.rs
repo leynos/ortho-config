@@ -15,11 +15,11 @@ mod proptests;
 pub use ir::{
     AccessibilityPolicy, BehaviourMetadata, CliMetadata, ClosedStdinPolicy, ConfigDiscoveryMeta,
     ConfigFormat, DefaultValue, Deprecation, DocMetadata, DocProfilesMeta, EnvMetadata, Example,
-    ExitClass, FieldMetadata, FileMetadata, HeadingIds, InheritancePolicy, InteractionKind, Link,
-    MutationKind, Note, OutputMetadata, PathPattern, PlainPolicy, PositionalMetadata,
-    PrecedenceMeta, RenderWidth, RendererField, RendererFieldLocalization, RendererMetadata,
-    RendererRecord, SectionsMetadata, SourceKind, StdoutPurpose, StreamContent, TogglePolicy,
-    TtyPolicy, ValueType, WindowsMetadata,
+    ExitClass, ExitCode, FieldMetadata, FileMetadata, HeadingIds, InheritancePolicy,
+    InteractionKind, Link, MutationKind, Note, OutputMetadata, PathPattern, PlainPolicy,
+    PositionalMetadata, PrecedenceMeta, RenderWidth, RendererField, RendererFieldLocalization,
+    RendererMetadata, RendererRecord, SectionsMetadata, SourceKind, StdoutPurpose, StreamContent,
+    TogglePolicy, TtyPolicy, ValueType, WindowsMetadata,
 };
 #[doc(hidden)]
 pub use mount_name::MountCommandName;

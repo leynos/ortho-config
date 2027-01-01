@@ -152,7 +152,7 @@ const SIMPLE_RUNS: &[SimpleRun] = &[
     SimpleRun {
         id: "guide-output-metadata",
         args: &[],
-        stdout: "supports_json=Some(true) stdout=Some(Data) classes=[\"success\", \"usage\"]\n",
+        stdout: "supports_json=Some(true) stdout=Some(Data) classes=[\"success\", \"usage\"] codes=[\"0=success\", \"2=usage\"]\n",
     },
     SimpleRun {
         id: "guide-profile-redaction",
@@ -176,6 +176,16 @@ const SIMPLE_RUNS: &[SimpleRun] = &[
     },
     SimpleRun {
         id: "api-guide-output-policy",
+        args: &[],
+        stdout: "",
+    },
+    SimpleRun {
+        id: "api-guide-exit-codes-policy",
+        args: &[],
+        stdout: "",
+    },
+    SimpleRun {
+        id: "api-guide-exit-diagnostics-policy",
         args: &[],
         stdout: "",
     },

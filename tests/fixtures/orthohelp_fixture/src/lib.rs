@@ -168,6 +168,10 @@ impl Default for NestedFixtureCommand {
 /// within each record; the repeated pair differs between the records
 /// (`colour`/`pager` here, `colour`/`progress` on the machine record), so a
 /// swap of any toggle pair is visible in at least one of them.
+#[expect(
+    clippy::duplicated_attributes,
+    reason = "Clippy keys repeated non-string derive-helper members by name; the three `code =` entries are distinct (rust-lang/rust-clippy#13238)"
+)]
 #[derive(Debug, Default, Clone, PartialEq, Eq, Parser, Deserialize, Serialize, OrthoConfig)]
 #[ortho_config(
     prefix = "NESTED_FIXTURE",
@@ -214,7 +218,14 @@ impl Default for NestedFixtureCommand {
         stdout = "data",
         stderr_diagnostics = true,
         exit_class(name = "success", meaning = "The greeting was printed"),
-        exit_class(name = "usage", meaning = "The invocation was invalid")
+        exit_class(name = "usage", meaning = "The invocation was invalid"),
+        exit_class(
+            name = "external_tool_failure",
+            meaning = "A tool the greeting depends on failed"
+        ),
+        exit_code(code = 5, class = "external_tool_failure"),
+        exit_code(code = 0, class = "success"),
+        exit_code(code = 2, class = "usage")
     )
 )]
 pub struct NestedGreetCommand {
@@ -311,7 +322,21 @@ pub struct NestedAuditCommand {
 /// is the only place the full pipeline runs, so the rarest accepted value
 /// belongs here rather than only in unit-level tables.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Parser, Deserialize, Serialize, OrthoConfig)]
-#[ortho_config(prefix = "NESTED_FIXTURE", behaviour(mutation = "submit"))]
+#[ortho_config(
+    prefix = "NESTED_FIXTURE",
+    behaviour(mutation = "submit"),
+    output(
+        exit_class(
+            name = "authorization_failure",
+            meaning = "The principal was not authorized"
+        ),
+        exit_class(
+            name = "partial_grant",
+            meaning = "Only some requested permissions were granted"
+        ),
+        exit_code(code = 5, class = "authorization_failure")
+    )
+)]
 pub struct NestedGrantAccessCommand {
     /// Principal receiving access.
     pub principal: Option<String>,

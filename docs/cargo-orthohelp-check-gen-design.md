@@ -254,6 +254,16 @@ compiled agent context:
 - `check_global_options(context, mode)` — `agent-native.global-options.*`
   (7.1.3).
 
+Roadmap 7.2.5 adds two further opt-in library rules in
+`policy::rules::exit_codes` — `check_exit_codes(context, mode)` for declared
+coverage and `check_json_diagnostics(command, status, records, mode)` for
+observed failure records — which are independent of this composition list.
+7.2.9 decides whether to compose either one; until then neither is part of
+`--check-agent-native` or any existing group, and ADR-0040 records their
+semantics. Adopt `check_exit_codes` in warning mode first, add the missing
+`exit_code(...)` mappings it reports, and switch to deny once the taxonomy is
+mapped.
+
 `apply_policy_to_context` must run before `check_global_options`: the rule
 group suppresses a finding from the exceptions in the context's own policy, and
 a context built without them silently loses every configured exception. The

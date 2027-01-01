@@ -1,0 +1,5 @@
+error: exit class 'done' is mapped to both code 0 and code 1; success and failure classes must stay separate
+  --> tests/ui/output_exit_code_mixed_roles.rs:14:9
+   |
+14 |         exit_code(code = 1, class = "done")
+   |         ^^^^^^^^^
