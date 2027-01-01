@@ -60,8 +60,9 @@ arrived first.
 - The mapping reaches documentation IR, localized IR, and agent context.
 - A policy rule reports every declared class that has no code, and reports a
   malformed mapping once per command.
-- A separate public library call compares an actual process status and framed
-  JSON failure records with a command's declaration.
+- A separate public library call compares an actual process status and typed
+  failure records with a command's declaration, and a JSON adapter translates
+  framed records before the rule sees them.
 
 ### Technical requirements
 
@@ -201,19 +202,24 @@ Two separate opt-in library rules sit in
   exemption would need a role the declaration does not carry.
 - `agent-native.output.json-diagnostics`, exposed as
   `check_json_diagnostics(command, status, records, mode)`. A caller supplies
-  the command, the real process status, and the complete set of framed failure
-  records from one failed invocation. In an enabled mode it first reports one
-  `json_diagnostic_uncheckable` when the taxonomy is absent or invalid, when
-  the status is absent or outside `1..=255`, or when no record was supplied;
-  otherwise it reports one finding per bad record in input order, with a
-  one-based index: `json_diagnostic_invalid` for malformed JSON or an invalid
-  field, and `json_diagnostic_mismatch` for a well-formed pair that disagrees
-  with the declaration or an unmapped status. Records use top-level `class` and
-  numeric `code` members; additional localized fields are accepted and ignored.
-  The status is preserved as an optional signed integer so a signal termination
-  stays distinguishable from an ordinary exit and is range-checked before it is
-  narrowed. `PolicyMode::Off` returns an empty report without parsing anything.
-  Messages name the index and the expected relation only, never raw
+  the command, the real process status, and the complete set of failure records
+  from one failed invocation, already translated into `DiagnosticRecord` values
+  (`Parsed(FailureRecord { class, code })` or `Malformed`). The JSON wire
+  contract for one framed record is a separate adapter,
+  `cargo_orthohelp::diagnostic_records::parse_record`: records use top-level
+  `class` and numeric `code` members, additional localized fields are accepted
+  and ignored, and the adapter classifies any malformed record without exposing
+  parser error text. The policy rule itself parses no JSON. In an enabled mode
+  it first reports one `json_diagnostic_uncheckable` when the taxonomy is
+  absent or invalid, when the status is absent or outside `1..=255`, or when no
+  record was supplied; otherwise it reports one finding per bad record in input
+  order, with a one-based index: `json_diagnostic_invalid` for a record the
+  adapter marked `Malformed`, and `json_diagnostic_mismatch` for a parsed pair
+  that disagrees with the declaration or an unmapped status. The status is
+  preserved as an optional signed integer so a signal termination stays
+  distinguishable from an ordinary exit and is range-checked before it is
+  narrowed. `PolicyMode::Off` returns an empty report without inspecting any
+  record. Messages name the index and the expected relation only, never raw
   diagnostics, field text, secrets, or paths.
 
 Neither rule is composed into `--check-agent-native`, which evaluates

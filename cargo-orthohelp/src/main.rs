@@ -11,6 +11,7 @@ mod cache;
 mod cli;
 #[cfg(test)]
 mod cli_test_support;
+pub mod diagnostic_records;
 mod error;
 mod fs_helpers;
 mod generation;

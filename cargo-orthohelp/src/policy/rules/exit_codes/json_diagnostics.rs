@@ -1,11 +1,13 @@
 //! Observed failure diagnostics rule for the exit-code taxonomy.
 //!
 //! This module implements `agent-native.output.json-diagnostics`. It compares
-//! the raw JSON failure records of one failed invocation with the selected
+//! the typed failure records of one failed invocation with the selected
 //! command's declared taxonomy and the observed process status. The checker
-//! owns no subprocess, stream capture or framing: the caller supplies the
-//! command identity, the real process status and the complete failure records,
-//! and the rule cannot establish provenance or notice a withheld record.
+//! owns no subprocess, stream capture, framing or JSON parsing: the caller
+//! supplies the command identity, the real process status and the complete
+//! failure records already classified as parsed or malformed by the JSON
+//! adapter (`cargo_orthohelp::diagnostic_records`), and the rule cannot
+//! establish provenance or notice a withheld record.
 //!
 //! A record is checked only when the observation is checkable at all: the
 //! selected command declares a non-empty, valid taxonomy, the process exited
@@ -14,19 +16,18 @@
 //! records are never counted as checked. Every uncheckable observation yields
 //! one `json_diagnostic_uncheckable` finding instead.
 //!
-//! Record fields are parsed straight from the supplied bytes into typed fields
-//! through a map visitor, so duplicate `class` or `code` members cannot be
-//! collapsed before detection. Additional fields, such as a localized message,
-//! are ignored. Messages name only the command path, the one-based record
-//! index, the observed status and the declared expectation; record text, which
-//! is untrusted and may carry secrets, is never echoed.
+//! Malformed records are already marked by the adapter, so the rule never sees
+//! raw bytes; a well-formed record carries only the typed `class` and `code`
+//! fields. Messages name only the command path, the one-based record index,
+//! the observed status and the declared expectation; record text, which is
+//! untrusted and may carry secrets, is never echoed.
 
 use std::collections::BTreeMap;
 
 use ortho_config::AgentCommand;
 use ortho_config::agent_context::{ExitCode, OutputContract};
 
-use super::failure_record::parse_record;
+use super::record::{DiagnosticRecord, FailureRecord};
 use super::{is_valid_class_name, severity_for, taxonomy_defects};
 use crate::policy::{PolicyMode, PolicyReport, PolicyResult, PolicySeverity, Vocabulary};
 
@@ -45,20 +46,21 @@ const MISMATCH_CODE: &str = "json_diagnostic_mismatch";
 /// Inclusive bounds of a failure process status that can be checked.
 const FAILURE_STATUS_RANGE: std::ops::RangeInclusive<i32> = 1..=255;
 
-/// Compares observed failure records with the selected command's taxonomy.
+/// Compares typed observed failure records with the selected command's
+/// taxonomy.
 ///
-/// [`PolicyMode::Off`] returns an empty report before parsing any record, so
-/// malformed input is silently skipped when the rule is disabled. In `warn`
+/// [`PolicyMode::Off`] returns an empty report without inspecting any record,
+/// so malformed input is silently skipped when the rule is disabled. In `warn`
 /// and `deny` modes the function is total and reports:
 ///
 /// - one `json_diagnostic_uncheckable` finding when the observation cannot be
 ///   checked: no declared taxonomy, an empty or contradictory taxonomy, an
 ///   absent, zero or out-of-range process status, or no records;
 /// - otherwise one finding per bad record, in input order, with its one-based
-///   index: `json_diagnostic_invalid` when the record is not exactly one JSON
-///   object carrying one string `class` and one unsigned byte `code`, and
-///   `json_diagnostic_mismatch` when a well-formed record disagrees with the
-///   observed status or the status has no mapping.
+///   index: `json_diagnostic_invalid` when the adapter marked the record
+///   [`DiagnosticRecord::Malformed`], and `json_diagnostic_mismatch` when a
+///   well-formed record disagrees with the observed status or the status has
+///   no mapping.
 ///
 /// A clean non-empty observation produces no findings; an absent or empty
 /// observation never does. Every report advertises the canonical vocabulary.
@@ -68,6 +70,7 @@ const FAILURE_STATUS_RANGE: std::ops::RangeInclusive<i32> = 1..=255;
 /// A matching record is clean, and a wrong class is reported once:
 ///
 /// ```
+/// use cargo_orthohelp::diagnostic_records::parse_record;
 /// use cargo_orthohelp::policy::PolicyMode;
 /// use cargo_orthohelp::policy::rules::exit_codes::check_json_diagnostics;
 /// use ortho_config::AgentCommand;
@@ -86,8 +89,8 @@ const FAILURE_STATUS_RANGE: std::ops::RangeInclusive<i32> = 1..=255;
 /// }))
 /// .expect("the example command should decode");
 ///
-/// let good = br#"{"class":"tool_failure","code":5}"#;
-/// let bad = br#"{"class":"usage","code":5}"#;
+/// let good = parse_record(br#"{"class":"tool_failure","code":5}"#);
+/// let bad = parse_record(br#"{"class":"usage","code":5}"#);
 ///
 /// let clean = check_json_diagnostics(&command, Some(5), &[good], PolicyMode::Deny);
 /// assert!(clean.results.is_empty(), "a matching record must be clean");
@@ -104,7 +107,7 @@ const FAILURE_STATUS_RANGE: std::ops::RangeInclusive<i32> = 1..=255;
 pub fn check_json_diagnostics(
     command: &AgentCommand,
     status: Option<i32>,
-    records: &[&[u8]],
+    records: &[DiagnosticRecord],
     mode: PolicyMode,
 ) -> PolicyReport {
     if mode == PolicyMode::Off {
@@ -123,7 +126,7 @@ pub fn check_json_diagnostics(
 fn observation_findings(
     command: &AgentCommand,
     status: Option<i32>,
-    records: &[&[u8]],
+    records: &[DiagnosticRecord],
     severity: PolicySeverity,
 ) -> Vec<PolicyResult> {
     let mut reasons = Vec::new();
@@ -153,7 +156,7 @@ fn observation_findings(
 /// Checks every supplied record in input order.
 fn check_records(
     target: &CheckTarget<'_>,
-    records: &[&[u8]],
+    records: &[DiagnosticRecord],
     severity: PolicySeverity,
 ) -> Vec<PolicyResult> {
     records
@@ -233,11 +236,16 @@ struct CheckTarget<'a> {
 
 /// Checks one record against the mapping and observed status.
 ///
-/// A malformed record is invalid; a well-formed record is a mismatch when its
-/// code differs from the observed status, the status has no declared mapping,
-/// or the declared class for that status differs from the reported class.
-fn check_record(target: &CheckTarget<'_>, position: usize, bytes: &[u8]) -> Option<Finding> {
-    let Some(record) = parse_record(bytes) else {
+/// A record the adapter marked malformed is invalid; a well-formed record is a
+/// mismatch when its code differs from the observed status, the status has no
+/// declared mapping, or the declared class for that status differs from the
+/// reported class.
+fn check_record(
+    target: &CheckTarget<'_>,
+    position: usize,
+    record: &DiagnosticRecord,
+) -> Option<Finding> {
+    let DiagnosticRecord::Parsed(FailureRecord { class, code }) = record else {
         return Some(Finding::invalid(invalid_record_message(
             target.command,
             target.observed,
@@ -251,15 +259,15 @@ fn check_record(target: &CheckTarget<'_>, position: usize, bytes: &[u8]) -> Opti
             position,
         )));
     };
-    if record.code != target.observed {
+    if *code != target.observed {
         return Some(Finding::mismatch(wrong_code_message(
             target.command,
             target.observed,
-            record.code,
+            *code,
             position,
         )));
     }
-    if record.class != declared.class {
+    if class != &declared.class {
         return Some(Finding::mismatch(wrong_class_message(
             target.command,
             declared,
@@ -313,7 +321,7 @@ fn uncheckable_message(command: &AgentCommand, reasons: &[String]) -> String {
 /// Explains a malformed record without repeating its bytes.
 fn invalid_record_message(command: &AgentCommand, observed: u8, position: usize) -> String {
     format!(
-        "command `{}` exited with status {observed} but failure record {position} is not one JSON object carrying one string `class` and one unsigned integer `code`; emit one JSON object per failure record with top-level `class` and numeric `code` matching the declared taxonomy",
+        "command `{}` exited with status {observed} but failure record {position} was not one JSON object carrying one string `class` and one unsigned integer `code`; emit one JSON object per failure record with top-level `class` and numeric `code` matching the declared taxonomy",
         command.path.join(" ")
     )
 }

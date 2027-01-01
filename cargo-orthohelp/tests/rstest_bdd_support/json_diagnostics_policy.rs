@@ -1,11 +1,14 @@
 //! Step definitions for the observed failure diagnostics scenarios.
 //!
-//! The scenarios build a compiled command declaration in process and call the
-//! public [`check_json_diagnostics`] rule with borrowed raw records, so they
-//! exercise the reusable API that a caller supplies real process output to.
-//! Each scenario chooses one taxonomy, status and record set, then checks the
+//! The scenarios build a compiled command declaration in process, translate
+//! each framed record through the public JSON adapter and call the public
+//! [`check_json_diagnostics`] rule with the typed records, so they exercise
+//! the same adapter-then-rule path a caller uses for real process output. Each
+//! scenario chooses one taxonomy, status and record set, then checks the
 //! report's stable fields and guidance.
 
+use cargo_orthohelp::diagnostic_records::parse_record;
+use cargo_orthohelp::policy::rules::exit_codes::DiagnosticRecord;
 use cargo_orthohelp::policy::rules::exit_codes::check_json_diagnostics;
 use cargo_orthohelp::policy::{PolicyMode, PolicyReport, PolicySeverity};
 use ortho_config::agent_context::{ExitClass, ExitCode, OutputContract};
@@ -238,10 +241,13 @@ fn exit_diagnostic_checked(
         .records
         .with_ref(Clone::clone)
         .unwrap_or_default();
-    let refs: Vec<&[u8]> = records.iter().map(Vec::as_slice).collect();
-    json_diagnostic_state
-        .report
-        .set(check_json_diagnostics(&command, status, &refs, policy_mode));
+    let typed: Vec<DiagnosticRecord> = records.iter().map(|bytes| parse_record(bytes)).collect();
+    json_diagnostic_state.report.set(check_json_diagnostics(
+        &command,
+        status,
+        &typed,
+        policy_mode,
+    ));
     Ok(())
 }
 

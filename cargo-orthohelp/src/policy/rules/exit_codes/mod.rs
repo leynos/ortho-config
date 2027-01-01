@@ -11,12 +11,13 @@
 //!   application writes at runtime, and zero applicable commands establish no
 //!   compliance at all.
 //! - `agent-native.output.json-diagnostics` ([`check_json_diagnostics`])
-//!   compares already framed failure diagnostics from one failed invocation
-//!   with the selected command's taxonomy and observed process status. It owns
-//!   no subprocess, stream capture or JSON Lines framing, so a caller supplies
+//!   compares typed observed failure records from one failed invocation with
+//!   the selected command's taxonomy and observed process status. It owns no
+//!   subprocess, stream capture, framing or JSON parsing, so a caller supplies
 //!   the command identity, the real process status and the complete failure
-//!   records. The rule cannot establish provenance or notice a record its
-//!   caller withheld.
+//!   records already translated into [`DiagnosticRecord`] values (the JSON wire
+//!   contract lives in the `cargo_orthohelp::diagnostic_records` adapter). The
+//!   rule cannot establish provenance or notice a record its caller withheld.
 //!
 //! Neither rule is part of `--check-agent-native`: that path evaluates
 //! configuration only and carries no command metadata. Both are library APIs
@@ -40,8 +41,8 @@ use ortho_config::{AgentCommand, AgentContext};
 use super::severity_for;
 use crate::policy::{PolicyMode, PolicyReport, PolicyResult, PolicySeverity, Vocabulary};
 
-mod failure_record;
 mod json_diagnostics;
+mod record;
 
 #[cfg(test)]
 mod json_diagnostics_proptests;
@@ -50,6 +51,7 @@ mod json_diagnostics_proptests;
 mod json_diagnostics_tests;
 
 pub use json_diagnostics::check_json_diagnostics;
+pub use record::{DiagnosticRecord, FailureRecord};
 
 /// Stable policy rule identifier for declared exit-code coverage.
 const RULE_ID: &str = "agent-native.output.exit-codes";

@@ -1212,10 +1212,13 @@ The stage evaluates configuration only. Reusable command-metadata rules such as
 `policy::rules::output::check_output`, and the two opt-in exit-code taxonomy
 rules `policy::rules::exit_codes::check_exit_codes` (declared coverage) and
 `check_json_diagnostics` (observed failure records) are library APIs over a
-compiled agent context and are not run by this stage. Wiring them in would need
-the bridge build that Decision D11 excludes, so expanding
-`--check-agent-native` to cover command metadata requires a separate accepted
-design decision rather than an incidental bridge build.
+compiled agent context and are not run by this stage. The observed rule is pure
+policy over typed `DiagnosticRecord` values; the JSON wire contract for one
+framed failure record lives in the `cargo_orthohelp::diagnostic_records` adapter
+(`parse_record`), which keeps serialization formats out of the policy layer.
+Wiring the rules in would need the bridge build that Decision D11 excludes, so
+expanding `--check-agent-native` to cover command metadata requires a separate
+accepted design decision rather than an incidental bridge build.
 
 ### 6.3.3 Bridge build ownership and recovery
 

@@ -53,9 +53,11 @@ The two new library rules do not change any existing policy group or
 declared class with no code, including `success`, so an existing class list
 without mappings starts producing `exit_code_missing` findings when a caller
 enables the rule in `warn` or `deny` mode. `check_json_diagnostics` is a
-caller-driven comparison over process status and framed failure records; it
-owns no subprocess and adds no CLI behaviour. See "Lint exit-code taxonomy
-metadata" in the
+caller-driven comparison over process status and typed failure records; it owns
+no subprocess and adds no CLI behaviour. Translate each framed JSON record
+through `cargo_orthohelp::diagnostic_records::parse_record` first, which yields
+`DiagnosticRecord::Parsed` or `DiagnosticRecord::Malformed`. See "Lint
+exit-code taxonomy metadata" in the
 [user's guide](users-guide.md#lint-exit-code-taxonomy-metadata).
 
 ## Check file formats when disabling defaults

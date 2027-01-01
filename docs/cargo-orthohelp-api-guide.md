@@ -258,17 +258,21 @@ fn main() -> Result<(), serde_json::Error> {
 ```
 
 `check_json_diagnostics(command, status, records, mode)` compares one failed
-invocation's observed process status and framed JSON failure records with the
-declaration. An observation that cannot be checked — no valid non-empty
-taxonomy, no normal status in `1..=255`, or no records — yields one
-`json_diagnostic_uncheckable` finding rather than a clean report. Otherwise
-each malformed record yields `json_diagnostic_invalid` and each well-formed
-disagreement yields `json_diagnostic_mismatch`, with its one-based index. The
-rule never echoes record bytes, so a diagnostic carrying a secret cannot leak
-it into the report.
+invocation's observed process status and typed failure records with the
+declaration. Translate each framed JSON record through the
+`cargo_orthohelp::diagnostic_records::parse_record` adapter first, which yields
+`DiagnosticRecord::Parsed(FailureRecord { class, code })` or
+`DiagnosticRecord::Malformed`, and pass those typed records to the rule. An
+observation that cannot be checked — no valid non-empty taxonomy, no normal
+status in `1..=255`, or no records — yields one `json_diagnostic_uncheckable`
+finding rather than a clean report. Otherwise each record the adapter marked
+malformed yields `json_diagnostic_invalid` and each parsed disagreement yields
+`json_diagnostic_mismatch`, with its one-based index. The rule never echoes
+record text, so a diagnostic carrying a secret cannot leak it into the report.
 
 <!-- tested-example: api-guide-exit-diagnostics-policy -->
 ```rust
+use cargo_orthohelp::diagnostic_records::parse_record;
 use cargo_orthohelp::policy::PolicyMode;
 use cargo_orthohelp::policy::rules::exit_codes::check_json_diagnostics;
 use ortho_config::AgentCommand;
@@ -287,13 +291,23 @@ fn main() -> Result<(), serde_json::Error> {
         }
     }))?;
 
-    let good = br#"{"class":"tool_failure","code":5}"#;
-    let bad = br#"{"class":"usage","code":5}"#;
-
-    let clean = check_json_diagnostics(&command, Some(5), &[good], PolicyMode::Deny);
+    let clean = check_json_diagnostics(
+        &command,
+        Some(5),
+        &[parse_record(br#"{"class":"tool_failure","code":5}"#)],
+        PolicyMode::Deny,
+    );
     assert!(clean.results.is_empty());
 
-    let report = check_json_diagnostics(&command, Some(5), &[good, bad], PolicyMode::Deny);
+    let report = check_json_diagnostics(
+        &command,
+        Some(5),
+        &[
+            parse_record(br#"{"class":"tool_failure","code":5}"#),
+            parse_record(br#"{"class":"usage","code":5}"#),
+        ],
+        PolicyMode::Deny,
+    );
     assert_eq!(report.summary.deny, 1);
     assert_eq!(
         report.results.first().map(|finding| finding.code.as_str()),

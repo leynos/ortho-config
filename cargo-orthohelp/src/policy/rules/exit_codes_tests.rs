@@ -171,7 +171,7 @@ fn aliases_cover_the_class_without_duplicating_findings() {
 
 /// Removing one alias uncovers the class only when it was the last mapping.
 #[test]
-fn removing_one_alias_only_uncoveres_the_target_when_it_was_the_last() {
+fn removing_one_alias_only_uncovers_the_target_when_it_was_the_last() {
     let classes = [("io_failure", "an I/O operation failed")];
     let two_aliases = taxonomy(&classes, &[(4, "io_failure"), (5, "io_failure")]);
     assert_no_findings(

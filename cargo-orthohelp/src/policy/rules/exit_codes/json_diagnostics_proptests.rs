@@ -1,9 +1,10 @@
 //! Sampled property tests for the observed diagnostics rule.
 //!
 //! Records are generated from independent raw `(class, code)` pairs and
-//! malformed token strings, then compared against a linear oracle that checks
-//! the observation contract directly. A second property varies only an
-//! unrelated localized message to prove the verdict is independent of prose.
+//! malformed token strings, translated through the JSON adapter, then compared
+//! against a linear oracle that checks the observation contract directly. A
+//! second property varies only an unrelated localized message to prove the
+//! verdict is independent of prose.
 
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -12,7 +13,8 @@ use ortho_config::AgentCommand;
 use ortho_config::agent_context::OutputContract;
 
 use super::super::exit_codes_tests::{command_with_output, taxonomy};
-use super::check_json_diagnostics;
+use super::{DiagnosticRecord, check_json_diagnostics};
+use crate::diagnostic_records::parse_record;
 use crate::policy::{PolicyMode, PolicyReport};
 
 /// Class names drawn by the generators, including one never declared.
@@ -181,8 +183,12 @@ proptest! {
         let command = command_for(output);
         let plain_bytes: Vec<Vec<u8>> = raws.iter().map(|raw| render(raw, false)).collect();
         let localized_bytes: Vec<Vec<u8>> = raws.iter().map(|raw| render(raw, true)).collect();
-        let plain_refs: Vec<&[u8]> = plain_bytes.iter().map(Vec::as_slice).collect();
-        let localized_refs: Vec<&[u8]> = localized_bytes.iter().map(Vec::as_slice).collect();
+        let plain_records: Vec<DiagnosticRecord> =
+            plain_bytes.iter().map(|bytes| parse_record(bytes)).collect();
+        let localized_records: Vec<DiagnosticRecord> = localized_bytes
+            .iter()
+            .map(|bytes| parse_record(bytes))
+            .collect();
         // An empty record vector cannot confirm a matching diagnostic, so the
         // rule reports one uncheckable finding rather than a silent pass.
         let expected: Vec<Option<&'static str>> = if raws.is_empty() {
@@ -193,17 +199,27 @@ proptest! {
                 .collect()
         };
         for mode in [PolicyMode::Warn, PolicyMode::Deny] {
-            let report = check_json_diagnostics(&command, Some(i32::from(observed)), &plain_refs, mode);
+            let report = check_json_diagnostics(
+                &command,
+                Some(i32::from(observed)),
+                &plain_records,
+                mode,
+            );
             assert_report_matches(&report, mode, &expected);
             let localized = check_json_diagnostics(
                 &command,
                 Some(i32::from(observed)),
-                &localized_refs,
+                &localized_records,
                 mode,
             );
             prop_assert_eq!(&report.results, &localized.results);
         }
-        let off = check_json_diagnostics(&command, Some(i32::from(observed)), &plain_refs, PolicyMode::Off);
+        let off = check_json_diagnostics(
+            &command,
+            Some(i32::from(observed)),
+            &plain_records,
+            PolicyMode::Off,
+        );
         prop_assert!(off.results.is_empty());
     }
 
@@ -216,9 +232,11 @@ proptest! {
         raws in vec(raw_record(), 1..=4),
     ) {
         let command = command_for(output);
-        let bytes: Vec<Vec<u8>> = raws.iter().map(|raw| render(raw, false)).collect();
-        let refs: Vec<&[u8]> = bytes.iter().map(Vec::as_slice).collect();
-        let report = check_json_diagnostics(&command, status, &refs, PolicyMode::Deny);
+        let records: Vec<DiagnosticRecord> = raws
+            .iter()
+            .map(|raw| parse_record(&render(raw, false)))
+            .collect();
+        let report = check_json_diagnostics(&command, status, &records, PolicyMode::Deny);
         prop_assert_eq!(report.results.len(), 1);
         prop_assert_eq!(
             report.results.first().map(|finding| finding.code.as_str()),

@@ -1,13 +1,18 @@
 # 7.2.5 Add exit-code taxonomy metadata
 
-Status: APPROVED by the user on 2027-01-01, including A1–A4, with
-implementation proceeding.
+Status: APPROVED by the user on 2027-01-01, including A1–A4. Implementation
+complete and locally gated; hosted CI, CodeScene and roadmap closure are
+recorded below. The D14 adapter repair (typed records plus the JSON adapter)
+has passed the full gate sequence locally and awaits commit, push and hosted
+CI; merge remains pending.
 
 Branch: `7-2-5-exit-code-taxonomy-metadata`
 
 Implementation base: `11e9069e18413e43995bf0cf2272c2d67928867c` (approved
 planning tip; stacks on `7-2-4-json-mode-stream-contract` at `f9ad64a0e`, which
-stacks on `7-1-4-record-clap-possible-values-in-ir` at `9fe2fd767`).
+stacks on `7-1-4-record-clap-possible-values-in-ir` at `9fe2fd767`). The stack
+below was later rewritten and this branch was restacked onto `ce715553e` (see
+Surprises & discoveries).
 
 This execution plan (ExecPlan) is a living document. Update the progress,
 decisions, risks, evidence, trace links and outcomes at every checkpoint.
@@ -237,10 +242,18 @@ pub fn check_exit_codes(context: &AgentContext, mode: PolicyMode) -> PolicyRepor
 pub fn check_json_diagnostics(
     command: &AgentCommand,
     status: Option<i32>,
-    records: &[&[u8]],
+    records: &[DiagnosticRecord],
     mode: PolicyMode,
 ) -> PolicyReport;
 ```
+
+Revision note (2027-01-01, decision D14): the approved sketch originally typed
+the records as `&[&[u8]]` and parsed JSON inside the rule. The hosted
+CodeRabbit "Domain Architecture" pre-merge check requires serialization formats
+to stay out of the domain layer, so the signature now takes typed
+`DiagnosticRecord` values and the JSON wire contract moves to the
+`cargo_orthohelp::diagnostic_records::parse_record` adapter; the behaviour and
+report codes are unchanged.
 
 Off returns the existing unevaluated empty report before parsing. Warn and deny
 differ only in severity and counts. Use stable rule identifiers
@@ -349,12 +362,13 @@ Add the second entry point using the same semantic validation. In enabled modes
 first report one `json_diagnostic_uncheckable` for an absent, empty or invalid
 taxonomy, absent, zero or out-of-range status, or no records. With a valid
 nonempty map and usable observations, emit one finding per bad record in input
-order with its one-based index. Use `json_diagnostic_invalid` for malformed
-JSON or invalid fields and `json_diagnostic_mismatch` for a well-formed
-disagreement or unmapped status. Parse each record directly into typed fields,
-accepting extra localized message fields. Never narrow the status before
-checking range. Preserve the difference between a signal and a process that
-exited normally.
+order with its one-based index. Use `json_diagnostic_invalid` for a record the
+adapter marked `Malformed` and `json_diagnostic_mismatch` for a parsed
+disagreement or unmapped status. Translate each framed record through the
+`diagnostic_records::parse_record` adapter into typed fields, accepting extra
+localized message fields; the rule itself parses no JSON. Never narrow the
+status before checking range. Preserve the difference between a signal and a
+process that exited normally.
 
 Add `json_diagnostic` scenarios to the same behavioural harness. Exercise
 status 5 with `{"class":"external_tool_failure","code":5}`, then wrong class
@@ -532,49 +546,49 @@ through an older reader.
   approval of A1–A4 and this plan. Recorded implementation base
   `11e9069e18413e43995bf0cf2272c2d67928867c` and resolved the parent
   documentation drift (see Surprises & discoveries).
-- [ ] EP-M1 mapping and compatibility evidence. In progress: parser, emission,
+- [x] EP-M1 mapping and compatibility evidence. Delivered: parser, emission,
   shared key decoder, both schema owners, bridge mapping and first-boundary
   validation, fixture extension, ADR-0041 (renumbered from 0040) with the
   ADR-0023 amendment, design and guide updates, migration notes, changelog,
-  repository layout, focused parser/IR/context/bridge tests, and UI fixtures
-  are drafted. Focused evidence on 2027-01-01:
-  `ortho_config_macros --lib exit_code` passes (22 passed, plus `--lib output`
-  54 passed); `ortho_config --test docs_ir_output` passes (41 passed);
+  repository layout, focused parser/IR/context/bridge tests, and UI fixtures.
+  Focused evidence on 2027-01-01: `ortho_config_macros --lib exit_code` passes
+  (22 passed, plus `--lib output` 54 passed);
+  `ortho_config --test docs_ir_output` passes (41 passed);
   `ortho_config --lib exit_code` passes (15 passed);
   `ortho_config --test compile_fail` passes with generated `.stderr` for the
   seven new UI fixtures; `cargo-orthohelp --lib` passes (818 passed, including
   the new bridge/schema/context cases); `cargo-orthohelp --test golden_tests`
   passes (65 passed after the stale bridge marker was cleared and the one
-  queue-timed-out case rerun). Full M1 gates and snapshot acceptance remain. No
+  queue-timed-out case rerun); snapshots were inspected and accepted. No
   maintained guide translations exist in this repository, so translation parity
   has no files to update.
-- [ ] EP-M2 coverage evidence. Drafted: `check_exit_codes`, unit table,
+- [x] EP-M2 coverage evidence. Delivered: `check_exit_codes`, unit table,
   invalid-shape and ordering controls, off/warn/deny snapshots, properties and
   oracle, `exit_codes.feature`, generated-context scenarios, and the users',
   developers', API, component and check-gen guides. Focused evidence:
-  `cargo-orthohelp --lib exit_code` passes (75 passed) and the generated off,
-  warn and deny snapshots were created and inspected; scenario runs pass for
-  `exit_codes` (13 in-process) and `exit_codes_generated` (3 generated-context
-  scenarios), but the combined `rstest_bdd` target still needs one green run
-  after the stale-marker and deadline repairs. Full gates remain.
-- [ ] Gate repair 2027-01-01. The first full gate sequence passed `make fmt`
+  `cargo-orthohelp --lib exit_code` passes (75 passed); the generated off, warn
+  and deny snapshots were inspected; `rstest_bdd` passes for `exit_codes` (13
+  in-process) and `exit_codes_generated` (3 generated-context scenarios); the
+  full gate sequence and CodeScene re-gate are recorded below.
+- [x] Gate repair 2027-01-01. The first full gate sequence passed `make fmt`
   and `make check-fmt` and failed `make lint` at `lint-clippy` on three denials
   in `ortho_config_macros`: `doc_markdown` for `BTreeMap` at
   `derive/generate/docs/output.rs:57` and `clippy::shadow_reuse` for `code` and
   `output` in `derive/parse/output_exit_code.rs:54,145`. Fixed by adding
-  backticks and renaming the bindings to `code_value` and `parsed_output`. The
-  full gate sequence must be re-run from step 1 on the frozen candidate because
-  the pre-fix logs no longer certify the current tree.
-- [ ] Lint repair 2027-01-01. Successive `make lint` runs unmasked further
+  backticks and renaming the bindings to `code_value` and `parsed_output`, then
+  re-gated from step 1 on the frozen candidate (see the frozen-candidate entry
+  below).
+- [x] Lint repair 2027-01-01. Successive `make lint` runs unmasked further
   Clippy denials: module layout (`exit_codes/mod.rs`), nesting, shadowing,
   const fns, `Default::default()` trait access, `or_fun_call`, `for_kv_map`,
   collapsible `if`, `format!` named arguments, `panic_in_result_fn` in new
   BDD/result-returning tests (fixed as errors through shared
   `step_assertions::require`), raw-string hashes, `err().expect()`,
   `needless_pass_by_value`, and `mixed_attributes_style`. Three test/fixture
-  derive sites also need an item-scoped
-  `#[expect(clippy::duplicated_attributes, reason = "…")]` because Clippy keys
-  repeated non-string derive-helper members by name (upstream false positive
+  derive sites also needed the self-guarding reasoned `#[allow]` of
+  `clippy::allow_attributes` and `clippy::duplicated_attributes` (recorded
+  under the beta Clippy repair entry below), because Clippy keys repeated
+  non-string derive-helper members by name (upstream false positive
   [rust-lang/rust-clippy#13238](https://github.com/rust-lang/rust-clippy/issues/13238)).
   Focused Clippy on the three implementation crates and full
   `make lint-clippy` both exit 0. Whitaker unmasked two `bumpy-road-function`
@@ -583,21 +597,21 @@ through an older reader.
   test after the `mixed_attributes_style` change; `make lint-whitaker` exits 0
   on this candidate. `make docstring-coverage` failed at 99.9% because the
   scripted Python child lacked a `main` docstring, now added; the stage then
-  reports 100.0% and exits 0. The seven-step sequence from step 1 is being
-  re-run on the frozen candidate.
-- [ ] EP-M3 observed diagnostics and roadmap closure. Drafted:
-  `check_json_diagnostics`, typed failure-record parser, uncheckable cases,
-  malformed-shape table, snapshots, properties, `json_diagnostics.feature`,
-  scripted-child end-to-end test, and guide examples. Focused evidence:
-  `cargo-orthohelp --lib json_diagnostic` passes with generated snapshots
-  inspected; `rstest_bdd` passes for `json_diagnostics` (17 scenarios);
-  `agent_context_output_end_to_end` passes the scripted-child evidence plus the
-  locale-independence case (29 tests passing overall, with one later rerun of
-  the locale case alone after the comparison fix); the Rust guide-example
-  harness passes (66 passed, 13 ignored) and the `cargo-orthohelp` plus
-  `ortho_config` doctests pass (48 and 105 passed, including both new rule
-  doctests). Full gates, milestone CLI review, merged PR and only then roadmap
-  closure remain.
+  reports 100.0% and exits 0. The seven-step sequence was re-run from step 1 on
+  the frozen candidate (entries below).
+- [x] EP-M3 observed diagnostics. Delivered: `check_json_diagnostics`, typed
+  failure-record parser, uncheckable cases, malformed-shape table, snapshots,
+  properties, `json_diagnostics.feature`, scripted-child end-to-end test, and
+  guide examples. Focused evidence: `cargo-orthohelp --lib json_diagnostic`
+  passes with generated snapshots inspected; `rstest_bdd` passes for
+  `json_diagnostics` (17 scenarios); `agent_context_output_end_to_end` passes
+  the scripted-child evidence plus the locale-independence case; the Rust
+  guide-example harness passes (66 passed, 13 ignored) and the
+  `cargo-orthohelp` plus `ortho_config` doctests pass (48 and 105 passed,
+  including both new rule doctests). Roadmap 7.2.5 closure was taken under the
+  amended D12 (see Decision log).
+- [ ] Merged PR. Hosted CI on the restacked head `f20b0f03e` is green (entry
+  below); review convergence, readiness and merge remain.
 - [x] 2027-01-01. Frozen-candidate gate sequence on HEAD
   `be84a5525561fc18668c343235dd000e0815a938` plus the 90-entry working tree
   (fingerprint identical before and after): `make fmt` exit 0 (16 s, no churn);
@@ -729,6 +743,30 @@ through an older reader.
   `ortho_config_macros`, `docs_ir_output`, `cargo-orthohelp --lib` and
   `agent_context_output_end_to_end` plus `rstest_bdd` test binaries (814
   passed, 0 failed), and `git diff --check` all exit 0 (logs `/tmp/r6gate-*`).
+- [x] 2027-01-01. Review repair validation (D14 adapter split and the CodeRabbit
+  warning fixes) on top of HEAD `f20b0f03e` with the 23-entry working tree (20
+  modified, one staged deletion and two untracked files). The first gate round,
+  `/tmp/r7gate-*`, passed `make check-fmt` (5 s) and `make lint` (2314 s,
+  docstring coverage 100.0%) and failed `make markdownlint` only in its chained
+  spellcheck stage on two prose `behavior` spellings in this ExecPlan. After
+  fixing both, the resumed round `/tmp/r7bgate-*` passed markdownlint, nixie,
+  the `cargo-orthohelp` lib suite (823 passed), the `rstest_bdd`
+  `exit_code`/`json_diagnostic` filter (33 passed, 72 filtered),
+  `agent_context_output_end_to_end` (29 passed) and
+  `documentation_examples_tests` (18 passed), then failed
+  `documentation_examples_rust_tests` at 65 passed, 1 failed: the API guide's
+  `api-guide-exit-diagnostics-policy` tested example reused an owned
+  `DiagnosticRecord` in two `check_json_diagnostics` calls (`E0382`, a direct
+  consequence of the D14 signature change). After rewriting that example to call
+  `parse_record` inline at each call site, the final round `/tmp/r7cgate-*`
+  passed `documentation_examples_rust_tests` (66 passed, 13 ignored), the
+  workspace doctests (195 passed, 0 failed), `cs delta` (zero findings) and
+  `cs rules-config validate` (code health config valid, 6 rule sets) and
+  `git diff --check ce715553e37a1614d010b6f01026733769754e82` (empty). Gates
+  1–5d were carried over because the only later change was one Markdown code
+  block and both `mdtablefix --check` (151 files unchanged) and
+  `markdownlint-cli2` re-checked it directly. Working-tree fingerprints were
+  byte-identical before and after the final round, and no gate wrote anything.
 - [ ] Milestone CLI review, merged PR, roadmap closure. Pending.
 
 ## Surprises & discoveries
@@ -836,11 +874,13 @@ implementation. Working decisions taken under that approval:
   `"2"`, `"02"`, `"+2"`, and `"\u0032"` are seen as distinct raw keys, each
   validated to be canonical decimal and duplicated detection happens before any
   map materialization.
-- D5. The diagnostics checker parses each record into a typed struct with
-  `#[serde(deny_unknown_fields)]` off (extra localized fields allowed) after
-  rejecting duplicate `class`/`code` members via a map visitor pass over raw
-  JSON bytes. `code` must be a non-negative integer that fits `u16` range check
-  against 1..=255; floats and strings are rejected.
+- D5. The diagnostics adapter
+  (`cargo_orthohelp::diagnostic_records::parse_record`) parses each framed
+  record into a typed struct with `#[serde(deny_unknown_fields)]` off (extra
+  localized fields allowed) after rejecting duplicate `class`/`code` members
+  via a map visitor pass over raw JSON bytes. `code` must be an unsigned byte
+  (`u8`, so 0..=255); floats and strings are rejected. Amended 2027-01-01 by
+  D14: the parsing moved out of the policy rule into this adapter.
 - D6. ADR number: on 2027-01-01 `main` ends at ADR-0038; open PRs claim
   ADR-0037 (#882) and ADR-0039 (#882). Next free number is ADR-0040. Renumbered
   at restack, same day: the lower stack layer (7.1.4, #815) landed
@@ -860,10 +900,12 @@ implementation. Working decisions taken under that approval:
   `struct_attrs.rs` sit at the 400-line ceiling; relationship checks run in
   `parse_input` after all `output(...)` groups are collected.
 - D10. The `exit_codes` coverage rule is split across `exit_codes/mod.rs`
-  (rule, shared taxonomy defects, messages), `exit_codes/failure_record.rs`
-  (typed record parser), and `exit_codes/json_diagnostics.rs` (observed rule),
-  with the unit, shape, snapshot, property and BDD suites in separately
-  registered modules, so every file stays below the 400-line ceiling. The
+  (rule, shared taxonomy defects, messages), `exit_codes/record.rs` (typed
+  `DiagnosticRecord`/`FailureRecord` values) and
+  `exit_codes/json_diagnostics.rs` (observed rule), with the unit, shape,
+  snapshot, property and BDD suites in separately registered modules, so every
+  file stays below the 400-line ceiling. The JSON wire contract lives outside
+  the policy layer in `cargo-orthohelp/src/diagnostic_records.rs` (D14). The
   observed rule reuses the coverage rule's private `taxonomy_defects` and
   `is_valid_class_name` helpers rather than restating the contradiction
   predicate. `exit_codes/mod.rs` rather than `exit_codes.rs` satisfies
@@ -873,16 +915,37 @@ implementation. Working decisions taken under that approval:
   invoked through `process_runner::run_with_policy` with closed stdin, a
   bounded deadline and capture limit, and the closed `CargoEnvironment`
   allow-list; the parent verifies empty stdout, exact record count and observed
-  status before calling `check_json_diagnostics`. The fixture stays packaged
-  and contains no Cargo build.
+  status before calling `check_json_diagnostics` with records translated by
+  `cargo_orthohelp::diagnostic_records::parse_record`. The fixture stays
+  packaged and contains no Cargo build.
 - D12. Roadmap 7.2.5 closure is deferred until the merged implementation
-  passes the final validation; the roadmap checkboxes were only set in the
-  working tree as a reminder and must be revalidated against the final
-  candidate before commit.
+  pass; the roadmap checkboxes were only set in the working tree as a reminder
+  and must be revalidated against the final candidate before commit. Amended
+  2027-01-01: the hosted CodeRabbit Developer Documentation pre-merge check
+  requires a completed roadmap item to be ticked in the PR itself, so the three
+  7.2.5 bullets and the parent task are ticked in this PR once their acceptance
+  evidence exists (tracked code, tests and guides), with the merge and hosted
+  CI evidence recorded beside the tick rather than gating it. The roadmap edit
+  is validated by the same candidate-bound gates as the rest of the change, and
+  the checkboxes are never ticked ahead of that evidence.
 - D13. EP-M1, EP-M2 and EP-M3 are interleaved in one working tree and are
   validated as one candidate, so one gated milestone commit carries the
   completed 7.2.5 change. The commit omits `[skip ci]` because it completes the
   plan's implementation milestone.
+- D14. Deviation from the approved interface sketch (2027-01-01). The hosted
+  CodeRabbit `Domain Architecture` pre-merge check requires the policy layer
+  not to depend on serialization formats, so `check_json_diagnostics` accepts
+  typed `DiagnosticRecord` values (`Parsed(FailureRecord { class, code })` or
+  `Malformed`, defined in `policy/rules/exit_codes/record.rs`) rather than
+  `&[&[u8]]`. The JSON wire contract moves to the new adapter module
+  `cargo-orthohelp/src/diagnostic_records.rs` (`parse_record`), which is the
+  only code that reads the framed-record JSON and returns a per-record
+  `Malformed` marker for the rule to map to `json_diagnostic_invalid`. The rule
+  behaviour, report schema, finding codes and messages are unchanged; only the
+  Rust signature and the internal parsing location differ. Unit, property, BDD
+  and end-to-end callers now cross the adapter, and a new unit test drives the
+  rule with typed records and no JSON fixture. Documented in ADR-0041, the
+  users' guide, API guide, developers' guide, design docs and migration notes.
 
 ## Artefacts and notes
 
@@ -904,9 +967,11 @@ under host saturation; its coverage was assembled from the capped run plus
 `make test-scripts`, the `ortho_config` trybuild pair and the workspace
 doctests, all green. The `ortho_l10n` boundary binary has 67 of 72 non-ignored
 contracts passed locally and five still queued at the cap. No proof is
-introduced or materially changed. The milestone CodeRabbit CLI review, hosted
-CI, merge and roadmap 7.2.5 closure remain; roadmap closure follows the merge
-(D12).
+introduced or materially changed. Roadmap 7.2.5 closure was taken in this PR
+under the amended D12; the milestone CodeRabbit CLI review, hosted CI and merge
+remain. Hosted CI on head `f20b0f03e` is green; the D14 adapter repair has
+passed the full local gate sequence (`/tmp/r7cgate-*`) and awaits commit, push
+and hosted CI, with review convergence and merge still to follow.
 
 ## Revision note
 
@@ -916,3 +981,12 @@ approval.
 
 2027-01-01. Records the approval baseline, implementation decisions D1–D13,
 gate-repair and false-positive findings, and the frozen-candidate gate evidence.
+
+2027-01-01. Review repair on the restacked head `f20b0f03e`: records the hosted
+CodeRabbit pre-merge warnings and their dispositions — Developer Documentation
+(Python 3 prerequisite documented, roadmap 7.2.5 ticked under amended D12,
+ExecPlan progress refreshed), Domain Architecture (the JSON wire contract moves
+from the rule into the `cargo_orthohelp::diagnostic_records` adapter and
+`check_json_diagnostics` now accepts typed `DiagnosticRecord` values, decision
+D14), and Testing (Overall) follow-ups (deterministic alias-acceptance unit
+cases and the test-name typo fix).

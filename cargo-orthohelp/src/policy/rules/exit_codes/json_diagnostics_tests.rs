@@ -11,7 +11,8 @@ use ortho_config::agent_context::OutputContract;
 use rstest::rstest;
 
 use super::super::exit_codes_tests::{command_with_output, taxonomy};
-use super::check_json_diagnostics;
+use super::{DiagnosticRecord, FailureRecord, check_json_diagnostics};
+use crate::diagnostic_records::parse_record;
 use crate::policy::{PolicyMode, PolicyReport, PolicySeverity, Vocabulary};
 
 /// Builds a complete taxonomy with aliases and an unmapped status gap.
@@ -42,14 +43,18 @@ fn complete_command() -> AgentCommand {
     command_with_output(&["probe"], Some(complete_output()))
 }
 
-/// Runs the rule over one command, status and records.
+/// Runs the rule over one command, status and framed records.
+///
+/// The JSON adapter classifies each record before the rule runs, so the table
+/// tests exercise the same boundary a caller crosses.
 fn check(
     command: &AgentCommand,
     status: Option<i32>,
     records: &[&[u8]],
     mode: PolicyMode,
 ) -> PolicyReport {
-    check_json_diagnostics(command, status, records, mode)
+    let typed: Vec<DiagnosticRecord> = records.iter().map(|bytes| parse_record(bytes)).collect();
+    check_json_diagnostics(command, status, &typed, mode)
 }
 
 /// Asserts one report holds exactly the expected finding codes in order.
@@ -101,12 +106,28 @@ fn matching_record_is_clean(#[case] mode: PolicyMode) {
     );
 }
 
-/// Every well-formed disagreement is a mismatch, including an alias with the
-/// wrong status and a status with no mapping.
+/// An alias status is clean when the record repeats the alias code and the
+/// class that code maps to.
+#[rstest]
+#[case(PolicyMode::Warn)]
+#[case(PolicyMode::Deny)]
+fn alias_status_matching_record_is_clean(#[case] mode: PolicyMode) {
+    let record: &[u8] = br#"{"class":"tool_failure","code":6}"#;
+    let report = check(&complete_command(), Some(6), &[record], mode);
+    assert!(
+        report.results.is_empty(),
+        "status 6 maps to `tool_failure`, so a matching record should be clean: {:#?}",
+        report.results
+    );
+}
+
+/// Every well-formed disagreement is a mismatch, including a wrong class or
+/// code at an alias status and a status with no mapping.
 #[rstest]
 #[case::wrong_class(5, br#"{"class":"usage","code":5}"#.as_slice())]
 #[case::wrong_code(5, br#"{"class":"tool_failure","code":6}"#.as_slice())]
-#[case::second_alias_wrong_status(5, br#"{"class":"tool_failure","code":6}"#.as_slice())]
+#[case::alias_status_wrong_class(6, br#"{"class":"usage","code":6}"#.as_slice())]
+#[case::alias_status_wrong_code(6, br#"{"class":"tool_failure","code":5}"#.as_slice())]
 #[case::valid_pair_for_another_status(5, br#"{"class":"usage","code":2}"#.as_slice())]
 #[case::unmapped_status(9, br#"{"class":"usage","code":9}"#.as_slice())]
 fn well_formed_disagreement_is_a_mismatch(#[case] status: i32, #[case] record: &[u8]) {
@@ -165,6 +186,76 @@ fn extra_localized_fields_leave_the_verdict_unchanged() {
         first.results, second.results,
         "localized text must not matter"
     );
+}
+
+/// The rule runs on typed records alone, without any JSON fixture.
+///
+/// A parsed record that matches is clean, a parsed record that disagrees is a
+/// mismatch, and a record marked malformed by the adapter is invalid; none of
+/// these need the JSON wire format to reach the rule.
+#[test]
+fn typed_records_run_without_a_json_fixture() {
+    let command = complete_command();
+    let clean = [DiagnosticRecord::Parsed(FailureRecord {
+        class: "tool_failure".to_owned(),
+        code: 5,
+    })];
+    let no_findings = check_json_diagnostics(&command, Some(5), &clean, PolicyMode::Deny);
+    assert!(
+        no_findings.results.is_empty(),
+        "a matching typed record should be clean: {:#?}",
+        no_findings.results
+    );
+
+    let wrong = [DiagnosticRecord::Parsed(FailureRecord {
+        class: "usage".to_owned(),
+        code: 5,
+    })];
+    let mismatch = check_json_diagnostics(&command, Some(5), &wrong, PolicyMode::Deny);
+    assert_codes(&mismatch, PolicyMode::Deny, &["json_diagnostic_mismatch"]);
+
+    let malformed = [DiagnosticRecord::Malformed];
+    let invalid = check_json_diagnostics(&command, Some(5), &malformed, PolicyMode::Deny);
+    assert_codes(&invalid, PolicyMode::Deny, &["json_diagnostic_invalid"]);
+}
+
+/// The JSON adapter classifies a record into typed fields or malformed.
+///
+/// Parsed records carry the decoded class and byte code, an unknown member is
+/// ignored, and every malformed shape becomes `Malformed`; a duplicate member
+/// is rejected before any generic value could collapse it.
+#[test]
+fn json_adapter_classifies_records() {
+    assert_eq!(
+        parse_record(br#"{"class":"tool_failure","code":5}"#),
+        DiagnosticRecord::Parsed(FailureRecord {
+            class: "tool_failure".to_owned(),
+            code: 5,
+        }),
+        "a plain record should decode to the typed fields"
+    );
+    assert_eq!(
+        parse_record(br#"{"class":"usage","code":2,"message":"localized"}"#),
+        DiagnosticRecord::Parsed(FailureRecord {
+            class: "usage".to_owned(),
+            code: 2,
+        }),
+        "an unknown localized member should be ignored"
+    );
+    for malformed in [
+        b"".as_slice(),
+        b"[]".as_slice(),
+        br#"{"class":"tool_failure","code":5,"code":5}"#.as_slice(),
+        br#"{"class":"tool_failure"}"#.as_slice(),
+        br#"{"class":"tool_failure","code":256}"#.as_slice(),
+    ] {
+        assert_eq!(
+            parse_record(malformed),
+            DiagnosticRecord::Malformed,
+            "a malformed record must be marked without echoing its bytes: {:?}",
+            String::from_utf8_lossy(malformed)
+        );
+    }
 }
 
 /// A bad second record after a good first yields one finding at index 2.

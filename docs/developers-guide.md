@@ -1289,33 +1289,52 @@ class mapped to both `0` and a positive code; otherwise it emits one
 echo a class name only after it matches the protocol grammar, so a hand-built
 context cannot inject text into a report.
 
-The observed rule parses each raw record through `failure_record.rs` into a
-typed `class` and `u8` `code` using a map visitor, so duplicate members cannot
-be collapsed by a generic JSON value, an unknown key such as a localized
-message is skipped, and a malformed record returns only `None` so no parser
-error text can echo untrusted bytes. It checks the taxonomy and the range of
-the optional `i32` status before narrowing it to a byte; an absent, zero, or
-out-of-range status, a missing or invalid taxonomy, and an empty record list
-each yield one `json_diagnostic_uncheckable` finding instead of a clean report.
+The observed rule is pure domain policy over typed records: it compares
+`DiagnosticRecord` values (`Parsed(FailureRecord { class, code })` or
+`Malformed`) from `policy/rules/exit_codes/record.rs` and never reads or parses
+bytes. The JSON wire contract for one observed failure record lives in the
+adapter module `cargo-orthohelp/src/diagnostic_records.rs`: `parse_record`
+decodes one framed record with a map visitor, so duplicate `class` or `code`
+members cannot be collapsed by a generic JSON value, an unknown key such as a
+localized message is skipped, and any malformed shape becomes
+`DiagnosticRecord::Malformed` without echoing parser error text. The observed
+rule checks the taxonomy and the range of the optional `i32` status before
+narrowing it to a byte; an absent, zero, or out-of-range status, a missing or
+invalid taxonomy, and an empty record list each yield one
+`json_diagnostic_uncheckable` finding instead of a clean report. Keep JSON
+parsing in the adapter: a caller translates each framed record with
+`parse_record` before calling the rule, and the rule's unit tests drive it with
+typed records as well as through the adapter.
 
 Test entry points:
 
 - `cargo test -p cargo-orthohelp --lib exit_code` for the coverage table,
   invalid shapes, ordering, snapshots, and properties;
 - `cargo test -p cargo-orthohelp --lib json_diagnostic` for the record table,
-  malformed shapes, uncheckable cases, snapshots, and properties;
+  malformed shapes, uncheckable cases, snapshots, and properties; and
 - `cargo test -p cargo-orthohelp --test rstest_bdd -- exit_code` and
   `-- json_diagnostic` for the behavioural scenarios;
 - `cargo test -p cargo-orthohelp --test agent_context_output_end_to_end` for
-  the scripted observed-diagnostics child; and
+  the scripted observed-diagnostics child; this target needs Python 3 on
+  `PATH`, because the child runs through `python3` (or `python` on Windows) and
+  fails rather than skips when that interpreter is absent; and
 - `cargo test -p ortho_config --test documentation_examples_tests` and
   `documentation_examples_rust_tests` for the guide examples.
 
 The observed rule is deliberately opt-in and caller-driven: it owns no
-subprocess, stream capture, or framing, and the end-to-end test supplies those
-through the existing process helpers. Do not move process execution or framing
-into the rule; roadmap 7.2.4 owns framing and 7.2.9 owns composition into the
-full check surface.
+subprocess, stream capture, framing, or JSON parsing, and the end-to-end test
+supplies process execution and records through the existing process helpers and
+the `parse_record` adapter. Do not move process execution, framing, or JSON
+parsing into the rule; roadmap 7.2.4 owns framing and 7.2.9 owns composition
+into the full check surface.
+
+The observed-diagnostic JSON wire contract has one owner:
+`cargo-orthohelp/src/diagnostic_records.rs` (module `diagnostic_records`). It
+is the only place that decodes a framed failure record, so the policy layer
+stays free of serialization formats. Its callers are the observed rule's tests,
+the `rstest_bdd` steps and the scripted-child end-to-end test; new callers
+should translate framed records through `parse_record` rather than parse JSON
+themselves.
 
 `ortho_l10n::try_normalize_segment` is the single source of truth for strict
 runtime and derive-time Fluent identifier segments. Reuse it, or the

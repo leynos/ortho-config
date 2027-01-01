@@ -5,6 +5,7 @@
 //! pages, and `PowerShell` help artefacts.
 
 pub mod agent_context;
+pub mod diagnostic_records;
 pub mod error;
 pub mod ir;
 pub mod output;

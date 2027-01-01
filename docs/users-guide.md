@@ -3850,16 +3850,21 @@ declarations and the enforcement independently.
 ### Observed diagnostics rule
 
 `check_json_diagnostics(command, status, records, mode)` compares one failed
-invocation's observed process status and framed JSON failure records with the
+invocation's observed process status and typed failure records with the
 selected command's declaration. The caller supplies the command, the real
 process status (`Option<i32>`, so a signal termination stays distinguishable
-from an ordinary exit), and the complete set of failure records as raw byte
-slices. The rule never spawns a process, reads a stream, or validates framing,
-and it cannot notice a record the caller withheld.
+from an ordinary exit), and the complete set of records already translated into
+`DiagnosticRecord` values: `Parsed(FailureRecord { class, code })` for a
+well-formed record and `Malformed` for one that could not be parsed. The rule
+never spawns a process, reads a stream, validates framing, or parses JSON, and
+it cannot notice a record the caller withheld.
 
-Each record is one JSON object with top-level `class` and numeric `code`
-members; extra fields such as a localized message are ignored. In `warn` and
-`deny` modes the rule reports:
+The JSON wire contract lives in the
+`cargo_orthohelp::diagnostic_records::parse_record` adapter. A record is one
+JSON object with top-level `class` and numeric `code` members; extra fields
+such as a localized message are ignored. Translate each framed record with that
+adapter before calling the rule, so the rule only ever sees the typed result. In
+`warn` and `deny` modes the rule reports:
 
 - `agent-native.output.json-diagnostics` / `json_diagnostic_uncheckable` — one
   finding when the observation cannot be checked: the command declares no
@@ -3867,19 +3872,20 @@ members; extra fields such as a localized message are ignored. In `warn` and
   absent, zero, or outside `1` through `255`; or no record was supplied. An
   uncheckable observation is never reported as clean, and zero records are
   never counted as checked.
-- `json_diagnostic_invalid` — one finding per record that is not exactly one
-  JSON object carrying one string `class` and one unsigned integer `code` in
-  `0..=255`, including duplicate members, nulls, arrays, trailing JSON, invalid
-  UTF-8, numeric strings, floats, negative values, and oversized numbers.
-- `json_diagnostic_mismatch` — one finding per well-formed record whose `code`
+- `json_diagnostic_invalid` — one finding per record the adapter marked
+  `Malformed`, meaning it was not exactly one JSON object carrying one string
+  `class` and one unsigned integer `code` in `0..=255`, including duplicate
+  members, nulls, arrays, trailing JSON, invalid UTF-8, numeric strings,
+  floats, negative values, and oversized numbers.
+- `json_diagnostic_mismatch` — one finding per parsed record whose `code`
   differs from the observed status, whose status the taxonomy does not map, or
   whose `class` differs from the mapped class.
 
 Findings are emitted in record order with a one-based record index, and name
 only the command path, the index, the observed status, and the declared
-expectation; record bytes never reach the report, so a diagnostic containing a
+expectation; record text never reaches the report, so a diagnostic containing a
 secret cannot leak it. `PolicyMode::Off` returns an empty report without
-parsing any record. A clean report means only that the records the caller
+inspecting any record. A clean report means only that the records the caller
 supplied agreed with the declaration.
 
 ## Lint off-policy verbs and flags

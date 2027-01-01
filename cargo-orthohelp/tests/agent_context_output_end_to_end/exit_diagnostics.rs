@@ -8,7 +8,9 @@ use std::process::Command;
 use std::time::Duration;
 
 use camino::Utf8Path;
+use cargo_orthohelp::diagnostic_records::parse_record;
 use cargo_orthohelp::policy::PolicyMode;
+use cargo_orthohelp::policy::rules::exit_codes::DiagnosticRecord;
 use cargo_orthohelp::policy::rules::exit_codes::check_json_diagnostics;
 
 use super::{
@@ -25,9 +27,12 @@ struct ObservedChild {
 }
 
 impl ObservedChild {
-    /// Borrows the captured records as the slices the public rule accepts.
-    fn refs(&self) -> Vec<&[u8]> {
-        self.records.iter().map(Vec::as_slice).collect()
+    /// Translates the captured lines into typed records for the public rule.
+    fn typed(&self) -> Vec<DiagnosticRecord> {
+        self.records
+            .iter()
+            .map(|bytes| parse_record(bytes))
+            .collect()
     }
 }
 
@@ -132,7 +137,7 @@ fn observed_failure_diagnostics_match_the_generated_taxonomy() -> Result<(), Tes
 
     let valid_record = r#"{"class":"external_tool_failure","code":5}"#;
     let valid = child.observe("5", &[valid_record])?;
-    let clean = check_json_diagnostics(greet, valid.status, &valid.refs(), PolicyMode::Deny);
+    let clean = check_json_diagnostics(greet, valid.status, &valid.typed(), PolicyMode::Deny);
     require(
         clean.results.is_empty(),
         format!(
@@ -143,7 +148,7 @@ fn observed_failure_diagnostics_match_the_generated_taxonomy() -> Result<(), Tes
 
     let wrong_code = r#"{"class":"external_tool_failure","code":2}"#;
     let failing = child.observe("5", &[valid_record, wrong_code])?;
-    let report = check_json_diagnostics(greet, failing.status, &failing.refs(), PolicyMode::Deny);
+    let report = check_json_diagnostics(greet, failing.status, &failing.typed(), PolicyMode::Deny);
     require(
         report.summary.deny == 1,
         format!(

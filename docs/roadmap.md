@@ -287,12 +287,13 @@ unsafe mutation surfaces before release.
   - [ ] Model subprocess output policy so child process output never leaks to
     stdout in JSON mode except via an agreed artefact path.
 
-- [ ] 7.2.5. Add exit-code taxonomy metadata.
+- [x] 7.2.5. Add exit-code taxonomy metadata.
   - Requires 7.2.3.
-  - See agent-native-cli-design.md §6.2.2.
-  - [ ] Model code-to-class mappings in documentation IR and agent context.
-  - [ ] Lint that every documented error class has an exit code.
-  - [ ] Lint that JSON diagnostics report the same class and code.
+  - See agent-native-cli-design.md §6.2.2 and
+    [ADR-0041](adrs/adr-0041-exit-code-taxonomy-metadata.md).
+  - [x] Model code-to-class mappings in documentation IR and agent context.
+  - [x] Lint that every documented error class has an exit code.
+  - [x] Lint that JSON diagnostics report the same class and code.
 
 - [ ] 7.2.6. Add metadata for bounded list output.
   - Requires 7.2.1.

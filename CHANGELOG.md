@@ -20,7 +20,8 @@ All notable changes to this project will be documented in this file.
   non-canonical spellings and null maps are rejected at decode. Two opt-in
   library rules in `cargo_orthohelp::policy::rules::exit_codes` check declared
   coverage (`check_exit_codes`) and compare observed failure records with the
-  declaration (`check_json_diagnostics`); neither is part of
+  declaration (`check_json_diagnostics`), with the framed-record JSON adapter at
+  `cargo_orthohelp::diagnostic_records::parse_record`; neither rule is part of
   `--check-agent-native`. See:
   - [Declare structured output and exit classes](docs/users-guide.md#declare-structured-output-and-exit-classes)
   - [Lint exit-code taxonomy metadata](docs/users-guide.md#lint-exit-code-taxonomy-metadata)

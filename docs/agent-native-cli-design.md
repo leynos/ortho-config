@@ -700,12 +700,15 @@ Two separate opt-in library rules consume it, and neither is part of
   class needs a code, a documented success included, because exempting a name
   guesses intent.
 - `agent-native.output.json-diagnostics` (`check_json_diagnostics`) compares an
-  actual process status and framed JSON failure records supplied by the caller
-  with the declaration. Records use top-level `class` and numeric `code`
-  members. An absent or invalid taxonomy, an absent or out-of-range status, or
-  no records makes the observation uncheckable rather than clean; otherwise
-  each bad record is reported with its one-based index, naming only the index
-  and the expected relation.
+  actual process status and typed failure records supplied by the caller with
+  the declaration. The JSON wire contract is a separate adapter,
+  `cargo_orthohelp::diagnostic_records::parse_record`, which translates each
+  framed record (top-level `class` and numeric `code` members) into
+  `DiagnosticRecord::Parsed` or `DiagnosticRecord::Malformed` so the policy
+  rule never parses JSON. An absent or invalid taxonomy, an absent or
+  out-of-range status, or no records makes the observation uncheckable rather
+  than clean; otherwise each malformed or disagreeing record is reported with
+  its one-based index, naming only the index and the expected relation.
 
 ### 6.3 Errors that enumerate choices
 
