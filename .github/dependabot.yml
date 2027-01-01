@@ -52,6 +52,23 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    # Versions that do not build on the declared minimum Rust version (1.89).
+    ignore:
+      # parking_lot 0.13 needs Rust 1.95, and the published test_helpers crate
+      # uses it. Remove when the workspace rust-version reaches 1.95.
+      - dependency-name: "parking_lot"
+        versions: [">= 0.13"]
+      # serial_test 4 needs Rust 1.93.1, and the MSRV job builds every target,
+      # tests included. Remove when the workspace rust-version reaches 1.93.1.
+      - dependency-name: "serial_test"
+        versions: [">= 4"]
+      # cargo_metadata 0.22 and later need cargo-platform 0.3, whose newest
+      # release needs Rust 1.97; the published cargo-orthohelp crate would not
+      # build for a new dependant. Remove when the workspace rust-version
+      # reaches 1.97. This also hides updates of ortho_config's own 0.23
+      # test-only dev-dependency, which its lockfile holds buildable.
+      - dependency-name: "cargo_metadata"
+        versions: [">= 0.22"]
     open-pull-requests-limit: 5
     labels:
       - "dependencies"

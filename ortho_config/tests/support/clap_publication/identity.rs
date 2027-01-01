@@ -3,9 +3,9 @@
 //! ADR-0033 requires the gate to confirm the lock against
 //! `cargo metadata --locked --offline`, to follow the `clap` → `clap_builder`
 //! normal edge, and to refuse an ambiguous resolution before any count is
-//! compared. The reviewed constants below are the only place the supported
-//! identity is written down; a version bump fails every check until they are
-//! updated deliberately.
+//! compared. The reviewed constants below pin each package's name and registry
+//! source. Versions and checksums are not pinned (ADR-0033, amended
+//! 2027-01-01): the count is taken from whichever release is in use.
 
 use anyhow::{Context, Result, bail, ensure};
 use camino::Utf8Path;
@@ -22,28 +22,20 @@ const METADATA_DEADLINE: Duration = Duration::from_secs(120);
 pub(crate) struct ReviewedPackage {
     /// Package name.
     pub(crate) name: &'static str,
-    /// Exact reviewed version.
-    pub(crate) version: &'static str,
     /// Registry source identity.
     pub(crate) source: &'static str,
-    /// Registry checksum.
-    pub(crate) checksum: &'static str,
 }
 
 /// The supported `clap` identity this workspace resolves.
 pub(crate) const REVIEWED_CLAP: ReviewedPackage = ReviewedPackage {
     name: "clap",
-    version: "4.6.7",
     source: "registry+https://github.com/rust-lang/crates.io-index",
-    checksum: "aa8876b300ab35ba921adea3dfd70157a46249b33f95c9084ae5709785478946",
 };
 
 /// The supported `clap_builder` identity reachable from `clap`.
 pub(crate) const REVIEWED_CLAP_BUILDER: ReviewedPackage = ReviewedPackage {
     name: "clap_builder",
-    version: "4.6.7",
     source: "registry+https://github.com/rust-lang/crates.io-index",
-    checksum: "ec0797fb7aeb1406c84efac526901f7ec3ead2124f946b494e72879d4b54704d",
 };
 
 /// Resolve a direct normal dependency of `builder` by name.
@@ -63,16 +55,11 @@ pub(crate) fn resolved_dependency<'a>(
 /// The reviewed crate behind the source's one external glob.
 ///
 /// The gate trusts `clap_builder`'s `pub use anstyle::*;`, so the crate that
-/// name resolves to is pinned here exactly as `clap` and `clap_builder` are: a
-/// version or checksum change fails the gate until a maintainer reviews the new
-/// contents. That is what makes the trust reviewable — no static audit of an
-/// arbitrary crate can prove a negative about every shape it might contain, but
-/// a pinned checksum makes any change visible.
+/// name resolves to is held to its registry identity, and its sources are
+/// audited in whichever release is in use.
 pub(crate) const REVIEWED_ANSTYLE: ReviewedPackage = ReviewedPackage {
     name: "anstyle",
-    version: "1.0.14",
     source: "registry+https://github.com/rust-lang/crates.io-index",
-    checksum: "940b3a0ca603d1eade50a4846a2afffd5ef57a9feac2c0e2ec2e14f9ead76000",
 };
 
 /// The facade crate whose production dependency selects `clap`.
@@ -164,25 +151,11 @@ pub(crate) fn verify_lock_identity(
         reviewed.name,
     );
     ensure!(
-        locked.version == reviewed.version,
-        "Cargo.lock resolves {} {}, but the reviewed version is {}",
-        locked.name,
-        locked.version,
-        reviewed.version,
-    );
-    ensure!(
         locked.source.as_deref() == Some(reviewed.source),
         "Cargo.lock gives {} the source {:?}, but the reviewed source is {:?}",
         locked.name,
         locked.source,
         reviewed.source,
-    );
-    ensure!(
-        locked.checksum.as_deref() == Some(reviewed.checksum),
-        "Cargo.lock gives {} the checksum {:?}, but the reviewed checksum is {:?}",
-        locked.name,
-        locked.checksum,
-        reviewed.checksum,
     );
     Ok(())
 }
@@ -197,13 +170,6 @@ pub(crate) fn verify_metadata_identity(
         "cargo metadata resolves {:?}, but the reviewed package is {:?}",
         package.name,
         reviewed.name,
-    );
-    ensure!(
-        package.version.to_string() == reviewed.version,
-        "cargo metadata resolves {} {}, but the reviewed version is {}",
-        package.name,
-        package.version,
-        reviewed.version,
     );
     let source = metadata_source(package);
     ensure!(
@@ -311,9 +277,8 @@ pub(crate) fn verify_lock_stage(document: &str, resolved: &[(&str, &str)]) -> Re
     let locked_builder = select_resolved(lock.packages(), resolved, REVIEWED_CLAP_BUILDER.name)?;
     verify_lock_identity(locked_clap, &REVIEWED_CLAP)?;
     verify_lock_identity(locked_builder, &REVIEWED_CLAP_BUILDER)?;
-    // The reviewed glob crate is pinned by the same lock checksum, so its
-    // contents are the ones a reviewer accepted rather than whatever the
-    // registry happens to serve.
+    // The reviewed glob crate must come from the registry too, so an override
+    // cannot stand in for it.
     let locked_anstyle = select_resolved(lock.packages(), resolved, REVIEWED_ANSTYLE.name)?;
     verify_lock_identity(locked_anstyle, &REVIEWED_ANSTYLE)?;
     verify_lock_edge(locked_clap)

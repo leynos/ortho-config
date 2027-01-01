@@ -297,3 +297,11 @@ derive, now restore the caller's schema stack after a child fails, so a later
 collection can reuse that stack. See
 [the requirement-schema contract](users-guide.md#recover-from-missing-required-values)
 for the collection workflow.
+
+## Check deeply composed requirement schemas
+
+The root and its active descendants can now span at most 64 types. If
+`RequiredSchemaError::DepthExceeded` names a longer path, reduce nesting along
+that path. Moving fields between siblings leaves the depth unchanged.
+Handwritten collectors should propagate admission errors before visiting
+children. A repeated ancestor still reports `CyclicSchema` at the limit.

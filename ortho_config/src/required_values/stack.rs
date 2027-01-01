@@ -9,7 +9,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use super::schema::RequiredSchemaError;
+use super::schema::{MAX_REQUIRED_SCHEMA_DEPTH, RequiredSchemaError};
 
 /// One active type name and the ancestor it continues.
 ///
@@ -72,8 +72,8 @@ impl RequiredSchemaStack {
     ///
     /// # Errors
     ///
-    /// Returns a cycle error without running `compose` if `T` is active.
-    /// Otherwise propagates any error from `compose`.
+    /// Returns a cycle or depth error without running `compose` when `T`
+    /// cannot be entered. Otherwise propagates any error from `compose`.
     ///
     /// # Examples
     ///
@@ -106,13 +106,24 @@ impl RequiredSchemaStack {
     /// # Errors
     ///
     /// Returns [`RequiredSchemaError::CyclicSchema`] when `T` is already an
-    /// ancestor, because composing it again cannot terminate.
+    /// ancestor, because composing it again cannot terminate. Otherwise
+    /// returns [`RequiredSchemaError::DepthExceeded`] when the root and its
+    /// active descendants already occupy all
+    /// [`MAX_REQUIRED_SCHEMA_DEPTH`] slots.
     pub fn enter<T: ?Sized>(&mut self) -> Result<(), RequiredSchemaError> {
         let name = std::any::type_name::<T>();
         if self.chain.contains(&name) {
             let mut chain = self.chain.clone();
             chain.push(name);
             return Err(RequiredSchemaError::CyclicSchema { chain });
+        }
+        if self.chain.len() >= MAX_REQUIRED_SCHEMA_DEPTH {
+            let mut chain = self.chain.clone();
+            chain.push(name);
+            return Err(RequiredSchemaError::DepthExceeded {
+                limit: MAX_REQUIRED_SCHEMA_DEPTH,
+                chain,
+            });
         }
         self.head = Some(Arc::new(ChainNode {
             name,

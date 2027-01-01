@@ -49,8 +49,8 @@ mod stack;
 pub(crate) use collect::RouteScope;
 
 pub use schema::{
-    Activation, CliFlagHint, RequiredConfigSchema, RequiredSchemaError, RequiredSchemaStack,
-    RouteHints, SchemaChildren, SchemaField,
+    Activation, CliFlagHint, MAX_REQUIRED_SCHEMA_DEPTH, RequiredConfigSchema, RequiredSchemaError,
+    RequiredSchemaStack, RouteHints, SchemaChildren, SchemaField,
 };
 
 use std::sync::Arc;
@@ -72,8 +72,10 @@ const SCHEMA_ERROR_KEY: &str = "required_values_schema";
 /// # Errors
 ///
 /// Returns [`OrthoError::MissingRequiredValues`] when at least one declared
-/// requirement is absent, and [`OrthoError::Validation`] when the schema itself
-/// is recursive. A value that is not a JSON object is not diagnosed here.
+/// requirement is absent, and [`OrthoError::Validation`] under the
+/// `required_values_schema` key when the schema itself is recursive or deeper
+/// than [`MAX_REQUIRED_SCHEMA_DEPTH`]. A value that is not a JSON object is
+/// not diagnosed here.
 ///
 /// # Examples
 ///
@@ -155,8 +157,8 @@ pub(crate) fn ensure_no_missing_required_values_scoped<T: RequiredConfigSchema>(
         .map_or_else(|| Ok(()), |report| Err(missing_values_failure(report)))
 }
 
-/// Compose `T`'s requirement schema, reporting a cyclic composition as a
-/// validation error.
+/// Compose `T`'s requirement schema, reporting a cyclic or over-deep
+/// composition as a validation error.
 fn schema_of<T: RequiredConfigSchema>() -> Result<Vec<SchemaField>, Arc<OrthoError>> {
     let mut stack = RequiredSchemaStack::new();
     T::collect_required_schema(&mut stack).map_err(|error| schema_failure(&error))
@@ -215,7 +217,13 @@ pub fn program_label_from_args(args: &[std::ffi::OsString]) -> Option<String> {
 }
 
 #[cfg(test)]
+#[path = "depth_prop_tests.rs"]
+mod depth_prop_tests;
+#[cfg(test)]
 mod prop_tests;
+#[cfg(test)]
+#[path = "schema_tests.rs"]
+mod schema_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

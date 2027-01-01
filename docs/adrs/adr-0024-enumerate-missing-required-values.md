@@ -6,7 +6,8 @@ Accepted for implementation.
 
 Amended by
 [ADR-0025](adr-0025-enumerate-missing-values-for-selected-subcommands.md)
-(2026-11-15).
+(2026-11-15), and by the [depth ceiling amendment](#2026-12-31--depth-ceiling)
+(2026-12-31).
 
 Date: 2026-11-09.
 
@@ -304,7 +305,10 @@ A cyclic opt-in schema is a declaration defect, not a user input error. The
 collector detects it with a type-identity stack and returns
 `RequiredSchemaError::CyclicSchema`; the runtime entry point maps that to
 `OrthoError::Validation` under the `required_values_schema` key. Reusing a type
-in sibling fields is allowed and does not trip the cycle check.
+in sibling fields is allowed and does not trip the cycle check. The depth
+ceiling added later (see the
+[2026-12-31 amendment](#2026-12-31--depth-ceiling)) maps a distinct
+`RequiredSchemaError::DepthExceeded` through the same key.
 
 ### Coverage contract
 
@@ -526,6 +530,26 @@ calls `render_segment` directly for each table header and each assignment. One
 key still has one spelling, because every caller quotes segments through the
 same function; the report only adds the joining.
 
+### 2026-12-31 — depth ceiling
+
+Issue #768 requires a documented ceiling on required-schema composition that is
+independent of active-ancestor cycle detection. The stack now tracks at most
+`MAX_REQUIRED_SCHEMA_DEPTH` (64) active type names, counting the root as one.
+The ceiling is fixed: no lower per-stack budget is exposed, and file
+inheritance keeps its own `extends` bound.
+
+Admission order is unchanged. A type already on the active chain is reported as
+`CyclicSchema` even when the chain is full. A distinct type entering a full
+chain is refused with `RequiredSchemaError::DepthExceeded { limit, chain }`,
+whose chain lists the active ancestors in composition order followed by the
+refused type. The refused entry pushes nothing, and the scoped traversal
+restores the prior chain on every exit. The runtime entry point maps the error
+to `OrthoError::Validation` under the `required_values_schema` key, beside the
+cycle mapping above.
+
+The original contract above is retained as history; it is narrowed only to say
+that finite composition is also bounded in depth.
+
 ### 2027-01-01 — scoped entry and shared chain snapshots
 
 `RequiredSchemaStack::enter_scoped` admits a type before the composition
@@ -548,14 +572,15 @@ exits pop the contiguous view in constant time; only a displaced stack rebuilds
 the view from the shared nodes. A shared reference-counted vector with
 copy-on-write was rejected because each nesting level would still allocate a
 distinct copy of the full prefix, retaining the quadratic snapshot cost this
-design removes. The separate depth-limit task, #768, remains independently
-reviewable. The regression and property tests in
-`ortho_config/src/required_values/tests_scoped.rs` and `tests_scoped_props.rs`
-pin restoration on every exit, including a displaced stack. The trybuild
-fixture pins the public `enter_scoped` signature and the runtime path the
-generated code resolves, but it inherits the parent package's `scopeguard`
-dependency and so cannot establish dependency isolation; that boundary is
-pinned by the generated-token assertion in
+design removes. The separate depth-limit task, #768, was implemented on this
+shared-node stack: `enter` applies `MAX_REQUIRED_SCHEMA_DEPTH` before the push,
+so the shared nodes and the contiguous view stay in step. The regression and
+property tests in `ortho_config/src/required_values/tests_scoped.rs` and
+`tests_scoped_props.rs` pin restoration on every exit, including a displaced
+stack. The trybuild fixture pins the public `enter_scoped` signature and the
+runtime path the generated code resolves, but it inherits the parent package's
+`scopeguard` dependency and so cannot establish dependency isolation; that
+boundary is pinned by the generated-token assertion in
 `ortho_config_macros/src/derive/generate/required_schema/tests.rs` and by the
 fresh-consumer canary workflow.
 

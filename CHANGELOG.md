@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Changed (cargo-orthohelp metadata) — breaking
+
+- **`cargo-orthohelp` moves from `cargo_metadata` 0.18 to 0.21.** The library's
+  public error type wraps `cargo_metadata::Error`, so code that names that type
+  must use 0.21. See the
+  [migration guide](docs/v0-13-0-migration-guide.md#3-match-the-new-cargo_metadata-version).
+
 ### Changed (YAML parser) — breaking
 
 - **The YAML parser moves to `serde-saphyr` 2.2.0, and it now limits its

@@ -158,6 +158,10 @@ impl process_wrap::std::ChildWrapper for InvertedRootChild {
         self.inner
     }
 
+    fn process_handle(&self) -> Option<std::os::windows::io::BorrowedHandle<'_>> {
+        self.inner.process_handle()
+    }
+
     fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
         // Reap the real child but never report the exit, so confirmation
         // cannot observe that the root has finished.

@@ -64,7 +64,8 @@ impl SchemaChildren {
     /// # Errors
     ///
     /// Returns [`RequiredSchemaError::CyclicSchema`] when the child's own
-    /// composition chain reaches the child again.
+    /// composition chain reaches the child again, or
+    /// [`RequiredSchemaError::DepthExceeded`] for excessive nesting.
     ///
     /// # Examples
     ///
@@ -240,7 +241,8 @@ pub trait RequiredConfigSchema {
     /// # Errors
     ///
     /// Returns [`RequiredSchemaError::CyclicSchema`] when the type reappears in
-    /// its own composition chain.
+    /// its own composition chain, or [`RequiredSchemaError::DepthExceeded`]
+    /// when composition exceeds [`MAX_REQUIRED_SCHEMA_DEPTH`].
     fn collect_required_schema(
         stack: &mut RequiredSchemaStack,
     ) -> Result<Vec<SchemaField>, RequiredSchemaError>;
@@ -266,10 +268,24 @@ pub trait RequiredConfigSchema {
     }
 }
 
+/// Maximum active types in a requirement schema, counting the root as one.
+///
+/// Only an active ancestor is a cycle; siblings may share a type. The active
+/// depth is capped independently of the shared-node chain that
+/// [`RequiredSchemaStack`] maintains for restoration.
+pub const MAX_REQUIRED_SCHEMA_DEPTH: usize = 64;
+
 /// Failure to compose a requirement schema.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RequiredSchemaError {
+    /// A distinct type would exceed the active depth limit.
+    DepthExceeded {
+        /// Inclusive maximum number of active types.
+        limit: usize,
+        /// Ancestors in composition order followed by the refused type.
+        chain: Vec<&'static str>,
+    },
     /// A type reappeared inside its own composition chain.
     CyclicSchema {
         /// Type names in composition order, ending with the repeated type.
@@ -280,6 +296,11 @@ pub enum RequiredSchemaError {
 impl fmt::Display for RequiredSchemaError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::DepthExceeded { limit, chain } => write!(
+                formatter,
+                "required-value schema exceeds depth {limit}: {}",
+                chain.join(" -> ")
+            ),
             Self::CyclicSchema { chain } => {
                 write!(
                     formatter,
