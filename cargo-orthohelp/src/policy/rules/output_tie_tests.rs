@@ -11,6 +11,7 @@ use ortho_config::agent_context::StdoutPurpose;
 
 use super::output::check_output;
 use super::output_tests::{command_with_output, contract};
+use crate::policy::PolicyInputs;
 use crate::policy::PolicyMode;
 
 /// Equal paths keep encounter order, and the tie is externally visible.
@@ -31,7 +32,7 @@ fn equal_paths_keep_encounter_order_and_stay_distinguishable() {
         Some(contract(None, Some(StdoutPurpose::Data))),
     ));
 
-    let report = check_output(&context, PolicyMode::Deny);
+    let report = check_output(&context, PolicyMode::Deny, &PolicyInputs::default());
     let messages = report
         .results
         .iter()
@@ -65,7 +66,7 @@ fn equal_paths_are_reported_once_each() {
         ));
     }
 
-    let report = check_output(&context, PolicyMode::Deny);
+    let report = check_output(&context, PolicyMode::Deny, &PolicyInputs::default());
     assert_eq!(
         report.results.len(),
         3,

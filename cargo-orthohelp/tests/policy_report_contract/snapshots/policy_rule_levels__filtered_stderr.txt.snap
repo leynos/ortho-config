@@ -1,0 +1,6 @@
+---
+source: cargo-orthohelp/tests/policy_report_contract/rule_levels.rs
+assertion_line: 325
+expression: stderr
+---
+policy check for orthohelp_policy_deny_fixture complete; mode: deny; findings: 0 warn, 0 deny; report: <OUT>/policy-report.json

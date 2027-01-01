@@ -14,10 +14,10 @@ use ortho_config::agent_context::PolicyException;
 use ortho_config::{AgentCommand, AgentContext, AgentInput, InteractionMode, MutationEffect};
 
 use super::global_options::check_global_options;
-use crate::policy::{PolicyMode, PolicyReport, PolicySeverity};
+use crate::policy::{PolicyInputs, PolicyMode, PolicyReport, PolicySeverity};
 
 /// The checker signature the properties and their controls share.
-pub type Checker = fn(&AgentContext, PolicyMode) -> PolicyReport;
+pub type Checker = fn(&AgentContext, PolicyMode, &PolicyInputs) -> PolicyReport;
 
 /// Names the generator draws from: table spellings, canonical names, and
 /// plausible domain words, so both verdicts are reachable.
@@ -169,7 +169,7 @@ pub(super) fn any_exception() -> impl Strategy<Value = PolicyException> {
 /// scope mismatch, or kind mismatch.
 pub fn any_context_and_exception() -> impl Strategy<Value = (AgentContext, PolicyException)> {
     any_context().prop_flat_map(|context| {
-        let report = check_global_options(&context, PolicyMode::Deny);
+        let report = check_global_options(&context, PolicyMode::Deny, &PolicyInputs::default());
         let findings: Vec<(String, String)> = report
             .results
             .iter()

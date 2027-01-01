@@ -18,6 +18,7 @@ use pretty_assertions::assert_eq;
 
 use super::vocabulary::check_vocabulary;
 use super::vocabulary_models::{Expected, comparable, context, oracle};
+use crate::policy::PolicyInputs;
 use crate::policy::PolicyMode;
 
 /// Builds an input with the supplied long name and declared values.
@@ -102,6 +103,7 @@ fn a_scope_blind_oracle_disagrees_on_a_scoped_exception() {
     let report = check_vocabulary(
         &context(commands.clone(), exceptions.clone()),
         PolicyMode::Deny,
+        &PolicyInputs::default(),
     );
 
     assert_eq!(
@@ -130,7 +132,11 @@ fn an_oracle_missing_the_output_spelling_disagrees() {
         &["widgets", "export"],
         vec![input("output", &["json"])],
     )];
-    let report = check_vocabulary(&context(commands.clone(), Vec::new()), PolicyMode::Deny);
+    let report = check_vocabulary(
+        &context(commands.clone(), Vec::new()),
+        PolicyMode::Deny,
+        &PolicyInputs::default(),
+    );
 
     assert_eq!(report.results.len(), 1, "`--output json` must be reported");
 
@@ -190,6 +196,7 @@ fn report_for_values(values: &[&str]) -> Vec<Expected> {
     comparable(&check_vocabulary(
         &context(commands, Vec::new()),
         PolicyMode::Deny,
+        &PolicyInputs::default(),
     ))
 }
 
@@ -229,7 +236,11 @@ fn dropping_a_finding_breaks_the_comparison() {
         &["widgets", "info"],
         vec![input("format", &["json"]), input("skip-confirmations", &[])],
     )];
-    let report = check_vocabulary(&context(commands.clone(), Vec::new()), PolicyMode::Deny);
+    let report = check_vocabulary(
+        &context(commands.clone(), Vec::new()),
+        PolicyMode::Deny,
+        &PolicyInputs::default(),
+    );
     let expected = oracle(&commands, &[], PolicyMode::Deny);
 
     assert_eq!(sorted(comparable(&report)), sorted(expected.clone()));
@@ -252,6 +263,7 @@ fn assert_witness(
     let report = check_vocabulary(
         &context(commands.to_vec(), exceptions.to_vec()),
         PolicyMode::Deny,
+        &PolicyInputs::default(),
     );
     assert_eq!(
         report.results.len(),
@@ -307,6 +319,7 @@ fn a_global_exception_suppresses_only_the_name_it_covers() {
     let report = check_vocabulary(
         &context(commands.clone(), exceptions.clone()),
         PolicyMode::Deny,
+        &PolicyInputs::default(),
     );
 
     assert_eq!(

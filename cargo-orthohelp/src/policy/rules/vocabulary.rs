@@ -30,6 +30,10 @@
 use ortho_config::agent_context::PolicyException;
 use ortho_config::{AgentCommand, AgentContext, AgentInput};
 
+use crate::policy::config::PolicyInputs;
+use crate::policy::config::rule_levels::{
+    VOCABULARY_NONCANONICAL_FLAG, VOCABULARY_NONCANONICAL_VERB, apply_rule_levels,
+};
 use crate::policy::vocabulary::global_options::{
     off_policy_flag_replacement, off_policy_verb_replacement,
 };
@@ -39,13 +43,13 @@ use crate::policy::{
 };
 
 /// Stable policy rule identifier for an off-policy command verb.
-const VERB_RULE_ID: &str = "agent-native.vocabulary.noncanonical-verb";
+const VERB_RULE_ID: &str = VOCABULARY_NONCANONICAL_VERB;
 
 /// Machine-readable code for an off-policy command verb.
 const VERB_CODE: &str = "noncanonical_verb";
 
 /// Stable policy rule identifier for an off-policy flag spelling.
-const FLAG_RULE_ID: &str = "agent-native.vocabulary.noncanonical-flag";
+const FLAG_RULE_ID: &str = VOCABULARY_NONCANONICAL_FLAG;
 
 /// Machine-readable code for an off-policy flag spelling.
 const FLAG_CODE: &str = "noncanonical_flag";
@@ -123,8 +127,10 @@ impl Candidate {
 /// The function is total: [`PolicyMode::Off`] returns an empty report without
 /// evaluating a rule. Otherwise one finding is emitted per off-policy leaf verb
 /// and per off-policy input, in command-path order, with the verb finding
-/// before that command's flag findings and flags in input order. Both the
-/// enforcing and the suppressed report advertise the canonical vocabulary,
+/// before that command's flag findings and flags in input order.
+/// Per-rule levels in [`PolicyInputs`] replace each finding's severity or
+/// suppress it with `off` after exceptions have filtered the candidates. Both
+/// the enforcing and the suppressed report advertise the canonical vocabulary,
 /// matching [`check_behaviour`](super::behaviour::check_behaviour) and
 /// [`check_output`](super::output::check_output).
 ///
@@ -136,7 +142,7 @@ impl Candidate {
 /// # Examples
 ///
 /// ```rust
-/// use cargo_orthohelp::policy::PolicyMode;
+/// use cargo_orthohelp::policy::{PolicyInputs, PolicyMode};
 /// use cargo_orthohelp::policy::rules::vocabulary::check_vocabulary;
 /// use ortho_config::AgentContext;
 ///
@@ -148,7 +154,7 @@ impl Candidate {
 /// }))
 /// .expect("the example context should decode");
 ///
-/// let report = check_vocabulary(&context, PolicyMode::Deny);
+/// let report = check_vocabulary(&context, PolicyMode::Deny, &PolicyInputs::default());
 ///
 /// assert_eq!(report.summary.deny, 1);
 /// assert_eq!(
@@ -157,7 +163,11 @@ impl Candidate {
 /// );
 /// ```
 #[must_use]
-pub fn check_vocabulary(context: &AgentContext, mode: PolicyMode) -> PolicyReport {
+pub fn check_vocabulary(
+    context: &AgentContext,
+    mode: PolicyMode,
+    inputs: &PolicyInputs,
+) -> PolicyReport {
     if mode == PolicyMode::Off {
         return PolicyReport::with_details(mode, Vec::new(), Vec::new(), Vocabulary::canonical());
     }
@@ -167,7 +177,8 @@ pub fn check_vocabulary(context: &AgentContext, mode: PolicyMode) -> PolicyRepor
         .filter(|candidate| !is_covered(&scopes, candidate))
         .map(|candidate| finding(&candidate, severity_for(mode)))
         .collect();
-    PolicyReport::with_details(mode, results, Vec::new(), Vocabulary::canonical())
+    let levelled = apply_rule_levels(mode, results, inputs);
+    PolicyReport::with_details(mode, levelled, Vec::new(), Vocabulary::canonical())
 }
 
 /// Reads the agent context's wire exceptions as shared scopes.

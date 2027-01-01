@@ -14,7 +14,9 @@ use rstest::rstest;
 
 use super::output::check_output;
 use super::tests::{command, ctx_for_command};
-use crate::policy::{PolicyMode, PolicyReport, PolicyResult, PolicySeverity, Vocabulary};
+use crate::policy::{
+    PolicyInputs, PolicyMode, PolicyReport, PolicyResult, PolicySeverity, Vocabulary,
+};
 
 /// Builds a contract with exactly the supplied capabilities.
 ///
@@ -52,6 +54,7 @@ fn report_for(output: Option<OutputContract>, mode: PolicyMode) -> PolicyReport 
     check_output(
         &ctx_for_command(command_with_output(&["probe"], output)),
         mode,
+        &PolicyInputs::default(),
     )
 }
 
@@ -214,7 +217,11 @@ fn absent_block_produces_no_finding() {
 fn canonical_verb_is_never_inferred_as_data() {
     let mut cmd = command_with_output(&["get"], Some(contract(None, Some(StdoutPurpose::Summary))));
     cmd.canonical_verb = Some("get".to_owned());
-    let report = check_output(&ctx_for_command(cmd), PolicyMode::Deny);
+    let report = check_output(
+        &ctx_for_command(cmd),
+        PolicyMode::Deny,
+        &PolicyInputs::default(),
+    );
     assert_no_findings(&report);
 }
 
@@ -223,7 +230,11 @@ fn canonical_verb_is_never_inferred_as_data() {
 fn command_named_get_without_declaration_produces_no_finding() {
     let mut cmd = command_with_output(&["get"], None);
     cmd.canonical_verb = Some("get".to_owned());
-    let report = check_output(&ctx_for_command(cmd), PolicyMode::Deny);
+    let report = check_output(
+        &ctx_for_command(cmd),
+        PolicyMode::Deny,
+        &PolicyInputs::default(),
+    );
     assert_no_findings(&report);
 }
 
@@ -335,7 +346,7 @@ fn findings_follow_command_path_order() {
         Some(contract(None, Some(StdoutPurpose::Data))),
     ));
 
-    let report = check_output(&context, PolicyMode::Warn);
+    let report = check_output(&context, PolicyMode::Warn, &PolicyInputs::default());
     let paths = report
         .results
         .iter()
@@ -391,7 +402,7 @@ fn report_snapshot_context() -> ortho_config::AgentContext {
 #[case::warn(PolicyMode::Warn)]
 #[case::deny(PolicyMode::Deny)]
 fn output_report_snapshots_lock_each_mode(#[case] mode: PolicyMode) {
-    let report = check_output(&report_snapshot_context(), mode);
+    let report = check_output(&report_snapshot_context(), mode, &PolicyInputs::default());
     let json = serde_json::to_string_pretty(&report).expect("serialize the output report");
 
     assert_snapshot!(format!("output_report__{mode}"), json);

@@ -30,7 +30,7 @@ use super::vocabulary_models::{
     build_command, comparable, context, context_strategy, oracle, path_strategy, sorted,
 };
 use crate::policy::vocabulary::{is_canonical_flag, is_canonical_verb};
-use crate::policy::{PolicyMode, PolicySeverity};
+use crate::policy::{PolicyInputs, PolicyMode, PolicySeverity};
 
 proptest! {
     /// The rule and the oracle agree on every generated context, in every mode.
@@ -43,7 +43,7 @@ proptest! {
             Just(PolicyMode::Deny),
         ],
     ) {
-        let report = check_vocabulary(&context(commands.clone(), exceptions.clone()), mode);
+        let report = check_vocabulary(&context(commands.clone(), exceptions.clone()), mode, &PolicyInputs::default());
         prop_assert_eq!(
             sorted(comparable(&report)),
             sorted(oracle(&commands, &exceptions, mode))
@@ -67,7 +67,7 @@ proptest! {
         (commands, exceptions) in context_strategy(),
         mode in prop_oneof![Just(PolicyMode::Warn), Just(PolicyMode::Deny)],
     ) {
-        let report = check_vocabulary(&context(commands, exceptions), mode);
+        let report = check_vocabulary(&context(commands, exceptions), mode, &PolicyInputs::default());
         for finding in &report.results {
             let replacement = finding
                 .replacement
@@ -101,9 +101,9 @@ proptest! {
                 build_command(&path, &[])
             })
             .collect::<Vec<_>>();
-        let forward = check_vocabulary(&context(built.clone(), Vec::new()), PolicyMode::Deny);
+        let forward = check_vocabulary(&context(built.clone(), Vec::new()), PolicyMode::Deny, &PolicyInputs::default());
         built.reverse();
-        let backward = check_vocabulary(&context(built, Vec::new()), PolicyMode::Deny);
+        let backward = check_vocabulary(&context(built, Vec::new()), PolicyMode::Deny, &PolicyInputs::default());
         prop_assert_eq!(comparable(&forward), comparable(&backward));
         prop_assert_eq!(forward.summary, backward.summary);
     }
@@ -113,7 +113,7 @@ proptest! {
     fn checking_does_not_mutate_the_context((commands, exceptions) in context_strategy()) {
         let context = context(commands, exceptions);
         let snapshot = context.clone();
-        let checked = check_vocabulary(&context, PolicyMode::Deny);
+        let checked = check_vocabulary(&context, PolicyMode::Deny, &PolicyInputs::default());
         prop_assert_eq!(context, snapshot);
         prop_assert_eq!(checked.summary.total, checked.results.len());
     }
@@ -125,14 +125,14 @@ proptest! {
         extra in prop::sample::select(vec!["verb", "flag", "positional"]),
         name in prop::sample::select(vec!["info", "ls", "format", "--format"]),
     ) {
-        let without = check_vocabulary(&context(commands.clone(), exceptions.clone()), PolicyMode::Deny);
+        let without = check_vocabulary(&context(commands.clone(), exceptions.clone()), PolicyMode::Deny, &PolicyInputs::default());
         let mut extended = exceptions;
         extended.push(WireException {
             kind: extra.to_owned(),
             name: name.to_owned(),
             command_path: None,
         });
-        let with = check_vocabulary(&context(commands, extended), PolicyMode::Deny);
+        let with = check_vocabulary(&context(commands, extended), PolicyMode::Deny, &PolicyInputs::default());
         prop_assert!(with.results.len() <= without.results.len());
     }
 
@@ -161,13 +161,13 @@ proptest! {
 
         let mut joined = left_commands.clone();
         joined.extend(right_commands.clone());
-        let whole = check_vocabulary(&context(joined, Vec::new()), PolicyMode::Deny);
+        let whole = check_vocabulary(&context(joined, Vec::new()), PolicyMode::Deny, &PolicyInputs::default());
         let mut expected =
-            comparable(&check_vocabulary(&context(left_commands, Vec::new()), PolicyMode::Deny));
+            comparable(&check_vocabulary(&context(left_commands, Vec::new()), PolicyMode::Deny, &PolicyInputs::default()));
         expected.extend(comparable(&check_vocabulary(
             &context(right_commands, Vec::new()),
             PolicyMode::Deny,
-        )));
+         &PolicyInputs::default())));
 
         prop_assert_eq!(sorted(comparable(&whole)), sorted(expected));
     }

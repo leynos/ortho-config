@@ -13,7 +13,7 @@ use ortho_config::{AgentCommand, AgentContext, AgentInput, InteractionMode, Muta
 use super::global_options_generators::{Checker, severity_of};
 use super::global_options_oracle::oracle_report;
 use super::global_options_proptests::{agree, comparable};
-use crate::policy::{PolicyMode, PolicySeverity};
+use crate::policy::{PolicyInputs, PolicyMode, PolicySeverity};
 
 /// `INV-exact`: the report equals the model's, finding for finding.
 pub fn check_findings_match_the_oracle(
@@ -21,7 +21,7 @@ pub fn check_findings_match_the_oracle(
     context: &AgentContext,
 ) -> Result<(), TestCaseError> {
     for mode in [PolicyMode::Warn, PolicyMode::Deny] {
-        let actual = checker(context, mode);
+        let actual = checker(context, mode, &PolicyInputs::default());
         let expected = oracle_report(context, mode, severity_of(mode));
         prop_assert!(
             agree(&actual, &expected),
@@ -39,13 +39,13 @@ pub fn check_the_mode_argument_alone_decides_severity(
     checker: Checker,
     context: &AgentContext,
 ) -> Result<(), TestCaseError> {
-    let off = checker(context, PolicyMode::Off);
+    let off = checker(context, PolicyMode::Off, &PolicyInputs::default());
     prop_assert!(off.results.is_empty(), "off mode produced findings");
     prop_assert_eq!(off.summary.total, 0);
     prop_assert_eq!(off.mode, PolicyMode::Off);
 
-    let warn = checker(context, PolicyMode::Warn);
-    let deny = checker(context, PolicyMode::Deny);
+    let warn = checker(context, PolicyMode::Warn, &PolicyInputs::default());
+    let deny = checker(context, PolicyMode::Deny, &PolicyInputs::default());
     prop_assert_eq!(
         comparable(&warn),
         comparable(&deny),
@@ -72,7 +72,7 @@ pub fn check_omission_never_adds_a_finding(
     context: &AgentContext,
     keep: usize,
 ) -> Result<(), TestCaseError> {
-    let full = checker(context, PolicyMode::Deny);
+    let full = checker(context, PolicyMode::Deny, &PolicyInputs::default());
 
     let mut trimmed = context.clone();
     for command in &mut trimmed.commands {
@@ -88,7 +88,7 @@ pub fn check_omission_never_adds_a_finding(
             .commands
             .truncate(trimmed.commands.len().saturating_sub(1));
     }
-    let reduced = checker(&trimmed, PolicyMode::Deny);
+    let reduced = checker(&trimmed, PolicyMode::Deny, &PolicyInputs::default());
     prop_assert!(
         reduced.results.len() <= full.results.len(),
         "deleting inputs or commands added findings: {} -> {}",
@@ -159,7 +159,7 @@ pub fn check_a_context_without_glossary_names_is_silent(
         }
         context.commands.push(command);
     }
-    let report = checker(&context, PolicyMode::Deny);
+    let report = checker(&context, PolicyMode::Deny, &PolicyInputs::default());
     prop_assert!(
         report.results.is_empty(),
         "neutral names produced {:?}",
@@ -174,10 +174,10 @@ pub fn check_adding_an_exception_never_adds_a_finding(
     context: &AgentContext,
     exception: ortho_config::agent_context::PolicyException,
 ) -> Result<(), TestCaseError> {
-    let before = checker(context, PolicyMode::Deny);
+    let before = checker(context, PolicyMode::Deny, &PolicyInputs::default());
     let mut extended = context.clone();
     extended.policy.exceptions.push(exception);
-    let after = checker(&extended, PolicyMode::Deny);
+    let after = checker(&extended, PolicyMode::Deny, &PolicyInputs::default());
     prop_assert!(
         after.results.len() <= before.results.len(),
         "an exception added findings: {} -> {}",
@@ -204,9 +204,9 @@ pub fn check_appending_commands_only_adds_findings(
     let mut combined = first.clone();
     combined.commands.extend(second.commands.iter().cloned());
 
-    let first_report = checker(&first, PolicyMode::Deny);
-    let second_report = checker(&second, PolicyMode::Deny);
-    let combined_report = checker(&combined, PolicyMode::Deny);
+    let first_report = checker(&first, PolicyMode::Deny, &PolicyInputs::default());
+    let second_report = checker(&second, PolicyMode::Deny, &PolicyInputs::default());
+    let combined_report = checker(&combined, PolicyMode::Deny, &PolicyInputs::default());
 
     prop_assert!(
         combined_report.results.len() == first_report.results.len() + second_report.results.len(),
@@ -231,10 +231,10 @@ pub fn check_reversing_distinct_paths_preserves_the_report(
         seen.push(command.path.as_slice());
     }
 
-    let forward = checker(context, PolicyMode::Deny);
+    let forward = checker(context, PolicyMode::Deny, &PolicyInputs::default());
     let mut reversed = context.clone();
     reversed.commands.reverse();
-    let backward = checker(&reversed, PolicyMode::Deny);
+    let backward = checker(&reversed, PolicyMode::Deny, &PolicyInputs::default());
 
     prop_assert_eq!(comparable(&forward), comparable(&backward));
     Ok(())
@@ -263,8 +263,12 @@ pub fn check_findings_never_echo_declared_values(
             }
         }
     }
-    let plain = checker(context, PolicyMode::Deny);
-    let annotated = checker(&annotated_context, PolicyMode::Deny);
+    let plain = checker(context, PolicyMode::Deny, &PolicyInputs::default());
+    let annotated = checker(
+        &annotated_context,
+        PolicyMode::Deny,
+        &PolicyInputs::default(),
+    );
 
     prop_assert!(
         !annotated
@@ -294,7 +298,7 @@ pub fn check_checking_does_not_mutate_the_context(
     context: &AgentContext,
 ) -> Result<(), TestCaseError> {
     let before = context.clone();
-    let _report = checker(context, PolicyMode::Deny);
+    let _report = checker(context, PolicyMode::Deny, &PolicyInputs::default());
     prop_assert_eq!(context, &before);
     Ok(())
 }
@@ -350,8 +354,12 @@ pub fn check_foreign_declared_values_do_not_matter(
     let first = build(foreign);
     let second = build(other);
     prop_assert_eq!(
-        comparable(&checker(&first, PolicyMode::Deny)),
-        comparable(&checker(&second, PolicyMode::Deny))
+        comparable(&checker(&first, PolicyMode::Deny, &PolicyInputs::default())),
+        comparable(&checker(
+            &second,
+            PolicyMode::Deny,
+            &PolicyInputs::default()
+        ))
     );
     Ok(())
 }

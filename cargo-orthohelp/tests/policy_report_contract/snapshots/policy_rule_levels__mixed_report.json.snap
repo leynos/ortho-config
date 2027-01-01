@@ -1,0 +1,95 @@
+---
+source: cargo-orthohelp/tests/policy_report_contract/rule_levels.rs
+assertion_line: 232
+expression: mixed_json
+---
+{
+  "exceptions": [
+    {
+      "command_path": null,
+      "kind": "verb",
+      "name": "get",
+      "reason": "redundant but part of the migration surface"
+    },
+    {
+      "command_path": "fixture",
+      "kind": "flag",
+      "name": "--format",
+      "reason": "scoped legacy flag"
+    },
+    {
+      "command_path": null,
+      "kind": "flag",
+      "name": "bad flag",
+      "reason": "malformed on purpose"
+    },
+    {
+      "command_path": null,
+      "kind": "verb",
+      "name": "get",
+      "reason": "duplicate verb"
+    }
+  ],
+  "mode": "warn",
+  "results": [
+    {
+      "code": "malformed_exception",
+      "location": null,
+      "message": "malformed flag exception 'bad flag': a flag name must be a single non-empty token",
+      "rule_id": "agent-native.config.malformed-exception",
+      "severity": "warn"
+    },
+    {
+      "code": "redundant_exception",
+      "location": null,
+      "message": "exception for verb 'get' is redundant: the item is already canonical",
+      "rule_id": "agent-native.config.redundant-exception",
+      "severity": "deny"
+    },
+    {
+      "code": "redundant_exception",
+      "location": null,
+      "message": "exception for verb 'get' is redundant: the item is already canonical",
+      "rule_id": "agent-native.config.redundant-exception",
+      "severity": "deny"
+    },
+    {
+      "code": "duplicate_exception",
+      "location": null,
+      "message": "duplicate verb exception 'get' with the same scope",
+      "rule_id": "agent-native.config.duplicate-exception",
+      "severity": "warn"
+    }
+  ],
+  "summary": {
+    "deny": 2,
+    "off": 0,
+    "total": 4,
+    "warn": 2
+  },
+  "tool": "cargo-orthohelp",
+  "version": "1",
+  "vocabulary": {
+    "flags": [
+      "--json",
+      "--no-input",
+      "--force",
+      "--dry-run",
+      "--limit",
+      "--cursor",
+      "--wait",
+      "--profile",
+      "--deliver"
+    ],
+    "verbs": [
+      "get",
+      "list",
+      "create",
+      "update",
+      "delete",
+      "jobs",
+      "profile",
+      "feedback"
+    ]
+  }
+}

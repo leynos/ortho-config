@@ -129,9 +129,9 @@ over one context and reads each report's deny count.
 
 <!-- tested-example: api-guide-output-policy -->
 ```rust
-use cargo_orthohelp::policy::PolicyMode;
 use cargo_orthohelp::policy::rules::behaviour::check_behaviour;
 use cargo_orthohelp::policy::rules::output::check_output;
+use cargo_orthohelp::policy::{PolicyInputs, PolicyMode};
 use ortho_config::AgentContext;
 
 fn main() -> Result<(), serde_json::Error> {
@@ -147,8 +147,9 @@ fn main() -> Result<(), serde_json::Error> {
         }]
     }))?;
 
-    let behaviour = check_behaviour(&context, PolicyMode::Deny);
-    let output = check_output(&context, PolicyMode::Deny);
+    let inputs = PolicyInputs::default();
+    let behaviour = check_behaviour(&context, PolicyMode::Deny, &inputs);
+    let output = check_output(&context, PolicyMode::Deny, &inputs);
 
     assert_eq!(behaviour.summary.deny, 0);
     assert_eq!(output.summary.deny, 1);
@@ -178,8 +179,8 @@ one.
 
 <!-- tested-example: api-guide-global-options-policy -->
 ```rust
-use cargo_orthohelp::policy::PolicyMode;
 use cargo_orthohelp::policy::rules::global_options::check_global_options;
+use cargo_orthohelp::policy::{PolicyInputs, PolicyMode};
 use ortho_config::AgentContext;
 
 fn main() -> Result<(), serde_json::Error> {
@@ -197,7 +198,7 @@ fn main() -> Result<(), serde_json::Error> {
         }]
     }))?;
 
-    let report = check_global_options(&context, PolicyMode::Deny);
+    let report = check_global_options(&context, PolicyMode::Deny, &PolicyInputs::default());
     assert_eq!(report.summary.deny, 1);
     assert_eq!(
         report.results.first().and_then(|finding| finding.replacement.as_deref()),
@@ -302,6 +303,49 @@ fn main() -> Result<(), serde_json::Error> {
     Ok(())
 }
 ```
+
+
+### Select per-rule severity levels
+
+`PolicyConfigMetadata::resolve()` produces the `PolicyConfig` and
+`PolicyInputs` pair; pass those inputs as the trailing argument to a rule group
+to substitute or suppress a finding by its stable identifier. `RuleLevels`
+construction is checked and rejects unknown identifiers. Here the redundant
+exception rule is promoted to `deny` while the malformed-exception rule is left
+at its default.
+
+<!-- tested-example: api-guide-per-rule-levels -->
+```rust
+use cargo_orthohelp::policy::rules::output::check_output;
+use cargo_orthohelp::policy::{PolicyInputs, PolicyMode, PolicySeverity, RuleLevels};
+use ortho_config::AgentContext;
+
+fn main() -> Result<(), serde_json::Error> {
+    let context: AgentContext = serde_json::from_value(serde_json::json!({
+        "schema_version": "1",
+        "kind": "demo.agent_context",
+        "package": "demo",
+        "commands": [{
+            "path": ["demo", "get"],
+            "output": { "stdout": "data" }
+        }]
+    }))?;
+    let levels = RuleLevels::try_new([(
+        "agent-native.output.json-missing",
+        PolicySeverity::Warn,
+    )])
+    .expect("inventory identifier is accepted");
+    let report = check_output(
+        &context,
+        PolicyMode::Deny,
+        &PolicyInputs::with_rule_levels(levels),
+    );
+    assert_eq!(report.summary.warn, 1);
+    assert_eq!(report.summary.deny, 0);
+    Ok(())
+}
+```
+
 
 ## Agent context
 

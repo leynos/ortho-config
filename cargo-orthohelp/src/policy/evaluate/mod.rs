@@ -10,6 +10,10 @@
 //! Roadmap 7.1.2 adds vocabulary lint rules on the bridge IR passed through
 //! [`PolicyInputs`].
 
+use crate::policy::config::rule_levels::{
+    CONFIG_DUPLICATE_EXCEPTION, CONFIG_MALFORMED_EXCEPTION, CONFIG_REDUNDANT_EXCEPTION,
+    apply_rule_levels,
+};
 use crate::policy::config::{ExceptionKind, PolicyConfig, PolicyException, PolicyInputs};
 use crate::policy::vocabulary::{is_canonical_flag, is_canonical_verb};
 use crate::policy::{PolicyMode, PolicyReport, PolicyResult, PolicySeverity, Vocabulary};
@@ -18,7 +22,8 @@ use crate::policy::{PolicyMode, PolicyReport, PolicyResult, PolicySeverity, Voca
 ///
 /// The report's `vocabulary` block is populated from the canonical default
 /// constants, and its `exceptions` list reproduces every configured exception
-/// so policy output is self-describing.
+/// so policy output is self-describing. Configured per-rule levels in
+/// [`PolicyInputs`] replace or suppress the default-severity rows.
 ///
 /// # Examples
 ///
@@ -32,7 +37,7 @@ use crate::policy::{PolicyMode, PolicyReport, PolicyResult, PolicySeverity, Voca
 /// assert!(report.results.is_empty());
 /// ```
 #[must_use]
-pub fn evaluate(config: &PolicyConfig, _inputs: &PolicyInputs) -> PolicyReport {
+pub fn evaluate(config: &PolicyConfig, inputs: &PolicyInputs) -> PolicyReport {
     let results = if config.mode == PolicyMode::Off {
         Vec::new()
     } else {
@@ -40,7 +45,7 @@ pub fn evaluate(config: &PolicyConfig, _inputs: &PolicyInputs) -> PolicyReport {
         results.extend(malformed_results(&config.exceptions));
         results.extend(redundant_results(&config.exceptions));
         results.extend(duplicate_results(&config.exceptions));
-        results
+        apply_rule_levels(config.mode, results, inputs)
     };
     PolicyReport::with_details(
         config.mode,
@@ -57,7 +62,7 @@ fn malformed_results(exceptions: &[PolicyException]) -> Vec<PolicyResult> {
         .filter(|exception| is_malformed(exception))
         .map(|exception| {
             exception_result(
-                "agent-native.config.malformed-exception",
+                CONFIG_MALFORMED_EXCEPTION,
                 "malformed_exception",
                 PolicySeverity::Deny,
                 format!(
@@ -76,7 +81,7 @@ fn redundant_results(exceptions: &[PolicyException]) -> Vec<PolicyResult> {
         .filter(|exception| is_redundant(exception))
         .map(|exception| {
             exception_result(
-                "agent-native.config.redundant-exception",
+                CONFIG_REDUNDANT_EXCEPTION,
                 "redundant_exception",
                 PolicySeverity::Warn,
                 format!(
@@ -99,7 +104,7 @@ fn duplicate_results(exceptions: &[PolicyException]) -> Vec<PolicyResult> {
             .any(|previous| same_scope(previous, exception))
         {
             results.push(exception_result(
-                "agent-native.config.duplicate-exception",
+                CONFIG_DUPLICATE_EXCEPTION,
                 "duplicate_exception",
                 PolicySeverity::Warn,
                 format!(

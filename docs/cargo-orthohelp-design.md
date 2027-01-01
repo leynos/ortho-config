@@ -1197,11 +1197,16 @@ selected generator artefacts; a deny-mode finding leaves the policy report
 available but fails before generator artefacts are created.
 
 The configuration check uses `evaluate(config, inputs) -> PolicyReport`.
-`PolicyInputs` remains empty. Vocabulary and global-option rules take a compiled
-`AgentContext` through separate library entry points. The report embeds the
-configured exceptions (full shape including `reason`) and the canonical
-vocabulary block. When a generator `--format` is explicitly requested in the
-same invocation, a successful check runs first and the generator pipeline
+`PolicyInputs` carries validated per-rule severity levels from
+`PolicyConfigMetadata::resolve()` (ADR-0008's 2027-01-01 amendment, roadmap
+7.1.5), replacing the empty 7.1.1 seam; configuration-only evaluation still
+never inspects bridge metadata, and 7.2.9 owns composing command rule groups.
+Vocabulary and global-option rules take a compiled `AgentContext` through
+separate library entry points. The report embeds the configured exceptions
+(full shape including `reason`), canonical vocabulary block, and surviving
+findings whose severities or suppression reflect configured levels. The report
+schema remains version 1. When a generator `--format` is explicitly requested in
+the same invocation, a successful check runs first and the generator pipeline
 follows; when it is not explicit, the check alone writes `policy-report.json`
 and exits. This mirrors the `--format agent-context` stage's placement under
 §6.2 without requiring generator preconditions (`root_type`, a library target,
@@ -1668,7 +1673,11 @@ The policy-report schema (`cargo_orthohelp::policy`,
 consumers that ignore unknown fields continue to work. Roadmap 7.1.2 added
 `replacement: Option<String>` to results without changing the report version.
 Its vocabulary checks read agent inputs directly, as recorded in
-[ADR-0008](adrs/adr-0008-agent-native-policy-configuration.md).
+[ADR-0008](adrs/adr-0008-agent-native-policy-configuration.md). Roadmap 7.1.5
+carries configured per-rule levels through `PolicyInputs`; it bumps neither the
+schema version nor the vocabulary checks' inputs. Policy configuration accepts
+the additive `policy.rules` table, while the two lossy metadata conversions
+became consuming `resolve()` plus the borrowed `advertisement()` projection.
 
 ### 12.1 Rust API compatibility
 

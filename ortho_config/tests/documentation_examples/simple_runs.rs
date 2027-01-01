@@ -195,6 +195,11 @@ const SIMPLE_RUNS: &[SimpleRun] = &[
         stdout: "",
     },
     SimpleRun {
+        id: "api-guide-per-rule-levels",
+        args: &[],
+        stdout: "",
+    },
+    SimpleRun {
         id: "api-guide-agent-context-constructor",
         args: &[],
         stdout: "",

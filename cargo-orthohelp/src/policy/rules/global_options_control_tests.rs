@@ -21,7 +21,7 @@ use super::global_options_property_checks::{
     check_the_mode_argument_alone_decides_severity,
 };
 use super::global_options_proptests::comparable;
-use crate::policy::{PolicyMode, PolicySeverity};
+use crate::policy::{PolicyInputs, PolicyMode, PolicySeverity};
 
 // ---------------------------------------------------------------------------
 // Control tests: agreement on a neighbour, rejection on the defect input.
@@ -40,7 +40,7 @@ pub(super) fn first_command(context: &mut AgentContext) -> &mut ortho_config::Ag
 #[test]
 fn absorbing_exception_control_agrees_on_a_neighbour() {
     let context = root_context("--colour-policy", None, &["demo"]);
-    let real = check_global_options(&context, PolicyMode::Deny);
+    let real = check_global_options(&context, PolicyMode::Deny, &PolicyInputs::default());
     let model = oracle_report(&context, PolicyMode::Deny, PolicySeverity::Deny);
 
     assert_eq!(comparable(&real), comparable(&model));
@@ -57,20 +57,28 @@ fn absorbing_exception_control_agrees_on_a_neighbour() {
 fn reports_a_missing_option_is_rejected_by_omission() {
     let canonical = root_context("--emoji", Some("string"), &["demo"]);
     assert_eq!(
-        comparable(&check_global_options(&canonical, PolicyMode::Deny)),
-        comparable(&reports_a_missing_option(&canonical, PolicyMode::Deny)),
+        comparable(&check_global_options(
+            &canonical,
+            PolicyMode::Deny,
+            &PolicyInputs::default()
+        )),
+        comparable(&reports_a_missing_option(
+            &canonical,
+            PolicyMode::Deny,
+            &PolicyInputs::default()
+        )),
         "a context declaring the canonical emoji option is silent for both checkers"
     );
 
     let silent = AgentContext::new("control");
-    let neighbour = check_global_options(&silent, PolicyMode::Deny);
+    let neighbour = check_global_options(&silent, PolicyMode::Deny, &PolicyInputs::default());
 
     assert!(
         neighbour.results.is_empty(),
         "the real checker reports nothing for an empty context"
     );
     assert_eq!(
-        reports_a_missing_option(&silent, PolicyMode::Deny)
+        reports_a_missing_option(&silent, PolicyMode::Deny, &PolicyInputs::default())
             .results
             .len(),
         1,
@@ -96,8 +104,16 @@ fn conditional_near_miss_is_rejected_by_omission() {
     let without = root_context("--no-emoji", Some("bool"), &["demo"]);
     let canonical = root_context("--emoji", Some("string"), &["demo"]);
     assert_eq!(
-        comparable(&check_global_options(&canonical, PolicyMode::Deny)),
-        comparable(&conditional_near_miss(&canonical, PolicyMode::Deny)),
+        comparable(&check_global_options(
+            &canonical,
+            PolicyMode::Deny,
+            &PolicyInputs::default()
+        )),
+        comparable(&conditional_near_miss(
+            &canonical,
+            PolicyMode::Deny,
+            &PolicyInputs::default()
+        )),
         "with only the canonical option both checkers are silent"
     );
     let mut with = without.clone();
@@ -124,8 +140,8 @@ fn conditional_near_miss_is_rejected_by_omission() {
         check_omission_never_adds_a_finding(conditional_near_miss, &ordered, 1).is_err(),
         "the omission predicate must reject a mutant whose finding depends on another input"
     );
-    let mutant_before = conditional_near_miss(&without, PolicyMode::Deny);
-    let mutant_after = conditional_near_miss(&with, PolicyMode::Deny);
+    let mutant_before = conditional_near_miss(&without, PolicyMode::Deny, &PolicyInputs::default());
+    let mutant_after = conditional_near_miss(&with, PolicyMode::Deny, &PolicyInputs::default());
     assert_eq!(mutant_before.results.len(), 1);
     assert_eq!(
         mutant_after.results.len(),
@@ -139,10 +155,15 @@ fn conditional_near_miss_is_rejected_by_omission() {
 fn deduplicates_across_commands_is_rejected_by_locality() {
     let one_command = root_context("--no-emoji", Some("bool"), &["demo"]);
     assert_eq!(
-        comparable(&check_global_options(&one_command, PolicyMode::Deny)),
+        comparable(&check_global_options(
+            &one_command,
+            PolicyMode::Deny,
+            &PolicyInputs::default()
+        )),
         comparable(&deduplicates_across_commands(
             &one_command,
-            PolicyMode::Deny
+            PolicyMode::Deny,
+            &PolicyInputs::default()
         )),
         "one command has one finding, so deduplication changes nothing"
     );
@@ -153,8 +174,8 @@ fn deduplicates_across_commands_is_rejected_by_locality() {
         context.commands.append(&mut single.commands);
     }
 
-    let real = check_global_options(&context, PolicyMode::Deny);
-    let mutant = deduplicates_across_commands(&context, PolicyMode::Deny);
+    let real = check_global_options(&context, PolicyMode::Deny, &PolicyInputs::default());
+    let mutant = deduplicates_across_commands(&context, PolicyMode::Deny, &PolicyInputs::default());
     assert_eq!(
         real.results.len(),
         2,
@@ -191,8 +212,16 @@ fn deduplicates_across_commands_is_rejected_by_locality() {
 fn skips_the_sort_is_rejected_by_order() {
     let single = root_context("--no-emoji", Some("bool"), &["demo"]);
     assert_eq!(
-        comparable(&check_global_options(&single, PolicyMode::Deny)),
-        comparable(&skips_the_sort(&single, PolicyMode::Deny)),
+        comparable(&check_global_options(
+            &single,
+            PolicyMode::Deny,
+            &PolicyInputs::default()
+        )),
+        comparable(&skips_the_sort(
+            &single,
+            PolicyMode::Deny,
+            &PolicyInputs::default()
+        )),
         "the control must start agreed on one command"
     );
 
@@ -202,8 +231,8 @@ fn skips_the_sort_is_rejected_by_order() {
     context.commands.extend(zebra.commands.iter().cloned());
     context.commands.extend(alpha.commands.iter().cloned());
 
-    let real = check_global_options(&context, PolicyMode::Deny);
-    let mutant = skips_the_sort(&context, PolicyMode::Deny);
+    let real = check_global_options(&context, PolicyMode::Deny, &PolicyInputs::default());
+    let mutant = skips_the_sort(&context, PolicyMode::Deny, &PolicyInputs::default());
     assert_eq!(
         real.results
             .first()
@@ -229,8 +258,16 @@ fn skips_the_sort_is_rejected_by_order() {
 fn echoes_declared_values_is_rejected_by_no_echo() {
     let plain = root_context("--colour-policy", None, &["demo"]);
     assert_eq!(
-        comparable(&check_global_options(&plain, PolicyMode::Deny)),
-        comparable(&echoes_declared_values(&plain, PolicyMode::Deny)),
+        comparable(&check_global_options(
+            &plain,
+            PolicyMode::Deny,
+            &PolicyInputs::default()
+        )),
+        comparable(&echoes_declared_values(
+            &plain,
+            PolicyMode::Deny,
+            &PolicyInputs::default()
+        )),
         "with no declared values there is nothing to echo"
     );
 
@@ -241,8 +278,8 @@ fn echoes_declared_values_is_rejected_by_no_echo() {
         .expect("the control declares one input")
         .enum_values
         .push("sekrit".to_owned());
-    let real = check_global_options(&valued, PolicyMode::Deny);
-    let mutant = echoes_declared_values(&valued, PolicyMode::Deny);
+    let real = check_global_options(&valued, PolicyMode::Deny, &PolicyInputs::default());
+    let mutant = echoes_declared_values(&valued, PolicyMode::Deny, &PolicyInputs::default());
     let real_message = real
         .results
         .first()
@@ -275,16 +312,24 @@ fn reads_the_context_mode_is_rejected_by_mode() {
     context.policy.agent_native = ortho_config::agent_context::PolicyMode::Deny;
 
     assert_eq!(
-        comparable(&check_global_options(&context, PolicyMode::Deny)),
-        comparable(&reads_the_context_mode(&context, PolicyMode::Deny)),
+        comparable(&check_global_options(
+            &context,
+            PolicyMode::Deny,
+            &PolicyInputs::default()
+        )),
+        comparable(&reads_the_context_mode(
+            &context,
+            PolicyMode::Deny,
+            &PolicyInputs::default()
+        )),
         "the control must start agreed when both modes are deny"
     );
 
-    let mutant = reads_the_context_mode(&context, PolicyMode::Warn);
+    let mutant = reads_the_context_mode(&context, PolicyMode::Warn, &PolicyInputs::default());
     assert_eq!(
         (
             mutant.results.first().map(|finding| finding.severity),
-            check_global_options(&context, PolicyMode::Warn)
+            check_global_options(&context, PolicyMode::Warn, &PolicyInputs::default())
                 .results
                 .first()
                 .map(|finding| finding.severity),
@@ -321,7 +366,7 @@ fn comparator_controls_are_rejected() {
         short: None,
         last: false,
     });
-    let report = check_global_options(&context, PolicyMode::Deny);
+    let report = check_global_options(&context, PolicyMode::Deny, &PolicyInputs::default());
     let expected = comparable(&report);
     assert_eq!(
         expected.len(),
@@ -342,7 +387,7 @@ fn comparator_controls_are_rejected() {
             expected == duplicated,
             expected == reordered,
             comparable(&super::global_options_controls::reversed(
-                check_global_options(&context, PolicyMode::Deny)
+                check_global_options(&context, PolicyMode::Deny, &PolicyInputs::default())
             )) == reordered,
         ),
         (false, false, false, true),

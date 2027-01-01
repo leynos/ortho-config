@@ -9,6 +9,7 @@
 //! Each scenario declares one command, checks it in one enforcement mode, and
 //! asserts stable machine fields rather than message prose.
 
+use cargo_orthohelp::policy::PolicyInputs;
 use cargo_orthohelp::policy::PolicyMode;
 use cargo_orthohelp::policy::PolicySeverity;
 use cargo_orthohelp::policy::rules::output::check_output;
@@ -125,7 +126,7 @@ fn check_in_mode(output_policy_state: &mut OutputPolicyState, mode: PolicyMode) 
         .with_ref(|command| {
             let mut context = AgentContext::new("structured-output-scenario");
             context.commands.push(command.clone());
-            check_output(&context, mode)
+            check_output(&context, mode, &PolicyInputs::default())
         })
         .ok_or("the scenario should declare a command before checking the policy")?;
     output_policy_state.report.set(report);

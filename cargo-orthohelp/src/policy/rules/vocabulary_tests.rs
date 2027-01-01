@@ -18,7 +18,7 @@ use rstest::rstest;
 
 use super::vocabulary::check_vocabulary;
 use crate::policy::rules::vocabulary_cases::{Situation, context, expected};
-use crate::policy::{PolicyMode, PolicyReport, PolicySeverity};
+use crate::policy::{PolicyInputs, PolicyMode, PolicyReport, PolicySeverity};
 
 /// Returns the command path a message names, or the empty string.
 ///
@@ -71,7 +71,11 @@ fn rows(report: &PolicyReport) -> Vec<(String, String, String, Option<String>)> 
 #[case(Situation::BooleanJson)]
 #[case(Situation::VerbAndFlagOrder)]
 fn each_situation_reports_exactly_its_expected_rows(#[case] situation: Situation) {
-    let report = check_vocabulary(&context(situation), PolicyMode::Warn);
+    let report = check_vocabulary(
+        &context(situation),
+        PolicyMode::Warn,
+        &PolicyInputs::default(),
+    );
 
     let want = expected(situation)
         .into_iter()
@@ -104,8 +108,8 @@ fn each_situation_reports_exactly_its_expected_rows(#[case] situation: Situation
 #[rstest]
 fn warn_and_deny_differ_only_in_severity() {
     let context = context(Situation::VerbAndFlagOrder);
-    let warn = check_vocabulary(&context, PolicyMode::Warn);
-    let deny = check_vocabulary(&context, PolicyMode::Deny);
+    let warn = check_vocabulary(&context, PolicyMode::Warn, &PolicyInputs::default());
+    let deny = check_vocabulary(&context, PolicyMode::Deny, &PolicyInputs::default());
 
     assert_eq!(
         warn.results.len(),
@@ -143,7 +147,11 @@ fn warn_and_deny_differ_only_in_severity() {
 /// Contract C1: `off` reports nothing but still advertises the vocabulary.
 #[rstest]
 fn off_mode_reports_no_findings() {
-    let report = check_vocabulary(&context(Situation::VerbAndFlagOrder), PolicyMode::Off);
+    let report = check_vocabulary(
+        &context(Situation::VerbAndFlagOrder),
+        PolicyMode::Off,
+        &PolicyInputs::default(),
+    );
 
     assert!(report.results.is_empty(), "off mode must report nothing");
     assert_eq!(report.summary.total, 0, "off mode's summary is empty");
@@ -158,8 +166,8 @@ fn off_mode_reports_no_findings() {
 #[rstest]
 fn summaries_count_each_severity() {
     let context = context(Situation::VerbAndFlagOrder);
-    let warn = check_vocabulary(&context, PolicyMode::Warn);
-    let deny = check_vocabulary(&context, PolicyMode::Deny);
+    let warn = check_vocabulary(&context, PolicyMode::Warn, &PolicyInputs::default());
+    let deny = check_vocabulary(&context, PolicyMode::Deny, &PolicyInputs::default());
 
     assert_eq!(
         (warn.summary.warn, warn.summary.deny),
@@ -205,7 +213,7 @@ fn report_snapshot_context() -> ortho_config::AgentContext {
 #[case::warn(PolicyMode::Warn)]
 #[case::deny(PolicyMode::Deny)]
 fn vocabulary_report_snapshots_lock_each_mode(#[case] mode: PolicyMode) {
-    let report = check_vocabulary(&report_snapshot_context(), mode);
+    let report = check_vocabulary(&report_snapshot_context(), mode, &PolicyInputs::default());
     let json = serde_json::to_string_pretty(&report).expect("serialize the vocabulary report");
 
     insta::assert_snapshot!(format!("vocabulary_report__{mode}"), json);

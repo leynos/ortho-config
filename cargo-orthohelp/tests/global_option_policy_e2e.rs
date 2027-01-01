@@ -18,6 +18,7 @@
 use camino::Utf8PathBuf;
 use cap_std::ambient_authority;
 use cap_std::fs_utf8::Dir;
+use cargo_orthohelp::policy::PolicyInputs;
 use cargo_orthohelp::policy::PolicyMode;
 use cargo_orthohelp::policy::rules::global_options::check_global_options;
 use ortho_config::agent_context::PolicyException;
@@ -91,7 +92,7 @@ fn fixture_context_drives_every_contract() -> Result<(), TestError> {
 /// Both enforcing modes report the declared near misses, in path order.
 fn assert_enforcing_modes(context: &AgentContext) {
     for mode in [PolicyMode::Warn, PolicyMode::Deny] {
-        let report = check_global_options(context, mode);
+        let report = check_global_options(context, mode, &PolicyInputs::default());
         let observed = observed_findings(&report);
 
         assert_eq!(
@@ -116,7 +117,7 @@ fn assert_enforcing_modes(context: &AgentContext) {
 
 /// Off mode reports nothing, whatever the fixture declares.
 fn assert_off_mode_is_silent(context: &AgentContext) {
-    let report = check_global_options(context, PolicyMode::Off);
+    let report = check_global_options(context, PolicyMode::Off, &PolicyInputs::default());
 
     assert!(
         report.results.is_empty(),
@@ -134,7 +135,7 @@ fn assert_scoped_exception_removes_one(context: &AgentContext) {
         command_path: Some(RENDER_PATH.to_owned()),
     });
 
-    let report = check_global_options(&excepted, PolicyMode::Deny);
+    let report = check_global_options(&excepted, PolicyMode::Deny, &PolicyInputs::default());
     let observed = observed_findings(&report);
 
     assert_eq!(
@@ -161,7 +162,7 @@ fn assert_scoped_exception_removes_one(context: &AgentContext) {
 /// A rule that reported every declaration would pass the near-miss assertions
 /// above and fail this one, so each deliberately silent declaration is named.
 fn assert_conforming_declarations_are_silent(context: &AgentContext) {
-    let report = check_global_options(context, PolicyMode::Deny);
+    let report = check_global_options(context, PolicyMode::Deny, &PolicyInputs::default());
     let observed = observed_findings(&report);
 
     let is_reported = |command: &str, spelling: &str| {

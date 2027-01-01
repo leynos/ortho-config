@@ -11,7 +11,7 @@ use proptest::prelude::*;
 use ortho_config::AgentContext;
 
 use super::global_options_generators::{Checker, command_of, spelling_of};
-use crate::policy::PolicyMode;
+use crate::policy::{PolicyInputs, PolicyMode};
 
 /// `INV-exception`, exactly: covering exceptions suppress everything, and a
 /// wrong kind, a prefix, or another scope suppresses nothing.
@@ -24,7 +24,7 @@ pub fn check_exception_suppresses_exactly(
     checker: Checker,
     context: &AgentContext,
 ) -> Result<(), TestCaseError> {
-    let plain = checker(context, PolicyMode::Deny);
+    let plain = checker(context, PolicyMode::Deny, &PolicyInputs::default());
     if plain.results.is_empty() {
         // Nothing to suppress, so the claim holds vacuously. Reachability is
         // measured by the fixed-seed sample, not by rejecting here: a `reject`
@@ -44,7 +44,9 @@ pub fn check_exception_suppresses_exactly(
     let mut covered = context.clone();
     covered.policy.exceptions.extend(covering);
     prop_assert!(
-        checker(&covered, PolicyMode::Deny).results.is_empty(),
+        checker(&covered, PolicyMode::Deny, &PolicyInputs::default())
+            .results
+            .is_empty(),
         "covering exceptions must suppress every finding"
     );
 
@@ -56,7 +58,9 @@ pub fn check_exception_suppresses_exactly(
         let mut with_wrong = context.clone();
         with_wrong.policy.exceptions.push(wrong);
         prop_assert_eq!(
-            checker(&with_wrong, PolicyMode::Deny).results.len(),
+            checker(&with_wrong, PolicyMode::Deny, &PolicyInputs::default())
+                .results
+                .len(),
             plain.results.len(),
             "an exception for a different kind, prefix, or scope must suppress nothing"
         );

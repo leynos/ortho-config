@@ -164,5 +164,26 @@ fn documented_policy_table_matches_the_warn_fixture() -> Result<()> {
         policy(&documented).is_some() && policy(&documented) == policy(&fixture),
         "guide-policy-config should match the warn fixture's policy table"
     );
+    let rules_document = parse_toml("guide-policy-rules")?;
+    let rules_policy = policy(&rules_document).context("guide-policy-rules policy table")?;
+    let rules = rules_policy
+        .get("rules")
+        .and_then(toml::Value::as_table)
+        .context("guide-policy-rules must declare a rules table")?;
+    ensure!(
+        rules
+            .get("agent-native.config.redundant-exception")
+            .and_then(toml::Value::as_str)
+            == Some("deny")
+            && rules
+                .get("agent-native.config.duplicate-exception")
+                .and_then(toml::Value::as_str)
+                == Some("warn")
+            && rules
+                .get("agent-native.vocabulary.noncanonical-verb")
+                .and_then(toml::Value::as_str)
+                == Some("off"),
+        "guide-policy-rules should show deny, warn and off levels"
+    );
     Ok(())
 }

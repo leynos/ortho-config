@@ -14,7 +14,7 @@ use std::io::Write;
 
 use crate::error::OrthohelpError;
 use crate::output;
-use crate::policy::config::{PolicyConfig, PolicyConfigMetadata, PolicyInputs};
+use crate::policy::config::PolicyConfigMetadata;
 use crate::policy::evaluate::evaluate;
 use crate::policy::{PolicyMode, PolicyReport};
 
@@ -76,11 +76,11 @@ pub fn run_policy_check(
     let table_found = policy_table_found(package);
     let metadata_config = PolicyConfigMetadata::from_package_metadata(&package.metadata)
         .map_err(OrthohelpError::MetadataJson)?;
-    let mut config = PolicyConfig::from(metadata_config.unwrap_or_default());
+    let (mut config, inputs) = metadata_config.unwrap_or_default().resolve();
     if let Some(override_mode) = mode_override {
         config.mode = override_mode;
     }
-    let report = evaluate(&config, &PolicyInputs::default());
+    let report = evaluate(&config, &inputs);
     let report_path = output::write_policy_report(out_dir, &report)?;
     output::write_policy_report_stdout(&report)?;
     write_summary_best_effort(&report, &report_path, table_found, &package.name);
