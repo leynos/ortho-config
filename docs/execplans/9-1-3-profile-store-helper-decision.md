@@ -5,8 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT (expert design review applied; awaiting user approval; no
-implementation has started)
+Status: DRAFT (owner decisions recorded, awaiting plan approval, no
+implementation started)
 
 Branch: `9-1-3-profile-store-helper-decision`
 
@@ -49,9 +49,7 @@ profile, because the generated loader reads profiles only from configuration
 files. The agent-context field `profiles.list_command`, reserved since 9.1.1
 "for the 9.1.3 store helpers", is never populated.
 
-This plan's first job is the decision the roadmap asks for. The recommended
-decision (D1) is **yes: ship a narrow, opt-in profile store helper**, split so
-that `ortho_config` itself never writes files:
+The owner chose to ship a narrow, opt-in profile store helper (D1).
 
 - `ortho_config` gains the *read side and the rules*: a versioned,
   persistence-agnostic store document; a derive-generated key schema that knows
@@ -60,7 +58,7 @@ that `ortho_config` itself never writes files:
   withholds protected values from `show`; a catalogue that lists profiles with
   their origins; and loader integration so `--profile` can select a stored
   profile. All of this is usable by an application that keeps its own storage.
-- A new workspace crate, `ortho_config_store`, holds the *write side*: a
+- The off-by-default `profile-store` feature of `ortho_config` adds a
   JSON file adapter with `list`, `show`, `save`, and `delete`, a bounded
   exclusive lock, and atomic replacement. It returns typed values; it never
   prints, parses arguments, or depends on `clap`.
@@ -78,37 +76,27 @@ withheld, select it with `--profile`, and delete it. Applications that do not
 opt in observe no change: no new flags, no new files read, byte-identical agent
 context.
 
-The strongest alternative — do not ship; document a recipe — is recorded in D1
-and in the proposed ADR-0028. If the approver chooses it, the plan collapses to
-`EP-M1` (record the "no" decision) plus the `list_command` attribute from
-`EP-M4`.
+### Owner decisions and remaining approvals
 
-### Questions the approver must answer
+On 2026-12-31 the owner chose to ship the helper (D1), put the writer behind
+`ortho_config`'s `profile-store` feature and amend ADR-0003 (D11), and refuse
+all `secret` values without an opt-out in version 1 (D5). Netsuke's wording
+"avoid storing secrets by default" does not create an exception.
 
-These are recorded as decisions below but change the plan materially, so they
-are surfaced here for explicit approval:
-
-1. D1: ship the helper (recommended) or record "do not ship".
-2. D11: put the writer in a new published crate `ortho_config_store`
-   (recommended) or behind an off-by-default `profile-store` feature of
-   `ortho_config` with an ADR-0003 amendment.
-3. D5: refuse `secret` values absolutely in version 1 (recommended), or allow
-   an explicit opt-out as Netsuke's "avoid storing secrets *by default*"
-   wording might suggest.
-4. Design §2.2 makes a published OrthoConfig shape binding on Weaver and
-   Netsuke once it ships. Approval of this plan is taken as agreement that the
-   store format, default location, and conflict rules in ADR-0028 become that
-   binding shape; if the downstream owners must be consulted first, say so.
+The same person owns Weaver and Netsuke. Under the agent-native design §2.2,
+the published contract binds both projects. Record that owner's explicit
+agreement for both projects on the format, default location and conflict rules
+in the proposed ADR before accepting it or shipping. Agreement on those details
+remains outstanding.
 
 ## Constraints
 
-- Implementation begins only after the user explicitly approves this plan,
-  including the four questions above.
+- Implementation begins only after explicit approval of the whole plan.
 - Hand-authored configuration files are read-only to OrthoConfig. No helper
   writes, rewrites, or deletes a file found by configuration discovery.
-- `ortho_config` gains no filesystem *write* code (ADR-0003 decision driver:
-  avoid making `ortho_config` depend on filesystem writing). Reading the store
-  file is permitted; `ortho_config` already reads configuration files.
+- Amend ADR-0003 to permit only the optional machine-owned profile writer.
+  Default builds exclude that adapter. Enabling it alone performs no writes.
+  Store reads and validation stay available independently (D7).
 - The five-tier precedence in ADR-0012 holds exactly. Store-defined profiles
   occupy the existing "selected profile" tier.
 - Selection stays stateless (ADR-0012): no persisted current profile, no
@@ -119,15 +107,15 @@ are surfaced here for explicit approval:
   agent-context bytes for structs that do not use the new sub-attributes must
   not change.
 - No command-framework coupling: `ortho_config::profile::store` and
-  `ortho_config_store` must not name `clap`, `clap_dispatch`, or `ArgMatches`,
-  and must not write to stdout or stderr. Command and flag literals stay
-  downstream (ADR-0007). (Derive-generated code may use `clap` as it already
-  does for the loader.)
+  its writer must not name `clap`, `clap_dispatch`, or `ArgMatches`, and must
+  not write to stdout or stderr. Command and flag literals stay downstream
+  (ADR-0007). (Derive-generated code may use `clap` as it already does for the
+  loader.)
 - The store never contains any value — including `null` — for any spelling of
   a field classified `secret` (ADR-0026). `show` output never contains a value
   for any spelling of a field classified `secret` or `reference_only`. No error
   `Display` or `Debug`, tracing event, or snapshot contains a profile value.
-- No new third-party dependencies, runtime or development. `ortho_config_store`
+- No new third-party dependencies, runtime or development. The writer
   depends only on workspace crates and on crates already in the workspace
   (`cap-std`, `camino`, `serde`, `serde_json`, `thiserror`, `tracing`, optional
   `metrics`). Locking uses `std::fs::File::lock`/`try_lock`, stable since Rust
@@ -145,7 +133,7 @@ are surfaced here for explicit approval:
   tests; errors are semantic `thiserror` enums with large payloads boxed.
 - Public API changes are pre-1.0 and need no shims. Breaking changes are
   limited to those listed under `Interfaces and dependencies` and are recorded
-  in `docs/v0-12-0-migration-guide.md`.
+  in `docs/v0-13-0-migration-guide.md`.
 - Completed ExecPlans (`docs/execplans/9-1-1-profile-metadata.md`,
   `docs/execplans/9-1-2-profile-redaction-metadata.md`) are not edited.
   ADR-0003, ADR-0012, and ADR-0026 change only through the amendment process
@@ -155,7 +143,7 @@ are surfaced here for explicit approval:
 
 ## Tolerances (exception triggers)
 
-Comparison base: `de2e7ae1d0ac42dfe8adf02cd9dad944283970d3` (`main` at planning
+Comparison base: `7a832d246574dd2c4bf263babcd4a3ca005cf751` (`main` at rebase
 time). This ExecPlan file is excluded from every count, including when it is
 updated in the same commit.
 
@@ -172,7 +160,7 @@ Classification is by whole file:
 Counting command (net lines = additions minus deletions):
 
 ```sh
-git diff --numstat de2e7ae1d0ac42dfe8adf02cd9dad944283970d3 -- . \
+git diff --numstat 7a832d246574dd2c4bf263babcd4a3ca005cf751 -- . \
   ':(exclude)docs/execplans/**' ':(exclude)typos.toml' \
   ':(exclude)**/*.snap' ':(exclude)**/*.stderr' \
   ':(exclude)**/tests/golden/**'
@@ -183,19 +171,19 @@ Budgets, each enforced independently:
 - Files: more than 80 changed non-ExecPlan files.
 - Code: more than 4,800 net lines in total, or more than 1,700 net lines of
   production source (excluding tests and the example).
-- Configuration: more than 150 net lines (a new crate manifest, publish order,
-  workflow path triggers, `Cargo.lock`).
+- Configuration: more than 150 net lines (feature declarations, example
+  opt-in, workflow path triggers, `Cargo.lock`).
 - Documentation: more than 1,800 net lines.
 - Interface: any public item, or any change to an existing public item, not
   listed in `Interfaces and dependencies`.
 - Dependencies: any new third-party crate, runtime or development.
 - Architecture: any need to write a discovered configuration file, persist
-  selection state, change the five-tier order, or add write code to
-  `ortho_config`.
+  selection state, change the five-tier order, or compile the writer without
+  `profile-store`.
 - Iterations: a focused test still failing after five fix attempts.
 - Time: a milestone exceeding two working days of agent effort.
-- Ambiguity: two readings of ADR-0012, ADR-0026, or ADR-0028 leading to
-  different observable behaviour.
+- Ambiguity: two readings of ADR-0003, ADR-0012, ADR-0026, ADR-0030 or ADR-0039
+  leading to different observable behaviour.
 
 Breaching any trigger means: stop, record the situation and options in
 `Decision log`, set the status to `BLOCKED`, and wait for direction.
@@ -212,12 +200,12 @@ documentation its own limit. The expert review cut speculative scope (custom
 store file names, `from_serialize`, a tuple-returning generated helper, and a
 Verus model; see D9 and the revision note), which lowered the estimate.
 Estimate: production source about 1,450 lines (store core and schema 450,
-catalogue 200, loader and derive integration 450, writer crate 350); tests
-about 2,300; example about 400 — about 4,150, with 15% contingency.
-Documentation about 1,350 (ADR-0028 400, three ADR amendments 90, users' guide
-350, developers' guide 220, design documents 150, changelog and migration guide
-120, roadmap and contents 20), with 30% contingency because 9.1.1
-underestimated prose.
+catalogue 200, loader and derive integration 450, writer 350); tests about
+2,300; example about 400 — about 4,150, with 15% contingency. Documentation
+about 1,350 (ADR-0039 400, three ADR amendments 90, users' guide 350,
+developers' guide 220, design documents 150, changelog and migration guide 120,
+roadmap and contents 20), with 30% contingency because 9.1.1 underestimated
+prose.
 
 ## Risks
 
@@ -276,8 +264,9 @@ underestimated prose.
   recorded for 9.1.2). Severity: medium. Likelihood: medium. Mitigation:
   separate load from defects using the cold-build deadline evidence process in
   `docs/developers-guide.md`; never raise deadlines to hide a defect.
-- Risk: the approver prefers "do not ship". Severity: low. Likelihood:
-  medium. Mitigation: the collapse path in `Purpose / big picture`.
+- Cargo features unify across consumers. Keep all filesystem mutations behind
+  explicit calls, even when another dependency enables the writer. Test the
+  default package separately from the opted-in example.
 
 ## Progress
 
@@ -289,19 +278,22 @@ underestimated prose.
 - [x] (2026-11-28 16:30Z) Expert design review (structure and viability,
   contracts, failure modes and security, alternatives and verification rigour)
   applied; see `Decision log` D11–D16 and the revision note.
+- [x] (2026-12-31) Rebased PR #770 onto `7a832d24`. Both plan commits
+  replayed unchanged without conflicts. Recorded the four owner decisions.
 - [ ] Plan approved by the user.
 - [ ] `EP-M0` feasibility probes.
-- [ ] `EP-M1` decision recorded (ADR-0028 and amendments).
+- [ ] `EP-M1` decision recorded (ADR-0039 and amendments), including the
+  owner's agreement for Weaver and Netsuke.
 - [ ] `EP-M2` store core, key schema, and projection in `ortho_config`.
-- [ ] `EP-M3` `ortho_config_store` writer crate.
+- [ ] `EP-M3` `profile-store` writer.
 - [ ] `EP-M4` loader, catalogue, derive, and agent-context integration.
 - [ ] `EP-M5` end-to-end example workflow.
 - [ ] `EP-M6` documentation and delivery closure; roadmap 9.1.3 marked done.
 
 ## Surprises & discoveries
 
-- Observation: neither downstream consumer uses OrthoConfig profiles yet, but
-  both name a dependency on 9.1.3. Evidence: no `#[ortho_config(profiles)]`,
+- At the November inspection neither consumer used profiles, but both
+  named a dependency on 9.1.3. Evidence: no `#[ortho_config(profiles)]`,
   `--profile`, or `load_with_profile*` in Netsuke `main` `c8c344ca` or Weaver
   `main` `6d701715` (both on `ortho_config` 0.10.0); Netsuke `docs/roadmap.md`
   5.3.3 and Weaver `docs/roadmap.md` 19.1.1. Impact: no deployed store format
@@ -311,21 +303,23 @@ underestimated prose.
 - Observation: `ProfilesDeclaration::list_command` and `with_available_names`
   are never populated in production. Impact: both are populated here.
 - Observation: `AgentCommand::path` includes the root binary token
-  (`cargo-orthohelp/src/agent_context/mod.rs:319-322`), so a `list_command`
+  (`cargo-orthohelp/src/agent_context/mod.rs:312-318`), so a `list_command`
   must too. Impact: the attribute holds a root-relative path; the bridge
   prefixes the root token and validates that the command exists.
 - Observation: the documentation-IR `FileMetadata.key_path` is not the serde
   key when an explicit documentation key overrides it, and it never lists
   `#[serde(alias)]` spellings. Evidence:
-  `ortho_config_macros/src/derive/generate/docs/fields/mod.rs:290-306`;
-  `tests/fixtures/orthohelp_fixture/src/lib.rs:64`. Impact: protection for
+  `ortho_config_macros/src/derive/generate/docs/fields/mod.rs:311-323`;
+  `tests/fixtures/orthohelp_fixture/src/lib.rs:70`. Impact: protection for
   stored values must be generated from serde keys and aliases (D13), not
   derived from documentation metadata.
-- Observation: roadmap 9.1.2 (`cbf58bd4`, 2026-11-25) is not an ancestor of
-  `v0.11.0`; the released IR `"2.0"` lacks `FieldMetadata.profile_field`, yet
-  `CHANGELOG.md` files 9.1.2 under `[0.11.0]`. Impact: the IR bump to `"2.1"`
-  covers both `profile_field` and `list_command`, and the misfiled changelog
-  entry is corrected in `EP-M6`.
+- The `v0.12.0` tag already includes `FieldMetadata.profile_field` in IR
+  `2.0`. Main uses IR `2.1` for newer CLI metadata. Propose `2.2` for
+  `list_command` and leave historical changelog entries intact.
+- Main assigned ADR-0028 to environment key collisions. ADR-0039 is the next
+  free number at this base. Check it again before creating the ADR.
+- ADR-0030 already amended ADR-0012. Preserve its per-field CLI presence
+  rules and append the profile amendment to the existing history.
 - Observation: no general-purpose layered-configuration library surveyed
   (figment 0.10.19, config-rs 0.15.27, confy 2.0.0) owns profile
   create/read/update/delete; tools that write back into human-edited files lose
@@ -338,8 +332,8 @@ underestimated prose.
 
 ## Decision log
 
-- D1. Decision: ship a narrow, opt-in profile store helper, recorded in a new
-  ADR-0028. Rationale: the strongest alternative is "do not ship; document a
+- D1. Decision: ship a narrow, opt-in profile store helper, to record in
+  ADR-0039. Rationale: the strongest alternative is "do not ship; document a
   recipe", which keeps file I/O out of OrthoConfig and matches the phase-9
   pattern in design §6.4, §6.6, and §6.8 ("OrthoConfig models and lints the
   contract; the application owns the store"). It is rejected for profiles
@@ -354,7 +348,7 @@ underestimated prose.
   depend on 9.1.3; (d) `list_command` needs a listing helper. The
   §6.4/§6.6/§6.8 pattern is still honoured: OrthoConfig owns the contract and
   an optional adapter; applications own the commands. Date/Author: 2026-11-28,
-  planning agent; pending approval.
+  planning agent. Confirmed by the owner on 2026-12-31.
 - D2. Decision: the store is a separate machine-owned file; hand-authored
   files are never written. Rejected: `toml_edit` write-back into the user's
   TOML file (one format only, a new dependency, no single "which discovered
@@ -383,19 +377,17 @@ underestimated prose.
   classified `secret`; it accepts `reference_only` values. `show` withholds
   both, listing each withheld key with its exposure. Rationale: a plaintext
   store must not hold secrets; a `reference_only` value names material resolved
-  elsewhere (ADR-0026) and is storable but not echoed. An opt-out is deferred
-  until a consumer needs it; it can be added without a format change.
+  elsewhere (ADR-0026) and is storable but not echoed. Version 1 has no
+  opt-out, including for aliases and explicit nulls.
 - D6. Decision: no persisted current selection and no `use`/`activate` verb
   (ADR-0012).
 - D7. Decision: the read side (document, schema, projection, catalogue,
   loader integration) lives in `ortho_config::profile` with no new feature
   flag; it is compiled wherever profiles are. Rationale: it adds no dependency
   and no write code.
-- D8. Decision: the atomic replacement and lock live in `ortho_config_store`
-  as crate-private helpers. `cargo-orthohelp`'s `write_atomic_json` is not
-  moved in this item; consolidating it (and later 9.2.1 delivery and 9.2.2
-  feedback writers) onto `ortho_config_store` is a follow-up recorded in
-  ADR-0028.
+- D8. Keep atomic replacement and locking private to the feature-gated
+  writer. Leave `cargo-orthohelp`'s `write_atomic_json` in place. Any reuse by
+  delivery or feedback writers needs a separate decision.
 - D9. Decision: no Verus proof in this item. Rationale: once protection is
   generated from serde keys (D13), every protected spelling is a single
   root-level key; serde keys are never split on `.`, and ADR-0026 rejects
@@ -416,16 +408,13 @@ underestimated prose.
   discovery_failed, store })`.
   Changed in place with every caller (one generated call site and 21 test call
   sites). ADR-0012's consequence that 9.1.3 builds "without further breaking
-  changes" is amended by ADR-0028; compatibility is not owed because the
-  function is pre-1.0 and has no downstream caller.
-- D11. Decision: the writer is a new published workspace crate,
-  `ortho_config_store`, depending on `ortho_config`. Rationale: ADR-0003's
-  driver is that `ortho_config` must not depend on filesystem writing;
-  splitting modules inside one crate does not change what the crate does. A
-  separate crate also gives the later 9.2.1, 9.2.2, and 9.3 writers one home.
-  Rejected fallback: an off-by-default `profile-store` feature in
-  `ortho_config` plus an ADR-0003 amendment (cheaper to release, but weakens
-  the boundary).
+  changes" needs an amendment in ADR-0039. Document the source break for users
+  of the published 0.12 API.
+- D11. The owner chose an off-by-default `profile-store` feature in
+  `ortho_config` on 2026-12-31. This avoids a separate published crate and
+  release ordering. Amend ADR-0003 explicitly before adding the writer. Its
+  write boundary now depends on feature selection and explicit calls.
+  Documentation rendering and discovered configuration remain read-only.
 - D12. Decision: the generated loader reads the store only when a profile is
   selected. `list`, `show`, `save`, and `delete` read it on demand. A store
   read failure with a selection suppresses `UnknownProfile`, as a file parse
@@ -453,18 +442,21 @@ underestimated prose.
   an emitted command. `ProfilesDeclaration.list_command` becomes private with a
   `list_command()` accessor, validated in the builder and on deserialization.
 - D16. Decision: the derive generates `profile_body_from_iter`, which builds a
-  `ProfileBody` from parsed root flags using the loader's existing value-source
-  pruning (only explicitly supplied flags), excluding the `profile` selector
-  and the configuration-path flag. Subcommand flags are never part of a body
-  (profiles apply to the root load only, ADR-0012).
+  `ProfileBody` from parsed root flags using ADR-0030's sparse CLI layer. Admit
+  only `CommandLine` when saving. Test that an explicit flag equal to its
+  default survives while omitted defaults and environment values stay out.
+  Profile loading still admits `EnvVariable` for precedence. Exclude the
+  `profile` selector and configuration-path flag. Subcommand flags are never
+  part of a body (profiles apply to the root load only, ADR-0012).
 
 ## Outcomes & retrospective
 
-Not started. To be completed at each milestone boundary and at completion.
+The owner settled the delivery direction. Implementation and downstream
+contract acceptance remain pending.
 
 ## Context and orientation
 
-Inspected base revision: `de2e7ae1d0ac42dfe8adf02cd9dad944283970d3`. Line
+Inspected base revision: `7a832d246574dd2c4bf263babcd4a3ca005cf751`. Line
 numbers refer to that revision; relocate symbols with `git grep -n '<symbol>'`
 or the `codegraph_symbol_search` tool.
 
@@ -487,10 +479,10 @@ Profile runtime (`ortho_config/src/profile/`):
   and bodies (forbidden keys `cmds`, `inherits`; body must be an object), and
   returns one profile layer per defining file, or `OrthoError::UnknownProfile`.
   Its only production caller is generated code
-  (`ortho_config_macros/src/derive/load_impl_profiles.rs:231`).
+  (`ortho_config_macros/src/derive/load_impl_profiles.rs:226`).
 - `outcome.rs`: `ProfileLoadOutcome<T>`.
-- `pub mod profile` at `ortho_config/src/lib.rs:61` (not feature-gated);
-  re-exports at `lib.rs:180`.
+- `pub mod profile` at `ortho_config/src/lib.rs:55` (not feature-gated);
+  re-exports at `lib.rs:161`.
 
 Merge layers: `ortho_config/src/declarative/layer.rs` defines `MergeLayer` over
 `serde_json::Value`, with `MergeLayer::file` and `MergeLayer::profile`.
@@ -515,19 +507,19 @@ Documentation IR:
 (`ortho_config/src/docs/ir/mod.rs:79-93`; struct literals in seven files);
 `FieldMetadata.profile_field` and `FieldMetadata.file`
 (`ortho_config/src/docs/ir/field.rs:36-52, 102-105`). `ORTHO_DOCS_IR_VERSION` is
-`"2.0"` (`ortho_config/src/docs/mod.rs:24`); `cargo-orthohelp`'s cache key
+`"2.1"` (`ortho_config/src/docs/mod.rs:29`). `cargo-orthohelp`'s cache key
 hashes it.
 
 Derive macro: bare `#[ortho_config(profiles)]` is parsed at
-`ortho_config_macros/src/derive/parse/struct_attrs.rs:345-352`. Serde key
+`ortho_config_macros/src/derive/parse/struct_attrs.rs:347-354`. Serde key
 resolution is `serde_serialized_field_key` in
-`ortho_config_macros/src/derive/parse/serde_attrs.rs:331-350`; aliases are
-parsed near line 211. Generated profile loading is in
+`ortho_config_macros/src/derive/parse/serde_attrs.rs:321`; aliases are parsed
+near line 207. Generated profile loading is in
 `ortho_config_macros/src/derive/load_impl_profiles.rs` and
 `load_impl_entry.rs:127-178, 276-299`; the `_with_sources` convention is
 `(discovery_source: SharedEnvSource, merge_source: SharedScanEnvSource)`. CLI
-value-source pruning is in
-`ortho_config_macros/src/derive/load_impl/cli.rs:20-60`.
+source selection is in
+`ortho_config_macros/src/derive/load_impl/cli.rs:156-157`.
 
 Errors: `ortho_config/src/error/types.rs` (`OrthoError`, `#[non_exhaustive]`,
 English `thiserror` messages; profile variants at lines 66-113). Telemetry
@@ -554,10 +546,11 @@ trybuild suites `ortho_config/tests/*_trybuild.rs`; goldens in
 `metrics-util` (with `debugging`) are existing development dependencies of
 `ortho_config`.
 
-Gates (`Makefile`): `make check-fmt`, `make lint` (rustdoc, Clippy, Whitaker,
-docstring coverage), `make test` (does not run doctests), `make markdownlint`
-(includes `make spellcheck`), `make nixie`. `make verus` proves the 9.1.2
-model; this item adds no proof (D9) and does not touch the prover workflow.
+Gates (`Makefile`): `make check-fmt`, `make typecheck`, `make lint` (rustdoc,
+Clippy, Whitaker, docstring coverage), `make test` (does not run doctests),
+`make markdownlint` (includes `make spellcheck`), `make nixie`. `make verus`
+proves the 9.1.2 model; this item adds no proof (D9) and does not touch the
+prover workflow.
 
 Downstream consumers (read-only, `main` on 2026-11-27): Weaver (clap derive,
 `dirs` 6 for runtime paths, no `context --json` yet); Netsuke (clap derive, XDG
@@ -573,11 +566,10 @@ config-rs (read-only); `cap-tempfile` 4.0.3 and `atomic-write-file` 0.3.1
 
 Signposts. Documentation: `docs/agent-native-cli-design.md` §2.1, §2.2, §6.4,
 §6.6, §6.7, §6.8, §8.1; `docs/design.md` profile sections; ADR-0003, ADR-0007,
-ADR-0012, ADR-0026; `docs/users-guide.md` "Switch between named profiles"
-(404-518) and "Advertise profile support" (2280-2312);
-`docs/developers-guide.md` profile sections (from line 1880), environment
-injection (3736-3760), dependency policy (3884-3899);
-`docs/documentation-style-guide.md` ADR template (546-679);
+ADR-0012, ADR-0026; `docs/users-guide.md` "Switch between named profiles" (line
+542) and "Advertise profile support" (line 2866); `docs/developers-guide.md`
+profile sections (from line 2453), environment injection and dependency
+management; `docs/documentation-style-guide.md` ADR template (from line 520);
 `docs/rust-testing-with-rstest-fixtures.md`; `docs/rstest-bdd-users-guide.md`
 (the request names `rtest-bdd-users-guide.md`; the file is
 `rstest-bdd-users-guide.md`);
@@ -598,7 +590,7 @@ injection (3736-3760), dependency policy (3884-3899);
 
 ## Conformance basis
 
-Upstream artefacts at revision `de2e7ae1`: `docs/roadmap.md` §9 and 9.1.3;
+Upstream artefacts at revision `7a832d24`: `docs/roadmap.md` §9 and 9.1.3;
 `docs/agent-native-cli-design.md` §2.1, §2.2, §6.4, §6.6, §6.7, §6.8, §8.1;
 ADR-0003, ADR-0007, ADR-0012 (Accepted 2026-08-09), ADR-0026; `AGENTS.md`.
 There is no separate Terms of Reference; the roadmap and the agent-native
@@ -608,7 +600,7 @@ Requirements:
 
 - `REQ-decide`: record a decision, evaluated against applications that manage
   their own storage.
-- `REQ-verbs`: if shipped, list, show, save, and delete helpers.
+- `REQ-verbs`: list, show, save, and delete helpers.
 - `REQ-framework-neutral`: no forced command framework (roadmap; ADR-0007).
 - `REQ-precedence`: the five-tier order holds (ADR-0012).
 - `REQ-stateless`: selection stays stateless (ADR-0012).
@@ -619,7 +611,8 @@ Requirements:
 - `REQ-opt-in`: non-opted-in applications are unaffected.
 - `REQ-own-storage`: applications with their own storage can adopt the rules
   and make their profiles selectable without the file adapter.
-- `REQ-no-write-in-core`: `ortho_config` does not write files (ADR-0003).
+- `REQ-writer-feature`: only `profile-store` exposes the writer.
+- `REQ-consumers`: record agreement for both consumers before acceptance.
 
 Gaps: `GAP-no-writer` (no programmatic create or delete); `GAP-no-source`
 (loader reads profiles only from files); `GAP-list-command`; `GAP-names`
@@ -630,15 +623,16 @@ accepted spellings).
 Trace:
 
 ```plaintext
-REQ-decide -> D1 -> EP-M1 -> docs/adrs/adr-0028-profile-store-helper.md
-REQ-no-write-in-core -> D11 -> EP-M3 -> ortho_config has no write call (grep check in EP-M6)
-REQ-verbs, GAP-no-writer -> D2, D3, D8 -> EP-M3 -> ortho_config_store/tests/json_store.rs
+REQ-decide -> D1 -> EP-M1 -> docs/adrs/adr-0039-profile-store-helper.md
+REQ-writer-feature -> D11 -> EP-M3 -> feature matrix and import checks
+REQ-consumers -> owner decision -> EP-M1, EP-M6 -> agreement recorded in ADR-0039
+REQ-verbs, GAP-no-writer -> D2, D3, D8 -> EP-M3 -> ortho_config/tests/json_store.rs
 REQ-no-leak, GAP-show-redaction -> D5 -> EP-M2 -> ortho_config/src/profile/store/tests_projection.rs
 REQ-no-leak, GAP-key-truth -> D13 -> EP-M4 -> ortho_config/tests/profile_key_schema.rs
 REQ-no-leak -> EP-M2..EP-M5 -> canary tests in tests_leaks.rs and the example
 REQ-precedence, GAP-no-source -> D4, D10, D12 -> EP-M4 -> profile_store.feature
 REQ-precedence -> EP-M4 -> ortho_config/tests/profile_store_precedence.rs
-REQ-stateless -> D6 -> EP-M1 -> ADR-0028 non-goal; no selection-writing API
+REQ-stateless -> D6 -> EP-M1 -> ADR-0039 non-goal; no selection-writing API
 REQ-list-command, GAP-list-command -> D15 -> EP-M4 -> agent_context__profile_store.json.snap
 GAP-names -> EP-M5 -> hello_world context --json snapshot lists names
 REQ-framework-neutral -> EP-M3, EP-M5 -> no clap reference in store sources; example plain functions
@@ -731,7 +725,7 @@ Every failed operation leaves the persisted document byte-identical.
   atomic for readers (POSIX `rename(2)`; Windows `MoveFileExW` with
   `MOVEFILE_REPLACE_EXISTING`, as used by `std` and `cap-std`), except that
   Windows may refuse while another process holds the target open; the retry
-  rule bounds that case. Boundary: `ortho_config_store` replace helper.
+  rule bounds that case. Boundary: writer replace helper.
 - `AXIOM-lock`: `std::fs::File::lock`/`try_lock` give an exclusive advisory
   lock between processes, released by the kernel on process exit (`flock`,
   `LockFileEx`). Not guaranteed on some network or FUSE filesystems. Boundary:
@@ -791,26 +785,26 @@ Every failed operation leaves the persisted document byte-identical.
 - `L-map-laws`, operation sequences. Method: `proptest` state-machine test of
   `ProfileStoreDocument` against a `BTreeMap` model whose refusal rules are
   written independently, then the same sequences replayed through
-  `ortho_config_store::JsonProfileStore` on a temporary directory. Domain: up
-  to 24 operations over 6 names (one reserved, one invalid) and 4 bodies (one
-  with a secret, one with an unknown key). Artefact:
+  `ortho_config::profile::store::JsonProfileStore` on a temporary directory.
+  Domain: up to 24 operations over 6 names (one reserved, one invalid) and 4
+  bodies (one with a secret, one with an unknown key). Artefact:
   `ortho_config/src/profile/store/tests_sequences.rs`,
-  `ortho_config_store/tests/json_store_sequences.rs`. Non-vacuity: outcome
-  counters assert created, replaced, deleted, refused-secret, refused-unknown,
+  `ortho_config/tests/json_store_sequences.rs`. Non-vacuity: outcome counters
+  assert created, replaced, deleted, refused-secret, refused-unknown,
   refused-reserved, and not-in-store all occur; a seeded fault in which
   `delete` reports success without removing must fail.
 - `INV-atomic`. Method: fault injection through a crate-private seam in
-  `ortho_config_store` invoked between writing the temporary file and renaming
-  it. Artefact: `ortho_config_store/src/replace/tests.rs`. Evidence: after the
-  injected failure the store is byte-identical to before and no temporary file
-  remains. Non-vacuity: a negative control that writes the target in place with
-  the same injected failure leaves a truncated file.
+  the writer invoked between writing the temporary file and renaming it.
+  Artefact: `ortho_config/src/profile/store/writer/replace/tests.rs`. Evidence:
+  after the injected failure the store is byte-identical to before and no
+  temporary file remains. Non-vacuity: a negative control that writes the
+  target in place with the same injected failure leaves a truncated file.
 - `INV-serialized`. Method: deterministic pause seam: writer A acquires the
   lock and pauses between load and replace; writer B with a 100 ms timeout must
   fail with `LockTimeout`; A resumes; B retries and succeeds; both names are
-  present. Artefact: `ortho_config_store/src/lock/tests.rs`. Non-vacuity: with
-  a seeded fault that skips locking, B succeeds while A is paused and A's
-  resumed write loses B's name, every time.
+  present. Artefact: `ortho_config/src/profile/store/writer/lock/tests.rs`.
+  Non-vacuity: with a seeded fault that skips locking, B succeeds while A is
+  paused and A's resumed write loses B's name, every time.
 - `INV-bounded`. Method: an `rstest` case saving a body that would push the
   serialized document over `max_bytes` must fail with `TooLarge` and leave the
   store unchanged; the sequence test also asserts that every successful save
@@ -834,8 +828,8 @@ Every failed operation leaves the persisted document byte-identical.
   (`tracing-subscriber` test writer), in `ShownProfile` JSON for protected
   keys, or in any `insta` snapshot file. Artefact:
   `ortho_config/src/profile/store/tests_leaks.rs` and
-  `ortho_config_store/tests/leaks.rs`. Non-vacuity: a seeded fault that formats
-  the `serde_json::Error` text into `Malformed` must fail.
+  `ortho_config/tests/leaks.rs`. Non-vacuity: a seeded fault that formats the
+  `serde_json::Error` text into `Malformed` must fail.
 - Framework neutrality. Method: a unit test reads the store sources with
   `include_str!` and asserts no `clap` reference; the example implements the
   verbs in plain functions. Non-vacuity: the assertion is shown to fail on a
@@ -862,10 +856,10 @@ file changes. Revisit if protected paths become nested.
 
 ### Suggested BDD features
 
-File: `ortho_config/tests/features/profile_store.feature`, bound by the
-existing rstest-bdd harness for `ortho_config/tests/features` (harness name
-confirmed by probe P4). Scenarios map to `EP-M4`; the store verbs are driven
-through `ortho_config_store` from step definitions.
+File: `ortho_config/tests/features/profile_store.feature`, bound by the existing
+`rstest_bdd` integration target. Gate scenarios that invoke `JsonProfileStore`
+and their steps with `profile-store`. Keep read-only and injected-store
+coverage available without the feature.
 
 ```gherkin
 Feature: Programmatically managed profiles
@@ -971,10 +965,9 @@ Run before `EP-M1`; record transcripts in `Artefacts and notes`; delete all
 scratch code.
 
 - P1: `cargo +1.89.0 check` on a scratch crate using `File::try_lock` (CI
-  runs only the pinned nightly, so MSRV must be checked explicitly). Whitaker's
-  `no_std_fs_operations` exclusions in `dylint.toml` are keyed by crate; decide
-  whether `ortho_config_store` needs an entry (with rationale) or can use
-  `cap_std` exclusively.
+  runs the main test suite on nightly). Check capability-based locking against
+  the existing `ortho_config` policy in `dylint.toml`. Avoid widening
+  filesystem lint exclusions.
 - P2: confirm `cap_std::fs_utf8::Dir::rename` replaces an existing target on
   Windows, how its errors expose `ERROR_SHARING_VIOLATION`, and how to create
   the temporary file and directory with modes `0600`/`0700` on Unix through
@@ -983,7 +976,7 @@ scratch code.
 - P3: confirm the `syn` parser can accept bare `profiles` and
   `profiles(store, list_command = [..])`; confirm the discovery app-name
   fallback when `discovery(app_name = ...)` is absent.
-- P4: confirm the rstest-bdd harness binary for `ortho_config/tests/features`.
+- P4: verify feature selection in `ortho_config/tests/rstest_bdd.rs`.
 - P5: confirm whether any profile `OrthoError` message is localized through
   Fluent.
 - P6: confirm that serde's derive gives a non-flattened field no spelling
@@ -998,27 +991,28 @@ dependency, stop and escalate with options (`cap-tempfile` 4.0.3,
 
 ### `EP-M1` decision recorded
 
-Write `docs/adrs/adr-0028-profile-store-helper.md` (status Proposed; Accepted
-on approval) with the template in `docs/documentation-style-guide.md`: context
-(roadmap 9.1.3, ADR-0012's Option C deferral, Weaver 19.1.1, Netsuke 5.3.3,
-prior art), decision drivers, options (no helper; write-back into hand-authored
-files; machine-owned single document; one file per profile; store as an extra
+Write `docs/adrs/adr-0039-profile-store-helper.md` (status Proposed) with the
+template in `docs/documentation-style-guide.md`. Include context (roadmap
+9.1.3, ADR-0012's Option C deferral, Weaver 19.1.1, Netsuke 5.3.3, prior art),
+decision drivers, options (no helper; write-back into hand-authored files;
+machine-owned single document; one file per profile; store as an extra
 discovered configuration file — rejected because ADR-0012 discovery never
 merges independently discovered files and per-file profile layers would
 silently merge duplicates), the outcome (D1–D16), the abstract model and
 invariants, the testing boundary and why no proof (D9), the residual gaps, the
-`ortho_config_store` reuse policy, and non-goals (persisted selection, rename,
-export/import, `inherits` across sources, profile-aware subcommand loading,
-multiple simultaneous profiles). Add an `Amended by ADR-0028` banner and
-`## Amendments` section to ADR-0012 (Option C realized as an additional source;
-the "no further breaking changes" consequence amended for
-`extract_profile_layers`), ADR-0026 (value projection and the storability rule
-for profile bodies), and ADR-0003 (the writer crate as a second reference
-adapter). Update `docs/agent-native-cli-design.md` §6.7 and §8.1 and
-`docs/design.md`; index ADR-0028 in `docs/contents.md`.
+writer reuse policy, and non-goals (persisted selection, rename, export/import,
+`inherits` across sources, profile-aware subcommand loading, multiple
+simultaneous profiles). Obtain and record the joint owner's agreement for
+Weaver and Netsuke on D2–D4 before acceptance. Follow the amendment process,
+preserving existing banners and amendments. Amend ADR-0012 (Option C and the
+`extract_profile_layers` break), ADR-0026 (projection and storability), and
+ADR-0003 (only the optional machine-owned writer may write profile files).
+Update `docs/agent-native-cli-design.md` §6.7 and §8.1 and `docs/design.md`;
+index ADR-0039 in `docs/contents.md`.
 
 Acceptance: `make fmt`, `make check-fmt`, `make markdownlint`, `make nixie`
-pass. No code changes.
+pass. Record agreement for both projects and accept the ADR and amendments
+before proceeding. No code changes.
 
 ### `EP-M2` store core, key schema, and projection in `ortho_config`
 
@@ -1042,40 +1036,44 @@ each boundary, and switch `extract.rs` to it. Derive `PartialOrd` and `Ord` on
 Refactor: files under 400 lines; run each seeded fault named in the
 `Verification plan` for these obligations, record the failure, revert.
 
-Acceptance: focused tests pass; `make check-fmt`, `make lint`, `make test` pass.
+Acceptance: focused tests pass; `make check-fmt`, `make typecheck`, `make lint`,
+`make test` pass.
 
-### `EP-M3` `ortho_config_store` writer crate
+### `EP-M3` `profile-store` writer
 
-Red: create the crate skeleton (`ortho_config_store/Cargo.toml`, `src/lib.rs`
-with `//!` docs) and tests `tests/json_store.rs`,
-`tests/json_store_sequences.rs`, `tests/leaks.rs`, `src/replace/tests.rs`, and
-`src/lock/tests.rs` referencing `JsonProfileStore` and `StoreOptions`; they
-fail to compile.
+Red: declare `profile-store = []` outside the default set in
+`ortho_config/Cargo.toml`. Add feature-gated integration tests under
+`ortho_config/tests/` in `json_store.rs`, `json_store_sequences.rs` and
+`leaks.rs`. Imports of `JsonProfileStore` and `StoreOptions` initially fail.
 
-Green: `src/json_store.rs` (`JsonProfileStore` with `open_path`, `load`, `list`,
-`show`, `save`, `delete`; `save` reloads under the lock, applies
-`ProfileStoreDocument::save` with the guard, serializes, checks `max_bytes`,
-and replaces; `save` and `delete` refuse a symlink at the store path; reads
-follow symlinks and use `take(max_bytes + 1)`); `src/replace/mod.rs` (unique
-temporary name `<file>.<pid>.<counter>.tmp` with `create_new`, mode `0600`,
-`sync_all`, rename with the bounded Windows retry, Unix directory sync, removal
-of the temporary file on failure, removal of orphaned temporary files under the
-lock, crate-private fault seam); `src/lock/mod.rs` (sidecar `<file>.lock`
-created once and never deleted; `try_lock` polled every 50 ms, clamped to the
-remaining deadline; `LockUnavailable` for errors other than `WouldBlock`;
-explicit unlock in `Drop`; a `debug` event when the wait exceeds 500 ms;
-crate-private pause seam); and `src/error.rs`. Telemetry: `tracing` events with
-a closed vocabulary (`operation`, `outcome`, `category`; no paths, names, or
-values), and, behind an optional `metrics` feature, a counter
-`ortho_config_store.profile.operations` with labels `operation` and `outcome`
-plus a lock-wait histogram, verified non-zero through `metrics-util`'s
-debugging recorder in a test. Add the crate to the workspace members, to
-`lading.toml`'s publish order after `ortho_config`, and to any release workflow
-list that enumerates crates.
+Green: gate the entire private `ortho_config/src/profile/store/writer/` module
+and its public re-exports from `profile::store` with
+`#[cfg(feature = "profile-store")]`. Within that directory add `json_store.rs`
+(`JsonProfileStore` with `open_path`, `load`, `list`, `show`, `save`, `delete`;
+`save` reloads under the lock, applies `ProfileStoreDocument::save` with the
+guard, serializes, checks `max_bytes`, and replaces; `save` and `delete` refuse
+a symlink at the store path; reads follow symlinks and use
+`take(max_bytes + 1)`); `replace/mod.rs` (unique temporary name
+`<file>.<pid>.<counter>.tmp` with `create_new`, mode `0600`, `sync_all`, rename
+with the bounded Windows retry, Unix directory sync, removal of the temporary
+file on failure, removal of orphaned temporary files under the lock,
+crate-private fault seam); `lock/mod.rs` (sidecar `<file>.lock` created once
+and never deleted; `try_lock` polled every 50 ms, clamped to the remaining
+deadline; `LockUnavailable` for errors other than `WouldBlock`; explicit unlock
+in `Drop`; a `debug` event when the wait exceeds 500 ms; crate-private pause
+seam); and `error.rs`. Telemetry: `tracing` events with a closed vocabulary
+(`operation`, `outcome`, `category`; no paths, names, or values), and, behind
+the existing `metrics` feature, a counter `ortho_config.profile.operations`
+with labels `operation` and `outcome` plus a lock-wait histogram, verified
+non-zero through `metrics-util`'s debugging recorder in a test. Keep workspace
+membership and publish order unchanged.
 
-Acceptance: crate tests pass on Linux;
-`cargo clippy -p ortho_config_store --target x86_64-pc-windows-msvc --all-features`
-passes; `make check-fmt`, `make lint`, `make test` pass.
+Acceptance: run `cargo check -p ortho_config --no-default-features` and
+`cargo test -p ortho_config` separately from the workspace. Compile a consumer
+importing the writer with default features (unresolved import), then enable only
+`profile-store` on top of defaults and require the same import to compile. Run
+writer tests on Linux and Clippy on Windows as listed below. Run
+`make check-fmt`, `make typecheck`, `make lint` and `make test`.
 
 ### `EP-M4` loader, catalogue, derive, and agent-context integration
 
@@ -1121,7 +1119,7 @@ Green:
    following the existing `_from_iter` and `_with_sources` conventions; and
    `profile_body_from_iter` (D16).
 6. Add `DocProfilesMeta.list_command` (serde default, omitted when absent)
-   and `DocProfilesMeta::new`; bump `ORTHO_DOCS_IR_VERSION` to `"2.1"`; emit it
+   and `DocProfilesMeta::new`; bump `ORTHO_DOCS_IR_VERSION` to `"2.2"`; emit it
    from the derive; in `cargo-orthohelp`, prefix the root token, validate the
    path against emitted commands, and call
    `ProfilesDeclaration::with_list_command`. Make
@@ -1146,67 +1144,67 @@ Red: `examples/hello_world/tests/profile_store_e2e.rs` with `assert_cmd`,
 (non-zero exit, stderr names the key, store bytes unchanged), and a corrupt
 store; it fails because the commands do not exist.
 
-Green: opt `hello_world`'s root configuration into
+Green: enable `profile-store` on the existing `ortho_config` dependency in
+`examples/hello_world/Cargo.toml`. Opt the root configuration into
 `profiles(store, list_command = ["profiles", "list"])`; add a `profiles`
 command group whose handlers are plain functions over
-`ortho_config_store::JsonProfileStore` and the generated helpers; declare
-`behaviour(mutation = ...)` on `save` and `delete` (design §6.4); render JSON
-through the example's existing JSON path; populate runtime `context --json`
-names with `ProfilesDeclaration::with_available_names`. Add `insta` snapshots
-for `profiles list --json`, `profiles show --json`, and the secret-refusal
-stderr, with the temporary path normalized.
+`ortho_config::profile::store::JsonProfileStore` and the generated helpers;
+declare `behaviour(mutation = ...)` on `save` and `delete` (design §6.4);
+render JSON through the example's existing JSON path; populate runtime
+`context --json` names with `ProfilesDeclaration::with_available_names`. Add
+`insta` snapshots for `profiles list --json`, `profiles show --json`, and the
+secret-refusal stderr, with the temporary path normalized.
 
 Acceptance: the end-to-end test passes; snapshots reviewed and free of the
-canary; `make check-fmt`, `make lint`, `make test` pass.
+canary; `make check-fmt`, `make typecheck`, `make lint`, `make test` pass.
 
 ### `EP-M6` documentation and delivery closure
 
 Update `docs/users-guide.md` (new section "Manage profiles programmatically"
-after "Switch between named profiles": store location and
-`<PREFIX>PROFILE_STORE`, the four verbs with a framework-neutral example,
+after "Switch between named profiles": enabling `profile-store`, store location
+and `<PREFIX>PROFILE_STORE`, the four verbs with a framework-neutral example,
 origins and conflicts, secret and reference-only rules, the advisory save-time
 check, concurrency, atomicity and symlink rules, recovery from a corrupt store,
 and "Use the store rules with your own storage"; update "Advertise profile
-support" for `list_command`); `docs/developers-guide.md` (the
-`ortho_config_store` crate and its reuse policy, `profile::validate` as the
-single owner of validation, the seams and how to run seeded faults, telemetry
-vocabulary); `docs/v0-12-0-migration-guide.md` (`extract_profile_layers`, the
-`ProfilesDeclaration.list_command` accessor, `DocProfilesMeta::new`, IR `"2.1"`,
-`ProfileName: Ord`, new opt-in attributes); `CHANGELOG.md` under Unreleased,
-moving the misfiled 9.1.2 entry from `[0.11.0]` to Unreleased;
-`docs/roadmap.md` (mark 9.1.3 and both sub-items done, citing ADR-0028). Search
-for stale claims with
+support" for `list_command`); `docs/developers-guide.md` (the optional writer
+and its reuse policy, `profile::validate` as the single owner of validation,
+the seams and how to run seeded faults, telemetry vocabulary);
+`docs/v0-13-0-migration-guide.md` (`extract_profile_layers`, the
+`ProfilesDeclaration.list_command` accessor, `DocProfilesMeta::new`, IR `"2.2"`,
+`ProfileName: Ord`, new opt-in attributes). Update `CHANGELOG.md` under
+Unreleased and `docs/roadmap.md` (mark 9.1.3 and both sub-items done, citing
+ADR-0039). Search for stale claims with
 `git grep -n "9.1.3\|list_command\|store helper" -- docs ':!docs/execplans'`.
-Confirm `REQ-no-write-in-core` with
-`git grep -nE 'fs::write|File::create|OpenOptions|rename\(' -- ortho_config/src`
-showing no new production write. Reconcile `Conformance basis`; set ADR-0028
-to Accepted.
+Repeat the EP-M3 feature checks and confirm the final contract matches the
+agreement recorded for both consumers. Obtain renewed agreement for any changed
+terms before shipping. Reconcile `Conformance basis`.
 
-Acceptance: `make fmt`, `make check-fmt`, `make lint`, `make test`,
-`make markdownlint`, `make nixie` all pass on a frozen `HEAD`.
+Acceptance: `make fmt`, `make check-fmt`, `make typecheck`, `make lint`,
+`make test`, `make markdownlint`, `make nixie` all pass on a frozen `HEAD`.
 
 ## Milestones and plateaus
 
 - `EP-M1`: decision recorded; no document claims implementation.
-  Requirements: `REQ-decide`. Evidence: ADR-0028 and amendments; Markdown
-  gates. Conformance: no code; amendment process followed. Recovery: revert.
-  Compatibility: none.
+  Requirements: `REQ-decide`, `REQ-consumers`. Evidence: ADR-0039 and
+  amendments; Markdown gates. Conformance: no code; amendment process followed.
+  Recovery: revert. Compatibility: none.
 - `EP-M2`: store rules usable by applications with their own storage.
   Requirements: `REQ-no-leak` (partial), `REQ-own-storage` (partial),
   `GAP-show-redaction`. Evidence: focused tests and seeded faults. Conformance:
   no I/O; no new dependency; no write code. Recovery: revert. Remaining:
   writer, loader, schema generation. Compatibility: none.
 - `EP-M3`: framework-neutral file verbs. Requirements: `REQ-verbs`,
-  `REQ-framework-neutral`, `REQ-no-write-in-core`, `GAP-no-writer`. Evidence:
-  crate tests. Conformance: writes only the store, its lock, and temporary
-  files. Recovery: revert the crate. Compatibility: none (no deployed store).
+  `REQ-framework-neutral`, `REQ-writer-feature`, `GAP-no-writer`. Evidence:
+  feature checks and writer tests. Conformance: writes only the store, its
+  lock, and temporary files. Recovery: revert the feature and writer.
+  Compatibility: none (no deployed store).
 - `EP-M4`: stored profiles selectable, listed, shown; listing advertised.
   Requirements: `REQ-precedence`, `REQ-list-command`, `REQ-opt-in`,
   `REQ-no-leak`, `REQ-own-storage`, `GAP-no-source`, `GAP-list-command`,
   `GAP-key-truth`. Evidence: BDD, schema, precedence, goldens. Conformance:
   five-tier order unchanged; non-opted-in bytes unchanged. Recovery: revert
-  this milestone's commits; `EP-M3` stays coherent. Compatibility: none
-  (pre-1.0; the IR version records the additive field).
+  this milestone's commits. `EP-M3` stays coherent. Compatibility: document
+  source breaks and the additive IR field.
 - `EP-M5`: observable workflow in a real binary. Requirements: `GAP-names`,
   `REQ-framework-neutral`. Evidence: end-to-end test and snapshots. Recovery:
   revert example changes. Compatibility: none.
@@ -1222,6 +1220,7 @@ Working directory: the repository root. Run gates sequentially, each through
 set -o pipefail
 BRANCH=$(git branch --show-current)
 make check-fmt 2>&1 | tee "/tmp/check-fmt-ortho-config-$BRANCH.out"
+make typecheck 2>&1 | tee "/tmp/typecheck-ortho-config-$BRANCH.out"
 make lint 2>&1 | tee "/tmp/lint-ortho-config-$BRANCH.out"
 make test 2>&1 | tee "/tmp/test-ortho-config-$BRANCH.out"
 make markdownlint 2>&1 | tee "/tmp/markdownlint-ortho-config-$BRANCH.out"
@@ -1233,10 +1232,10 @@ Focused commands:
 ```plaintext
 EP-M2 red:   cargo test -p ortho_config profile::store -> error[E0432]: unresolved import
 EP-M2 green: cargo test -p ortho_config profile::store -> store core tests pass
-EP-M3 red:   cargo test -p ortho_config_store -> unresolved import
-EP-M3 green: cargo test -p ortho_config_store -> passes
-EP-M3 win:   cargo clippy -p ortho_config_store --target x86_64-pc-windows-msvc --all-features -> no errors
-EP-M4 red:   cargo test -p ortho_config --test <bdd harness> profile_store -> scenarios fail
+EP-M3 red:   cargo test -p ortho_config --features profile-store -> unresolved import
+EP-M3 green: cargo test -p ortho_config --features profile-store -> passes
+EP-M3 win:   cargo clippy -p ortho_config --target x86_64-pc-windows-msvc --all-features -> no errors
+EP-M4 red:   cargo test -p ortho_config --features profile-store --test rstest_bdd profile_store -> scenarios fail
 EP-M4 green: same command -> 15 scenarios pass
 EP-M5 green: cargo test -p hello_world --test profile_store_e2e -> passes
 ```
@@ -1284,10 +1283,10 @@ reverted in reverse order.
 Reconnaissance observations (already obtained):
 
 ```plaintext
-$ git merge-base --is-ancestor cbf58bd4 v0.11.0 || echo "9.1.2 NOT in v0.11.0"
-9.1.2 NOT in v0.11.0
-$ git show v0.11.0:ortho_config/src/docs/ir/field.rs | grep -c profile_field
-0
+$ git show v0.12.0:ortho_config/src/docs/ir/field.rs | grep 'pub profile_field'
+    pub profile_field: Option<ProfileFieldExposure>,
+$ git show v0.12.0:ortho_config/src/docs/mod.rs | grep 'pub const ORTHO_DOCS_IR_VERSION:'
+pub const ORTHO_DOCS_IR_VERSION: &str = "2.0";
 $ git grep -n "list_command" -- '*.rs'
 (definition, constructors, wire, serializer, and one omission test only)
 ```
@@ -1419,7 +1418,7 @@ impl ProfilesDeclaration {
 pub struct DocProfilesMeta { pub flag: String, pub env_var: String,
     pub list_command: Option<Vec<String>> }
 impl DocProfilesMeta { pub fn new(flag: impl Into<String>, env_var: impl Into<String>) -> Self; }
-// ORTHO_DOCS_IR_VERSION = "2.1"
+// ORTHO_DOCS_IR_VERSION = "2.2"
 
 // ortho_config/src/error/types.rs (new variants)
 ProfileDefinedTwice { name: String, config_file: std::path::PathBuf, store: String },
@@ -1447,8 +1446,8 @@ fn load_with_profile_from_iter_with_store<I, T>(iter: I, store: StoreSnapshot)
 store path, the key schema, and the hand-authored `ConfigDefinedProfiles`; it
 performs no I/O itself.
 
-New crate `ortho_config_store` (version 0.11.0 in lockstep; publish order after
-`ortho_config`):
+Additional exports of `ortho_config::profile::store` only with the
+`profile-store` feature enabled:
 
 ```rust
 pub struct StoreOptions { pub lock_timeout: std::time::Duration, pub max_bytes: u64 }
@@ -1456,7 +1455,7 @@ pub struct StoreOptions { pub lock_timeout: std::time::Duration, pub max_bytes: 
 pub struct JsonProfileStore { /* private */ }
 impl JsonProfileStore {
     pub fn open_path(path: &camino::Utf8Path, options: StoreOptions) -> Result<Self, StoreError>;
-    pub fn from_handle(handle: &ortho_config::profile::store::ProfileStoreHandle,
+    pub fn from_handle(handle: &ProfileStoreHandle,
         options: StoreOptions) -> Result<Self, StoreError>;
     pub fn load(&self) -> Result<StoreSnapshot, StoreError>;
     pub fn list(&self) -> Result<Vec<ProfileName>, StoreError>;
@@ -1480,24 +1479,25 @@ pub enum StoreError {
 Reuse policy: `ortho_config::profile::validate` is the single owner of profile
 name and body validation; `ProfileKeySchema` is the single owner of value-level
 protection for profile bodies, while documentation keeps using
-`DocMetadata::redacted_for_output`; `ortho_config_store` is the only crate that
-writes profile data, and its replace and lock helpers stay crate-private until
-a later decision publishes them for 9.2 and 9.3.
+`DocMetadata::redacted_for_output`. Only the feature-gated adapter writes
+profile data. Its replace and lock helpers remain private to the writer.
 
-Dependencies: none added. `ortho_config_store` uses `ortho_config` (path,
-lockstep version), `cap-std` (`fs_utf8`), `camino`, `serde_json`, `thiserror`,
-`tracing`, and optional `metrics`, all already in the workspace; development
-dependencies are existing workspace crates (`rstest`, `rstest-bdd`,
-`googletest`, `pretty_assertions`, `insta`, `proptest`, `tempfile`,
-`tracing-subscriber`, `metrics-util`).
+Dependencies: no new crates. The writer uses `cap-std` (`fs_utf8`), `camino`,
+`serde_json`, `thiserror`, `tracing`, and optional `metrics`, all already in
+the workspace; development dependencies are existing workspace crates (`rstest`,
+`rstest-bdd`, `googletest`, `pretty_assertions`, `insta`, `proptest`,
+`tempfile`, `tracing-subscriber`, `metrics-util`).
 
 ## Revision note
 
+- 2026-12-31. The owner superseded the November writer packaging proposal.
+  Updated D1, D5, D8 and D11, the ADR amendments, downstream agreement gate,
+  test matrix and release references after rebasing onto `7a832d24`.
 - 2026-11-28: initial draft from reconnaissance (code surface, documentation,
   Netsuke and Weaver `main` on 2026-11-27, web prior art).
 - 2026-11-28: expert design review applied (structure and viability;
   contracts; failure modes and security; alternatives and verification rigour).
-  Changes: the writer moves to a new crate `ortho_config_store` (D11) because
+  Changes: the review proposed a separate writer crate (superseded) because
   module splitting did not honour ADR-0003; disjointness is enforced only for
   selected or shown names, with conflicts marked in `list` (D4); the loader
   reads the store only when a profile is selected (D12); protection is
