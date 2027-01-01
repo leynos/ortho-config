@@ -2,7 +2,10 @@
 //!
 //! Operand order is part of a command's invocation contract, so the bridge
 //! carries the one-based index and the value name and lists operands ahead of
-//! named flags.
+//! named flags. Closed value lists and repeatability also remain separate
+//! parts of the IR and agent-context invocation contracts.
+
+use rstest::rstest;
 
 use super::bridge_ir_to_agent_context;
 use super::support::*;
@@ -158,4 +161,74 @@ fn a_last_operand_carries_the_delimiter_requirement() {
         .and_then(|command| command.inputs.first())
         .expect("the operand should be projected");
     assert!(input.last, "a last operand must require the -- delimiter");
+}
+
+#[rstest]
+#[case::ir_2_0("2.0", &[], "list")]
+#[case::ir_2_1("2.1", &[], "list")]
+#[case::ir_2_2("2.2", &["json", "yaml"], "enum")]
+fn repeated_choices_keep_repeatability_in_ir(
+    #[case] version: &str,
+    #[case] choices: &[&str],
+    #[case] expected_type: &str,
+) {
+    use googletest::prelude::{assert_that, eq, len};
+
+    let mut field = cli_field("format", CliSpec::Long);
+    field.value = Some(ValueType::List {
+        of: Box::new(ValueType::Custom {
+            name: "Format".to_owned(),
+        }),
+    });
+    let cli = field.cli.as_mut().expect("format CLI exists");
+    cli.multiple = true;
+    cli.possible_values = choices.iter().map(|value| (*value).to_owned()).collect();
+    let mut metadata = doc(DocSpec {
+        app_name: "demo",
+        bin_name: Some("demo-bin"),
+        about_id: "root.about",
+        fields: vec![field],
+        subcommands: Vec::new(),
+        behaviour: None,
+    });
+    metadata.ir_version = version.to_owned();
+    let wire = serde_json::to_value(&metadata).expect("IR serializes");
+    assert_eq!(
+        wire.pointer("/fields/0/cli/multiple")
+            .and_then(serde_json::Value::as_bool),
+        Some(true),
+        "IR retains repetition"
+    );
+    let decoded = serde_json::from_value(wire).expect("IR deserializes");
+    let context = bridge_ir_to_agent_context(&decoded, "demo_pkg", None).expect("bridge succeeds");
+    let command = context.commands.first().expect("root command exists");
+    assert_that!(command.inputs, len(eq(1)));
+    let input = command.inputs.first().expect("format input exists");
+    pretty_assertions::assert_eq!(
+        input.value_type.as_deref(),
+        Some(expected_type),
+        "IR {version} projection"
+    );
+    assert_eq!(input.enum_values, choices, "IR {version} preserves choices");
+    assert_eq!(
+        context.schema_version, "1",
+        "agent schema remains unchanged"
+    );
+    let encoded = serde_json::to_value(input).expect("input serializes");
+    assert!(
+        encoded.get("multiple").is_none(),
+        "agent input omits repeatability"
+    );
+}
+
+#[test]
+fn missing_legacy_agent_enum_values_default_to_empty() {
+    let legacy = serde_json::json!({"name": "format", "long": "format"});
+    let input: ortho_config::AgentInput = serde_json::from_value(legacy)
+        .expect("legacy agent input without enum_values deserializes");
+
+    assert!(
+        input.enum_values.is_empty(),
+        "missing enum_values default to empty"
+    );
 }

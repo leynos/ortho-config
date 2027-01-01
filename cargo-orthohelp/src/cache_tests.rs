@@ -163,6 +163,24 @@ fn cache_key_hash_tracks_every_input(#[case] varied: CacheKey) {
     );
 }
 
+#[rstest]
+fn cache_key_hash_separates_ir_2_1_from_ir_2_2() {
+    let previous = CacheKey {
+        ir_version: "2.1".to_owned(),
+        ..cache_key()
+    };
+    let current = CacheKey {
+        ir_version: "2.2".to_owned(),
+        ..cache_key()
+    };
+
+    assert_ne!(
+        previous.hash(),
+        current.hash(),
+        "IR 2.2 must not reuse cache entries produced for IR 2.1"
+    );
+}
+
 /// Baseline cache key whose fields each differ, so a hash that ignores or
 /// transposes one field is detectable.
 fn cache_key() -> CacheKey {

@@ -80,7 +80,7 @@ fn clap_tokens(
     let takes_value = decl.takes_value;
     let value_optional = decl.value_optional;
     let hide_in_help = decl.hide_in_help || context.attrs.doc.cli_hide_in_help;
-    let possible_values = clap_possible_values(decl, context);
+    let possible_values = clap_possible_values(decl, context, krate);
     let positional = decl.positional.as_ref().map_or_else(
         || quote! { None },
         |positional| {
@@ -107,7 +107,7 @@ fn clap_tokens(
             multiple: #multiple,
             takes_value: #takes_value,
             value_optional: #value_optional,
-            possible_values: vec![ #( #possible_values ),* ],
+            possible_values: #possible_values,
             hide_in_help: #hide_in_help,
             positional: #positional,
         })
@@ -118,17 +118,40 @@ fn clap_tokens(
 ///
 /// A value-taking boolean advertises its two literals, matching the generated
 /// parser's optional-value form. A switch takes no value, so it has none.
-fn clap_possible_values(decl: &ResolvedClapArg, context: &FieldContext<'_>) -> Vec<TokenStream> {
+fn clap_possible_values(
+    decl: &ResolvedClapArg,
+    context: &FieldContext<'_>,
+    krate: &TokenStream,
+) -> TokenStream {
     if !decl.takes_value || decl.has_custom_value_parser {
-        return Vec::new();
+        return quote! { vec![] };
     }
     if matches!(context.value_type, Some(ValueTypeModel::Bool)) {
-        return vec![
-            quote! { String::from("true") },
-            quote! { String::from("false") },
-        ];
+        return quote! { vec![String::from("true"), String::from("false")] };
     }
-    build_possible_values(context.value_type)
+    if context.attrs.doc.value_type.is_some() {
+        let values = build_possible_values(context.value_type);
+        return quote! { vec![#(#values),*] };
+    }
+    parser_choices(decl, &context.field.ty, krate)
+}
+
+/// Probe only visible named arguments whose scalar parser clap can infer.
+fn parser_choices(decl: &ResolvedClapArg, ty: &syn::Type, krate: &TokenStream) -> TokenStream {
+    let has_flag = decl.long.is_some() || decl.short.is_some();
+    if decl.hide_possible_values || !has_flag {
+        return quote! { vec![] };
+    }
+    let Some(leaf) = super::value_types::parser_leaf(ty) else {
+        return quote! { vec![] };
+    };
+    quote! {
+        #krate::__private::visible_canonical_values(
+            &#krate::__private::clap::builder::ValueParser::from(
+                #krate::__private::clap::value_parser!(#leaf)
+            )
+        )
+    }
 }
 
 /// Emits metadata for a field described by the generated configuration parser.

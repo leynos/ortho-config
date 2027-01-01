@@ -62,22 +62,33 @@ fn run_with_format_agent_context(orthohelp_context: &mut OrthoHelpContext) -> St
     run_with_agent_context_args(orthohelp_context, &BASE_AGENT_CONTEXT_ARGS)
 }
 
-#[when("I run cargo-orthohelp with format agent-context for the simple fixture")]
-fn run_with_format_agent_context_simple(
-    orthohelp_context: &mut OrthoHelpContext,
-) -> StepResult<()> {
+#[when("I run cargo-orthohelp with format agent-context for the {fixture} fixture")]
+fn run_named_fixture(orthohelp_context: &mut OrthoHelpContext, fixture: String) -> StepResult<()> {
+    let root = match fixture.as_str() {
+        "simple" => "orthohelp_fixture::SimpleFixtureConfig",
+        "nested" => "orthohelp_fixture::NestedFixtureConfig",
+        "vocabulary" => "orthohelp_fixture::vocabulary::VocabularyFixtureConfig",
+        _ => return Err(format!("unknown fixture {fixture}").into()),
+    };
     let mut args = Vec::from(BASE_AGENT_CONTEXT_ARGS);
-    args.extend(["--root-type", "orthohelp_fixture::SimpleFixtureConfig"]);
+    args.extend(["--root-type", root]);
     run_with_agent_context_args(orthohelp_context, &args)
 }
 
-#[when("I run cargo-orthohelp with format agent-context for the nested fixture")]
-fn run_with_format_agent_context_nested(
-    orthohelp_context: &mut OrthoHelpContext,
-) -> StepResult<()> {
-    let mut args = Vec::from(BASE_AGENT_CONTEXT_ARGS);
-    args.extend(["--root-type", "orthohelp_fixture::NestedFixtureConfig"]);
-    run_with_agent_context_args(orthohelp_context, &args)
+#[then("info offers json and yaml as output choices in that order")]
+fn info_choices(orthohelp_context: &mut OrthoHelpContext) -> StepResult<()> {
+    let json = read_agent_context(orthohelp_context)?;
+    let info = command_by_path(&json, &["vocabulary_fixture", "info"]).ok_or("missing info")?;
+    let output = info["inputs"]
+        .as_array()
+        .and_then(|inputs| inputs.iter().find(|input| input["long"] == "output"))
+        .ok_or("missing info --output")?;
+    if output["value_type"] != "enum"
+        || output["enum_values"] != serde_json::json!(["json", "yaml"])
+    {
+        return Err(format!("unexpected info --output declaration {output}").into());
+    }
+    Ok(())
 }
 
 pub(super) fn run_with_agent_context_args(
@@ -257,20 +268,12 @@ fn string_array_field(value: &Value, field: JsonField) -> StepResult<Vec<String>
 /// Comparison is element-wise over the whole path, so a subcommand is not
 /// matched by a shorter prefix or a shared leaf name.
 fn command_by_path<'a>(value: &'a Value, path_segments: &[&str]) -> Option<&'a Value> {
+    let expected = serde_json::json!(path_segments);
     value
-        .get(JsonField::Commands.as_str())
-        .and_then(Value::as_array)?
+        .get(JsonField::Commands.as_str())?
+        .as_array()?
         .iter()
-        .find(|command| {
-            command
-                .get(JsonField::Path.as_str())
-                .and_then(Value::as_array)
-                .is_some_and(|path| {
-                    path.iter()
-                        .filter_map(Value::as_str)
-                        .eq(path_segments.iter().copied())
-                })
-        })
+        .find(|command| command[JsonField::Path.as_str()] == expected)
 }
 
 /// Asserts one string field of a command identified by its full path.

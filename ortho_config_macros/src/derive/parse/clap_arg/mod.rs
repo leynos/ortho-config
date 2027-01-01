@@ -73,6 +73,8 @@ pub(crate) struct ClapArgDecl {
     /// Whether a custom `value_parser` replaces clap's default parser, so the
     /// accepted literals cannot be inferred.
     pub(crate) has_custom_value_parser: bool,
+    /// Whether clap suppresses its accepted names.
+    pub(crate) hide_possible_values: bool,
 }
 
 /// Positional settings declared for one clap argument.
