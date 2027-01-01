@@ -1,6 +1,7 @@
 # 11.3.2 Add the BootLocalizer factory and the BootHandle typestate
 
-Status: APPROVED (approved 2027-01-01; implementation in progress)
+Status: BLOCKED at the EP-M1 tolerance ceiling (approved 2027-01-01; EP-M1
+implemented and gated; awaiting owner direction before EP-M2)
 
 Branch: `11-3-2-localizer-factory-and-typestate`
 
@@ -367,6 +368,48 @@ changed ownership or verification gap. Record the measurements, options and
 impact here, mark BLOCKED and obtain explicit owner direction. Never trade
 budgets or cut evidence to fit.
 
+BLOCKED measurement at EP-M1 (2027-01-01), before EP-M2 and EP-M3 evidence,
+documentation and the `fluent-bundle` dev-dependency are added. Base
+`7a832d246574dd2c4bf263babcd4a3ca005cf751`; measured with
+`git diff --cached --numstat "$(git merge-base HEAD origin/main)" -- . ':!docs/execplans'`,
+24 files, 2,822 additions, 6 deletions.
+
+- Code total: 2,816 net lines against the 2,800 ceiling, 16 over.
+- API (`ortho_config/src/**` excluding `boot_localizer_tests.rs`, Rustdoc
+  included): 570 net lines against the 700 allowance, 130 under.
+- Evidence (`ortho_config/src/**/*tests.rs` and `ortho_config/tests/**`): 2,246
+  net lines against the 1,800 allowance, 446 over. This is 208 unit-test lines
+  plus 2,038 integration, fixture and UI-diagnostic lines.
+- Review repairs: 0 against the 300 allowance; the one unit-test repair so far
+  is counted within evidence.
+
+Classification follows 11.3.1's precedent of treating `*tests.rs` as test
+evidence; counting the 208 unit-test lines against the API allowance instead
+would make the API 778 (78 over) and evidence 2,038 (238 over), still over the
+total. EP-M2 must add the downstream command integration evidence, Fluent
+plural and number fixtures, insta snapshots, a BDD feature with steps and the
+`fluent-bundle` dev-dependency; EP-M3 documentation has its own 600-line
+budget. Completing EP-M2 and EP-M3 therefore requires owner direction.
+
+Options recorded:
+
+- (a) Grant a tolerance exception for code and evidence, retaining every
+  required test, fixture, snapshot and scenario. This follows 11.3.1 D22, where
+  the owner granted the equivalent exception rather than remove verification.
+  The owner should state whether an increased ceiling applies or whether the
+  recorded final measurement is accepted without a fixed ceiling.
+- (b) Reduce approved evidence scope. This would remove required coverage now
+  in the plan (for example property operations, UI compile-fail fixtures,
+  plural and formatter controls, snapshots or BDD scenarios) and is contrary to
+  this plan's rule not to trade budgets or cut evidence to fit.
+- (c) Split delivery: publish EP-M1 alone and defer EP-M2 and EP-M3 to a
+  follow-up plan. EP-M1 alone is still 16 over the total ceiling and 446 over
+  the evidence allowance, so this option also needs a tolerance decision.
+
+Impact: no tolerance has been traded and no evidence has been removed. EP-M2
+and EP-M3 have not started; implementation stops with EP-M1 delivered and
+validated, awaiting explicit owner direction.
+
 ## Risks
 
 A caller can mislabel a bundle or mutate shared state. Document this
@@ -390,9 +433,25 @@ planning commit can be reverted independently.
 - [x] 2026-12-31 23:32 UTC. Reconciled Wyvern findings and expert review.
 - [x] 2027-01-01 01:35 UTC. Owner approved the plan and authorized
   implementation through merge; scope and tolerances accepted as written.
-- [ ] EP-M1. Deliver lifecycle and transition evidence.
-- [ ] EP-M2. Verify command and catalogue behaviour.
-- [ ] EP-M3. Complete documentation, gates and roadmap reconciliation.
+- [x] EP-M1. Delivered the lifecycle, Rustdoc, fixtures and transition
+  evidence; focused checks and common gates recorded below. Stop at the
+  tolerance ceiling pending owner direction before EP-M2.
+- [ ] EP-M2. Verify command and catalogue behaviour. BLOCKED on the tolerance
+  direction recorded under Tolerances.
+- [ ] EP-M3. Complete documentation, gates and roadmap reconciliation. BLOCKED
+  on the same direction.
+
+EP-M1 evidence (2027-01-01, against base `7a832d24`, staged before commit):
+
+| Check                                                                                    | Result                                                                                                 |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `cargo test -p ortho_config --all-features --lib boot_localizer`                         | 4 passed, 569 filtered                                                                                 |
+| `cargo test -p ortho_config --all-features --test locale_resolver --test boot_localizer` | `locale_resolver` 37 passed; `boot_localizer` 34 passed                                                |
+| `cargo check -p ortho_config --no-default-features`                                      | finished successfully (pre-existing unused `clap-dispatch` manifest warning)                           |
+| `cargo test -p ortho_config --all-features --test localization_trybuild`                 | 8 fixtures: 3 pass, 5 compile-fail (4 new `boot_*` UI fixtures plus the existing locale-resolver ones) |
+| `cargo clippy -p ortho_config --lib --all-features -- -D warnings`                       | clean                                                                                                  |
+| `cargo clippy -p ortho_config --test boot_localizer --all-features -- -D warnings`       | clean                                                                                                  |
+| `make fmt`, `make check-fmt`, `git diff --check`                                         | clean                                                                                                  |
 
 ## Surprises & discoveries
 
@@ -400,6 +459,20 @@ The Fluent builder labels a supplied bundle from its own locale. Merely
 checking that label cannot detect a bundle constructed under the wrong locale.
 The heavy warm-up includes both localization compile tests and documentation
 examples.
+
+EP-M1 implementation note: `unic_langid::LanguageIdentifier`'s `Debug` prints
+its internal `Language(Some(".."))` structure rather than a quoted tag, so the
+snapshot redaction unit test checks the rendered locale value instead of a
+quoted form. The environment resolver reports a POSIX value such as
+`fr_CA.UTF-8` with form `tag`; only the portable `C`/`POSIX` names use
+`portable`.
+
+EP-M1 measurement finding: the 2,800-line code ceiling was already crossed by
+the EP-M1 evidence alone (2,816 net lines). The plan's own budget survey
+undercounted fixtures: 24 files were needed, each requiring a `//!` module
+comment and public-item Rustdoc, and the property suite plus UI compile-fail
+fixtures with their `.stderr` files are larger than estimated. The API stayed
+under its 700-line allowance (570), so the entire overage is evidence.
 
 ## Decision log
 
@@ -410,11 +483,35 @@ examples.
   and formatter preservation. A single regional example can pass under
   identical plural rules. Count a failed application load separately from any
   localization-induced read.
+- Disarm the completion guard through `&mut self` before destructuring the
+  handle, so no user-defined destructor in the moved resolver, snapshot or
+  factory runs while an armed guard is still present. Only an armed guard emits
+  `locale.boot_abandoned`; terminal completion emits no per-exit event, keeping
+  every documented terminal reason silent.
+- D23 (2027-01-01, EP-M1 closure): stop at the tolerance ceiling and propose an
+  exception rather than trim evidence or continue past the threshold. The
+  measured EP-M1 code total is 2,816 net lines against the 2,800 ceiling (API
+  570/700, evidence 2,246/1,800, review repairs 0/300), before EP-M2 adds the
+  downstream command, Fluent plural and number fixtures, snapshots, BDD
+  scenarios and the `fluent-bundle` dev-dependency. The stop rule requires
+  explicit owner direction. Options recorded under Tolerances: (a) grant an
+  exception as in 11.3.1 D22, stating whether a raised ceiling or recorded
+  final measurement applies; (b) cut approved evidence scope, contrary to this
+  plan's no-trade rule; (c) split EP-M1 alone, which still exceeds the total
+  ceiling and needs a tolerance decision. Awaiting owner direction.
 
 ## Outcomes & retrospective
 
-Planning only. No implementation evidence or proof result is claimed. Record
-actual outcomes, deviations and remaining work after each milestone.
+EP-M1 is implemented, tested and gated; EP-M2 and EP-M3 are not started.
+Delivered: `BootLocalizer`, `BootHandle`, `CompletionGuard`,
+`LocalizerSnapshot`, `LocalizerBuildFailure`, `LocalizerBuildPhase`,
+`LocalizerSelection` and `TerminalReason`, re-exported from both
+`ortho_config::localizer` and the crate root; focused unit, integration,
+property and UI compile-fail evidence listed under Progress. No proof artefact
+(Kani, Verus, CrossHair, LemmaScript) applies: the lifecycle has no unsafe,
+numeric or concurrent invariant requiring a verifier, and the property suite
+exercises the abstract model directly. Remaining: owner direction on the
+tolerance exception, then EP-M2 and EP-M3.
 
 [resolution]: ../adrs/adr-0034-locale-resolution-for-command-line-applications.md
 

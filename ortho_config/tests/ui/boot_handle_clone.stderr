@@ -1,0 +1,5 @@
+error[E0599]: no method named `clone` found for struct `BootHandle<F, E>` in the current scope
+  --> tests/ui/boot_handle_clone.rs:21:28
+   |
+21 |     let duplicate = handle.clone();
+   |                            ^^^^^ method not found in `BootHandle<for<'a> fn(&'a LanguageIdentifier) -> Result<LocalizerSelection, !> {select}, !>`

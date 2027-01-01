@@ -1,0 +1,11 @@
+error[E0599]: no method named `complete_terminal` found for struct `LocalizerSnapshot<E>` in the current scope
+  --> tests/ui/boot_snapshot_complete_terminal.rs:21:20
+   |
+21 |     final_snapshot.complete_terminal(TerminalReason::Other);
+   |                    ^^^^^^^^^^^^^^^^^ method not found in `LocalizerSnapshot<!>`
+
+error[E0599]: no method named `finalize` found for struct `LocalizerSnapshot<E>` in the current scope
+  --> tests/ui/boot_snapshot_complete_terminal.rs:22:33
+   |
+22 |     let _again = final_snapshot.finalize(None);
+   |                                 ^^^^^^^^ method not found in `LocalizerSnapshot<!>`
