@@ -252,6 +252,7 @@ fn wait_for_tree_and_readers(
     let mut wait_error_seen = false;
     while Instant::now() < deadline {
         refresh_readers(readers);
+        tree::set_writer_scan_deadline(child, deadline);
         match child.try_wait() {
             Ok(Some(_)) => tree_completed = true,
             Err(error) if !wait_error_seen => {
@@ -308,6 +309,7 @@ fn wait_for_process(
                 command_deadline.scope,
             );
         }
+        tree::set_writer_scan_deadline(child, command_deadline.at);
         match child
             .try_wait()
             .with_context(|| format!("wait for {}", command_deadline.description))?

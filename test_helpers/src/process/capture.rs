@@ -86,6 +86,11 @@ struct DrainState<Observer> {
     pipe: Pipe,
     progress: Arc<Mutex<Progress>>,
     cancellation: Arc<AtomicBool>,
+    /// The instant a pending poll must stop waiting and end the reader.
+    ///
+    /// Shared with [`Reader`] so a runner can tie reader completion to the
+    /// operation deadline while the drain thread is parked in a poll wait.
+    stop_deadline: Arc<Mutex<Option<Instant>>>,
     output_limit: usize,
     observer: Observer,
     observer_panicked: bool,
@@ -105,7 +110,12 @@ where
                 Ok(None)
             }
             ReadProgress::Pending => {
-                thread::sleep(PIPE_POLL_INTERVAL);
+                // Park rather than sleep so a stop request can wake the drain
+                // thread at once instead of waiting for the poll interval. The
+                // stop deadline caps the wait, so an exhausted window leaves
+                // the reader immediately cancellable.
+                let wait = pending_wait(&self.stop_deadline);
+                thread::park_timeout(wait);
                 Ok(None)
             }
             ReadProgress::End => self.finish(ReaderEnd::Eof).map(Some),
@@ -135,13 +145,29 @@ where
     }
 }
 
+/// How long one pending poll parks before checking stop conditions again.
+fn pending_wait(stop_deadline: &Mutex<Option<Instant>>) -> Duration {
+    lock_optional(stop_deadline).map_or(PIPE_POLL_INTERVAL, |deadline| {
+        PIPE_POLL_INTERVAL.min(deadline.saturating_duration_since(Instant::now()))
+    })
+}
+
+/// Whether a stop was requested or the reader's stop deadline has expired.
+fn should_stop<Observer>(state: &DrainState<Observer>) -> bool {
+    if state.cancellation.load(Ordering::Acquire) {
+        return true;
+    }
+    let stop_deadline = lock_optional(&state.stop_deadline);
+    stop_deadline.is_some_and(|deadline| Instant::now() >= deadline)
+}
+
 fn drain_pipe<Observer>(mut state: DrainState<Observer>) -> io::Result<ReaderEnd>
 where
     Observer: FnMut(&[u8]),
 {
     let mut buffer = [0_u8; 8192];
     loop {
-        if state.cancellation.load(Ordering::Acquire) {
+        if should_stop(&state) {
             return state.finish(ReaderEnd::Cancelled);
         }
         if let Some(completion) = state.read_next(&mut buffer)? {
@@ -161,6 +187,7 @@ pub struct Reader {
     stream: &'static str,
     progress: Arc<Mutex<Progress>>,
     cancellation: Arc<AtomicBool>,
+    stop_deadline: Arc<Mutex<Option<Instant>>>,
     join: Option<JoinHandle<io::Result<ReaderEnd>>>,
     completion: Option<ReaderEnd>,
     error: Option<String>,
@@ -190,10 +217,12 @@ impl Reader {
         let pipe = Pipe::new(pipe_handle);
         let progress = Arc::new(Mutex::new(Progress::default()));
         let cancellation = Arc::new(AtomicBool::new(false));
+        let stop_deadline = Arc::new(Mutex::new(None));
         let drain_state = DrainState {
             pipe,
             progress: Arc::clone(&progress),
             cancellation: Arc::clone(&cancellation),
+            stop_deadline: Arc::clone(&stop_deadline),
             output_limit,
             observer,
             observer_panicked: false,
@@ -206,6 +235,7 @@ impl Reader {
             stream,
             progress,
             cancellation,
+            stop_deadline,
             join: Some(join),
             completion: None,
             error: None,
@@ -261,8 +291,28 @@ impl Reader {
     }
 
     /// Ask the nonblocking reader to stop at its next poll.
+    ///
+    /// The drain thread parks between polls, so a stop request unparks it to
+    /// make cancellation prompt even when the caller's joining window is short.
     pub fn request_stop(&self) {
         self.cancellation.store(true, Ordering::Release);
+        if let Some(join) = self.join.as_ref() {
+            join.thread().unpark();
+        }
+    }
+
+    /// Bound how long the reader may keep polling without finishing.
+    ///
+    /// A drain thread that reaches `deadline` stops before its next poll and
+    /// reports cancellation, so reader completion cannot outlive the
+    /// operation's overall deadline even when cleanup receives no further time.
+    pub fn set_stop_deadline(&self, deadline: Option<Instant>) {
+        *lock_optional(&self.stop_deadline) = deadline;
+        if deadline.is_some_and(|bound| Instant::now() >= bound)
+            && let Some(join) = self.join.as_ref()
+        {
+            join.thread().unpark();
+        }
     }
 
     /// Join a completed reader without blocking beyond `deadline`.
@@ -290,6 +340,12 @@ impl Reader {
 
 fn lock_progress(progress: &Mutex<Progress>) -> MutexGuard<'_, Progress> {
     progress
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn lock_optional(deadline: &Mutex<Option<Instant>>) -> MutexGuard<'_, Option<Instant>> {
+    deadline
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }

@@ -1,11 +1,5 @@
 //! Unix process-group ownership with non-reaping root observation.
 
-#[cfg(target_os = "linux")]
-use cap_std::ambient_authority;
-#[cfg(target_os = "linux")]
-use cap_std::fs_utf8::Dir;
-#[cfg(not(target_os = "linux"))]
-use nix::errno::Errno;
 use nix::sys::signal::{Signal, killpg};
 #[cfg(any(
     target_os = "linux",
@@ -16,20 +10,20 @@ use nix::sys::signal::{Signal, killpg};
 use nix::sys::wait::{WaitPidFlag, WaitStatus};
 use nix::unistd::Pid;
 use process_wrap::std::{ChildWrapper, CommandWrap, CommandWrapper};
+use std::any::Any;
 use std::io;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitStatus};
-#[cfg(target_os = "linux")]
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 #[path = "supervisor_unix.rs"]
 mod supervisor;
 
-pub use supervisor::{Supervisor, TreeTermination};
+#[path = "tree_unix_writers.rs"]
+mod writers;
 
-/// The bounded scan budget for one writer check in `try_wait`.
-#[cfg(target_os = "linux")]
-const WRITER_SCAN_BUDGET: Duration = Duration::from_secs(5);
+pub use supervisor::{Supervisor, TreeTermination};
+use writers::group_has_writers;
 
 #[derive(Debug)]
 struct ProcessGroupOwner {
@@ -78,6 +72,7 @@ impl CommandWrapper for ProcessGroupOwner {
             termination_requested: false,
             status: None,
             tree_completed: false,
+            scan_deadline: None,
         }))
     }
 }
@@ -113,6 +108,20 @@ pub fn configure_session(command: &mut CommandWrap) -> Supervisor {
     supervisor
 }
 
+/// Limit the next tree-completion writer scan by `deadline`.
+///
+/// The tree owner records the bound so a poll of the child inherits the
+/// caller's remaining operation or cleanup time. A scan that reaches the bound
+/// reports timeout, leaving the tree unconfirmed instead of letting the scan
+/// spend a budget of its own. A child not wrapped by this tree owner has no
+/// scan to bound and is left unchanged.
+pub fn set_writer_scan_deadline(child: &mut dyn ChildWrapper, deadline: Instant) {
+    let any_child: &mut dyn Any = child;
+    if let Some(tree_owner) = any_child.downcast_mut::<ProcessGroupChild>() {
+        tree_owner.scan_deadline = Some(deadline);
+    }
+}
+
 #[derive(Debug)]
 struct ProcessGroupChild {
     child: Option<Box<dyn ChildWrapper>>,
@@ -121,6 +130,7 @@ struct ProcessGroupChild {
     termination_requested: bool,
     status: Option<ExitStatus>,
     tree_completed: bool,
+    scan_deadline: Option<Instant>,
 }
 
 impl ProcessGroupChild {
@@ -198,11 +208,18 @@ impl ChildWrapper for ProcessGroupChild {
         let Some(status) = self.reap_root_after_termination()? else {
             return Ok(None);
         };
-        if !group_has_writers(self.group)? {
-            self.tree_completed = true;
-            return Ok(Some(status));
+        match group_has_writers(self.group, self.scan_deadline) {
+            Ok(true) => Ok(None),
+            Ok(false) => {
+                self.tree_completed = true;
+                Ok(Some(status))
+            }
+            // A scan that ran out of its caller's time cannot confirm that the
+            // group is quiet, so completion stays unconfirmed until the caller
+            // observes its own deadline or polls again with time remaining.
+            Err(error) if error.kind() == io::ErrorKind::TimedOut => Ok(None),
+            Err(error) => Err(error),
         }
-        Ok(None)
     }
 
     fn wait(&mut self) -> io::Result<ExitStatus> {
@@ -292,38 +309,6 @@ fn root_exit_is_waitable(_group: Pid) -> io::Result<bool> {
     ))
 }
 
-#[cfg(target_os = "linux")]
-fn group_has_writers(group: Pid) -> io::Result<bool> {
-    let proc_directory = Dir::open_ambient_dir("/proc", ambient_authority())?;
-    let deadline = Instant::now() + WRITER_SCAN_BUDGET;
-    for entry_result in proc_directory.read_dir(".")? {
-        if proc_entry_has_writer(&proc_directory, &entry_result?, group, deadline)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-/// Whether one `/proc` entry is a live process with a writer in `group`.
-///
-/// The entry's leader row is folded with its thread-group state, so a zombie
-/// leader with a live sibling thread still counts as a writer while a plain
-/// zombie does not. Non-process entries and processes that vanished mid-scan
-/// count as absent.
-#[cfg(target_os = "linux")]
-fn proc_entry_has_writer(
-    proc_directory: &Dir,
-    directory_entry: &cap_std::fs_utf8::DirEntry,
-    group: Pid,
-    deadline: Instant,
-) -> io::Result<bool> {
-    let name = directory_entry.file_name()?;
-    let Ok(process_id) = name.parse::<u32>() else {
-        return Ok(false);
-    };
-    supervisor::linux_entry_is_writer(proc_directory, process_id, group.as_raw(), deadline)
-}
-
 /// Read a process stat entry while treating a vanished process as absent.
 #[cfg(target_os = "linux")]
 pub fn read_proc_stat(read: impl FnOnce() -> io::Result<String>) -> io::Result<Option<String>> {
@@ -337,15 +322,6 @@ pub fn read_proc_stat(read: impl FnOnce() -> io::Result<String>) -> io::Result<O
 #[cfg(target_os = "linux")]
 fn process_entry_disappeared(error: &io::Error) -> bool {
     error.kind() == io::ErrorKind::NotFound || error.raw_os_error() == Some(nix::libc::ESRCH)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn group_has_writers(group: Pid) -> io::Result<bool> {
-    match killpg(group, None) {
-        Ok(()) => Ok(true),
-        Err(Errno::ESRCH) => Ok(false),
-        Err(error) => Err(io::Error::from(error)),
-    }
 }
 
 /// The `/proc/<pid>/stat` fields the tree wrappers read.

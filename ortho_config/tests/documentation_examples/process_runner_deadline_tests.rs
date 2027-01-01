@@ -1,8 +1,8 @@
 //! Regressions for operation deadlines around child polling.
 
 use super::super::{
-    Operation, RunHooks, WaitProcess, deadline_exceeded, kill_child, poll_child, run_with_hooks,
-    spawn_owned, wait_for_exit,
+    Operation, RunHooks, Timing, WaitProcess, cleanup_incomplete, deadline_exceeded, kill_child,
+    poll_child, run_with_hooks, run_with_timing, spawn_owned, wait_for_exit,
 };
 use anyhow::{Context, Result, ensure};
 use process_wrap::std::ChildWrapper;
@@ -115,6 +115,70 @@ fn polling_stops_at_the_work_deadline() -> Result<()> {
     ensure!(
         diagnostic.contains("after 1500ms"),
         "timeout reported the full budget instead of the work window: {diagnostic}"
+    );
+    Ok(())
+}
+
+/// A poll that overruns the whole budget leaves cleanup no time, so the
+/// readers must have ended at the operation deadline rather than after it.
+///
+/// The probe keeps both output pipes open for two seconds. A reader that only
+/// noticed cancellation after the deadline would still be parked when cleanup
+/// arrives with no window left; it would then be detached and reported as
+/// unfinished instead of cancelled. The diagnostic distinguishes the two.
+#[test]
+fn readers_end_at_the_operation_deadline_when_cleanup_has_no_time_left() -> Result<()> {
+    let mut command = super::probe_command("probes::sleep_probe")?;
+    let started = Instant::now();
+    let error = run_with_timing(
+        &mut command,
+        Operation("bound readers at the original operation deadline"),
+        Timing {
+            policy: super::execution_policy(
+                Duration::from_millis(400),
+                Duration::from_secs(5),
+                1024 * 1024,
+            ),
+            deadline_origin: std::convert::identity,
+        },
+        RunHooks {
+            stdin: None,
+            observer: |_: &[u8]| {},
+            poll: |child: &mut dyn ChildWrapper| {
+                // A blocking wait that outlives the entire operation budget.
+                thread::sleep(Duration::from_millis(800));
+                child.try_wait()
+            },
+            kill: kill_child,
+        },
+    )
+    .expect_err("a poll that overruns the whole budget must fail as a deadline");
+    let elapsed = started.elapsed();
+    let diagnostic = format!("{error:#}");
+
+    ensure!(
+        deadline_exceeded(&error),
+        "overrun lost its typed timeout cause: {diagnostic}"
+    );
+    ensure!(
+        cleanup_incomplete(&error),
+        "an exhausted cleanup window cannot confirm the tree: {diagnostic}"
+    );
+    ensure!(
+        elapsed < Duration::from_millis(1600),
+        "runner waited beyond the exhausted cleanup window: {elapsed:?}"
+    );
+    ensure!(
+        diagnostic.contains("owned process tree did not complete before the cleanup deadline"),
+        "unconfirmed tree evidence missing: {diagnostic}"
+    );
+    ensure!(
+        diagnostic.contains("stdout reader was cancelled before EOF"),
+        "stdout reader did not end by the operation deadline: {diagnostic}"
+    );
+    ensure!(
+        diagnostic.contains("stderr reader was cancelled before EOF"),
+        "stderr reader did not end by the operation deadline: {diagnostic}"
     );
     Ok(())
 }

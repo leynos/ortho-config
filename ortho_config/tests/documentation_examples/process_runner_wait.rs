@@ -83,6 +83,9 @@ where
     Poll: FnMut(&mut dyn ChildWrapper) -> io::Result<Option<ExitStatus>>,
 {
     if process.status.is_none() {
+        // A tree-completion writer scan runs inside the poll, so it must share
+        // the work deadline rather than use a fresh allowance of its own.
+        super::tree::set_writer_scan_deadline(process.child, process.deadline);
         process.status = poll(process.child)
             .with_context(|| format!("{}: wait for subprocess", process.operation))?;
     }

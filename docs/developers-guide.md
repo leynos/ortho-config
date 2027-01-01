@@ -3054,13 +3054,22 @@ The runner also budgets cleanup inside each operation. For example, a 30-second
 discovery allows 28 seconds of work, and when the cleanup allowance exceeds
 half the operation budget the reservation shrinks to half. Reader cancellation
 leaves a short cleanup window at most half of its remaining time before asking
-readers to stop, so an early failure still lets them reach end of file. If a
-poll overruns, cleanup still requests termination and cancellation but cannot
-restart the clock. Diagnostics distinguish the work deadline, overall budget
-and cleanup limit. Output does not reset either deadline. The workflow contract
-checks this ordering against nextest's configured 2,300-second whole-run limit,
-the 3,300-second Cargo watchdog, and the enclosing job ceiling. See
-[Test timeouts](#test-timeouts-the-tiers-this-repository-sets) and
+readers to stop, so an early failure still lets them reach end of file. The
+tree owner inherits each caller's deadline through
+`tree::set_writer_scan_deadline` before polling: the runners pass their work
+and cleanup deadlines and teardown passes its budget. On Linux a writer scan
+uses the smaller of its bounded scan budget and that deadline, and an expired
+scan leaves tree completion unconfirmed instead of starting a new allowance.
+Output readers park between nonblocking polls and are woken by a stop request;
+the documentation runner sets each reader's stop deadline to the operation
+deadline and narrows it to the cleanup deadline during cleanup, so a poll that
+overruns the whole budget still returns with both readers ended and classified.
+If a poll overruns, cleanup still requests termination and cancellation but
+cannot restart the clock. Diagnostics distinguish the work deadline, overall
+budget and cleanup limit. Output does not reset either deadline. The workflow
+contract checks this ordering against nextest's configured 2,300-second
+whole-run limit, the 3,300-second Cargo watchdog, and the enclosing job
+ceiling. See [Test timeouts](#test-timeouts-the-tiers-this-repository-sets) and
 `documentation_budget_test.py`.
 
 Shared Cargo-runner and process-runner regressions live in the owning

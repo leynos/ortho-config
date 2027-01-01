@@ -66,6 +66,12 @@ where
         process.context.policy.cleanup_timeout(),
         process.context.deadline,
     );
+    // Readers stop by the cleanup deadline even when the operation deadline
+    // has already passed, so an exhausted cleanup window leaves them finished
+    // rather than parked past the operation's end.
+    for reader in process.readers.iter() {
+        reader.set_stop_deadline(Some(cleanup_deadline));
+    }
     let mut observation = CleanupObservation::default();
     record_termination_failure(&mut process, &mut observation);
     // On short budgets leave time for ordinary EOF before cancelling readers.
@@ -104,7 +110,7 @@ fn wait_for_cleanup_completion<Kill>(
     Kill: FnMut(&mut dyn ChildWrapper) -> io::Result<()>,
 {
     while Instant::now() < deadline {
-        observe_cleanup_state(process, observation);
+        observe_cleanup_state(process, observation, deadline);
         if cleanup_is_complete(process, observation) {
             break;
         }
@@ -164,9 +170,13 @@ fn failure_with_evidence(
 fn observe_cleanup_state<Kill>(
     process: &mut CleanupProcess<'_, Kill>,
     observation: &mut CleanupObservation,
+    deadline: Instant,
 ) where
     Kill: FnMut(&mut dyn ChildWrapper) -> io::Result<()>,
 {
+    // Cleanup owns the remaining time now; a writer scan inherits this
+    // deadline instead of a fresh allowance.
+    super::tree::set_writer_scan_deadline(process.child.as_mut(), deadline);
     match process.child.try_wait() {
         Ok(Some(_)) => observation.tree_completed = true,
         Ok(None) => {}

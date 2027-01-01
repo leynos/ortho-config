@@ -1449,7 +1449,12 @@ reserves the smaller of the cleanup allowance and half the remaining operation
 budget before polling. An early failure can spend up to the cleanup allowance,
 capped by the original deadline. Tree waits and reader joins share this cap. A
 blocking operating system call can overrun the deadline, leaving no further
-waiting time.
+waiting time. Within that cap, a Linux writer scan takes the smaller of its own
+bound and the work or cleanup deadline in force, and an expired scan leaves the
+tree unconfirmed rather than starting a fresh allowance. Output readers park
+between polls, wake on a stop request, and stop by the operation deadline, so
+even a poll that overruns the whole budget leaves the readers ended and
+reported as cancelled.
 
 The shared capture and process-tree implementation lives in
 `test_helpers/src/process/`, and the documentation runner applies its own 1 MiB

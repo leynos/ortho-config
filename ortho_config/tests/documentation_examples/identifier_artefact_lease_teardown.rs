@@ -47,14 +47,32 @@ impl Helper {
     /// rather than asking the wrapper to reap an identifier that is no longer
     /// its child.
     pub(crate) fn reap_child_status(&mut self) -> Result<Option<ExitStatus>> {
-        if self.teardown != TeardownState::NotAttempted {
+        self.reap_child_status_before(None)
+    }
+
+    /// Reap the child while keeping any writer scan inside `deadline`.
+    fn reap_child_status_until(&mut self, deadline: Instant) -> Result<Option<ExitStatus>> {
+        self.reap_child_status_before(Some(deadline))
+    }
+
+    /// Reap the child, optionally bounding its writer scan by `deadline`.
+    fn reap_child_status_before(
+        &mut self,
+        deadline: Option<Instant>,
+    ) -> Result<Option<ExitStatus>> {
+        if self.teardown != TeardownState::NotAttempted || self.status.is_some() {
             return Ok(self.status);
         }
-        if self.status.is_none() {
-            let status = self.handles_mut()?.child.try_wait()?;
-            self.status = status;
+        let handles = self.handles_mut()?;
+        if let Some(scan_deadline) = deadline {
+            test_helpers::process::tree::set_writer_scan_deadline(
+                handles.child.as_mut(),
+                scan_deadline,
+            );
         }
-        Ok(self.status)
+        let status = handles.child.try_wait()?;
+        self.status = status;
+        Ok(status)
     }
 
     /// Wait for the child, reaping it when it exits, under a bounded wait.
@@ -72,7 +90,7 @@ impl Helper {
     pub(crate) fn wait_for_exit(&mut self, limit: Duration) -> Result<ExitStatus> {
         let deadline = Instant::now() + limit;
         loop {
-            if let Some(status) = self.reap_child_status()? {
+            if let Some(status) = self.reap_child_status_until(deadline)? {
                 return Ok(status);
             }
             if Instant::now() >= deadline {

@@ -123,3 +123,49 @@ fn a_stalled_writer_can_be_told_to_stop() {
     child.kill().expect("the probe is still running");
     child.wait().expect("the probe is reaped");
 }
+
+#[test]
+fn an_expired_stop_deadline_cancels_the_reader_within_a_bounded_join() {
+    let (mut child, stdout) = probe("printf 'x'; sleep 5").expect("the probe starts");
+    let mut reader = Reader::spawn("stdout", stdout, 1024, |_| {}).expect("the reader starts");
+    reader.set_stop_deadline(Some(Instant::now()));
+    let started = Instant::now();
+    reader.join_until(started + Duration::from_millis(150));
+
+    assert!(
+        reader.is_finished(),
+        "an expired stop deadline ends the reader before the join bound"
+    );
+    assert!(
+        reader.was_cancelled(),
+        "cancellation by deadline reports before end-of-file"
+    );
+    assert!(
+        started.elapsed() < Duration::from_millis(150),
+        "the bounded join waited the full window: {:?}",
+        started.elapsed()
+    );
+
+    child.kill().expect("the probe is still running");
+    child.wait().expect("the probe is reaped");
+}
+
+#[test]
+fn an_unexpired_stop_deadline_leaves_the_reader_draining() {
+    let (mut child, stdout) = probe("printf 'x'; sleep 5").expect("the probe starts");
+    let mut reader = Reader::spawn("stdout", stdout, 1024, |_| {}).expect("the reader starts");
+    reader.set_stop_deadline(Some(Instant::now() + Duration::from_secs(1)));
+    reader.join_until(Instant::now() + Duration::from_millis(60));
+
+    assert!(
+        !reader.is_finished(),
+        "a reader with a future deadline keeps draining an open pipe"
+    );
+    assert!(
+        !reader.was_cancelled(),
+        "a reader with a future deadline has not reported cancellation"
+    );
+
+    child.kill().expect("the probe is still running");
+    child.wait().expect("the probe is reaped");
+}

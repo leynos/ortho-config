@@ -17,7 +17,6 @@ pub(crate) mod wait;
 
 pub(crate) use test_helpers::process::capture;
 pub(crate) use test_helpers::process::spawn_guard;
-#[cfg(any(unix, windows))]
 pub(crate) use test_helpers::process::tree;
 
 use diagnostics::{capture_snapshots, environment_evidence, stream_bytes, workspace_identity};
@@ -273,6 +272,11 @@ where
         .deadline
         .checked_sub(context.policy.cleanup_reservation())
         .unwrap_or(context.started);
+    // Readers may drain through the work window and its reserved cleanup, but
+    // never outlive the operation's overall deadline.
+    for reader in &process.readers {
+        reader.set_stop_deadline(Some(context.deadline));
+    }
     match wait_for_exit(
         WaitProcess {
             child: process.child.as_mut(),
