@@ -344,11 +344,16 @@ fn the_shared_parser_accepts_a_spellingless_config_path() -> Result<()> {
 }
 
 /// The root derive refuses the shape with a message naming discovery.
-#[test]
-fn the_root_check_rejects_a_spellingless_config_path() -> Result<()> {
+#[rstest]
+#[case::disabled(parse_quote!(#[ortho_config(cli_long = false, cli_short = false)]), "cannot disable both CLI spellings")]
+#[case::skipped(parse_quote!(#[ortho_config(skip_cli)]), "cannot use `skip_cli`")]
+fn the_root_check_rejects_a_spellingless_config_path(
+    #[case] attribute: syn::Attribute,
+    #[case] expected: &str,
+) -> Result<()> {
     let input: DeriveInput = parse_quote! {
         struct Root {
-            #[ortho_config(cli_long = false, cli_short = false)]
+            #attribute
             config_path: Option<std::path::PathBuf>,
         }
     };
@@ -357,8 +362,7 @@ fn the_root_check_rejects_a_spellingless_config_path() -> Result<()> {
         .err()
         .ok_or_else(|| anyhow!("expected the root check to refuse `config_path`"))?;
     ensure!(
-        err.to_string()
-            .contains("cannot disable both CLI spellings"),
+        err.to_string().contains(expected),
         "unexpected diagnostic: {err}"
     );
     Ok(())

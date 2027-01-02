@@ -366,8 +366,9 @@ Disabling both spellings makes the field configuration-only, exactly like
 `skip_cli`: the parser carries no argument for it, and files and environment
 variables still supply it. Either spelling is enough to keep the field on the
 command line. The one exception is a root `config_path` field, which must keep
-at least one spelling: discovery reads the parsed argument unconditionally, so
-disabling both is a compile error rather than configuration-only behaviour.
+at least one spelling. Discovery always reads the parsed argument. Using
+`skip_cli` or disabling both spellings on this field causes a compile error.
+For a separate configuration-only path, choose a different field name.
 
 The nested `cli(...)` group accepts a closed set of keys: `long`, `short`,
 `value_name`, and `hide_in_help`. An unknown key such as `cli(no_short)` is a

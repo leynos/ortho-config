@@ -1,0 +1,6 @@
+error: `config_path` cannot use `skip_cli` because discovery needs the parsed argument
+  --> tests/ui/skip_cli_config_path.rs:9:5
+   |
+ 9 | /     #[ortho_config(skip_cli)]
+10 | |     config_path: Option<PathBuf>,
+   | |________________________________^
