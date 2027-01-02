@@ -486,6 +486,14 @@ A plan-only rollback reverts just the planning commit.
   `policy_rule_levels` in the `orthohelp_cache` membership and corrects the
   count to fifteen (it previously said thirteen while naming fourteen), and the
   `mod fixtures` target list also names the newer output and end-to-end targets.
+- [x] 2027-01-02. Repaired the CodeRabbit pre-merge Testing (Compile-Time / Ui)
+  warning on `0dc2b1042`: added compile-fail trybuild cases for the new
+  compile-time guarantees — `must_use_policy_rule_levels.rs` (the `#[must_use]`
+  items on resolution and rule-level accessors) and
+  `policy_rule_levels_private_field.rs` (the private `RuleLevels` map cannot be
+  built outside the crate) — registered in
+  `cargo-orthohelp/tests/compile_time.rs` with `.stderr` files emitted by the
+  compiler.
 - [ ] Deliver PR #913 through babysitting to equilibrium and merge. The
   code-size tolerance deviation recorded below remains pending explicit owner
   acceptance; no owner acceptance has been recorded.
@@ -622,11 +630,31 @@ dependency build.
   reported `SETUP SLOW [>300.000s] nested-cargo-builds` (log
   `/tmp/ci-53217159134-linux-job.log`); the single bounded rerun of the failed
   job passed (attempt 2), and CodeScene passed and approved the head.
-- Docs repair head after `0dc2b1042` (this commit): addresses the CodeRabbit
+- Docs repair head after `0dc2b1042` (`a7c2600e0`): addresses the CodeRabbit
   pre-merge Developer Documentation warning by naming `policy_rule_levels` in
-  the `orthohelp_cache` membership and correcting the count to fifteen, and
-  updates the `mod fixtures` target list. Documentation only; gated with
+  the `orthohelp_cache` membership, correcting the count to fifteen, and
+  updating the `mod fixtures` target list. Documentation only; gated with
   `make check-fmt`, `make markdownlint` and `make nixie`.
+- Compile-time fixture repair head after `a7c2600e0`: addresses the CodeRabbit
+  Testing (Compile-Time / Ui) warning by adding
+  `cargo-orthohelp/tests/ui/must_use_policy_rule_levels.rs` and
+  `policy_rule_levels_private_field.rs` with compiler-emitted `.stderr` files
+  and registering both in `cargo-orthohelp/tests/compile_time.rs`. Generated
+  with:
+
+  ```bash
+  TRYBUILD=overwrite cargo test --locked --offline -p cargo-orthohelp \
+    --test compile_time must_use_compile_tests
+  ```
+
+  The first cold run hit the 900 s child deadline under the shared
+  compile-admission queue; the warm rerun passed in 487.24 s, log
+  `/tmp/trybuild-overwrite2-2d3c62bc-2364-4c5e-954b-136ef5ca739d-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`.
+  Confirmed without overwrite under gate flags (`1 passed`, 878.05 s, EXIT=0,
+  log
+  `/tmp/trybuild-check-2d3c62bc-2364-4c5e-954b-136ef5ca739d-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`).
+  The guide's "Per-rule severity levels" section now names the fixtures, and
+  the `orthohelp_cache` paragraph states why `policy_rule_levels` is serialized.
 
 ## Surprises and discoveries
 

@@ -1,0 +1,101 @@
+error: unused return value of `PolicyConfigMetadata::advertisement` that must be used
+  --> tests/ui/must_use_policy_rule_levels.rs:14:5
+   |
+14 |     metadata.advertisement();
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+note: the lint level is defined here
+  --> tests/ui/must_use_policy_rule_levels.rs:7:9
+   |
+ 7 | #![deny(unused_must_use)]
+   |         ^^^^^^^^^^^^^^^
+help: use `let _ = ...` to ignore the resulting value
+   |
+14 |     let _ = metadata.advertisement();
+   |     +++++++
+
+error: unused return value of `RuleLevels::is_empty` that must be used
+  --> tests/ui/must_use_policy_rule_levels.rs:16:5
+   |
+16 |     levels.is_empty();
+   |     ^^^^^^^^^^^^^^^^^
+   |
+help: use `let _ = ...` to ignore the resulting value
+   |
+16 |     let _ = levels.is_empty();
+   |     +++++++
+
+error: unused return value of `RuleLevels::level_for` that must be used
+  --> tests/ui/must_use_policy_rule_levels.rs:17:5
+   |
+17 |     levels.level_for("agent-native.config.redundant-exception");
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: use `let _ = ...` to ignore the resulting value
+   |
+17 |     let _ = levels.level_for("agent-native.config.redundant-exception");
+   |     +++++++
+
+error: unused return value of `RuleLevels::len` that must be used
+  --> tests/ui/must_use_policy_rule_levels.rs:18:5
+   |
+18 |     levels.len();
+   |     ^^^^^^^^^^^^
+   |
+help: use `let _ = ...` to ignore the resulting value
+   |
+18 |     let _ = levels.len();
+   |     +++++++
+
+error: unused implementer of `Iterator` that must be used
+  --> tests/ui/must_use_policy_rule_levels.rs:19:5
+   |
+19 |     levels.iter();
+   |     ^^^^^^^^^^^^^
+   |
+   = note: iterators are lazy and do nothing unless consumed
+
+error: unused return value of `RuleLevels::iter` that must be used
+  --> tests/ui/must_use_policy_rule_levels.rs:19:5
+   |
+19 |     levels.iter();
+   |     ^^^^^^^^^^^^^
+   |
+   = note: iterators should be consumed to inspect rule levels
+help: use `let _unused = ...` to ignore the resulting value without dropping it immediately
+   |
+19 |     let _unused = levels.iter();
+   |     +++++++++++++
+
+error: unused return value of `PolicyInputs::rule_levels` that must be used
+  --> tests/ui/must_use_policy_rule_levels.rs:21:5
+   |
+21 |     inputs.rule_levels();
+   |     ^^^^^^^^^^^^^^^^^^^^
+   |
+help: use `let _ = ...` to ignore the resulting value
+   |
+21 |     let _ = inputs.rule_levels();
+   |     +++++++
+
+error: unused return value of `PolicyInputs::with_rule_levels` that must be used
+  --> tests/ui/must_use_policy_rule_levels.rs:22:5
+   |
+22 |     PolicyInputs::with_rule_levels(RuleLevels::default());
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: use `let _ = ...` to ignore the resulting value
+   |
+22 |     let _ = PolicyInputs::with_rule_levels(RuleLevels::default());
+   |     +++++++
+
+error: unused return value of `PolicyConfigMetadata::resolve` that must be used
+  --> tests/ui/must_use_policy_rule_levels.rs:23:5
+   |
+23 |     metadata.resolve();
+   |     ^^^^^^^^^^^^^^^^^^
+   |
+help: use `let _ = ...` to ignore the resulting value
+   |
+23 |     let _ = metadata.resolve();
+   |     +++++++

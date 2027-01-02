@@ -343,10 +343,13 @@ single-threaded `orthohelp_cache` group: `rstest_bdd`, `powershell_windows`,
 `identifier_artefact_e2e`, `cli_dispatch`, `agent_context_renderer_end_to_end`,
 `agent_context_output_end_to_end`, `global_option_policy_e2e` and
 `vocabulary_policy_e2e`. These binaries can clear the shared BDD cache or build
-documented examples against Cargo's shared target. A named process-local
-`Mutex` serializes scenarios within one test process, including direct
-`cargo test`. It cannot coordinate independent test processes, so filesystem
-leases also protect cache ownership across them.
+documented examples against Cargo's shared target. `policy_rule_levels` runs
+`cargo-orthohelp` through the `rstest-bdd` harness and the shared
+`cargo_orthohelp_exe` loader, so its scenarios can build the tool and nested
+package into the same target as the other cache users and therefore join the
+serialized group. A named process-local `Mutex` serializes scenarios within one
+test process, including direct `cargo test`. It cannot coordinate independent
+test processes, so filesystem leases also protect cache ownership across them.
 
 `agent_context_output_end_to_end` and `global_option_policy_e2e` run the shipped
 `cargo-orthohelp` binary through `cargo_orthohelp_exe`, the same loader the
@@ -2920,7 +2923,13 @@ published `guide-policy-rules` table through a real manifest and compare
 combined-generation agent context with and without a `rules` table under a
 report-mode override, normalizing the rendered stderr report path to `/` so the
 snapshot is platform-neutral. Levels add no exception support and cannot
-suppress a metadata parse failure.
+suppress a metadata parse failure. Compile-time guarantees have trybuild
+fixtures under `cargo-orthohelp/tests/ui/`: `policy_public_api` is the
+compile-pass consumer, while `must_use_policy_rule_levels` covers the
+`#[must_use]` resolution and rule-level accessors and
+`policy_rule_levels_private_field` proves a downstream struct literal cannot
+bypass the validated constructors through the private `levels` field. Both
+compile-fail `.stderr` files are emitted by the compiler.
 
 ### Policy rule API testing
 
