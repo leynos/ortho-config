@@ -6,6 +6,8 @@ mod budget_proptest;
 mod capture_tests;
 #[path = "process_runner_deadline_tests.rs"]
 mod deadline_tests;
+#[path = "process_runner_early_failure_tests.rs"]
+mod early_failure_tests;
 #[path = "process_liveness.rs"]
 mod liveness;
 #[path = "process_runner_origin_tests.rs"]
