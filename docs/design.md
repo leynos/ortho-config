@@ -1484,11 +1484,13 @@ consumes the acknowledgement before starting a process, so an unconfigured
 command handed a supervisor that already owns a tree is refused without
 starting a process or replacing the recorded root; a hook failure after that
 point therefore cannot strand a root outside the job. A hook that unwinds after
-binding is also cleaned up: the spawner catches the unwind around
+binding also has cleanup attempted: the spawner catches the unwind around
 `CommandWrap::spawn_with`, terminates the job and confirms the root exited
 before resuming the original panic, so a caller that catches the panic and
 retains the command wrapper or supervisor cannot leave the bound root running.
-The spawner also verifies the shared job slot exists before spawning, reapplies
+If that cleanup fails, the failure is reported through `tracing` and the
+original panic still resumes, so termination remains unconfirmed. The spawner
+also verifies the shared job slot exists before spawning, reapplies
 `CREATE_SUSPENDED` after every `pre_spawn` hook (superseding any caller
 `CreationFlags` wrapper), and refuses a root thread whose previous suspend
 count is zero as already running. Once `TerminateJobObject` has succeeded a

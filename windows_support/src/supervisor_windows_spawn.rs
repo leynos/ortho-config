@@ -10,9 +10,12 @@
 //! handed a supervisor that already owns a tree is refused without starting a
 //! process or changing supervision state. It then reapplies
 //! `CREATE_SUSPENDED`, starts the child, assigns the raw child to the job and
-//! records the retained root handle. If a later hook fails or unwinds after
-//! binding, the bound root is terminated and its exit confirmed before the
-//! error is returned or the panic resumes.
+//! records the retained root handle. If a later hook fails after binding, the
+//! bound root is terminated and its exit confirmed before the error is
+//! returned. If a later hook unwinds after binding, cleanup is attempted: the
+//! bound root is terminated and its exit confirmed before the original panic
+//! resumes; a cleanup failure is reported through `tracing` and the panic
+//! still resumes, leaving termination unconfirmed.
 
 use super::super::owner::bind_spawned_root;
 use super::super::{active_processes, terminate_job};
@@ -44,9 +47,11 @@ const FAILED_SPAWN_CLEANUP_BOUND: Duration = Duration::from_secs(2);
 /// flags (including `process-wrap`'s optional `CreationFlags` wrapper), starts
 /// the child, and binds the raw child to the job before any `post_spawn` or
 /// `wrap_child` hook can observe it. If a hook fails after binding, the bound
-/// root is terminated and its exit confirmed before the error is returned. A
-/// hook that unwinds after binding has the bound root terminated and its exit
-/// confirmed before the original panic resumes.
+/// root is terminated and its exit confirmed before the error is returned. If
+/// a hook unwinds after binding, cleanup is attempted: the bound root is
+/// terminated and its exit confirmed before the original panic resumes. A
+/// cleanup failure on the unwind path is reported through `tracing` and the
+/// panic still resumes, so termination remains unconfirmed.
 ///
 /// # Errors
 ///
@@ -96,10 +101,12 @@ pub(in crate::tree) fn spawn_command(
 /// `process-wrap` runs `post_spawn` and `wrap_child` hooks after the spawner
 /// returns, and a panicking hook unwinds through `CommandWrap::spawn_with`
 /// instead of returning an error. Without cleanup the bound root would keep
-/// running until the caller drops the last Job Object owner, so the job is
-/// terminated and its exit confirmed while the panic is suspended. A cleanup
-/// failure is reported through `tracing` because the panic resume cannot
-/// return it; the original payload still resumes unchanged afterwards.
+/// running until the caller drops the last Job Object owner, so cleanup is
+/// attempted while the panic is held: the job is terminated and its exit
+/// confirmed before the panic resumes. The panic resume cannot return an
+/// error, so a cleanup failure is reported through `tracing` and the original
+/// payload still resumes unchanged; termination then remains unconfirmed and
+/// the root may still be running.
 fn cleanup_after_unwind(
     supervisor: &Supervisor,
     bound: &AtomicBool,

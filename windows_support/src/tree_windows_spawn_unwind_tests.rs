@@ -2,14 +2,15 @@
 //!
 //! `process-wrap` runs `post_spawn` hooks after the spawner returns, and a
 //! panicking hook unwinds through `CommandWrap::spawn_with` rather than
-//! returning an error. The spawner must still terminate the bound root and
-//! confirm its exit before the original panic resumes, so a caller that catches
-//! the panic and retains the command and supervisor cannot leave the root
-//! running.
+//! returning an error. The spawner must still attempt to terminate the bound
+//! root and confirm its exit before the original panic resumes, so a caller
+//! that catches the panic and retains the command and supervisor cannot leave
+//! the root running.
 
+use super::super::observe_root_exit;
+use super::BOUND;
 use super::heartbeat::HeartbeatDirectory;
 use super::spawn_tests::heartbeat_command;
-use super::{BOUND, wait_until_inactive};
 use crate::tree::RootHandle;
 use crate::tree::configure;
 use crate::tree::spawn;
@@ -51,9 +52,10 @@ fn panic_from_hook() -> ! {
 ///
 /// The hook panics after the spawner bound and resumed the root, and after
 /// recording the child identifier it saw. The panic must resume with its
-/// original message, and the bound root must stop while the caller still
-/// retains both the command wrapper and the supervisor that own its Job
-/// Object.
+/// original message, and the retained root handle must already have signalled
+/// when the catch returns, proving cleanup confirmed exit before resuming the
+/// panic while the caller still retains the command wrapper and the supervisor
+/// that own the Job Object.
 #[test]
 fn a_panicking_post_spawn_hook_terminates_the_bound_root() {
     let directory = HeartbeatDirectory::new().expect("the heartbeat directory should be created");
@@ -99,8 +101,20 @@ fn a_panicking_post_spawn_hook_terminates_the_bound_root() {
         recorded, seen,
         "the recorded root must be the child the panicking hook observed",
     );
-    wait_until_inactive(recorded, BOUND)
-        .expect("the bound root must stop while the command and supervisor are retained");
+    let retained = supervisor
+        .root
+        .lock()
+        .expect("the root slot should not be poisoned")
+        .as_ref()
+        .expect("the supervisor should retain the bound root")
+        .handle()
+        .expect("the retained root handle should be duplicable");
+    let root_exited = observe_root_exit(&retained)
+        .expect("the retained root handle should report its exit without waiting");
+    assert!(
+        root_exited,
+        "the bound root must already have exited when the panic resumes, while the command and supervisor are retained",
+    );
     drop(wrapped);
     drop(supervisor);
     drop(directory);

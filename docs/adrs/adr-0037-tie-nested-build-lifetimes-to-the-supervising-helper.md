@@ -476,11 +476,13 @@ panicking hook unwinds through `spawn_with` instead of returning an error. The
 spawner had already bound and resumed the root, so a caller that caught the
 panic and retained the command wrapper or supervisor would leave the root
 running until it exited or the last Job Object owner dropped. The spawner now
-catches an unwind around `spawn_with`: when the root was bound, it terminates
-the job and confirms the root exited before resuming the original panic payload
-unchanged. A cleanup failure on the unwind path is reported through `tracing`
-because the panic resume cannot return an error. A Windows regression registers
-a `post_spawn` hook that panics, catches the resumed panic, retains the command
-wrapper and supervisor, and proves the recorded bound root has stopped before
-the owners are dropped. Previously stated confirmation and identity
-requirements stand; only cleanup after a hook that unwinds changed.
+catches an unwind around `spawn_with`: when the root was bound, it attempts
+cleanup by terminating the job and confirming the root exited before resuming
+the original panic payload unchanged. A cleanup failure on the unwind path is
+reported through `tracing` because the panic resume cannot return an error, and
+the payload still resumes, leaving termination unconfirmed. A Windows
+regression registers a `post_spawn` hook that panics, catches the resumed
+panic, retains the command wrapper and supervisor, and proves the recorded
+bound root already exited when the catch returns, before the owners are
+dropped. Previously stated confirmation and identity requirements stand; only
+cleanup after a hook that unwinds changed.
