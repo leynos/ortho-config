@@ -475,6 +475,17 @@ A plan-only rollback reverts just the planning commit.
   `37843b79f`: corrected the stale `evaluate/mod.rs` module documentation that
   still claimed roadmap 7.1.2 passes bridge data through `PolicyInputs`, and
   recorded the parser-red reproduction and final-head gate evidence below.
+  Published as `0dc2b1042d3939645b06afea3e9da57794549c4e`; local
+  `make check-fmt`, `make markdownlint`, `make nixie`, `make lint`,
+  `cargo-orthohelp` doctests (52 passed) and `cs delta f20b0f03e 0dc2b1042`
+  passed, CodeScene approved the head, and hosted `CI` run 53217159134 passed
+  every job (attempt 2; `build-test (linux)` attempt 1 failed on the untouched
+  load-induced heartbeat deadline flake and passed the bounded rerun).
+- [x] 2027-01-02. Repaired the CodeRabbit pre-merge Developer Documentation
+  warning on `0dc2b1042`: `docs/developers-guide.md` now lists
+  `policy_rule_levels` in the `orthohelp_cache` membership and corrects the
+  count to fifteen (it previously said thirteen while naming fourteen), and the
+  `mod fixtures` target list also names the newer output and end-to-end targets.
 - [ ] Deliver PR #913 through babysitting to equilibrium and merge. The
   code-size tolerance deviation recorded below remains pending explicit owner
   acceptance; no owner acceptance has been recorded.
@@ -595,6 +606,27 @@ dependency build.
   `build-test (windows)`; the CodeScene check passed and approved the head.
   Earlier logs naming `5e00e2c` and `b9f4458ed` are retained for their own
   commits and are not presented as covering this head.
+- Repair head `0dc2b1042d3939645b06afea3e9da57794549c4e` (parent `37843b79f`;
+  evaluates-module documentation and ExecPlan only, no code change). Sequential
+  local gates on the frozen head: `make check-fmt` EXIT=0
+  (`/tmp/check-fmt-fixhead-7-1-5-per-rule-severity-levels-to-the-policy-configuration.out`);
+  `make markdownlint` EXIT=0 with current `typos.toml`
+  (`/tmp/markdownlint-fixhead-...out`); `make nixie` EXIT=0
+  (`/tmp/nixie-fixhead-...out`); `make lint` EXIT=0 with docstring coverage
+  100.0% (`/tmp/lint-fixhead-...out`); `cargo-orthohelp` doctests 52 passed
+  (`/tmp/doctests-fixhead-...out`); and `cs delta f20b0f03e 0dc2b1042` reported
+  no issues (`/tmp/cs-delta-fixhead-...out`). Hosted `CI` run 53217159134 on
+  the exact head passed every job. `build-test (windows)` passed in attempt 1.
+  Attempt 1 `build-test (linux)` failed only on the untouched
+  `identifier_artefact_lease_teardown_tests` heartbeat deadline while nextest
+  reported `SETUP SLOW [>300.000s] nested-cargo-builds` (log
+  `/tmp/ci-53217159134-linux-job.log`); the single bounded rerun of the failed
+  job passed (attempt 2), and CodeScene passed and approved the head.
+- Docs repair head after `0dc2b1042` (this commit): addresses the CodeRabbit
+  pre-merge Developer Documentation warning by naming `policy_rule_levels` in
+  the `orthohelp_cache` membership and correcting the count to fifteen, and
+  updates the `mod fixtures` target list. Documentation only; gated with
+  `make check-fmt`, `make markdownlint` and `make nixie`.
 
 ## Surprises and discoveries
 
@@ -754,4 +786,6 @@ records the two restacks onto the rewritten base branch, the parser-red
 reproduction on `37843b79f`, the final-head gate evidence (including hosted
 `build-test (windows)`), the `evaluate/mod.rs` module-documentation correction,
 and the refreshed measured totals (3,446 net Rust lines against the current
-merge-base, 410 net documentation lines plus the 20-line feature).
+merge-base, 410 net documentation lines plus the 20-line feature). This
+revision records the repair-head gate evidence and the documentation repair
+that names `policy_rule_levels` in the `orthohelp_cache` membership list.

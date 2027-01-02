@@ -335,12 +335,12 @@ the module that needs it. A finding *list* is the case `googletest` earns: one
 
 ### Nextest test-group serialization
 
-`.config/nextest.toml` places thirteen documentation and cache users in the
+`.config/nextest.toml` places fifteen documentation and cache users in the
 single-threaded `orthohelp_cache` group: `rstest_bdd`, `powershell_windows`,
 `nested_subcommand_end_to_end`, `documented_command`,
 `documentation_examples_rust_tests`, `agent_context_contract`,
-`policy_report_contract`, `golden_tests`, `identifier_artefact_e2e`,
-`cli_dispatch`, `agent_context_renderer_end_to_end`,
+`policy_report_contract`, `policy_rule_levels`, `golden_tests`,
+`identifier_artefact_e2e`, `cli_dispatch`, `agent_context_renderer_end_to_end`,
 `agent_context_output_end_to_end`, `global_option_policy_e2e` and
 `vocabulary_policy_e2e`. These binaries can clear the shared BDD cache or build
 documented examples against Cargo's shared target. A named process-local
@@ -3736,8 +3736,10 @@ because of where the test can run. `powershell_windows` is gated on
 it would be untested everywhere except a Windows host with a shell installed.
 As a module of `fixtures`, it rides along in every integration target that
 declares `mod fixtures` unconditionally — `agent_context_contract`,
-`cli_dispatch`, `golden_tests`, `nested_subcommand_end_to_end`,
-`policy_report_contract`, and `rstest_bdd` — so on Linux, where
+`agent_context_output_end_to_end`, `agent_context_renderer_end_to_end`,
+`cli_dispatch`, `global_option_policy_e2e`, `golden_tests`,
+`nested_subcommand_end_to_end`, `policy_report_contract`, `policy_rule_levels`,
+`rstest_bdd`, and `vocabulary_policy_e2e` — so on Linux, where
 `powershell_windows` compiles to nothing at all, the decoders are still
 compiled and still tested, with no shell involved. Suites must reach the
 decoders here rather than re-deriving byte-order detection, because the
