@@ -1,0 +1,28 @@
+error[E0382]: use of moved value: `handle`
+  --> tests/ui/boot_handle_repeated_finalize.rs:22:18
+   |
+20 |     let handle = BootLocalizer::new(resolver, select).build();
+   |         ------ move occurs because `handle` has type `BootHandle<for<'a> fn(&'a LanguageIdentifier) -> Result<LocalizerSelection, !> {select}, !>`, which does not implement the `Copy` trait
+21 |     let _final_snapshot = handle.finalize(None);
+   |                                  -------------- `handle` moved due to this method call
+22 |     let _again = handle.finalize(Some("fr-CA"));
+   |                  ^^^^^^ value used here after move
+   |
+note: `ortho_config::BootHandle::<F, E>::finalize` takes ownership of the receiver `self`, which moves `handle`
+  --> src/localizer/boot/handle.rs
+   |
+   | impl<F, E> BootHandle<F, E>
+...
+   |     pub fn finalize(mut self, explicit: Option<&str>) -> LocalizerSnapshot<E> {
+   |                         ^^^^
+
+error[E0382]: use of moved value: `handle`
+  --> tests/ui/boot_handle_repeated_finalize.rs:23:5
+   |
+20 |     let handle = BootLocalizer::new(resolver, select).build();
+   |         ------ move occurs because `handle` has type `BootHandle<for<'a> fn(&'a LanguageIdentifier) -> Result<LocalizerSelection, !> {select}, !>`, which does not implement the `Copy` trait
+21 |     let _final_snapshot = handle.finalize(None);
+22 |     let _again = handle.finalize(Some("fr-CA"));
+   |                         ----------------------- `handle` moved due to this method call
+23 |     handle.complete_terminal(TerminalReason::Help);
+   |     ^^^^^^ value used here after move

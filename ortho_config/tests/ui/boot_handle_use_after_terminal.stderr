@@ -1,0 +1,17 @@
+error[E0382]: use of moved value: `handle`
+  --> tests/ui/boot_handle_use_after_terminal.rs:22:27
+   |
+20 |     let handle = BootLocalizer::new(resolver, select).build();
+   |         ------ move occurs because `handle` has type `BootHandle<for<'a> fn(&'a LanguageIdentifier) -> Result<LocalizerSelection, !> {select}, !>`, which does not implement the `Copy` trait
+21 |     handle.complete_terminal(TerminalReason::Version);
+   |            ------------------------------------------ `handle` moved due to this method call
+22 |     let _final_snapshot = handle.finalize(Some("fr-CA"));
+   |                           ^^^^^^ value used here after move
+   |
+note: `ortho_config::BootHandle::<F, E>::complete_terminal` takes ownership of the receiver `self`, which moves `handle`
+  --> src/localizer/boot/handle.rs
+   |
+   | impl<F, E> BootHandle<F, E>
+...
+   |     pub fn complete_terminal(mut self, _reason: TerminalReason) {
+   |                                  ^^^^
