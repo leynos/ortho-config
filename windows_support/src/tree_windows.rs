@@ -120,8 +120,12 @@ pub fn configure_session(command: &mut CommandWrap) -> Supervisor {
 /// reapplies `CREATE_SUSPENDED` (superseding any wrapper that sets creation
 /// flags, including `process-wrap`'s optional `CreationFlags` wrapper), and
 /// it binds the raw child to the job before any `post_spawn` or `wrap_child`
-/// hook runs. If a hook fails after binding, the bound root is terminated and
-/// its exit confirmed before the error returns. If a hook unwinds after
+/// hook runs. If a hook fails after binding, cleanup is attempted: on success
+/// the bound root is terminated and its exit confirmed before the hook error is
+/// returned. If that cleanup fails, the returned error keeps the hook error's
+/// kind and reports both the hook failure and the cleanup failure, and
+/// termination remains unconfirmed because job termination may have failed or
+/// exit observation may have failed or timed out. If a hook unwinds after
 /// binding, cleanup is attempted: the spawner attempts to terminate the bound
 /// root and confirm its exit before resuming the original panic. If that
 /// cleanup fails, the failure is reported through `tracing` and the original
@@ -130,8 +134,9 @@ pub fn configure_session(command: &mut CommandWrap) -> Supervisor {
 /// # Errors
 ///
 /// Returns an error when the command is not configured with `supervisor` or
-/// its owner did not acknowledge this invocation, the spawn or a wrapper hook
-/// fails, or the bound root's termination cannot be confirmed.
+/// its owner did not acknowledge this invocation, or the spawn or a wrapper
+/// hook fails; a hook failure after binding also carries the outcome of the
+/// bound-root cleanup described above.
 pub fn spawn(
     command: &mut CommandWrap,
     supervisor: &Supervisor,

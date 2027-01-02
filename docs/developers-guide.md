@@ -3205,25 +3205,28 @@ a direct `CommandWrap::spawn` finds no open lease and is refused before any job
 or process exists, and the spawner consumes the acknowledgement before starting
 a process, so an unconfigured command cannot reuse a supervisor that already
 owns a tree. A `post_spawn` or `wrap_child` hook that fails after binding has
-the bound root terminated and confirmed exited before the error returns, and a
-hook that unwinds after binding has the same cleanup attempted while the
-original panic is held, then the panic resumes unchanged; a cleanup failure on
-the unwind path is reported through `tracing` and leaves termination
-unconfirmed. It also verifies the shared job slot exists before spawning,
-reapplies `CREATE_SUSPENDED` after every `pre_spawn` hook (superseding any
-caller `CreationFlags` wrapper), and refuses a root thread that was not
-suspended. Spawn a tree-configured command through
-`tree::spawn(command, &supervisor)`; `configure` alone no longer makes a plain
-`CommandWrap::spawn` bind the job. Once the job termination request succeeds, a
-retry resumes confirmation instead of suspending the root again, and thread
-collection and suspension check the deadline before each per-thread operation.
-A terminated member whose request is denied because a nested job is already
-tearing it down is confirmed only by its retained handle signalling within the
-budget; denial alone is not treated as exit. The runner's own deadline kill is
-unchanged, so a nested build that outlives its bound still takes its tree with
-it without waiting for the helper to die. A regression kills a helper mid-build
-and proves a second process acquires the lease only after the writer has
-stopped.
+cleanup attempted: on success the bound root is terminated and confirmed exited
+before the hook error returns. If that cleanup fails, the returned error keeps
+the hook error's kind and reports both the hook failure and the cleanup
+failure, and termination remains unconfirmed because job termination may have
+failed or exit observation may have failed or timed out. A hook that unwinds
+after binding has the same cleanup attempted while the original panic is held,
+then the panic resumes unchanged; a cleanup failure on the unwind path is
+reported through `tracing` and leaves termination unconfirmed. It also verifies
+the shared job slot exists before spawning, reapplies `CREATE_SUSPENDED` after
+every `pre_spawn` hook (superseding any caller `CreationFlags` wrapper), and
+refuses a root thread that was not suspended. Spawn a tree-configured command
+through `tree::spawn(command, &supervisor)`; `configure` alone no longer makes
+a plain `CommandWrap::spawn` bind the job. Once the job termination request
+succeeds, a retry resumes confirmation instead of suspending the root again,
+and thread collection and suspension check the deadline before each per-thread
+operation. A terminated member whose request is denied because a nested job is
+already tearing it down is confirmed only by its retained handle signalling
+within the budget; denial alone is not treated as exit. The runner's own
+deadline kill is unchanged, so a nested build that outlives its bound still
+takes its tree with it without waiting for the helper to die. A regression
+kills a helper mid-build and proves a second process acquires the lease only
+after the writer has stopped.
 
 The helper's explicit `finish` returns a `FinishFailure` carrying the retained
 handles, and the probe fixture's `finish_retaining` returns the retained tree

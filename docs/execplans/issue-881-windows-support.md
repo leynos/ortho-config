@@ -118,3 +118,16 @@ panic still resumes and termination remains unconfirmed), and a Windows
 regression catches a `post_spawn` panic, retains the command and supervisor,
 and proves the bound root already exited when the catch returns. ADR 0037
 carries the corresponding amendment.
+
+A seventh review accepted the unwind documentation but found the failed-hook
+error-return contract still overstated cleanup: `tree::spawn` said a hook
+failure after binding confirmed the bound root's exit before returning an
+error, while `spawn_command` returns a combined error when terminating or
+confirming the bound root fails, leaving termination unconfirmed. The public
+`spawn` documentation, the spawner module and function documentation,
+`docs/design.md`, `docs/developers-guide.md` and this plan now distinguish
+successful cleanup (the hook error returns after the bound root's exit is
+confirmed) from cleanup failure (the returned error keeps the hook error's kind
+and reports both failures, and termination remains unconfirmed because job
+termination may have failed or exit observation may have failed or timed out).
+ADR 0037 carries the corresponding amendment.

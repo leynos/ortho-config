@@ -1483,17 +1483,23 @@ refused before a job is created or a suspended root starts, and the spawner
 consumes the acknowledgement before starting a process, so an unconfigured
 command handed a supervisor that already owns a tree is refused without
 starting a process or replacing the recorded root; a hook failure after that
-point therefore cannot strand a root outside the job. A hook that unwinds after
-binding also has cleanup attempted: the spawner catches the unwind around
-`CommandWrap::spawn_with`, attempts to terminate the job and confirm the root
-exited before resuming the original panic, so a caller that catches the panic
-and retains the command wrapper or supervisor does not leave the bound root
-running when that cleanup succeeds. If the cleanup fails, the failure is
-reported through `tracing` and the original panic still resumes, so termination
-remains unconfirmed. The spawner also verifies the shared job slot exists
-before spawning, reapplies `CREATE_SUSPENDED` after every `pre_spawn` hook
-(superseding any caller `CreationFlags` wrapper), and refuses a root thread
-whose previous suspend count is zero as already running. Once
+point therefore cannot strand a root outside the job. A `post_spawn` or
+`wrap_child` hook that fails after binding has cleanup attempted: on success
+the job is terminated and the retained handle and aggregated count confirm the
+root exited before the hook error returns. If that cleanup fails, the returned
+error keeps the hook failure's kind and reports both the hook failure and the
+cleanup failure, and termination remains unconfirmed because job termination
+may have failed or exit observation may have failed or timed out. A hook that
+unwinds after binding also has cleanup attempted: the spawner catches the
+unwind around `CommandWrap::spawn_with`, attempts to terminate the job and
+confirm the root exited before resuming the original panic, so a caller that
+catches the panic and retains the command wrapper or supervisor does not leave
+the bound root running when that cleanup succeeds. If the cleanup fails, the
+failure is reported through `tracing` and the original panic still resumes, so
+termination remains unconfirmed. The spawner also verifies the shared job slot
+exists before spawning, reapplies `CREATE_SUSPENDED` after every `pre_spawn`
+hook (superseding any caller `CreationFlags` wrapper), and refuses a root
+thread whose previous suspend count is zero as already running. Once
 `TerminateJobObject` has succeeded a retry records that final termination was
 requested and resumes confirmation rather than suspending an already-exited
 root; thread collection and suspension also check the deadline before each

@@ -10,12 +10,16 @@
 //! handed a supervisor that already owns a tree is refused without starting a
 //! process or changing supervision state. It then reapplies
 //! `CREATE_SUSPENDED`, starts the child, assigns the raw child to the job and
-//! records the retained root handle. If a later hook fails after binding, the
-//! bound root is terminated and its exit confirmed before the error is
-//! returned. If a later hook unwinds after binding, cleanup is attempted: the
-//! spawner attempts to terminate the bound root and confirm its exit before
-//! resuming the original panic; a cleanup failure is reported through
-//! `tracing` and the panic still resumes, leaving termination unconfirmed.
+//! records the retained root handle. If a later hook fails after binding,
+//! cleanup is attempted: on success the bound root is terminated and its exit
+//! confirmed before the hook error is returned. If that cleanup fails, the
+//! returned error keeps the hook failure's kind and reports both failures, and
+//! termination remains unconfirmed because job termination may have failed or
+//! exit observation may have failed or timed out. If a later hook unwinds
+//! after binding, cleanup is attempted: the spawner attempts to terminate the
+//! bound root and confirm its exit before resuming the original panic; a
+//! cleanup failure is reported through `tracing` and the panic still resumes,
+//! leaving termination unconfirmed.
 
 use super::super::owner::bind_spawned_root;
 use super::super::{active_processes, terminate_job};
@@ -46,19 +50,24 @@ const FAILED_SPAWN_CLEANUP_BOUND: Duration = Duration::from_secs(2);
 /// after every `pre_spawn` hook, superseding any wrapper that sets creation
 /// flags (including `process-wrap`'s optional `CreationFlags` wrapper), starts
 /// the child, and binds the raw child to the job before any `post_spawn` or
-/// `wrap_child` hook can observe it. If a hook fails after binding, the bound
-/// root is terminated and its exit confirmed before the error is returned. If
-/// a hook unwinds after binding, cleanup is attempted: the spawner attempts to
-/// terminate the bound root and confirm its exit before resuming the original
-/// panic. A cleanup failure on the unwind path is reported through `tracing`
-/// and the panic still resumes, so termination remains unconfirmed.
+/// `wrap_child` hook can observe it. If a hook fails after binding, cleanup is
+/// attempted: on success the bound root is terminated and its exit confirmed
+/// before the hook error is returned. If that cleanup fails, the returned
+/// error keeps the hook failure's kind and reports both the hook failure and
+/// the cleanup failure, and termination remains unconfirmed because job
+/// termination may have failed or exit observation may have failed or timed
+/// out. If a hook unwinds after binding, cleanup is attempted: the spawner
+/// attempts to terminate the bound root and confirm its exit before resuming
+/// the original panic. A cleanup failure on the unwind path is reported
+/// through `tracing` and the panic still resumes, so termination remains
+/// unconfirmed.
 ///
 /// # Errors
 ///
 /// Returns an error when the command is not configured with `supervisor` or
-/// its owner did not acknowledge this invocation, the spawn or a wrapper hook
-/// fails, or terminating the bound root after a failed spawn cannot be
-/// confirmed.
+/// its owner did not acknowledge this invocation, or the spawn or a wrapper
+/// hook fails; a hook failure after binding also carries the outcome of the
+/// bound-root cleanup described above.
 pub(in crate::tree) fn spawn_command(
     supervisor: &Supervisor,
     command: &mut CommandWrap,

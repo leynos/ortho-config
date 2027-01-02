@@ -486,3 +486,21 @@ panic, retains the command wrapper and supervisor, and proves the recorded
 bound root already exited when the catch returns, before the owners are
 dropped. Previously stated confirmation and identity requirements stand; only
 cleanup after a hook that unwinds changed.
+
+### 2027-01-02: confirm the failed-hook error contract
+
+The 2026-12-31 amendment states that a hook that fails after binding has the
+job terminated and the retained root handle and aggregated count observed
+before the error returns. That held on the successful path only:
+`spawn_command` returns a combined error when terminating the job or confirming
+the root exited fails, and termination then remains unconfirmed. The public
+`spawn` documentation, the spawner module and function documentation, the
+design and developers' guides and the ExecPlan now distinguish the two
+outcomes. On successful cleanup the hook failure is returned after the bound
+root's exit is confirmed. On cleanup failure the returned error keeps the hook
+error's kind and reports both the hook failure and the cleanup failure;
+termination remains unconfirmed because job termination may have failed or exit
+observation may have failed or timed out. On the unwind route, cleanup failure
+is reported through `tracing` and the panic still resumes, as the previous
+amendment records. Previously stated confirmation and identity requirements
+stand; only the documentation of the failed-hook error contract changed.
