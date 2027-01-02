@@ -12,9 +12,10 @@ follow-up assessment on `d0392c159` resolved both defects and closed the
 Testing item but found one remaining message-contract discrepancy
 (`wrong_code_message` still echoed the record's reported code); that repair
 passed the full local gate sequence (`/tmp/r9gate-*`) and was committed as
-`b686f44a3`. Hosted CI is re-running for `b686f44a3`, the whole-plan
-completeness assessment is being re-requested on that head, and merge remains
-pending.
+`b686f44a3`, with this plan record refreshed after it. Hosted CI is running on
+the pushed head (dispatched on the branch ref, because `pull_request` workflows
+did not fire for these pushes), the whole-plan completeness assessment is being
+re-requested on it, and merge remains pending.
 
 Branch: `7-2-5-exit-code-taxonomy-metadata`
 
@@ -1059,8 +1060,8 @@ and `141cb3e76` refreshed this plan. The ExecPlan completeness assessment on
 full local gate sequence (`/tmp/r8gate-*`) and was committed as `d0392c159`. A
 follow-up on `d0392c159` resolved both defects and closed the Testing item,
 leaving only the `wrong_code_message` echo of the reported code, removed in
-`b686f44a3` after the `/tmp/r9gate-*` sequence; hosted CI on `b686f44a3`, the
-renewed whole-plan assessment, review convergence and merge still follow.
+`b686f44a3` after the `/tmp/r9gate-*` sequence; hosted CI, the renewed
+whole-plan assessment, review convergence and merge still follow.
 
 ## Revision note
 
