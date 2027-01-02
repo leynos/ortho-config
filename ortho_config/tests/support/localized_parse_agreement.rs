@@ -146,15 +146,21 @@ fn derived_constant_set<T: OrthoConfigLocalization>() -> BTreeSet<String> {
 fn assert_arg_ids_match_message_id_for(arg: &ArgLocalizationIds, base: &[&str]) {
     assert_eq!(
         arg.help_id,
-        message_id_for(base, &format!("args.{}.help", arg.name))
+        message_id_for(base, &format!("args.{}.help", arg.name)),
+        "help id must match the runtime lookup for {}",
+        arg.name
     );
     assert_eq!(
         arg.long_help_id,
-        message_id_for(base, &format!("args.{}.long_help", arg.name))
+        message_id_for(base, &format!("args.{}.long_help", arg.name)),
+        "long help id must match the runtime lookup for {}",
+        arg.name
     );
     assert_eq!(
         arg.value_name_id,
-        message_id_for(base, &format!("args.{}.value_name", arg.name))
+        message_id_for(base, &format!("args.{}.value_name", arg.name)),
+        "value name id must match the runtime lookup for {}",
+        arg.name
     );
 }
 

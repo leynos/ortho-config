@@ -23,53 +23,29 @@
 
 use super::control::ProcessId;
 use super::job::{job_process_ids, terminate_and_wait_process};
+use super::lease::SpawnLease;
 use super::threads::suspend_root_threads;
-use super::{active_processes, as_handle, windows_api_error};
+use super::{RootHandle, active_processes, as_handle, terminate_job, windows_api_error};
 use process_wrap::std::ChildWrapper;
-use std::fmt;
 use std::io;
 use std::os::windows::io::OwnedHandle;
+use std::os::windows::process::ExitStatusExt;
+use std::process::ExitStatus;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
-use windows::Win32::System::JobObjects::TerminateJobObject;
+use windows::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+
+#[path = "supervisor_windows_spawn.rs"]
+mod spawn;
+
+pub(in crate::tree) use spawn::spawn_command;
 
 /// How often a teardown re-checks the job's active-process count.
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
-/// The state confirmed by one supervisor-tree teardown.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct TreeTermination {
-    /// The outer job's aggregated active-process count when confirmation ran.
-    active_processes: u32,
-}
-
-impl TreeTermination {
-    /// Accounting can reach zero before the root handle signals. The lease
-    /// stays held until both observations agree that teardown has finished.
-    fn confirmed(root_exited: bool, active_processes: u32) -> Option<Self> {
-        (root_exited && active_processes == 0).then_some(Self { active_processes })
-    }
-
-    /// The outer job's aggregated active-process count at confirmation.
-    ///
-    /// Confirmed teardown always reports zero; the accessor exists so a
-    /// regression can assert the count it actually observed.
-    #[must_use]
-    pub const fn active_processes(self) -> u32 {
-        self.active_processes
-    }
-}
-
-impl fmt::Display for TreeTermination {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "terminated the owned Job Object; {} active processes remained",
-            self.active_processes,
-        )
-    }
-}
+pub use crate::TreeTermination;
 
 /// A handle that terminates the whole tree of one spawned command.
 ///
@@ -81,8 +57,20 @@ impl fmt::Display for TreeTermination {
 pub struct Supervisor {
     /// The outer job handle, shared with the child wrapper.
     job: Arc<Mutex<Option<OwnedHandle>>>,
-    /// The root process recorded when the wrapped command spawned.
-    root: Arc<Mutex<Option<u32>>>,
+    /// The root process and a retained handle, recorded when the wrapped
+    /// command spawned.
+    root: Arc<Mutex<Option<RootHandle>>>,
+    /// The lease of the spawn invocation in progress, shared with the owner
+    /// of the command that [`configure`](super::configure) wrapped.
+    ///
+    /// The spawner opens a fresh invocation lease before the hook chain runs
+    /// and closes it when the chain returns. Only an owner holding the same
+    /// lease can acknowledge that invocation from `pre_spawn`, and the
+    /// spawner consumes the acknowledgement before starting a process. A
+    /// direct `CommandWrap::spawn` finds no open lease and is refused, and an
+    /// unconfigured command handed this supervisor leaves the lease
+    /// unacknowledged.
+    spawn_lease: Arc<SpawnLease>,
     /// Whether a previous attempt already called `TerminateJobObject`.
     ///
     /// A retry after a failed confirmation must resume confirmation rather
@@ -104,15 +92,34 @@ impl Supervisor {
     }
 
     /// The root slot shared with the wrapper that records the spawned child.
-    pub(super) fn shared_root(&self) -> Arc<Mutex<Option<u32>>> {
+    pub(super) fn shared_root(&self) -> Arc<Mutex<Option<RootHandle>>> {
         Arc::clone(&self.root)
+    }
+
+    /// The invocation lease shared with the owner that must acknowledge it.
+    pub(super) fn shared_spawn_lease(&self) -> Arc<SpawnLease> {
+        Arc::clone(&self.spawn_lease)
     }
 
     /// The recorded root identifier, if a spawn completed.
     fn root(&self) -> io::Result<ProcessId> {
-        (*lock(&self.root)).map(ProcessId::new).ok_or_else(|| {
-            io::Error::other("the supervised root was never recorded; no spawn completed")
-        })
+        (*lock(&self.root))
+            .as_ref()
+            .map(|recorded| ProcessId::new(recorded.pid()))
+            .ok_or_else(|| {
+                io::Error::other("the supervised root was never recorded; no spawn completed")
+            })
+    }
+
+    /// A copy of the retained root handle used for authoritative exit
+    /// observation.
+    fn root_handle(&self) -> io::Result<OwnedHandle> {
+        (*lock(&self.root))
+            .as_ref()
+            .ok_or_else(|| {
+                io::Error::other("the supervised root was never recorded; no spawn completed")
+            })?
+            .handle()
     }
 
     /// Suspend the root, terminate its descendants, then terminate the job
@@ -122,8 +129,13 @@ impl Supervisor {
     /// other processes are terminated and their entries leave the job's
     /// process list. `TerminateJobObject` then kills the root (and any child
     /// that appeared after the last list); confirmation waits for both the
-    /// root's exit status and a zero aggregated active count, because the
-    /// count can reach zero before the root handle signals.
+    /// exit of the root process handle retained at spawn and a zero aggregated
+    /// active count, because the count can reach zero before the root handle
+    /// signals.
+    ///
+    /// The retained handle, not the caller-supplied wrapper's `try_wait`, is
+    /// the root-exit observation: a safe `ChildWrapper` implementation can
+    /// report any status, and a false exit must not confirm the teardown.
     ///
     /// A failure after the suspension leaves the root suspended; the caller
     /// must keep a job handle alive so the lease stays held until the failure
@@ -184,14 +196,16 @@ impl Supervisor {
                     ),
                 ));
             }
-            // SAFETY: the recorded handle names the private job that owns this
-            // command's tree, and termination needs only that handle.
-            unsafe { TerminateJobObject(as_handle(&job), 1) }
-                .map_err(|error| windows_api_error(&error))?;
+            terminate_job(&job)?;
             self.termination_requested.store(true, Ordering::Release);
         }
+        let root_process = self.root_handle()?;
         loop {
-            let root_exited = child.try_wait()?.is_some();
+            // Observe the root's exit on the handle retained at spawn time
+            // rather than through the caller-supplied wrapper: a safe
+            // `ChildWrapper` implementation can report any `try_wait` status,
+            // and the lease must not be reported released on a false exit.
+            let root_exited = observe_root_exit(&root_process)?;
             let active = active_processes(&job)?;
             if let Some(report) = TreeTermination::confirmed(root_exited, active) {
                 return Ok(report);
@@ -257,6 +271,53 @@ fn wait_for_descendants(
             ));
         }
         sleep_until(deadline);
+    }
+}
+
+/// Observe the retained root handle's exit status once it has signalled.
+///
+/// The status is read from the process handle retained at spawn rather than
+/// from a caller-supplied `ChildWrapper`, so a wrapper registered before tree
+/// ownership cannot fabricate an exit status and make polling terminate the
+/// Job Object while the real root is still alive. `GetExitCodeProcess` is only
+/// read after [`observe_root_exit`] confirms the process object has exited, so
+/// `STILL_ACTIVE` is never mistaken for a final status.
+#[expect(
+    unsafe_code,
+    reason = "GetExitCodeProcess writes the exit code through an output pointer"
+)]
+pub(super) fn observe_root_status(process: &OwnedHandle) -> io::Result<Option<ExitStatus>> {
+    if !observe_root_exit(process)? {
+        return Ok(None);
+    }
+    let mut status = 0;
+    // SAFETY: the retained handle stays live for the duration of the query and
+    // the output pointer refers to writable storage.
+    unsafe { GetExitCodeProcess(as_handle(process), &raw mut status) }
+        .map_err(|error| windows_api_error(&error))?;
+    Ok(Some(ExitStatus::from_raw(status)))
+}
+
+/// Whether the retained root process handle has signalled.
+///
+/// A zero-timeout wait reports `WAIT_OBJECT_0` once the process object has
+/// exited and `WAIT_TIMEOUT` while it is still running. Any other result is a
+/// failed observation and is never treated as exit.
+#[expect(
+    unsafe_code,
+    reason = "WaitForSingleObject borrows the retained root process handle"
+)]
+pub(super) fn observe_root_exit(process: &OwnedHandle) -> io::Result<bool> {
+    // SAFETY: the retained handle stays live for the duration of the wait.
+    let state = unsafe { WaitForSingleObject(as_handle(process), 0) };
+    if state == WAIT_OBJECT_0 {
+        Ok(true)
+    } else if state == WAIT_TIMEOUT {
+        Ok(false)
+    } else {
+        Err(io::Error::other(format!(
+            "observing the root process failed: {state:?}"
+        )))
     }
 }
 

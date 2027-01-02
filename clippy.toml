@@ -10,20 +10,12 @@ allow-expect-in-tests = true
 # Tests must not change process-wide state: it forces them to serialize, which
 # leaves runner cores idle, and Rust 2024 makes `set_var` unsafe. Inject the
 # environment (`MapEnv`, including `with_current_dir`) or run the code in a
-# child process. Any site that must stay carries
-# `#[expect(clippy::disallowed_methods, reason = "..")]`.
+# child process. Process-wide mutation helpers are prohibited.
 disallowed-methods = [
     { path = "std::env::set_var", reason = "mutates process-wide state; inject a `MapEnv` or run a child process" },
     { path = "std::env::remove_var", reason = "mutates process-wide state; inject a `MapEnv` or run a child process" },
     { path = "std::env::set_current_dir", reason = "mutates process-wide state; pin the directory on a `MapEnv` or run a child process" },
 ]
 
-# `figment::Error` measures ~208 bytes and figment's `Jail::try_with` /
-# `expect_with` API requires every jail closure to return
-# `Result<(), figment::Error>`, so the signature-based `result_large_err`
-# check (extended to closures in Clippy 1.98, rust-lang/rust-clippy#16277)
-# fires on every jail closure and cannot be satisfied by any local
-# refactor. Exclude that upstream type only; the lint remains active for
-# every other error type in the workspace. Both spellings are listed
-# because some crates reach the type through `ortho_config`'s re-export.
+# Figment providers and CsvEnv parsers return the upstream error by value.
 large-error-ignored = ["figment::Error", "ortho_config::figment::Error"]

@@ -5,8 +5,6 @@
 //! closed, the drop-time teardown cannot confirm the tree, and the transferred
 //! duplicate must stay held after the helper has been dropped.
 
-use super::super::Receiver;
-#[cfg(unix)]
 use super::super::spawn;
 use super::check_exclusion;
 use crate::identifier_artefact_lease_support::{
@@ -38,7 +36,7 @@ fn transfer_drop_helper() -> Result<()> {
     let target = scratch_path.join("target");
     let deadline = Instant::now() + HELPER_STARTUP;
     scratch.write("interrupt", b"")?;
-    let (mut helper, receiver) = spawn_unconfirmable(
+    let (mut helper, receiver) = spawn(
         "identifier_artefact_e2e_support::lease::transfer::tests::transfer_helper",
         &scratch_path,
     )?;
@@ -50,11 +48,14 @@ fn transfer_drop_helper() -> Result<()> {
         deadline.saturating_duration_since(Instant::now()),
     )?;
     // Unix reaps the root first, which leaves the drop backstop unable to
-    // confirm the tree. Windows hides the root's exit status instead, so the
-    // drop backstop's own Job Object termination cannot confirm it; a pre-kill
-    // there would drain the job and confirm it before the drop.
+    // confirm the tree. On Windows the Job Object's own kill would drain the
+    // job and confirm it before the drop, so terminate only the root process
+    // outside the job; the supervisor then cannot suspend an exited root, and
+    // the drop backstop takes the unconfirmed path.
     #[cfg(unix)]
     helper.kill_alone()?;
+    #[cfg(windows)]
+    terminate_root_alone(helper.pid()?)?;
     let leaks = TeardownLeaks::new();
     helper.report_leaks_to(leaks.clone());
     drop(helper);
@@ -137,17 +138,32 @@ fn verify_child_assertions(scratch_path: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
-/// Start a helper whose drop-time teardown cannot confirm the tree.
-#[cfg(unix)]
-fn spawn_unconfirmable(name: &str, scratch: &std::path::Path) -> Result<(Helper, Receiver)> {
-    // The Unix drop-time test kills the helper first; the supervisor refuses
-    // to confirm a reaped root, so the drop backstop takes the unconfirmed
-    // path.
-    spawn(name, scratch)
-}
-
-/// Start a helper whose drop-time teardown cannot confirm the tree.
+/// Terminate only the root process, leaving its Job Object members alone.
+///
+/// The root's exit makes the supervisor's suspension step fail before it can
+/// terminate the job, so the drop backstop sees an unconfirmed tree while the
+/// child's transferred lease handle remains open only in this process.
 #[cfg(windows)]
-fn spawn_unconfirmable(name: &str, scratch: &std::path::Path) -> Result<(Helper, Receiver)> {
-    super::super::spawn_with_unconfirmable_root(name, scratch)
+fn terminate_root_alone(process_id: u32) -> Result<()> {
+    use crate::identifier_artefact_lease_support::TEARDOWN;
+    use winsafe::{HPROCESS, co};
+
+    let process = HPROCESS::OpenProcess(
+        co::PROCESS::TERMINATE | co::PROCESS::SYNCHRONIZE,
+        false,
+        process_id,
+    )
+    .context("open the drop-time helper root for termination")?;
+    process
+        .TerminateProcess(1)
+        .context("terminate the drop-time helper root")?;
+    let limit = u32::try_from(TEARDOWN.as_millis()).unwrap_or(u32::MAX);
+    let state = process
+        .WaitForSingleObject(Some(limit))
+        .context("wait for the terminated drop-time helper root")?;
+    ensure!(
+        state == co::WAIT::OBJECT_0,
+        "the terminated drop-time helper root should signal, observed {state:?}"
+    );
+    Ok(())
 }

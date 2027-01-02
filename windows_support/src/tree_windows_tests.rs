@@ -23,10 +23,10 @@ mod heartbeat;
 const BOUND: Duration = Duration::from_secs(20);
 
 /// The qualified name of the nested sleeper probe.
-const NESTED_PROBE: &str = "process::tree::supervisor::tests::job_sleeper_probe";
+const NESTED_PROBE: &str = "tree::supervisor::tests::job_sleeper_probe";
 
 /// The qualified name of the supervised root probe.
-const ROOT_PROBE: &str = "process::tree::supervisor::tests::job_root_probe";
+const ROOT_PROBE: &str = "tree::supervisor::tests::job_root_probe";
 
 /// The marker the root probe prints before its nested PID.
 const NESTED_PID_MARKER: &str = "LEASE_NESTED_JOB_PID=";
@@ -162,6 +162,10 @@ fn read_nested_pid(reader: &mut impl BufRead) -> io::Result<u32> {
 }
 
 /// Create a private job and assign this process to it.
+#[expect(
+    unsafe_code,
+    reason = "The probe joins a native job to exercise nested termination"
+)]
 fn create_nested_job() -> io::Result<OwnedHandle> {
     use windows::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW};
     use windows::Win32::System::Threading::GetCurrentProcess;
@@ -214,7 +218,8 @@ fn spawn_heartbeat_probe() -> HeartbeatProbe {
         .stderr(Stdio::null());
     let mut wrapped = process_wrap::std::CommandWrap::from(command);
     let supervisor = configure(&mut wrapped);
-    let mut child = wrapped.spawn().expect("the supervised root should start");
+    let mut child =
+        super::super::spawn(&mut wrapped, &supervisor).expect("the supervised root should start");
     let root = child.id();
     let stdout = child
         .stdout()
@@ -351,23 +356,26 @@ fn an_unrecorded_job_is_an_error() {
     let _status = child.try_wait();
 }
 
+#[path = "tree_windows_forged_tests.rs"]
+mod forged_tests;
+
+#[path = "tree_windows_forged_inner_tests.rs"]
+mod forged_inner_tests;
+
 #[path = "tree_windows_retry_tests.rs"]
 mod retry_tests;
 
-/// A zero count during root shutdown cannot release a waiting contender.
-#[test]
-fn confirmation_requires_both_root_exit_and_empty_job() {
-    for (root_exited, active, expected) in [
-        (false, 0, false),
-        (true, 1, false),
-        (false, 1, false),
-        (true, 0, true),
-    ] {
-        let report = super::TreeTermination::confirmed(root_exited, active);
-        assert_eq!(
-            report.is_some(),
-            expected,
-            "incorrect confirmation for root_exited={root_exited}, active={active}"
-        );
-    }
-}
+#[path = "tree_windows_suspension_tests.rs"]
+mod suspension_tests;
+
+#[path = "tree_windows_spawn_tests.rs"]
+mod spawn_tests;
+
+#[path = "tree_windows_spawn_unwind_tests.rs"]
+mod spawn_unwind_tests;
+
+#[path = "tree_windows_polling_tests.rs"]
+mod polling_tests;
+
+#[path = "tree_windows_lease_tests.rs"]
+mod lease_tests;

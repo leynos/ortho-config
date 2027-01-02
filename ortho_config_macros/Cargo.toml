@@ -36,7 +36,7 @@ toml = []
 anyhow = "1"
 rstest = "0.28.0"
 serde = { version = "1", features = ["derive"] }
-figment = { version = "0.10", default-features = false, features = ["test"] }
+figment = { version = "0.10", default-features = false }
 proptest = "1.11.0"
 # Compile-fail coverage for the artefact-lock evidence newtypes. This crate is
 # `proc-macro = true`, so the fixtures cannot name the types through it; they

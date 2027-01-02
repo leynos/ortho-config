@@ -378,4 +378,129 @@ call site.
 
 ## Amendments
 
-None.
+### 2026-12-31: trusted root observation on Windows
+
+The Windows confirmation observes root exit on a process handle the supervisor
+retains at spawn, duplicated from the suspended child before it is resumed or
+reaped, rather than on the `try_wait` result of the caller-supplied
+`ChildWrapper`. The pinned `process-wrap` trait lets a safe implementation
+override `id` and `try_wait`, so a wrapper could report the recorded root PID
+and a fabricated exit while the real root had not signalled. The original
+decision's joint requirement stands: confirmation still needs both a signalled
+root and an aggregated active count of zero. The change is the source of the
+root observation. The recorded root identifier is likewise read from that
+retained handle with `GetProcessId`, so a wrapper that overrides `id` cannot
+misdirect thread resumption or teardown at another process. Job assignment,
+handle duplication and the identifier read run in the `post_spawn` hook, which
+receives the child the spawner returned before any wrapper's `wrap_child`, so
+an earlier wrapper cannot substitute another process through
+`ChildWrapper::inner`.
+
+### 2027-01-01: bind the Windows root in the spawner closure
+
+The 2026-12-31 amendment's `post_spawn` hook does not close two gaps in the
+pinned `process-wrap` hook order. Every `post_spawn` hook runs with
+`&mut std::process::Child`, so an earlier safe wrapper can replace the raw
+child before the job binds it; and every `pre_spawn` hook runs before the
+spawner, so a later `CreationFlags` wrapper can replace the `CREATE_SUSPENDED`
+flag that `pre_spawn` set. A later failing `post_spawn` hook also dropped the
+raw child without killing it. Job assignment, handle duplication, the
+`GetProcessId` read, and thread resumption now run inside the spawner closure
+passed to `CommandWrap::spawn_with`, after all `pre_spawn` hooks and before any
+`post_spawn` or `wrap_child` hook. The spawner arms the owner before the hook
+chain runs, so the owner's `pre_spawn` refuses a direct `CommandWrap::spawn`
+before a job is created or a suspended root starts; since `process-wrap`
+returns before `wrap_child` when a `post_spawn` hook fails, refusing there
+would otherwise strand a root outside the job. The spawner then verifies that
+the owner's `pre_spawn` created the job in its supervisor's shared slot before
+spawning, so a command configured with another supervisor is refused without
+starting a process. It reapplies `CREATE_SUSPENDED` alone after every
+`pre_spawn` hook, superseding any caller `CreationFlags` wrapper:
+`process-wrap` 9.1.1's `CommandWrap::get_wrap` downcasts the boxed trait object
+rather than the wrapper and panics when the wrapper is present, so wrapper
+state cannot be read back. Resumption refuses a root thread whose previous
+suspend count is zero. `spawn` is the public entry point that pairs the command
+with the supervisor that configured it. If a hook fails after binding, the job
+is terminated and the retained root handle and aggregated count are observed
+before the error returns. All previously stated confirmation and identity
+requirements stand; only the hook that performs binding changed.
+
+### 2027-01-01: poll exit on the retained root handle on Windows
+
+The child wrapper returned by the configured spawner no longer treats a
+caller-supplied inner `ChildWrapper::try_wait` result as root exit or as the
+reported status. A wrapper registered before `configure` can return a
+fabricated exit status while the real root is alive; polling the returned child
+would then terminate the Job Object without first suspending the root and
+draining its descendants, bypassing the lease ordering above, and would later
+report the fabricated status once the job emptied. Polling now observes the
+same retained root handle that `Supervisor::terminate` already uses: a
+fabricated result neither terminates remaining members nor completes the tree,
+and the status returned after root exit is read from that handle with
+`GetExitCodeProcess` only after a zero-timeout wait confirms exit. The inner
+wrapper is still retained for stream access and delegation of the other
+`ChildWrapper` methods, and the job's aggregated active-process count still has
+to reach zero before the tree completes. Previously stated confirmation and
+identity requirements stand.
+
+### 2027-01-01: require an invocation acknowledgement for Windows spawns
+
+Opening a spawn lease is not by itself proof that the command about to spawn
+was configured by the supervisor running it. After one successful configured
+spawn through a supervisor, a second unconfigured `CommandWrap` handed that
+same supervisor has no owner hook to refuse it; it could pass the shared job
+slot check, start a process, and overwrite the retained root of the first tree.
+The supervisor and its configured owner now share a `SpawnLease` whose
+invocation token changes on every spawn. The spawner opens a fresh invocation
+before the `process-wrap` hook chain runs, binding it to the address of the
+`CommandWrap` being spawned, and the owner acknowledges that exact token from
+`pre_spawn` only after creating its job and confirming that neither the job
+slot nor the root slot is already occupied. Because `pre_spawn` receives the
+`CommandWrap` whose hook chain is running, a re-entrant spawn that calls
+`spawn_with` on a configured command from inside another command's hook cannot
+lend that command's acknowledgement: its hook chain carries a different
+`CommandWrap` address and is refused. The spawner consumes the acknowledgement
+before starting a process and refuses an unacknowledged invocation with
+`InvalidInput` without touching supervision state. The invocation guard returns
+the lease to idle on every exit path, including a hook that unwinds, and a
+supervisor refuses a concurrent spawn while its lease is open. Previously
+stated confirmation and identity requirements stand; only the proof that the
+owner prepared the current spawn changed.
+
+### 2027-01-02: clean up the Windows bound root after an unwinding hook
+
+The 2026-12-31 amendment's failed-spawn cleanup runs only when
+`CommandWrap::spawn_with` returns `Err`. In the pinned `process-wrap`, a
+`post_spawn` or `wrap_child` hook runs after the spawner returns, and a
+panicking hook unwinds through `spawn_with` instead of returning an error. The
+spawner had already bound and resumed the root, so a caller that caught the
+panic and retained the command wrapper or supervisor would leave the root
+running until it exited or the last Job Object owner dropped. The spawner now
+catches an unwind around `spawn_with`: when the root was bound, it attempts
+cleanup by terminating the job and confirming the root exited before resuming
+the original panic payload unchanged. A cleanup failure on the unwind path is
+reported through `tracing` because the panic resume cannot return an error, and
+the payload still resumes, leaving termination unconfirmed. A Windows
+regression registers a `post_spawn` hook that panics, catches the resumed
+panic, retains the command wrapper and supervisor, and proves the recorded
+bound root already exited when the catch returns, before the owners are
+dropped. Previously stated confirmation and identity requirements stand; only
+cleanup after a hook that unwinds changed.
+
+### 2027-01-02: confirm the failed-hook error contract
+
+The 2026-12-31 amendment states that a hook that fails after binding has the
+job terminated and the retained root handle and aggregated count observed
+before the error returns. That held on the successful path only:
+`spawn_command` returns a combined error when terminating the job or confirming
+the root exited fails, and termination then remains unconfirmed. The public
+`spawn` documentation, the spawner module and function documentation, the
+design and developers' guides and the ExecPlan now distinguish the two
+outcomes. On successful cleanup the hook failure is returned after the bound
+root's exit is confirmed. On cleanup failure the returned error keeps the hook
+error's kind and reports both the hook failure and the cleanup failure;
+termination remains unconfirmed because job termination may have failed or exit
+observation may have failed or timed out. On the unwind route, cleanup failure
+is reported through `tracing` and the panic still resumes, as the previous
+amendment records. Previously stated confirmation and identity requirements
+stand; only the documentation of the failed-hook error contract changed.

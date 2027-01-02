@@ -285,9 +285,10 @@ fn wrapper_failure_kills_only_the_owned_root_and_marks_cleanup_unconfirmed() -> 
     let mut wrapped_probe = CommandWrap::from(probe);
     let guard = SpawnGuard::new();
     guard.install(&mut wrapped_probe);
+    let supervisor = super::tree::configure(&mut wrapped_probe);
     wrapped_probe.wrap(FailingTreeWrapper);
 
-    let error = super::finish_wrapped_spawn(&mut wrapped_probe, &guard)
+    let error = super::finish_wrapped_spawn(&mut wrapped_probe, &guard, &supervisor)
         .expect_err("the injected process-tree wrapper should fail");
 
     ensure!(

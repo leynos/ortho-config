@@ -9,3 +9,9 @@ fn process_api_compile_contracts() {
     cases.compile_fail("tests/ui/process_api/spawn_guard_queries_must_use.rs");
     cases.compile_fail("tests/ui/process_api/reader_queries_must_use.rs");
 }
+
+/// Prevent downstream tests from depending on process-wide mutation again.
+#[test]
+fn process_mutation_modules_are_absent() {
+    trybuild::TestCases::new().compile_fail("tests/ui/removed_process_guards.rs");
+}

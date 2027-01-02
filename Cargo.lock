@@ -348,7 +348,6 @@ dependencies = [
  "tracing-subscriber",
  "trybuild",
  "unicode-ident",
- "windows 0.62.2",
 ]
 
 [[package]]
@@ -811,10 +810,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cb01cd46b0cf372153850f4c6c272d9cbea2da513e07538405148f95bd789f3"
 dependencies = [
  "atomic",
- "parking_lot",
  "pear",
  "serde",
- "tempfile",
  "toml 0.8.23",
  "uncased",
  "version_check",
@@ -1684,6 +1681,7 @@ dependencies = [
  "nix 0.31.3",
  "ortho_config_macros",
  "ortho_config_test_helpers",
+ "ortho_config_windows_support",
  "ortho_l10n",
  "pretty_assertions",
  "proc-macro2",
@@ -1707,7 +1705,6 @@ dependencies = [
  "tracing-subscriber",
  "trybuild",
  "uncased",
- "windows 0.62.2",
  "winsafe",
  "xdg",
 ]
@@ -1738,10 +1735,21 @@ dependencies = [
  "camino",
  "cap-std",
  "nix 0.31.3",
- "parking_lot",
+ "ortho_config_windows_support",
  "process-wrap",
  "proptest",
  "rstest",
+ "rustix",
+ "tracing",
+ "trybuild",
+]
+
+[[package]]
+name = "ortho_config_windows_support"
+version = "0.12.0"
+dependencies = [
+ "process-wrap",
+ "proptest",
  "tracing",
  "trybuild",
  "windows 0.62.2",

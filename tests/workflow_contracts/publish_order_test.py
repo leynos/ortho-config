@@ -101,6 +101,54 @@ def _is_published(manifest: dict[str, object]) -> bool:
     return publish is not False and publish != []
 
 
+def _resolve_dependency(
+    manifest_path: pathlib.Path,
+    alias: str,
+    entry: object,
+) -> tuple[pathlib.Path, object]:
+    """Return the entry's declaring directory and dependency table entry.
+
+    An entry declaring ``workspace = true`` inherits its ``path`` from the
+    root ``[workspace.dependencies]`` table, where the path is written
+    relative to the workspace manifest.
+    """
+    if not isinstance(entry, dict):
+        return manifest_path.parent, entry
+    if entry.get("workspace") is not True:
+        return manifest_path.parent, entry
+    workspace = _manifest(WORKSPACE_MANIFEST)["workspace"]["dependencies"]
+    return WORKSPACE_MANIFEST.parent, workspace[alias]
+
+
+def _resolved_edge(
+    base: pathlib.Path,
+    entry: object,
+    by_directory: dict[pathlib.Path, str],
+) -> str | None:
+    """Return the internal crate a dependency entry resolves to, if any."""
+    if not isinstance(entry, dict):
+        return None
+    declared = entry.get("path")
+    if declared is None:
+        return None
+    return by_directory.get((base / str(declared)).resolve())
+
+
+def _table_dependencies(
+    manifest_path: pathlib.Path,
+    table: object,
+    by_directory: dict[pathlib.Path, str],
+) -> set[str]:
+    """Return the internal crates one dependency table names by path."""
+    edges: set[str] = set()
+    for alias, entry in (table or {}).items():
+        base, entry = _resolve_dependency(manifest_path, alias, entry)
+        name = _resolved_edge(base, entry, by_directory)
+        if name is not None:
+            edges.add(name)
+    return edges
+
+
 def _path_dependencies(
     manifest_path: pathlib.Path,
     manifest: dict[str, object],
@@ -112,20 +160,17 @@ def _path_dependencies(
     (``../ortho_l10n``), so it is resolved against that manifest's directory.
     Resolving against the process's working directory instead silently matches
     nothing, and an edge set that is always empty makes the ordering test pass
-    without checking anything.
+    without checking anything. Target-specific tables name the same tables per
+    platform and are searched the same way.
     """
     edges: set[str] = set()
+    for target in (manifest.get("target") or {}).values():
+        if isinstance(target, dict):
+            edges.update(_path_dependencies(manifest_path, target, by_directory))
     for table in EDGE_TABLES:
-        for entry in (manifest.get(table) or {}).values():
-            if not isinstance(entry, dict):
-                continue
-            declared = entry.get("path")
-            if declared is None:
-                continue
-            resolved = (manifest_path.parent / str(declared)).resolve()
-            name = by_directory.get(resolved)
-            if name is not None:
-                edges.add(name)
+        edges.update(
+            _table_dependencies(manifest_path, manifest.get(table), by_directory)
+        )
     return edges
 
 
@@ -226,9 +271,9 @@ def test_a_known_acyclic_dev_edge_still_constrains_the_order() -> None:
         "ortho_config no longer declares the test helper as a dependency, so "
         "this guard would pass without checking the edge it exists for"
     )
-    assert not _mutual_edges(edges).intersection({frozenset(("ortho_config", helper))}), (
-        f"{helper} and ortho_config must not have become mutually dependent"
-    )
+    assert not _mutual_edges(edges).intersection(
+        {frozenset(("ortho_config", helper))}
+    ), f"{helper} and ortho_config must not have become mutually dependent"
     assert order.index(helper) < order.index("ortho_config")
 
 
@@ -240,13 +285,9 @@ def test_every_published_crate_is_reachable_in_the_order() -> None:
     which is the other half of the set equality stated per-crate here so a
     failure names the offending crate rather than only a set difference.
     """
-    manifests = [
-        _manifest(path) for path in _workspace_members()
-    ]
+    manifests = [_manifest(path) for path in _workspace_members()]
     unpublished = {
-        _package_name(manifest)
-        for manifest in manifests
-        if not _is_published(manifest)
+        _package_name(manifest) for manifest in manifests if not _is_published(manifest)
     }
     ordered = set(_publish_order())
 
@@ -254,3 +295,40 @@ def test_every_published_crate_is_reachable_in_the_order() -> None:
         "lading.toml publishes crates marked publish = false: "
         f"{sorted(ordered & unpublished)}"
     )
+
+
+def test_windows_support_precedes_both_consumers() -> None:
+    """Target-specific package dependencies must survive publication."""
+    support = "ortho_config_windows_support"
+    edges = _published_crates()
+    version = _manifest(REPOSITORY_ROOT / "windows_support/Cargo.toml")["package"][
+        "version"
+    ]
+    for member, consumer, table in (
+        ("test_helpers", "ortho_config_test_helpers", "dependencies"),
+        ("ortho_config", "ortho_config", "dev-dependencies"),
+    ):
+        manifest = _manifest(REPOSITORY_ROOT / member / "Cargo.toml")
+        dependency = manifest["target"]["cfg(windows)"][table][support]
+        assert dependency["workspace"] is True, (
+            f"{consumer} must inherit the {support} dependency from the "
+            f"workspace; got workspace={dependency['workspace']!r}"
+        )
+        workspace = _manifest(WORKSPACE_MANIFEST)["workspace"]
+        workspace_version = workspace["dependencies"][support]["version"]
+        assert workspace_version == version, (
+            f"{consumer} inherits workspace {support} version "
+            f"{workspace_version!r}, which must match the crate version "
+            f"{version!r}"
+        )
+        assert support in edges[consumer], (
+            f"{consumer} must depend on {support}; known dependencies: "
+            f"{sorted(edges[consumer])}"
+        )
+        order = _publish_order()
+        support_index = order.index(support)
+        consumer_index = order.index(consumer)
+        assert support_index < consumer_index, (
+            f"{support} (position {support_index}) must publish before "
+            f"{consumer} (position {consumer_index})"
+        )

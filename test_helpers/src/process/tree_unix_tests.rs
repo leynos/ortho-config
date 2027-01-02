@@ -306,3 +306,90 @@ mod linux {
         );
     }
 }
+
+/// Kill and reap a child on every exit path, including an assertion unwind.
+struct ChildCleanup(Option<std::process::Child>);
+
+impl ChildCleanup {
+    /// Take ownership of a spawned child.
+    fn new(child: std::process::Child) -> Self {
+        Self(Some(child))
+    }
+
+    /// Borrow the child while the guard still owns it.
+    fn child_mut(&mut self) -> &mut std::process::Child {
+        self.0
+            .as_mut()
+            .expect("the cleanup guard must own the child")
+    }
+
+    /// Wait for a child that was already observed to exit.
+    fn reap(mut self) -> std::io::Result<std::process::ExitStatus> {
+        self.0
+            .take()
+            .expect("the cleanup guard must own the child")
+            .wait()
+    }
+}
+
+impl Drop for ChildCleanup {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _kill = child.kill();
+            let _wait = child.wait();
+        }
+    }
+}
+
+/// A second observation must still see the exit and leave the status for wait.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn observing_an_exit_preserves_the_wait_status() -> std::io::Result<()> {
+    use std::time::{Duration, Instant};
+
+    // The child blocks on stdin until this test closes it, so it is still
+    // running for the first observation and exits successfully afterwards.
+    let child = std::process::Command::new("sh")
+        .args(["-c", "cat >/dev/null"])
+        .stdin(std::process::Stdio::piped())
+        .spawn()?;
+    let pid = Pid::from_raw(rustix::process::Pid::from_child(&child).as_raw_pid());
+    let mut cleanup = ChildCleanup::new(child);
+    // A child that has not exited must not be reported as waitable: this
+    // rejects an implementation that always reports `true`.
+    if super::root_exit_is_waitable(pid)? {
+        return Err(std::io::Error::other(
+            "a running child was reported as waitable",
+        ));
+    }
+    let stdin = cleanup
+        .child_mut()
+        .stdin
+        .take()
+        .ok_or_else(|| std::io::Error::other("the child stdin pipe was not captured"))?;
+    drop(stdin);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let observation = loop {
+        match super::root_exit_is_waitable(pid) {
+            Ok(true) => break super::root_exit_is_waitable(pid),
+            Ok(false) if Instant::now() < deadline => std::thread::yield_now(),
+            Ok(false) => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "the child did not exit before the observation deadline",
+                ));
+            }
+            Err(error) => break Err(error),
+        }
+    };
+    if !observation? {
+        return Err(std::io::Error::other(
+            "the second observation missed the exit",
+        ));
+    }
+    let status = cleanup.reap()?;
+    if !status.success() {
+        return Err(std::io::Error::other(format!("unexpected exit: {status}")));
+    }
+    Ok(())
+}

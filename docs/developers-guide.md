@@ -58,6 +58,22 @@ members opted into the workspace lint table. An unavoidable generated-code
 exception must use an item-scoped `#[expect(..., reason = "...")]` that names
 the concrete limitation.
 
+[ADR 0039](adrs/adr-0039-isolate-windows-supervision.md) defines the one
+exception to workspace lint inheritance. The Windows adapter mirrors all lints
+except that it denies unsafe code where the workspace forbids it. Keep
+expectations on individual functions. Verify the portable boundary with
+`make miri-windows-support` after installing the pinned nightly's Miri and Rust
+source components. Run the accounting proof with:
+
+```sh
+cargo kani -p ortho_config_windows_support \
+  --harness confirmation_requires_two_observations
+```
+
+Miri interprets Rust without the native build flags or linker. Run the native
+suite on Windows as well. Both warmups run the adapter's `compile_time` binary
+before the timed tests, using the caller's feature selection and compiler flags.
+
 ## Kani and Verus verification tools
 
 The repository pins Kani in `tools/kani/VERSION` and Verus in
@@ -486,6 +502,10 @@ Because the source digests are taken before packaging, a source edited while
 it as stale. The record is written to a temporary name of the writing process's
 own and renamed, so two runs in one checkout do not write the same file.
 
+The offline packaging recipe patches the Windows adapter even on Unix. Cargo
+resolves target-specific development dependencies while preparing the archive.
+An edit to the adapter invalidates the prepared record.
+
 The record names each invocation that verified, and binds that to a SHA-256
 digest per file of: every file Cargo packages for each patched member (hidden
 files included, since Cargo packages a tracked one; `target`, `.git` and
@@ -597,7 +617,7 @@ points call them:
 
 - `make test` depends on `test-warmup`, which runs `NESTED_WARM_TESTS`: the
   binaries whose cold nested build is the most expensive and whose warm run is
-  short (`boolean_cli_trybuild`, `compile_fail`, `evidence_trybuild`, the two
+  short (`boolean_cli_trybuild`, `compile_fail`, `evidence_trybuild`, the three
   `compile_time` binaries, and the cargo-orthohelp `golden_tests`). By default
   a contributor's gate warms them under the gate's own compiler flags; a
   `WARMUP_ENV` inherited from the environment or given on the command line
@@ -3036,15 +3056,15 @@ wrappers are provided by `ortho_config_test_helpers`. On Unix the helper enables
 `process-session` and delegates only the pre-spawn hook to `ProcessSession`.
 Registering the whole wrapper would also install another owner for the child.
 The Windows liveness probes use WinSafe's `kernel` feature for a zero-duration
-wait on a scoped process handle. On Windows, `ortho_config_test_helpers` enables
-`Win32_System_Diagnostics_Debug` for `GetThreadContext` and
+wait on a scoped process handle. On Windows, `ortho_config_windows_support`
+enables `Win32_System_Diagnostics_Debug` for `GetThreadContext` and
 `Win32_System_SystemServices` for the thread suspend-count constants the
 suspension tests use. The Windows Job Object probe checks for heartbeat growth
 while owners remain, then samples both files after confirmed exit to check that
 they stay quiet. It writes its heartbeat files with `std::fs` because `cap-std`
-is a Unix-only dependency of `ortho_config_test_helpers`. The heartbeat module
-is therefore listed under `no_std_fs_operations` in `dylint.toml`; it touches
-only the temporary directory its parent created for that probe.
+is absent from the Windows adapter. The heartbeat module is therefore listed
+under `no_std_fs_operations` in `dylint.toml`; it touches only the temporary
+directory its parent created for that probe.
 
 The runner's own failure branches are tested against real children, and the
 deadline cases assert the child's fate rather than only the message: a runner
@@ -3146,15 +3166,16 @@ deadline. The parent charges receipt to its wait budget. A failed transfer
 prevents the rebuild. A failed teardown retains the duplicate with the
 supervisor handles until recovery confirms exclusion is no longer needed. A
 regression closes the source handle before forcing the drop-time teardown to
-fail, then proves the locked target still refuses replacement: Unix reaps the
-root first, and Windows hides the root exit status from the Job Object's
-confirmation while the termination still stops the tree. Ordering and
-validation regressions hold the acknowledgement back to prove the helper waits
-for it, and drive the receiver with wrong, short, descriptor-less and
-over-supplied messages so each receive check fails when removed. Property tests
-compare the receiver's acceptance rule against generated tags, descriptor
-counts and Windows handle frames, so the fixed examples only anchor the rule
-rather than defining it.
+fail, then proves the locked target still refuses replacement. Unix reaps the
+root first; Windows terminates only the root process, outside its Job Object,
+so the supervisor's suspension step fails on the exited root. In either case
+the drop backstop cannot confirm the tree and keeps the transferred duplicate
+held. Ordering and validation regressions hold the acknowledgement back to
+prove the helper waits for it, and drive the receiver with wrong, short,
+descriptor-less and over-supplied messages so each receive check fails when
+removed. Property tests compare the receiver's acceptance rule against
+generated tags, descriptor counts and Windows handle frames, so the fixed
+examples only anchor the rule rather than defining it.
 
 Each nested Cargo invocation also inherits a duplicate of the lease handle as
 its standard input, so the target stays refused while Cargo lives even when the
@@ -3170,16 +3191,42 @@ can be stable, and every distinct nested process group is killed and confirmed
 empty. On Windows it suspends the root until no new thread appears, confirms
 each suspension by reading the thread's control context with a 16-byte-aligned
 `CONTEXT`, terminates the job's descendants, then terminates the job and polls
-until both its aggregated active-process count is zero and the wrapped root has
-exited. Once the job termination request succeeds, a retry resumes confirmation
-instead of suspending the root again, and thread collection and suspension
-check the deadline before each per-thread operation. A terminated member whose
-request is denied because a nested job is already tearing it down is confirmed
-only by its retained handle signalling within the budget; denial alone is not
-treated as exit. The runner's own deadline kill is unchanged, so a nested build
-that outlives its bound still takes its tree with it without waiting for the
-helper to die. A regression kills a helper mid-build and proves a second
-process acquires the lease only after the writer has stopped.
+until both its aggregated active-process count is zero and the root process
+handle retained at spawn has signalled; the job is assigned and the recorded
+root identifier read by the configured spawner after every `pre_spawn` hook and
+before any `post_spawn` or `wrap_child` hook runs, so a wrapper overriding `id`,
+`inner` or the raw child cannot direct resumption or teardown elsewhere. The
+child wrapper returned by the spawner also polls that retained root handle
+rather than a caller-supplied `try_wait`, so a fabricated exit neither
+terminates the job while the root is alive nor is returned as the status. The
+spawner opens an invocation lease before the hook chain runs, and the command's
+owner acknowledges that exact invocation in `pre_spawn` after creating the job;
+a direct `CommandWrap::spawn` finds no open lease and is refused before any job
+or process exists, and the spawner consumes the acknowledgement before starting
+a process, so an unconfigured command cannot reuse a supervisor that already
+owns a tree. A `post_spawn` or `wrap_child` hook that fails after binding has
+cleanup attempted: on success the bound root is terminated and confirmed exited
+before the hook error returns. If that cleanup fails, the returned error keeps
+the hook error's kind and reports both the hook failure and the cleanup
+failure, and termination remains unconfirmed because job termination may have
+failed or exit observation may have failed or timed out. A hook that unwinds
+after binding has the same cleanup attempted while the original panic is held,
+then the panic resumes unchanged; a cleanup failure on the unwind path is
+reported through `tracing` and leaves termination unconfirmed. It also verifies
+the shared job slot exists before spawning, reapplies `CREATE_SUSPENDED` after
+every `pre_spawn` hook (superseding any caller `CreationFlags` wrapper), and
+refuses a root thread that was not suspended. Spawn a tree-configured command
+through `tree::spawn(command, &supervisor)`; `configure` alone no longer makes
+a plain `CommandWrap::spawn` bind the job. Once the job termination request
+succeeds, a retry resumes confirmation instead of suspending the root again,
+and thread collection and suspension check the deadline before each per-thread
+operation. A terminated member whose request is denied because a nested job is
+already tearing it down is confirmed only by its retained handle signalling
+within the budget; denial alone is not treated as exit. The runner's own
+deadline kill is unchanged, so a nested build that outlives its bound still
+takes its tree with it without waiting for the helper to die. A regression
+kills a helper mid-build and proves a second process acquires the lease only
+after the writer has stopped.
 
 The helper's explicit `finish` returns a `FinishFailure` carrying the retained
 handles, and the probe fixture's `finish_retaining` returns the retained tree
@@ -3688,8 +3735,18 @@ No test changes the process environment or working directory. Doing so forces
 the whole binary to serialize behind a lock, which leaves runner cores idle,
 and Rust 2024 makes `std::env::set_var` unsafe. `clippy.toml` disallows
 `std::env::set_var`, `std::env::remove_var` and `std::env::set_current_dir`;
-the only `#[expect(clippy::disallowed_methods)]` sites are the deprecated
-`ortho_config_test_helpers` guards, which remain for downstream crates.
+the workspace denies `clippy::disallowed_methods` and
+`clippy::missing_assert_message`. The test helpers no longer expose process
+mutation. The [v0.13.0 migration guide](v0-13-0-migration-guide.md) lists the
+replacements.
+
+The lint comparison with Netsuke retains the workspace rustdoc checks and
+registers the local build selector alongside Kani and Dylint. The workspace
+forbids unsafe code. The Windows adapter mirrors the workspace lints but denies
+unsafe code so individual functions can carry scoped expectations for Windows
+Job Objects, thread control and pipe inspection. No exception permits
+environment mutation. Keep Figment’s `test` feature off to avoid providing
+`Jail` through the public re-export.
 
 A test controls its inputs in one of two ways:
 
@@ -5087,7 +5144,7 @@ same target Clippy's Windows leg builds, from a Linux runner. Its recipe is:
 
 ```make
 RUSTFLAGS="$(STRICT_RUSTFLAGS)" $(WHITAKER) --all -- \
-	--all-targets --all-features --target $(WINDOWS_TARGET)
+	--workspace --all-targets --all-features --target $(WINDOWS_TARGET)
 ```
 
 Three properties are deliberate:
@@ -5415,8 +5472,12 @@ development standard.*
 Notes on individual rows:
 
 - `make lint-clippy` runs two Cargo commands, `cargo doc` and `cargo clippy`,
-  and the routing contract proves each separately. `make build` omits
+  with explicit workspace and all-feature selection. `make build` omits
   `-D warnings` by design.
+- Both Whitaker gates pass `--workspace --all-targets --all-features` to Cargo.
+  Both CI jobs use the same shared action revision. It pins installer 0.2.12
+  and requires a rolling suite. Update the action revisions together and review
+  their installer defaults. Local gates use the installed wrapper.
 - `make lint-whitaker` assigns `STRICT_RUSTFLAGS` (`-D warnings`) alone.
   Whitaker runs on its installer-managed toolchain and takes none of the
   standard. `make lint-whitaker-windows` makes the same assignment for the same
@@ -6156,7 +6217,11 @@ keeps a narrow exemption for mutually dependent pairs, so a future cycle cannot
 fail the ordering check for a reason no order can fix. Every other edge is
 enforced, including `ortho_config`'s dev dependency on
 `ortho_config_test_helpers`, which is why the helper crate is published before
-it. That edge has already been broken once.
+it. That edge has already been broken once. From v0.13.0, publish
+`ortho_config_windows_support` before both consumers. The order check includes
+target-specific tables on every host. Keep the versioned path in
+`workspace.dependencies`. The pinned release tool rewrites that table but
+leaves inline requirements under `cfg(windows)` unchanged.
 
 Before it packages, lading runs a pre-flight:
 `cargo check --workspace --all-targets`, then `cargo test`, both into a

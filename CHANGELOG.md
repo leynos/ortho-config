@@ -23,6 +23,20 @@ All notable changes to this project will be documented in this file.
   - [YAML values that load differently](docs/unreleased-migration-notes.md#check-yaml-values-that-load-differently)
   - [Parser limits](docs/developers-guide.md#yaml-parser-limits)
 
+### Windows test support
+
+- Isolated Windows supervision and lease transfer in the published
+  `ortho_config_windows_support` crate for v0.13.0.
+
+### Removed (breaking test helper changes)
+
+- Stopped enabling Figment’s `test` feature, which exposed
+  `ortho_config::figment::Jail` transitively.
+- Removed the deprecated `env` and `cwd` modules from
+  `ortho_config_test_helpers`. Migrate to injected environments or isolated
+  children using the
+  [v0.13.0 guide](docs/v0-13-0-migration-guide.md#4-replace-process-wide-test-guards).
+
 ### Added (clap error translations)
 
 - **Complete en-US coverage for `clap` parse errors (roadmap 11.2.1).** The
