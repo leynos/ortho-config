@@ -220,7 +220,9 @@ command occurrence whose class list, duplicate names, dangling code targets, or
 mixed success/failure roles contradict the contract; otherwise it reports one
 `exit_code_missing` finding per declared class with no code, in declaration
 order. An absent or empty output block makes no claim and yields nothing, and a
-class with no code is reported whatever its name.
+class with no code is reported whatever its name. Findings identify a command
+by its one-based position in command-path order and do not echo the command
+path, because a hand-built `AgentContext` can carry a sensitive path.
 
 <!-- tested-example: api-guide-exit-codes-policy -->
 ```rust

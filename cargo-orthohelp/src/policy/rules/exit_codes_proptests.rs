@@ -28,25 +28,27 @@ fn assert_matches_oracle(context: &AgentContext) {
             expected.len(),
             "finding count must match the oracle in {mode} mode"
         );
-        for (finding, (path, expected_finding)) in report.results.iter().zip(&expected) {
+        for (finding, (occurrence, expected_finding)) in report.results.iter().zip(&expected) {
             assert_eq!(
                 finding.rule_id, "agent-native.output.exit-codes",
                 "the stable rule identifier is part of the contract"
             );
             assert!(
-                finding.message.contains(&format!("command `{path}`")),
-                "finding must name command `{path}`: {}",
+                finding.message.starts_with(&format!(
+                    "the command at position {occurrence} in command-path order"
+                )),
+                "finding must name command occurrence {occurrence}: {}",
                 finding.message
             );
             match expected_finding {
                 Expected::Invalid => assert_eq!(
                     finding.code, "exit_code_invalid",
-                    "expected an invalid finding for `{path}`"
+                    "expected an invalid finding for occurrence {occurrence}"
                 ),
                 Expected::Missing(name) => {
                     assert_eq!(
                         finding.code, "exit_code_missing",
-                        "expected a missing finding for `{path}`"
+                        "expected a missing finding for occurrence {occurrence}"
                     );
                     assert!(
                         finding.message.contains(&format!("`{name}`")),

@@ -125,10 +125,11 @@ fn generated_missing_classes(
         report.results.iter().all(|finding| {
             finding
                 .message
-                .contains("`nested_fixture admin grant-access`")
+                .starts_with("the command at position 4 in command-path order")
+                && !finding.message.contains("nested_fixture")
         }),
         format!(
-            "the only uncovered class belongs to grant-access: {:#?}",
+            "the only uncovered class belongs to the fourth command (grant-access), and no command path is echoed: {:#?}",
             report.results
         ),
     )?;

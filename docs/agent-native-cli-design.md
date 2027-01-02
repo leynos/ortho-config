@@ -698,7 +698,8 @@ Two separate opt-in library rules consume it, and neither is part of
   `exit_code_invalid` finding for a malformed declaration including duplicates,
   a dangling target, or a class shared by success and failure. Every declared
   class needs a code, a documented success included, because exempting a name
-  guesses intent.
+  guesses intent. Findings identify the command by its one-based position in
+  command-path order and never echo the command path.
 - `agent-native.output.json-diagnostics` (`check_json_diagnostics`) compares an
   actual process status and typed failure records supplied by the caller with
   the declaration. The JSON wire contract is a separate adapter,

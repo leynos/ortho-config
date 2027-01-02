@@ -1286,8 +1286,11 @@ one `exit_code_invalid` finding when the class list has a malformed name, a
 blank meaning, a repeated name, a code targeting an undeclared class, or a
 class mapped to both `0` and a positive code; otherwise it emits one
 `exit_code_missing` finding per uncovered class in declaration order. Messages
-echo a class name only after it matches the protocol grammar, so a hand-built
-context cannot inject text into a report.
+identify a command by its one-based position in that sorted command-path order
+("the command at position N in command-path order") and never echo the command
+path, because a hand-built context can put a sensitive path there; they echo a
+class name only after it matches the protocol grammar, so a hand-built context
+cannot inject other text into a report.
 
 The observed rule is pure domain policy over typed records: it compares
 `DiagnosticRecord` values (`Parsed(FailureRecord { class, code })` or

@@ -11,14 +11,14 @@ expression: json
       "rule_id": "agent-native.output.exit-codes",
       "code": "exit_code_missing",
       "severity": "deny",
-      "message": "command `legacy` declares exit class `success` with no numeric code; add `output(exit_code(code = N, class = \"success\"))` to its arguments struct, or correct the class declaration if this class does not exist",
+      "message": "the command at position 2 in command-path order declares exit class `success` with no numeric code; add `output(exit_code(code = N, class = \"success\"))` to its arguments struct, or correct the class declaration if this class does not exist",
       "location": null
     },
     {
       "rule_id": "agent-native.output.exit-codes",
       "code": "exit_code_missing",
       "severity": "deny",
-      "message": "command `legacy` declares exit class `failure` with no numeric code; add `output(exit_code(code = N, class = \"failure\"))` to its arguments struct, or correct the class declaration if this class does not exist",
+      "message": "the command at position 2 in command-path order declares exit class `failure` with no numeric code; add `output(exit_code(code = N, class = \"failure\"))` to its arguments struct, or correct the class declaration if this class does not exist",
       "location": null
     }
   ],

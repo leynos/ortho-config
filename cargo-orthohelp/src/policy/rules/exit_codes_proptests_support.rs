@@ -208,14 +208,18 @@ fn oracle_missing_classes(contract: &OutputContract) -> Vec<Expected> {
 }
 
 /// Linear oracle: the ordered findings for a whole context.
-pub(super) fn oracle_for_context(context: &AgentContext) -> Vec<(String, Expected)> {
+///
+/// Each entry pairs the one-based command occurrence (its position in
+/// command-path order) with the expected finding category. The path itself is
+/// not echoed by the rule, so the oracle deliberately does not carry it.
+pub(super) fn oracle_for_context(context: &AgentContext) -> Vec<(usize, Expected)> {
     let mut commands = context.commands.iter().collect::<Vec<_>>();
     commands.sort_by(|left, right| left.path.cmp(&right.path));
     let mut expected = Vec::new();
-    for command in commands {
-        let path = command.path.join(" ");
+    for (index, command) in commands.into_iter().enumerate() {
+        let occurrence = index + 1;
         for finding in oracle_for_output(command.output.as_ref()) {
-            expected.push((path.clone(), finding));
+            expected.push((occurrence, finding));
         }
     }
     expected

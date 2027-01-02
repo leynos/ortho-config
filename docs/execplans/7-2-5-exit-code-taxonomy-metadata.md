@@ -12,10 +12,16 @@ follow-up assessment on `d0392c159` resolved both defects and closed the
 Testing item but found one remaining message-contract discrepancy
 (`wrong_code_message` still echoed the record's reported code); that repair
 passed the full local gate sequence (`/tmp/r9gate-*`) and was committed as
-`b686f44a3`, with this plan record refreshed after it. Hosted CI is running on
-the pushed head (dispatched on the branch ref, because `pull_request` workflows
-did not fire for these pushes), the whole-plan completeness assessment is being
-re-requested on it, and merge remains pending.
+`b686f44a3`, with this plan record refreshed after it. The whole-plan
+completeness assessment follow-up on `3c44cfb68` resolved the reported-code
+finding but raised one remaining in-scope safety issue: the static coverage
+rule's messages echoed `command.path`, which a hand-built `AgentCommand` can
+populate with a sensitive path. The D16 repair (static findings now identify a
+command by its one-based position in command-path order, with path-sentinel
+tests and the message contract reconciled) is in the working tree pending
+gates, commit and push. Hosted CI ran on the pushed head `3c44cfb68`
+(dispatched on the branch ref, because `pull_request` workflows did not fire
+for these pushes), and merge remains pending.
 
 Branch: `7-2-5-exit-code-taxonomy-metadata`
 
@@ -270,8 +276,13 @@ report codes are unchanged.
 Off returns the existing unevaluated empty report before parsing. Warn and deny
 differ only in severity and counts. Use stable rule identifiers
 `agent-native.output.exit-codes` and `agent-native.output.json-diagnostics`.
-Keep locations absent. Report counts must match findings. Never include raw
-diagnostics, untrusted field text, secrets or sensitive paths in messages.
+Keep locations absent. Report counts must match findings. Observed-diagnostic
+messages never include raw diagnostics, untrusted field text, secrets or
+sensitive paths. Static coverage findings may name the declared class they
+report, but only after its name matches the protocol grammar `[a-z][a-z0-9_]*`,
+and they identify the command by its one-based position in command-path order
+rather than echoing the command path, which a hand-built `AgentCommand` can
+populate with a sensitive value (decision D16).
 
 ## Plan of work and milestone acceptance
 
@@ -833,6 +844,22 @@ through an older reader.
   `cs rules-config validate` 0 (valid, 6 rule sets);
   `git diff --check ce715553e37a1614d010b6f01026733769754e82` 0 (empty).
   Committed as `b686f44a3`.
+- [x] 2027-01-02. Whole-plan completeness assessment follow-up, issued on head
+  `3c44cfb68` (comment 8296293950). Verdict: the reported-code repair is
+  accepted, but the assessment does not clear: the static coverage rule's
+  `exit_code_invalid` and `exit_code_missing` messages copy `command.path`,
+  which a hand-built `AgentCommand` can populate with a sensitive path; the
+  assessment asked for a safe representation of the path, preserved occurrence
+  ordering and serialized-report sentinel tests, and to reconcile the
+  class-name distinction with ADR-0041. Repair (decision D16): the static rule
+  identifies a command by its one-based position in command-path order ("the
+  command at position N in command-path order") and never echoes the path; the
+  new `exit_codes/message_tests` module asserts path sentinels never reach
+  serialized findings for both categories, for equal-path siblings and for
+  path-order ordinals; the property oracle, BDD generated-context step,
+  snapshots, ExecPlan contract, ADR-0041, users' guide, API guide, developers'
+  guide and agent-native design were updated. Gates pending on this working
+  tree.
 - [ ] Milestone CLI review, merged PR, roadmap closure. Pending.
 
 ## Surprises & discoveries
@@ -1030,6 +1057,23 @@ implementation. Working decisions taken under that approval:
   echoed the record's reported code; that value is now removed too, and a test
   asserts the reported code never appears in the message. The `uncoveres`
   identifier in `exit_codes_proptests.rs` was renamed to `uncovers`.
+- D16. Assessment repair (2027-01-02). The whole-plan assessment follow-up on
+  `3c44cfb68` resolved the reported-code finding but raised one remaining
+  in-scope safety issue: the static coverage rule's `exit_code_invalid` and
+  `exit_code_missing` messages copied `command.path` verbatim, and a hand-built
+  `AgentCommand` can carry a sensitive path there. The static rule now
+  identifies a command occurrence by its one-based position in command-path
+  order ("the command at position N in command-path order") and never echoes
+  the path; occurrence ordering and the equal-path tie behaviour are unchanged.
+  A new `exit_codes/message_tests` module places path sentinels in the command
+  path for both finding categories, for equal-path siblings and for path-order
+  ordinal checks, asserting the serialized report never contains them. The
+  static rule still names a declared class after it matches the protocol
+  grammar, which ADR-0041 explicitly permits; the ExecPlan's message contract
+  was reconciled to distinguish the observed rule's stricter rule (no field
+  text at all) from the static rule's grammar-gated class name, and ADR-0041,
+  the users' guide, API guide and developers' guide were updated. Snapshots
+  were refreshed.
 
 ## Artefacts and notes
 
@@ -1060,8 +1104,11 @@ and `141cb3e76` refreshed this plan. The ExecPlan completeness assessment on
 full local gate sequence (`/tmp/r8gate-*`) and was committed as `d0392c159`. A
 follow-up on `d0392c159` resolved both defects and closed the Testing item,
 leaving only the `wrong_code_message` echo of the reported code, removed in
-`b686f44a3` after the `/tmp/r9gate-*` sequence; hosted CI, the renewed
-whole-plan assessment, review convergence and merge still follow.
+`b686f44a3` after the `/tmp/r9gate-*` sequence. The follow-up assessment on
+`3c44cfb68` then found the static coverage rule still echoed `command.path`;
+decision D16 replaces that echo with a one-based command position in
+command-path order. Hosted CI, the renewed whole-plan assessment, review
+convergence and merge still follow.
 
 ## Revision note
 
@@ -1090,3 +1137,9 @@ class) and the remaining identifier typo, and the changes that answer them.
 reported code is no longer echoed by `wrong_code_message`, the new
 `wrong_code_finding_never_echoes_the_reported_code` test, the `/tmp/r9gate-*`
 gate evidence and commit `b686f44a3`.
+
+2027-01-02. Follow-up assessment repair on `3c44cfb68`: decision D16 replaces
+the static coverage rule's command-path echo with a one-based command position
+in command-path order, adds `exit_codes/message_tests` path-sentinel coverage,
+and reconciles the static versus observed message contract in the plan,
+ADR-0041 and the guides.

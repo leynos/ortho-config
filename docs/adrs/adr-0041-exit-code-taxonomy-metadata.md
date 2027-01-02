@@ -71,8 +71,12 @@ arrived first.
   be collapsed before it is rejected.
 - Every existing output snapshot, literal, and property generator is updated in
   the same change.
-- Observed-diagnostic findings carry no paths, raw diagnostics, or field
-  text; static coverage findings may name the declared class they report.
+- Neither kind of finding carries a command path: a hand-built `AgentCommand`
+  can put a sensitive path in `path`, so static coverage findings identify a
+  command occurrence by its one-based position in command-path order. Observed
+  findings carry no paths, raw diagnostics, or field text at all; static
+  coverage findings may name a declared class after it matches the protocol
+  grammar `[a-z][a-z0-9_]*`.
 
 ## Options considered
 
@@ -199,7 +203,9 @@ Two separate opt-in library rules sit in
   reports `exit_code_missing` once per uncovered class name in declaration
   order. Every declared class needs a code, including a documented success:
   exempting a name such as `success` would guess intent, and an error-only
-  exemption would need a role the declaration does not carry.
+  exemption would need a role the declaration does not carry. Messages identify
+  the command by its one-based position in command-path order and never echo
+  the path, so a hand-built context cannot leak a sensitive path.
 - `agent-native.output.json-diagnostics`, exposed as
   `check_json_diagnostics(command, status, records, mode)`. A caller supplies
   the command, the real process status, and the complete set of failure records

@@ -32,6 +32,13 @@
 //! must own at least one code; the rule deliberately includes documented
 //! successes, because a name such as `success` is not a reliable discriminator
 //! and legacy declarations carry no role marker.
+//!
+//! Static coverage findings never echo the command path: they identify each
+//! command occurrence by its one-based position in command-path order and echo
+//! a declared class name only after it matches the protocol grammar
+//! `[a-z][a-z0-9_]*`. Observed findings name only the one-based record index,
+//! the observed status and the expected relation. Neither rule exposes raw
+//! diagnostics, untrusted field text, secrets or sensitive paths.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -53,6 +60,9 @@ mod json_diagnostics_proptests;
 #[cfg(test)]
 mod json_diagnostics_tests;
 
+#[cfg(test)]
+mod message_tests;
+
 pub use json_diagnostics::check_json_diagnostics;
 pub use record::{DiagnosticRecord, FailureRecord};
 
@@ -71,6 +81,12 @@ const MISSING_CODE: &str = "exit_code_missing";
 /// evaluating the rule. Otherwise each command occurrence is inspected
 /// independently, in command-path order, with equal paths keeping their
 /// encounter order and never being deduplicated.
+///
+/// Findings identify a command occurrence by its one-based position in that
+/// sorted order. The command path itself is never echoed: a hand-built
+/// [`AgentCommand`] can carry a sensitive path, and ADR-0041 forbids sensitive
+/// paths in messages. The position still distinguishes equal-path siblings and
+/// keeps the report in the same order as the input.
 ///
 /// For one command occurrence:
 ///
@@ -143,20 +159,23 @@ pub fn check_exit_codes(context: &AgentContext, mode: PolicyMode) -> PolicyRepor
     let mut commands = context.commands.iter().collect::<Vec<_>>();
     commands.sort_by(|left, right| left.path.cmp(&right.path));
     let mut results = Vec::new();
-    for command in commands {
-        collect_exit_code_findings(command, severity, &mut results);
+    for (index, command) in commands.into_iter().enumerate() {
+        let occurrence = index + 1;
+        collect_exit_code_findings(command, occurrence, severity, &mut results);
     }
     PolicyReport::with_details(mode, results, Vec::new(), Vocabulary::canonical())
 }
 
 /// Records the coverage findings for one command occurrence.
 ///
-/// An absent output block is undeclared and produces nothing. A contradictory
-/// taxonomy produces one finding and suppresses the per-class coverage
-/// findings, because a class list that is not well-formed has no reliable set
-/// of names to report against.
+/// `occurrence` is the one-based position of the command in command-path
+/// order. It identifies the command without echoing its path. An absent output
+/// block is undeclared and produces nothing. A contradictory taxonomy produces
+/// one finding and suppresses the per-class coverage findings, because a class
+/// list that is not well-formed has no reliable set of names to report against.
 fn collect_exit_code_findings(
     command: &AgentCommand,
+    occurrence: usize,
     severity: PolicySeverity,
     out: &mut Vec<PolicyResult>,
 ) {
@@ -169,7 +188,7 @@ fn collect_exit_code_findings(
             RULE_ID,
             INVALID_CODE,
             severity,
-            invalid_taxonomy_message(command, &defects),
+            invalid_taxonomy_message(occurrence, &defects),
         ));
         return;
     }
@@ -178,7 +197,7 @@ fn collect_exit_code_findings(
             RULE_ID,
             MISSING_CODE,
             severity,
-            missing_code_message(command, name),
+            missing_code_message(occurrence, name),
         ));
     }
 }
@@ -314,18 +333,23 @@ fn push_unique(defects: &mut Vec<String>, message: String) {
 }
 
 /// Explains why a taxonomy is invalid and how to correct it.
-fn invalid_taxonomy_message(command: &AgentCommand, defects: &[String]) -> String {
+///
+/// `occurrence` is the one-based command position in command-path order. The
+/// path is never echoed, because a hand-built [`AgentCommand`] can carry a
+/// sensitive path (ADR-0041).
+fn invalid_taxonomy_message(occurrence: usize, defects: &[String]) -> String {
     format!(
-        "command `{}` declares an invalid exit-code taxonomy: {}; declare each class with `output(exit_class(name = \"…\", meaning = \"…\"))` and map it with `output(exit_code(code = N, class = \"…\"))`, or correct the class it names",
-        command.path.join(" "),
+        "the command at position {occurrence} in command-path order declares an invalid exit-code taxonomy: {}; declare each class with `output(exit_class(name = \"…\", meaning = \"…\"))` and map it with `output(exit_code(code = N, class = \"…\"))`, or correct the class it names",
         defects.join("; ")
     )
 }
 
 /// Explains which class lacks a mapping and how to declare one.
-fn missing_code_message(command: &AgentCommand, name: &str) -> String {
+///
+/// `occurrence` is the one-based command position in command-path order, used
+/// instead of echoing the command path.
+fn missing_code_message(occurrence: usize, name: &str) -> String {
     format!(
-        "command `{}` declares exit class `{name}` with no numeric code; add `output(exit_code(code = N, class = \"{name}\"))` to its arguments struct, or correct the class declaration if this class does not exist",
-        command.path.join(" ")
+        "the command at position {occurrence} in command-path order declares exit class `{name}` with no numeric code; add `output(exit_code(code = N, class = \"{name}\"))` to its arguments struct, or correct the class declaration if this class does not exist"
     )
 }
