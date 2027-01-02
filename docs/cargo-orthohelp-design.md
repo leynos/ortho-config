@@ -999,6 +999,13 @@ re-parsing or re-qualifying the caller's text.
 
 ### 6.3 Caching
 
+The bridge labels each document at the cache hit or fresh build. A build after
+a cache miss therefore carries the generated label. Only the binary's typed
+`DocMetadata` decode uses `serde_path_to_error`. It checks the end of the JSON
+document before projecting protected fields. The error retains the original
+JSON cause for inspection. Display and debug output omit the cause because it
+can quote private input. Syntax errors use the document root.
+
 Cache IR at `target/orthohelp/<hash>/ir.json` keyed by the crate fingerprint,
 the root type, the tool version, the IR schema version, and the workspace
 `Cargo.lock` hash (when present). A macro-version change is not a direct input;
