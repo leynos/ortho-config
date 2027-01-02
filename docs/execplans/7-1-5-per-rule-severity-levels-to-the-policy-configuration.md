@@ -724,20 +724,23 @@ build.
   milestone `5e00e2c` were 3,145 net code lines (3,165 with the `.feature`
   file) and 415 documentation lines. After the review repair, the follow-up
   coverage cases and the module-documentation correction, the final measured
-  totals against the current PR merge-base `f20b0f03e` are **3,446 net Rust
-  lines** (3,466 if the 20-line `.feature` specification is counted as test
-  code) against the 1,700 allowance; documentation is 261 net Markdown lines
-  plus 149 snapshot lines, 410 net (430 including the `.feature` file) against
-  the 550 allowance. Configuration net 0 (two nextest filter lines replaced).
-  All Rust files remain within 400 lines. No dependency, toolchain,
-  build-standard or workflow changes; `Cargo.toml` and `Cargo.lock` are
-  unchanged against the base. Options and trade-offs are unchanged from the
-  entry above: (a) raise the code allowance to roughly 3,500–3,700 net lines,
-  which covers the delivered verification without dropping coverage; (b) trim
-  witnesses and property/generator coverage to fit 1,700, accepting reduced
-  sampled coverage; (c) land only the parser/evaluator core, which still
-  exceeds 1,700. This entry records the factual deviation; no owner acceptance
-  has been recorded.
+  totals against the current PR merge-base `f20b0f03e` are **3,485 net Rust
+  lines** (3,505 if the 20-line `.feature` specification is counted as test
+  code) against the 1,700 allowance; documentation is 272 net Markdown lines
+  plus 149 `.snap` lines and 108 `.stderr` lines, 529 net (549 including the
+  `.feature` file) against the 550 allowance. Configuration net 0 (two nextest
+  filter lines replaced). All Rust files remain within 400 lines. No
+  dependency, toolchain, build-standard or workflow changes; `Cargo.toml` and
+  `Cargo.lock` are unchanged against the base. The 2027-01-02 CodeRabbit
+  assessment on `60fdfe1c0` recomputed these totals and found the previous
+  3,446 Rust and 410 documentation figures understated the two compile-fail
+  fixtures and their registrations; the table above is the refreshed
+  measurement. Options and trade-offs are unchanged from the entry above: (a)
+  raise the code allowance to roughly 3,500–3,700 net lines, which covers the
+  delivered verification without dropping coverage; (b) trim witnesses and
+  property/generator coverage to fit 1,700, accepting reduced sampled coverage;
+  (c) land only the parser/evaluator core, which still exceeds 1,700. This
+  entry records the factual deviation; no owner acceptance has been recorded.
 - 2027-01-01. **Final-head documentation and evidence repair.** CodeRabbit's
   follow-up assessment on `37843b79f` confirmed the combined-generation and
   real-manifest coverage items and asked for two remaining repairs: the
@@ -775,7 +778,7 @@ process-contract, snapshot and BDD tests. Documentation includes ADR-0008, the
 users' guide, API guide, design documents, developers' guide, migration notes
 and roadmap updates, plus documentation-example registries.
 
-Residual gaps: the approved code size allowance was exceeded (3,446 net Rust
+Residual gaps: the approved code size allowance was exceeded (3,485 net Rust
 lines measured against 1,700 against the current PR merge-base; recorded in
 Decision log) and remains pending explicit owner acceptance. The parser-red
 demonstration was reproduced with a seeded fault on `37843b79f` as recorded in
@@ -813,7 +816,12 @@ record with baseline, red, green and repair evidence. The latest revision
 records the two restacks onto the rewritten base branch, the parser-red
 reproduction on `37843b79f`, the final-head gate evidence (including hosted
 `build-test (windows)`), the `evaluate/mod.rs` module-documentation correction,
-and the refreshed measured totals (3,446 net Rust lines against the current
-merge-base, 410 net documentation lines plus the 20-line feature). This
-revision records the repair-head gate evidence and the documentation repair
-that names `policy_rule_levels` in the `orthohelp_cache` membership list.
+and the refreshed measured totals (3,485 net Rust lines against the current
+merge-base, 529 net documentation lines plus the 20-line feature). A further
+revision recorded the repair-head gate evidence and the documentation repair
+that names `policy_rule_levels` in the `orthohelp_cache` membership list. This
+revision records the 2027-01-02 CodeRabbit assessment on `60fdfe1c0`, which
+addressed the parser-red record, evaluator documentation and hosted Windows
+result, and recomputed the size totals to 3,485 net Rust lines and 529 net
+documentation lines; the plan also records the full sequential local gate set
+required on the final unchanged head.
