@@ -11,7 +11,7 @@ expression: json
       "rule_id": "agent-native.output.json-diagnostics",
       "code": "json_diagnostic_mismatch",
       "severity": "warn",
-      "message": "command `probe` exited with status 5, which its declared taxonomy maps to class `tool_failure`, but failure record 2 reports another class; report the mapped class for status 5 or correct the mapping",
+      "message": "the command exited with status 5, which its declared taxonomy maps to a different class, but failure record 2 reports another class; report the mapped class for status 5 or correct the mapping",
       "location": null
     }
   ],

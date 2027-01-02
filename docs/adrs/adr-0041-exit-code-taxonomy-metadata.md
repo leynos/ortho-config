@@ -208,18 +208,19 @@ Two separate opt-in library rules sit in
   contract for one framed record is a separate adapter,
   `cargo_orthohelp::diagnostic_records::parse_record`: records use top-level
   `class` and numeric `code` members, additional localized fields are accepted
-  and ignored, and the adapter classifies any malformed record without exposing
-  parser error text. The policy rule itself parses no JSON. In an enabled mode
-  it first reports one `json_diagnostic_uncheckable` when the taxonomy is
-  absent or invalid, when the status is absent or outside `1..=255`, or when no
-  record was supplied; otherwise it reports one finding per bad record in input
-  order, with a one-based index: `json_diagnostic_invalid` for a record the
-  adapter marked `Malformed`, and `json_diagnostic_mismatch` for a parsed pair
-  that disagrees with the declaration or an unmapped status. The status is
-  preserved as an optional signed integer so a signal termination stays
-  distinguishable from an ordinary exit and is range-checked before it is
-  narrowed. `PolicyMode::Off` returns an empty report without inspecting any
-  record. Messages name the index and the expected relation only, never raw
+  and ignored, the whole record must be valid UTF-8 including ignored fields,
+  and the adapter classifies any malformed record without exposing parser error
+  text. The policy rule itself parses no JSON. In an enabled mode it first
+  reports one `json_diagnostic_uncheckable` when the taxonomy is absent or
+  invalid, when the status is absent or outside `1..=255`, or when no record
+  was supplied; otherwise it reports one finding per bad record in input order,
+  with a one-based index: `json_diagnostic_invalid` for a record the adapter
+  marked `Malformed`, and `json_diagnostic_mismatch` for a parsed pair that
+  disagrees with the declaration or an unmapped status. The status is preserved
+  as an optional signed integer so a signal termination stays distinguishable
+  from an ordinary exit and is range-checked before it is narrowed.
+  `PolicyMode::Off` returns an empty report without inspecting any record.
+  Messages name the index and the expected relation only, never raw
   diagnostics, field text, secrets, or paths.
 
 Neither rule is composed into `--check-agent-native`, which evaluates

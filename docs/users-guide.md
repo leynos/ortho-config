@@ -3875,18 +3875,19 @@ adapter before calling the rule, so the rule only ever sees the typed result. In
 - `json_diagnostic_invalid` — one finding per record the adapter marked
   `Malformed`, meaning it was not exactly one JSON object carrying one string
   `class` and one unsigned integer `code` in `0..=255`, including duplicate
-  members, nulls, arrays, trailing JSON, invalid UTF-8, numeric strings,
-  floats, negative values, and oversized numbers.
+  members, nulls, arrays, trailing JSON, invalid UTF-8 anywhere in the record
+  (including an ignored or nested field), numeric strings, floats, negative
+  values, and oversized numbers.
 - `json_diagnostic_mismatch` — one finding per parsed record whose `code`
   differs from the observed status, whose status the taxonomy does not map, or
   whose `class` differs from the mapped class.
 
 Findings are emitted in record order with a one-based record index, and name
-only the command path, the index, the observed status, and the declared
-expectation; record text never reaches the report, so a diagnostic containing a
-secret cannot leak it. `PolicyMode::Off` returns an empty report without
-inspecting any record. A clean report means only that the records the caller
-supplied agreed with the declaration.
+only the index, the observed status and the declared expectation; record text,
+the command path and the declared class name never reach the report, so a
+diagnostic containing a secret cannot leak it. `PolicyMode::Off` returns an
+empty report without inspecting any record. A clean report means only that the
+records the caller supplied agreed with the declaration.
 
 ## Lint off-policy verbs and flags
 

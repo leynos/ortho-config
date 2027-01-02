@@ -159,6 +159,11 @@ fn well_formed_disagreement_is_a_mismatch(#[case] status: i32, #[case] record: &
 #[case::huge_code(br#"{"class":"tool_failure","code":99999999999999999999}"#.as_slice())]
 #[case::trailing_json(br#"{"class":"tool_failure","code":5} {"other":1}"#.as_slice())]
 #[case::invalid_utf8(b"{\"class\":\"\xff\",\"code\":5}".as_slice())]
+#[case::invalid_utf8_ignored_message(
+    b"{\"class\":\"tool_failure\",\"code\":5,\"message\":\"\xff\"}".as_slice()
+)]
+#[case::invalid_utf8_nested(b"{\"class\":\"tool_failure\",\"code\":5,\"detail\":{\"note\":\"\xff\"}}".as_slice())]
+#[case::invalid_utf8_unknown_key(b"{\"class\":\"tool_failure\",\"code\":5,\"\xff\":1}".as_slice())]
 fn malformed_record_is_invalid(#[case] record: &[u8]) {
     let report = check(&complete_command(), Some(5), &[record], PolicyMode::Deny);
     assert_codes(&report, PolicyMode::Deny, &["json_diagnostic_invalid"]);

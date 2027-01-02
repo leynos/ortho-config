@@ -1297,12 +1297,17 @@ adapter module `cargo-orthohelp/src/diagnostic_records.rs`: `parse_record`
 decodes one framed record with a map visitor, so duplicate `class` or `code`
 members cannot be collapsed by a generic JSON value, an unknown key such as a
 localized message is skipped, and any malformed shape becomes
-`DiagnosticRecord::Malformed` without echoing parser error text. The observed
+`DiagnosticRecord::Malformed` without echoing parser error text. It also
+validates the whole record as UTF-8 before parsing, because `serde_json` skips
+ignored members without checking the UTF-8 of their string bytes. The observed
 rule checks the taxonomy and the range of the optional `i32` status before
 narrowing it to a byte; an absent, zero, or out-of-range status, a missing or
 invalid taxonomy, and an empty record list each yield one
-`json_diagnostic_uncheckable` finding instead of a clean report. Keep JSON
-parsing in the adapter: a caller translates each framed record with
+`json_diagnostic_uncheckable` finding instead of a clean report. Its messages
+name only the one-based record index, the observed status and the expected
+relation, never the command path, the declared class or record text, because a
+hand-built context can put a sensitive value in any of them (ADR-0041). Keep
+JSON parsing in the adapter: a caller translates each framed record with
 `parse_record` before calling the rule, and the rule's unit tests drive it with
 typed records as well as through the adapter.
 

@@ -18,9 +18,10 @@
 //!
 //! Malformed records are already marked by the adapter, so the rule never sees
 //! raw bytes; a well-formed record carries only the typed `class` and `code`
-//! fields. Messages name only the command path, the one-based record index,
-//! the observed status and the declared expectation; record text, which is
-//! untrusted and may carry secrets, is never echoed.
+//! fields. Messages name only the one-based record index, the observed status
+//! and the expected relation; record text, the command path and the declared
+//! class name are never echoed, because any of them may carry a secret or a
+//! sensitive path in a hand-built context (ADR-0041).
 
 use std::collections::BTreeMap;
 
@@ -28,7 +29,7 @@ use ortho_config::AgentCommand;
 use ortho_config::agent_context::{ExitCode, OutputContract};
 
 use super::record::{DiagnosticRecord, FailureRecord};
-use super::{is_valid_class_name, severity_for, taxonomy_defects};
+use super::{severity_for, taxonomy_defects};
 use crate::policy::{PolicyMode, PolicyReport, PolicyResult, PolicySeverity, Vocabulary};
 
 /// Stable policy rule identifier for observed failure diagnostics.
@@ -138,7 +139,6 @@ fn observation_findings(
     match (taxonomy, observed) {
         (Some(mapping), Some(observed_code)) if !records.is_empty() => {
             let target = CheckTarget {
-                command,
                 mapping,
                 observed: observed_code,
             };
@@ -148,7 +148,7 @@ fn observation_findings(
             RULE_ID,
             UNCHECKABLE_CODE,
             severity,
-            uncheckable_message(command, &reasons),
+            uncheckable_message(&reasons),
         )],
     }
 }
@@ -224,10 +224,8 @@ fn checkable_status(status: Option<i32>, reasons: &mut Vec<String>) -> Option<u8
     u8::try_from(observed_status).ok()
 }
 
-/// The command identity, mapping and status shared by every record check.
+/// The mapping and status shared by every record check.
 struct CheckTarget<'a> {
-    /// Command whose taxonomy is being checked.
-    command: &'a AgentCommand,
     /// Declared code-to-class mapping for the command.
     mapping: &'a BTreeMap<u8, ExitCode>,
     /// Observed process status narrowed to a portable failure byte.
@@ -247,21 +245,18 @@ fn check_record(
 ) -> Option<Finding> {
     let DiagnosticRecord::Parsed(FailureRecord { class, code }) = record else {
         return Some(Finding::invalid(invalid_record_message(
-            target.command,
             target.observed,
             position,
         )));
     };
     let Some(declared) = target.mapping.get(&target.observed) else {
         return Some(Finding::mismatch(unmapped_status_message(
-            target.command,
             target.observed,
             position,
         )));
     };
     if *code != target.observed {
         return Some(Finding::mismatch(wrong_code_message(
-            target.command,
             target.observed,
             *code,
             position,
@@ -269,8 +264,6 @@ fn check_record(
     }
     if class != &declared.class {
         return Some(Finding::mismatch(wrong_class_message(
-            target.command,
-            declared,
             target.observed,
             position,
         )));
@@ -310,60 +303,44 @@ impl Finding {
 }
 
 /// Explains which observation inputs prevented a check.
-fn uncheckable_message(command: &AgentCommand, reasons: &[String]) -> String {
+///
+/// The command path is never echoed: a hand-built context can put a sensitive
+/// path there, and the report is meant to be shareable.
+fn uncheckable_message(reasons: &[String]) -> String {
+    let detail = reasons.join("; ");
     format!(
-        "command `{}` cannot be checked against failure diagnostics: {}; supply a non-empty valid exit-code taxonomy, the normal process exit status from 1 through 255, and the complete failure records",
-        command.path.join(" "),
-        reasons.join("; ")
+        "the command cannot be checked against failure diagnostics: {detail}; supply a non-empty valid exit-code taxonomy, the normal process exit status from 1 through 255, and the complete failure records"
     )
 }
 
 /// Explains a malformed record without repeating its bytes.
-fn invalid_record_message(command: &AgentCommand, observed: u8, position: usize) -> String {
+fn invalid_record_message(observed: u8, position: usize) -> String {
     format!(
-        "command `{}` exited with status {observed} but failure record {position} was not one JSON object carrying one string `class` and one unsigned integer `code`; emit one JSON object per failure record with top-level `class` and numeric `code` matching the declared taxonomy",
-        command.path.join(" ")
+        "the command exited with status {observed} but failure record {position} was not one JSON object carrying one string `class` and one unsigned integer `code`; emit one JSON object per failure record with top-level `class` and numeric `code` matching the declared taxonomy"
     )
 }
 
 /// Explains a reported status that the taxonomy never mapped.
-fn unmapped_status_message(command: &AgentCommand, observed: u8, position: usize) -> String {
+fn unmapped_status_message(observed: u8, position: usize) -> String {
     format!(
-        "command `{}` exited with status {observed}, which its declared exit-code taxonomy does not map, but failure record {position} reports a class; declare `output(exit_code(code = {observed}, class = \"…\"))` for that status or correct the reported code",
-        command.path.join(" ")
+        "the command exited with status {observed}, which its declared exit-code taxonomy does not map, but failure record {position} reports a class; declare `output(exit_code(code = {observed}, class = \"…\"))` for that status or correct the reported code"
     )
 }
 
 /// Explains a record whose code differs from the observed process status.
-fn wrong_code_message(
-    command: &AgentCommand,
-    observed: u8,
-    reported: u8,
-    position: usize,
-) -> String {
+fn wrong_code_message(observed: u8, reported: u8, position: usize) -> String {
     format!(
-        "command `{}` exited with status {observed} but failure record {position} reports code {reported}; report the observed process status as `code`",
-        command.path.join(" ")
+        "the command exited with status {observed} but failure record {position} reports code {reported}; report the observed process status as `code`"
     )
 }
 
 /// Explains a record whose class differs from the mapped class.
 ///
-/// The declared class is echoed only when it matches the protocol grammar, so
-/// a hand-built context cannot place arbitrary text into a finding message.
-fn wrong_class_message(
-    command: &AgentCommand,
-    declared: &ExitCode,
-    observed: u8,
-    position: usize,
-) -> String {
-    let expected = if is_valid_class_name(&declared.class) {
-        format!("class `{}`", declared.class)
-    } else {
-        "a different class".to_owned()
-    };
+/// The declared class is never echoed: a hand-built taxonomy can name an
+/// arbitrary string there, and the finding still carries the status, the index
+/// and the expected relation.
+fn wrong_class_message(observed: u8, position: usize) -> String {
     format!(
-        "command `{}` exited with status {observed}, which its declared taxonomy maps to {expected}, but failure record {position} reports another class; report the mapped class for status {observed} or correct the mapping",
-        command.path.join(" ")
+        "the command exited with status {observed}, which its declared taxonomy maps to a different class, but failure record {position} reports another class; report the mapped class for status {observed} or correct the mapping"
     )
 }

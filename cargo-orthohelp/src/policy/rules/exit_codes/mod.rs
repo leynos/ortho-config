@@ -45,6 +45,9 @@ mod json_diagnostics;
 mod record;
 
 #[cfg(test)]
+mod json_diagnostics_message_tests;
+
+#[cfg(test)]
 mod json_diagnostics_proptests;
 
 #[cfg(test)]

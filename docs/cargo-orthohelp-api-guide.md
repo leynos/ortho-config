@@ -268,7 +268,8 @@ status in `1..=255`, or no records — yields one `json_diagnostic_uncheckable`
 finding rather than a clean report. Otherwise each record the adapter marked
 malformed yields `json_diagnostic_invalid` and each parsed disagreement yields
 `json_diagnostic_mismatch`, with its one-based index. The rule never echoes
-record text, so a diagnostic carrying a secret cannot leak it into the report.
+record text, the command path or the declared class name, so a diagnostic
+carrying a secret cannot leak it into the report.
 
 <!-- tested-example: api-guide-exit-diagnostics-policy -->
 ```rust

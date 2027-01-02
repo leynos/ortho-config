@@ -5,9 +5,10 @@
 //! parses a supplied framed record straight from its bytes so a generic JSON
 //! value never collapses duplicate members before detection, ignores any other
 //! member (so localized message fields a later contract may add are accepted),
-//! and maps every parse failure to [`DiagnosticRecord::Malformed`] without
-//! exposing the underlying error text, which can echo untrusted record
-//! content.
+//! validates the whole record as UTF-8, including ignored members whose text
+//! the parser never decodes, and maps every parse failure to
+//! [`DiagnosticRecord::Malformed`] without exposing the underlying error text,
+//! which can echo untrusted record content.
 //!
 //! The policy rule [`check_json_diagnostics`] consumes only the typed
 //! [`DiagnosticRecord`] values this adapter produces and performs no byte
@@ -37,6 +38,13 @@ use crate::policy::rules::exit_codes::{DiagnosticRecord, FailureRecord};
 /// Duplicate `class` or `code` members, missing members, wrong types, trailing
 /// JSON, and invalid UTF-8 all yield [`DiagnosticRecord::Malformed`].
 ///
+/// The whole record must be valid UTF-8 before JSON parsing starts. This is
+/// deliberately stricter than the JSON grammar: `serde_json` skips unknown
+/// members through `IgnoredAny` without validating the UTF-8 of their string
+/// values, so an ignored `message` holding a stray byte would otherwise pass
+/// unnoticed (the ignored-skip path validates only escape syntax, not the
+/// bytes around it).
+///
 /// # Examples
 ///
 /// ```
@@ -47,11 +55,20 @@ use crate::policy::rules::exit_codes::{DiagnosticRecord, FailureRecord};
 /// assert!(matches!(parsed, DiagnosticRecord::Parsed(_)));
 /// assert_eq!(
 ///     parse_record(br#"{"class":"tool_failure","code":5,"code":5}"#),
-///     DiagnosticRecord::Malformed
+///     DiagnosticRecord::Malformed,
+///     "a duplicate code member must be rejected"
+/// );
+/// assert_eq!(
+///     parse_record(b"{\"class\":\"tool_failure\",\"code\":5,\"message\":\"\xff\"}"),
+///     DiagnosticRecord::Malformed,
+///     "invalid UTF-8 in an ignored member must be rejected"
 /// );
 /// ```
 #[must_use]
 pub fn parse_record(bytes: &[u8]) -> DiagnosticRecord {
+    if std::str::from_utf8(bytes).is_err() {
+        return DiagnosticRecord::Malformed;
+    }
     match serde_json::from_slice::<RawFailureRecord>(bytes) {
         Ok(raw) => DiagnosticRecord::Parsed(FailureRecord {
             class: raw.class,

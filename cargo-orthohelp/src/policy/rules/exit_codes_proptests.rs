@@ -272,7 +272,7 @@ proptest! {
     /// Removing one code uncovers only its target class, and only when no
     /// alias for that class remains.
     #[test]
-    fn removing_one_mapping_only_uncoveres_its_target_when_last_alias(
+    fn removing_one_mapping_only_uncovers_its_target_when_last_alias(
         bits in any::<u8>(),
         add_alias in any::<bool>(),
         choice in any::<prop::sample::Index>(),

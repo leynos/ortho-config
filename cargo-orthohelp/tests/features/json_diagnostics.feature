@@ -71,12 +71,13 @@ Feature: Observed failure exit diagnostics
     And a malformed failure record of kind "null"
     And a malformed failure record of kind "trailing_json"
     And a malformed failure record of kind "invalid_utf8"
+    And a malformed failure record of kind "invalid_utf8_ignored_message"
     And a malformed failure record of kind "numeric_string_code"
     And a malformed failure record of kind "float_code"
     And a malformed failure record of kind "negative_code"
     And a malformed failure record of kind "oversized_code"
     When the exit diagnostic rule is checked in "deny" mode
-    Then the exit diagnostic report has 14 "json_diagnostic_invalid" findings
+    Then the exit diagnostic report has 15 "json_diagnostic_invalid" findings
 
   Scenario: A missing process status is uncheckable
     Given a command declaring the complete exit-code taxonomy for diagnostics

@@ -121,6 +121,9 @@ fn malformed_record(kind: &str) -> StepResult<Vec<u8>> {
         "null" => b"null",
         "trailing_json" => br#"{"class":"tool_failure","code":5} {"other":1}"#,
         "invalid_utf8" => b"{\"class\":\"\xff\",\"code\":5}",
+        "invalid_utf8_ignored_message" => {
+            b"{\"class\":\"tool_failure\",\"code\":5,\"message\":\"\xff\"}"
+        }
         "numeric_string_code" => br#"{"class":"tool_failure","code":"5"}"#,
         "float_code" => br#"{"class":"tool_failure","code":5.0}"#,
         "negative_code" => br#"{"class":"tool_failure","code":-1}"#,

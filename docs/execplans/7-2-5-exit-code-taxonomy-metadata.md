@@ -2,9 +2,13 @@
 
 Status: APPROVED by the user on 2027-01-01, including A1–A4. Implementation
 complete and locally gated; hosted CI, CodeScene and roadmap closure are
-recorded below. Commit `52e7c4292` carries the D14 adapter repair (typed
-records plus the JSON adapter) after the full local gate sequence; hosted CI is
-re-running on that head, and merge remains pending.
+recorded below. Commit `52e7c4292` carried the D14 adapter repair (typed
+records plus the JSON adapter), `141cb3e76` refreshed this plan, and the
+ExecPlan completeness assessment on `141cb3e76` returned two defects (invalid
+UTF-8 in ignored record fields; finding messages echoing the command path and
+declared class) plus one identifier typo. The repair for those passed the full
+local gate sequence (`/tmp/r8gate-*`) and is committed next; hosted CI is
+re-running for that head, and merge remains pending.
 
 Branch: `7-2-5-exit-code-taxonomy-metadata`
 
@@ -768,6 +772,37 @@ through an older reader.
   block and both `mdtablefix --check` (151 files unchanged) and
   `markdownlint-cli2` re-checked it directly. Working-tree fingerprints were
   byte-identical before and after the final round, and no gate wrote anything.
+- [x] 2027-01-01. ExecPlan completeness assessment (whole approved plan) on
+  head `141cb3e76` (comment 8291577629). Verdict: not yet complete. Two
+  correctness and safety defects were raised plus one Testing follow-up (the
+  `uncoveres` identifier in `exit_codes_proptests.rs`). Finding 1: the JSON
+  adapter must reject invalid UTF-8 anywhere in a framed record, including
+  ignored and nested fields, because `serde_json` skips `IgnoredAny` strings
+  without validating their UTF-8. Finding 2: observed-diagnostic finding
+  messages must not echo the command path or the declared class name, which a
+  hand-built context can populate with sensitive text. Repair on the working
+  tree: `diagnostic_records::parse_record` now validates the whole record as
+  UTF-8 before parsing; the observed rule's messages name only the one-based
+  index, the observed status and the expected class relation (command path and
+  declared class removed); the unit table and the BDD feature gained ignored
+  and nested invalid UTF-8 cases (15 malformed shapes); a new
+  `json_diagnostics_message_tests` module sends sentinels through the path and
+  declared class in every finding category and asserts they never appear in the
+  serialized report; the snapshots were refreshed for the shorter messages; and
+  the `uncoveres` identifier was renamed to `uncovers`. Docs (users' guide, API
+  guide, developers' guide, ADR-0041) were updated for both changes. Full local
+  gate sequence `/tmp/r8gate-*` on HEAD `141cb3e76` plus this 15-path working
+  tree (fingerprints byte-identical before and after): `make check-fmt` 0 (6 s);
+  `make lint` 0 (3277 s: rustdoc, Clippy `-D warnings`, Whitaker, docstring
+  coverage 100.0%); `make markdownlint` 0 (15 s, spellcheck clean);
+  `make nixie` 0 (2 s); `cargo-orthohelp --lib` 0 (834 passed, 0 failed);
+  `rstest_bdd -- exit_code json_diagnostic` 0 (33 passed, 72 filtered);
+  `agent_context_output_end_to_end` 0 (29 passed);
+  `documentation_examples_tests` 0 (18 passed);
+  `documentation_examples_rust_tests` 0 (66 passed, 13 ignored); workspace
+  doctests 0 (195 passed, 0 failed); `cs delta` 0 (zero findings) and
+  `cs rules-config validate` 0 (valid, 6 rule sets);
+  `git diff --check ce715553e37a1614d010b6f01026733769754e82` 0 (empty).
 - [ ] Milestone CLI review, merged PR, roadmap closure. Pending.
 
 ## Surprises & discoveries
@@ -949,6 +984,20 @@ implementation. Working decisions taken under that approval:
   users' guide, API guide, developers' guide, design docs and migration notes.
   Committed as `52e7c4292` after the full local gate sequence and pushed for
   hosted CI.
+- D15. Assessment repair (2027-01-01). The ExecPlan completeness assessment
+  raised two defects in the D14 adapter and rule, both repaired in the working
+  tree without a plan deviation: (1) `parse_record` now validates the whole
+  framed record as UTF-8 before JSON parsing, closing a gap where `serde_json`
+  skips ignored members such as `message` without checking their UTF-8; the
+  unit table and the BDD feature gained ignored and nested invalid UTF-8 cases.
+  (2) The observed rule's messages no longer include the command path or the
+  declared class name, both of which a hand-built `AgentCommand` can carry
+  sensitive text in; the messages now name only the one-based index, the
+  observed status and the expected class relation, and the snapshots reflect
+  the shorter wording. A new `json_diagnostics_message_tests` module asserts
+  sentinels in the path, declared class and record class never reach the
+  serialized report. The `uncoveres` identifier in `exit_codes_proptests.rs`
+  was renamed to `uncovers`.
 
 ## Artefacts and notes
 
@@ -972,10 +1021,12 @@ doctests, all green. The `ortho_l10n` boundary binary has 67 of 72 non-ignored
 contracts passed locally and five still queued at the cap. No proof is
 introduced or materially changed. Roadmap 7.2.5 closure was taken in this PR
 under the amended D12; the milestone CodeRabbit CLI review, hosted CI and merge
-remain. Hosted CI on head `f20b0f03e` was green; the D14 adapter repair is
+remain. Hosted CI on head `f20b0f03e` was green; the D14 adapter repair was
 committed as `52e7c4292` after the full local gate sequence (`/tmp/r7cgate-*`)
-and hosted CI is re-running on that head, with review convergence and merge
-still to follow.
+and `141cb3e76` refreshed this plan. The ExecPlan completeness assessment on
+`141cb3e76` raised two defects and one identifier typo; their repair passed the
+full local gate sequence (`/tmp/r8gate-*`) and is committed as the next head,
+with hosted CI, review convergence and merge still to follow.
 
 ## Revision note
 
@@ -994,3 +1045,8 @@ from the rule into the `cargo_orthohelp::diagnostic_records` adapter and
 `check_json_diagnostics` now accepts typed `DiagnosticRecord` values, decision
 D14), and Testing (Overall) follow-ups (deterministic alias-acceptance unit
 cases and the test-name typo fix).
+
+2027-01-01. ExecPlan completeness assessment repair on `141cb3e76`: records the
+two correctness and safety findings (invalid UTF-8 in ignored and nested record
+fields; observed-diagnostic findings echoing the command path and declared
+class) and the remaining identifier typo, and the changes that answer them.
