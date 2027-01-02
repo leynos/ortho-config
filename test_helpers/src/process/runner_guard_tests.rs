@@ -6,6 +6,7 @@
 //! `runner_failure_tests.rs`; together they cover the supervisor's contract
 //! that a failed operation still reports every cleanup defect it met.
 
+use super::cleanup::reader_cleanup_error;
 use super::deadline::effective_deadline;
 use super::{capture, finish_failure, start_readers, wait_for_process};
 
@@ -234,5 +235,63 @@ fn a_reader_that_outlives_the_cleanup_budget_is_detached_and_reported() {
         "the unfinished reader is named: {message}"
     );
     probe.kill().expect("the probe is still running");
+    probe.wait().expect("the probe is reaped");
+}
+
+#[test]
+fn a_reader_that_finishes_before_the_error_is_still_named() {
+    let (mut probe, stdout) = piped_probe(":").expect("the probe starts");
+    let reader = capture::Reader::spawn("stdout", stdout, usize::MAX, |_| {})
+        .expect("the reader starts over the probe pipe");
+    let deadline = Instant::now() + PROBE_BUDGET;
+    while !reader.thread_finished() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(
+        reader.thread_finished() && !reader.is_finished(),
+        "the probe ended but the reader is not yet joined"
+    );
+    let mut readers = vec![reader];
+
+    // The caller observed this reader as unfinished, and its thread has now
+    // ended before the error path snapshots the streams still unfinished.
+    let error = reader_cleanup_error("probe", &mut readers, Instant::now() + PROBE_BUDGET);
+
+    let message = error.to_string();
+    assert!(
+        message.contains("output readers exceeded their cleanup deadline (stdout)"),
+        "the finished reader is still named: {message}"
+    );
+    probe.wait().expect("the probe is reaped");
+}
+
+#[cfg_attr(
+    ortho_config_dev_fast,
+    ignore = "Cranelift cannot unwind on a spawned thread; LLVM coverage runs this test"
+)]
+#[test]
+fn a_reader_error_collected_during_the_cleanup_join_is_reported() {
+    let (mut probe, stdout) = piped_probe("printf 'x'").expect("the probe starts");
+    let reader = capture::Reader::spawn("stdout", stdout, usize::MAX, |_| {
+        panic!("observer exploded");
+    })
+    .expect("the reader starts over the probe pipe");
+    let deadline = Instant::now() + PROBE_BUDGET;
+    while !reader.thread_finished() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(
+        reader.thread_finished(),
+        "the observer panicked and ended the reader"
+    );
+    let mut readers = vec![reader];
+
+    let error = reader_cleanup_error("probe", &mut readers, Instant::now() + PROBE_BUDGET);
+
+    let message = error.to_string();
+    assert!(
+        message.contains("stdout reader failed"),
+        "the error collected during the join is reported: {message}"
+    );
     probe.wait().expect("the probe is reaped");
 }

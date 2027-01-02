@@ -9,10 +9,25 @@
 use super::{Reader, ReaderLimits};
 
 use std::process::{Child, ChildStdout, Command, Stdio};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /// A deadline generous enough for a local probe to drain.
 const JOIN_BUDGET: Duration = Duration::from_secs(5);
+
+/// Test-only observation of the drain thread without joining it.
+///
+/// The runner's cleanup snapshots unfinished readers before it refreshes or
+/// joins them, so a regression needs a reader whose thread has ended while
+/// the `Reader` itself is still unjoined. No public method exposes that state,
+/// because production code never needs it.
+impl Reader {
+    /// Report whether the drain thread has ended, leaving it unjoined.
+    #[must_use]
+    pub(crate) fn thread_finished(&self) -> bool {
+        self.join.as_ref().is_some_and(JoinHandle::is_finished)
+    }
+}
 
 /// Spawn a probe whose stdout is piped, returning the child and that stream.
 ///
@@ -215,4 +230,26 @@ fn narrowing_the_stop_deadline_wakes_a_parked_reader_until_its_cutoff() {
 
     child.kill().expect("the probe is still running");
     child.wait().expect("the probe is reaped");
+}
+
+#[test]
+fn a_finished_unjoined_reader_is_still_unfinished_until_refreshed() {
+    let (mut child, stdout) = probe(":").expect("the probe starts");
+    let mut reader = Reader::spawn("stdout", stdout, 1024, |_| {}).expect("the reader starts");
+    let deadline = Instant::now() + JOIN_BUDGET;
+    while !reader.thread_finished() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(
+        reader.thread_finished(),
+        "the probe's stream reached end-of-file"
+    );
+    assert!(
+        !reader.is_finished(),
+        "an ended thread stays unjoined until a refresh collects it"
+    );
+    reader.refresh();
+    assert!(reader.is_finished(), "the refresh joins the ended reader");
+
+    child.wait().expect("the probe exits");
 }

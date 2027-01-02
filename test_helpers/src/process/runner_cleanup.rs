@@ -106,18 +106,18 @@ fn wait_for_tree_and_readers(
 }
 
 /// Cancel readers still running at `deadline`, join within budget, detach any
-/// that remain, and return the streams that did not finish before the
-/// deadline.
+/// that remain, and return the streams that were unfinished when called.
 ///
-/// A stop request wakes a parked reader at once, so a reader that is still
-/// running when the join budget expires may finish as cancelled before the
-/// join polls it. Whether such a reader ends as cancelled or is detached, it
-/// did not finish before the cleanup deadline and is named as unfinished.
+/// The unfinished set is captured before any refresh or join: a reader thread
+/// that finished since the caller's last observation is still unjoined here,
+/// and collecting it first would drop its stream from the error. Only after
+/// the snapshot are the remaining readers asked to stop and joined, so a
+/// reader that ends as cancelled rather than detached is still named, and any
+/// error it collected during the join can be reported by the caller.
 fn stop_unfinished_readers(
     readers: &mut [capture::Reader],
     deadline: Instant,
 ) -> Vec<&'static str> {
-    refresh_readers(readers);
     let unfinished = readers
         .iter()
         .filter(|reader| !reader.is_finished())
@@ -135,11 +135,16 @@ fn stop_unfinished_readers(
 }
 
 /// Cancel remaining readers, join within budget, and record unfinished work.
+///
+/// The refresh here collects readers whose threads ended before the cleanup
+/// deadline; unlike the success path, there is no separate caller observation
+/// whose boundary a refresh would cross.
 fn finish_reader_cleanup(
     readers: &mut [capture::Reader],
     deadline: Instant,
     errors: &mut Vec<String>,
 ) {
+    refresh_readers(readers);
     for stream in stop_unfinished_readers(readers, deadline) {
         errors.push(format!(
             "{stream} reader did not finish before the cleanup deadline"
@@ -166,19 +171,25 @@ fn join_readers_until(readers: &mut [capture::Reader], deadline: Instant) {
 
 /// Describe output readers that did not finish before cleanup expired.
 ///
-/// The stop request and the bounded join happen here, after the unfinished
-/// set is captured: a woken reader may finish as cancelled before the join
-/// polls it, and the error must still name the stream that held it open.
+/// The unfinished set is captured before any refresh or join, so a reader
+/// thread that finished since the caller's last observation is still named.
+/// The bounded join then collects any reader error, which is appended to the
+/// message rather than dropped.
 pub(super) fn reader_cleanup_error(
     description: &str,
     readers: &mut [capture::Reader],
     deadline: Instant,
 ) -> anyhow::Error {
     let unfinished = stop_unfinished_readers(readers, deadline);
-    anyhow!(
+    let mut message = format!(
         "{description}: output readers exceeded their cleanup deadline ({})",
         unfinished.join(", ")
-    )
+    );
+    if let Some(reader_error) = first_reader_error(readers) {
+        message.push_str("; ");
+        message.push_str(reader_error);
+    }
+    anyhow!(message)
 }
 
 /// Calculate the end of the fixed cleanup allowance.
