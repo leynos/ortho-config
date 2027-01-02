@@ -260,7 +260,7 @@ fn has_path_prefix(paths: &[Vec<String>], segments: &[&str]) -> bool {
     })
 }
 
-fn build_legacy_load_impl() -> anyhow::Result<proc_macro2::TokenStream> {
+fn build_loader_tokens(profiles: bool) -> anyhow::Result<proc_macro2::TokenStream> {
     let cli_ident = parse_str("CliStruct").context("parse CliStruct ident")?;
     let config_ident = parse_str("Config").context("parse Config ident")?;
     let defaults_ident = parse_str("Defaults").context("parse Defaults ident")?;
@@ -293,15 +293,17 @@ fn build_legacy_load_impl() -> anyhow::Result<proc_macro2::TokenStream> {
         idents,
         tokens,
         has_config_path: false,
-        profiles: false,
+        profiles,
         profile_env_var: String::from("PROFILE"),
         cli_field_info: &[],
     }))
 }
 
 #[rstest]
-fn load_impl_uses_ortho_config_reexport_paths() -> Result<()> {
-    let generated = build_legacy_load_impl()?;
+#[case::legacy(false)]
+#[case::profiled(true)]
+fn load_impl_uses_ortho_config_reexport_paths(#[case] profiles: bool) -> Result<()> {
+    let generated = build_loader_tokens(profiles)?;
     let generated_text = generated.to_string();
     let paths = collect_paths(generated.clone())?;
     let is_anchored = has_path_prefix(&paths, &["ortho_config", "figment"]);
@@ -315,8 +317,8 @@ fn load_impl_uses_ortho_config_reexport_paths() -> Result<()> {
         "unexpected direct figment path (without ortho_config re-export): {generated}"
     );
     ensure!(
-        generated_text.matches("allow (dead_code").count() == 4,
-        "expected all generated compose helpers to allow dead code: {generated}"
+        !generated_text.contains("allow (dead_code"),
+        "generated helpers must respect the caller lint level: {generated}"
     );
     ensure!(
         !generated_text.contains("expect (dead_code"),
@@ -327,7 +329,7 @@ fn load_impl_uses_ortho_config_reexport_paths() -> Result<()> {
 
 #[test]
 fn legacy_load_impl_has_no_profile_surface() -> Result<()> {
-    let generated = build_legacy_load_impl()?;
+    let generated = build_loader_tokens(false)?;
     let rendered = generated.to_string();
     // Each entry must be reachable *only* through the profile surface.
     // `value_source` is deliberately absent: both compose paths ask clap's

@@ -33,7 +33,6 @@ fn build_source_aware_methods(args: &LoadImplArgs<'_>) -> proc_macro2::TokenStre
             /// Generated code keeps the two source capabilities separate so
             /// a lookup-only discovery source cannot accidentally enumerate
             /// the environment layer.
-            #[allow(dead_code, reason = "Generated method may not be used in all builds")]
             pub fn compose_layers_with_selection_from_iter_with_sources<I, T>(
                 iter: I,
                 discovery_source: #krate::SharedEnvSource,
@@ -57,7 +56,6 @@ fn build_source_aware_methods(args: &LoadImplArgs<'_>) -> proc_macro2::TokenStre
         /// Generated code keeps the two source capabilities separate so a
         /// lookup-only discovery source cannot accidentally enumerate the
         /// environment layer.
-        #[allow(dead_code, reason = "Generated method may not be used in all builds")]
         pub fn compose_layers_from_iter_with_sources<I, T>(
             iter: I,
             discovery_source: #krate::SharedEnvSource,
@@ -72,7 +70,6 @@ fn build_source_aware_methods(args: &LoadImplArgs<'_>) -> proc_macro2::TokenStre
 
         /// Compose layers from arguments and one injected environment that
         /// backs both discovery and merging, including the working directory.
-        #[allow(dead_code, reason = "Generated method may not be used in all builds")]
         pub fn compose_layers_from_iter_with_env<I, T, E>(
             iter: I,
             env: std::sync::Arc<E>,
@@ -123,7 +120,6 @@ fn build_profile_injected_methods(
         /// The generated implementation records only bounded merge
         /// telemetry: it never serializes source values, keys, paths, or
         /// raw errors.
-        #[allow(dead_code, reason = "Generated method may not be used in all builds")]
         pub fn load_with_profile_from_iter_with_sources<I, T>(
             iter: I,
             discovery_source: #krate::SharedEnvSource,
@@ -155,7 +151,6 @@ fn build_profile_injected_methods(
         /// Load configuration from arguments and one injected environment
         /// that backs both discovery and merging, and report the selected
         /// profile.
-        #[allow(dead_code, reason = "Generated method may not be used in all builds")]
         pub fn load_with_profile_from_iter_with_env<I, T, E>(
             iter: I,
             env: std::sync::Arc<E>,
@@ -170,7 +165,6 @@ fn build_profile_injected_methods(
 
         /// Load configuration using the current process arguments and
         /// report the selected profile.
-        #[allow(dead_code, reason = "Generated method may not be used in all builds")]
         pub fn load_with_profile_with_sources(
             discovery_source: #krate::SharedEnvSource,
             merge_source: #krate::SharedScanEnvSource,
@@ -206,7 +200,6 @@ fn build_profile_compose_methods(
             #compose_layers_impl
         }
 
-        #[allow(dead_code, reason = "Generated method may not be used in all builds")]
         pub fn compose_layers_from_iter<I, T>(iter: I) -> #krate::declarative::LayerComposition
         where
             I: IntoIterator<Item = T>,
@@ -215,7 +208,6 @@ fn build_profile_compose_methods(
             Self::compose_layers_with_selection_from_iter(iter).0
         }
 
-        #[allow(dead_code, reason = "Generated method may not be used in all builds")]
         pub fn compose_layers() -> #krate::declarative::LayerComposition {
             Self::compose_layers_from_iter(std::env::args_os())
         }
@@ -326,7 +318,6 @@ fn build_legacy_cli_impl(
     let source_aware_methods = build_source_aware_methods(args);
     quote! {
         impl #cli_ident {
-            #[allow(dead_code, reason = "Generated method may not be used in all builds")]
             pub fn compose_layers_from_iter<I, T>(iter: I) -> #krate::declarative::LayerComposition
             where
                 I: IntoIterator<Item = T>,
@@ -337,7 +328,6 @@ fn build_legacy_cli_impl(
 
             #source_aware_methods
 
-            #[allow(dead_code, reason = "Generated method may not be used in all builds")]
             pub fn compose_layers() -> #krate::declarative::LayerComposition {
                 Self::compose_layers_from_iter(std::env::args_os())
             }
