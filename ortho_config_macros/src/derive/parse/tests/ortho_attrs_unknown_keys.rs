@@ -47,6 +47,26 @@ use syn::{Attribute, DeriveInput, parse_quote};
     },
     Some("f1")
 )]
+#[case::unknown_before_and_after(
+    parse_quote! {
+        #[ortho_config(unused = 1, prefix = "CFG_", future(a, b))]
+        struct Demo {
+            #[ortho_config(future(a, b), cli_long = "f1", unused = 1)]
+            field1: String,
+        }
+    },
+    Some("f1")
+)]
+#[case::qualified_expression_before_known_key(
+    parse_quote! {
+        #[ortho_config(unused = <Pair<A, B> as Trait>::VALUE, prefix = "CFG_")]
+        struct Demo {
+            #[ortho_config(unused = <Pair<A, B> as Trait>::VALUE, cli_long = "f1")]
+            field1: String,
+        }
+    },
+    Some("f1")
+)]
 fn test_unknown_keys_handling(
     #[case] input: DeriveInput,
     #[case] cli_long: Option<&str>,

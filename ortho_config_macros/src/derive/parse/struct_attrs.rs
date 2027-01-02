@@ -29,18 +29,10 @@ where
     Ok(())
 }
 
-/// Consumes an unrecognised key-value or list without recording it.
+/// Consumes an unrecognized key-value or list without recording it.
 ///
-/// A name-value item must consume only its own value. Parsing a
-/// `TokenStream` from `meta.value()` would swallow the rest of the nested
-/// list, because that parser consumes everything it is given, so a later
-/// `flatten` in `#[serde(rename = "common", flatten)]` would never reach the
-/// enclosing callback. Reading one token tree at a time and stopping at a
-/// top-level comma leaves the enclosing `parse_nested_meta` loop positioned
-/// on the next item. A group token tree carries its own delimiters, so a comma
-/// inside parentheses or brackets cannot end the value early, and the scan
-/// tracks a turbofish's angle brackets so that a comma in `factory::<A, B>()`
-/// is not mistaken for one either.
+/// Leave later keys such as `flatten` in `#[serde(rename = "common", flatten)]`
+/// for the enclosing callback. Parsing the remaining token stream would lose them.
 pub(crate) fn discard_unknown(meta: &syn::meta::ParseNestedMeta) -> syn::Result<()> {
     if meta.input.peek(Token![=]) {
         skip_to_item_end(meta.value()?)?;
@@ -154,12 +146,20 @@ fn is_closure_prefix_keyword(tree: &proc_macro2::TokenTree) -> bool {
 
 /// Consumes tokens up to the next item separator, leaving the comma unread.
 ///
-/// Reading one token tree at a time and stopping at a top-level comma keeps
-/// the enclosing `parse_nested_meta` loop positioned on the next item, so a
-/// later `flatten` in `#[serde(rename = "common", flatten)]` still reaches its
-/// handler. The nesting rules that make "top-level" meaningful are in
-/// [`ItemNesting`].
+/// For example, skip `<Pair<A, B>>::VALUE` as a single expression. For opaque
+/// syntax, [`ItemNesting`] keeps grouped commas inside the value.
 fn skip_to_item_end(input: syn::parse::ParseStream<'_>) -> syn::Result<()> {
+    use syn::parse::discouraged::Speculative;
+
+    // Let syn recognize internal commas in expressions such as <Pair<A, B>>::VALUE.
+    // Preserve opaque future syntax when only a prefix parses as an expression.
+    let fork = input.fork();
+    let has_expression = fork.parse::<Expr>().is_ok();
+    let at_boundary = fork.is_empty() || fork.peek(Token![,]);
+    if has_expression && at_boundary {
+        input.advance_to(&fork);
+        return Ok(());
+    }
     let mut nesting = ItemNesting {
         at_value_prefix: true,
         ..ItemNesting::default()
