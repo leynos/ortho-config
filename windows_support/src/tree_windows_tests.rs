@@ -371,6 +371,9 @@ mod suspension_tests;
 #[path = "tree_windows_spawn_tests.rs"]
 mod spawn_tests;
 
+#[path = "tree_windows_spawn_unwind_tests.rs"]
+mod spawn_unwind_tests;
+
 #[path = "tree_windows_polling_tests.rs"]
 mod polling_tests;
 

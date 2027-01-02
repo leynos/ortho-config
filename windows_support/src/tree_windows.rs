@@ -121,7 +121,9 @@ pub fn configure_session(command: &mut CommandWrap) -> Supervisor {
 /// flags, including `process-wrap`'s optional `CreationFlags` wrapper), and
 /// it binds the raw child to the job before any `post_spawn` or `wrap_child`
 /// hook runs. If a hook fails after binding, the bound root is terminated and
-/// its exit confirmed before the error returns.
+/// its exit confirmed before the error returns. If a hook unwinds after
+/// binding, the bound root is terminated and its exit confirmed before the
+/// original panic resumes.
 ///
 /// # Errors
 ///

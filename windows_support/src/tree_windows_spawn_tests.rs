@@ -86,7 +86,7 @@ impl CommandWrapper for FailingPostSpawn {
 }
 
 /// A heartbeat probe command for the spawn regressions.
-fn heartbeat_command(heartbeat_path: &std::path::Path) -> Command {
+pub(super) fn heartbeat_command(heartbeat_path: &std::path::Path) -> Command {
     let executable = std::env::current_exe().expect("the test binary should have a path");
     let mut command = Command::new(executable);
     command

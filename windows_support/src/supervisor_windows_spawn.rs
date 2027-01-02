@@ -10,14 +10,15 @@
 //! handed a supervisor that already owns a tree is refused without starting a
 //! process or changing supervision state. It then reapplies
 //! `CREATE_SUSPENDED`, starts the child, assigns the raw child to the job and
-//! records the retained root handle. If a later hook fails the spawn, the
-//! bound root is terminated and its exit confirmed before the error is
-//! returned.
+//! records the retained root handle. If a later hook fails or unwinds after
+//! binding, the bound root is terminated and its exit confirmed before the
+//! error is returned or the panic resumes.
 
 use super::super::owner::bind_spawned_root;
 use super::super::{active_processes, terminate_job};
 use super::{Supervisor, lock, observe_root_exit, sleep_until};
 use process_wrap::std::{ChildWrapper, CommandWrap};
+use std::any::Any;
 use std::io;
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command};
@@ -43,7 +44,9 @@ const FAILED_SPAWN_CLEANUP_BOUND: Duration = Duration::from_secs(2);
 /// flags (including `process-wrap`'s optional `CreationFlags` wrapper), starts
 /// the child, and binds the raw child to the job before any `post_spawn` or
 /// `wrap_child` hook can observe it. If a hook fails after binding, the bound
-/// root is terminated and its exit confirmed before the error is returned.
+/// root is terminated and its exit confirmed before the error is returned. A
+/// hook that unwinds after binding has the bound root terminated and its exit
+/// confirmed before the original panic resumes.
 ///
 /// # Errors
 ///
@@ -58,11 +61,17 @@ pub(in crate::tree) fn spawn_command(
     let command_address = std::ptr::from_ref(command) as usize;
     let invocation = supervisor.spawn_lease.open(command_address)?;
     let bound = AtomicBool::new(false);
-    let result = command.spawn_with(|spawn_command| {
-        spawn_bound_root(supervisor, spawn_command, &invocation, &bound)
-    });
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        command.spawn_with(|spawn_command| {
+            spawn_bound_root(supervisor, spawn_command, &invocation, &bound)
+        })
+    }));
     // `invocation` drops here, returning the lease to idle on every path,
     // including a hook that unwound.
+    let result = match outcome {
+        Ok(result) => result,
+        Err(payload) => cleanup_after_unwind(supervisor, &bound, payload),
+    };
     match result {
         Ok(child) => Ok(child),
         Err(error) => {
@@ -80,6 +89,39 @@ pub(in crate::tree) fn spawn_command(
             Err(error)
         }
     }
+}
+
+/// Terminate a bound root after a hook unwound, then resume the original panic.
+///
+/// `process-wrap` runs `post_spawn` and `wrap_child` hooks after the spawner
+/// returns, and a panicking hook unwinds through `CommandWrap::spawn_with`
+/// instead of returning an error. Without cleanup the bound root would keep
+/// running until the caller drops the last Job Object owner, so the job is
+/// terminated and its exit confirmed while the panic is suspended. A cleanup
+/// failure is reported through `tracing` because the panic resume cannot
+/// return it; the original payload still resumes unchanged afterwards.
+fn cleanup_after_unwind(
+    supervisor: &Supervisor,
+    bound: &AtomicBool,
+    payload: Box<dyn Any + Send>,
+) -> ! {
+    if bound.load(Ordering::Acquire)
+        && let Err(cleanup_error) = terminate_bound_root(supervisor)
+    {
+        report_cleanup_failure(&cleanup_error);
+    }
+    std::panic::resume_unwind(payload)
+}
+
+/// Report a failed post-unwind cleanup.
+///
+/// The panic path cannot return an error, so a failed termination is reported
+/// as a structured event before the hook's panic resumes.
+fn report_cleanup_failure(cleanup_error: &io::Error) {
+    tracing::warn!(
+        error = %cleanup_error,
+        "terminating the bound root after an unwinding spawn hook failed"
+    );
 }
 
 /// Require this invocation's acknowledgement, reapply suspension, spawn, and bind.

@@ -106,3 +106,13 @@ another command's hook could borrow a configured owner's acknowledgement; the
 lease is now bound to the `CommandWrap` address of the running hook chain, and
 a regression proves the re-entrant spawn is refused before a job or process
 exists. ADR 0037 carries the corresponding amendment.
+
+A sixth review found that failed-spawn cleanup ran only when
+`CommandWrap::spawn_with` returned `Err`, so a panicking `post_spawn` hook
+unwound through `spawn_with` after binding and skipped cleanup, leaving the
+bound root running when a caller caught the panic and retained the command or
+supervisor. The spawner now catches an unwind around `spawn_with`, terminates
+the job and confirms the root exited before resuming the original panic
+payload, reports a cleanup failure through `tracing`, and a Windows regression
+catches a `post_spawn` panic, retains the command and supervisor, and proves
+the bound root has stopped. ADR 0037 carries the corresponding amendment.

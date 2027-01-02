@@ -1750,6 +1750,7 @@ version = "0.12.0"
 dependencies = [
  "process-wrap",
  "proptest",
+ "tracing",
  "trybuild",
  "windows 0.62.2",
  "winsafe",
