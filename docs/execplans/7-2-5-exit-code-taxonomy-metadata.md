@@ -18,10 +18,11 @@ finding but raised one remaining in-scope safety issue: the static coverage
 rule's messages echoed `command.path`, which a hand-built `AgentCommand` can
 populate with a sensitive path. The D16 repair (static findings now identify a
 command by its one-based position in command-path order, with path-sentinel
-tests and the message contract reconciled) is in the working tree pending
-gates, commit and push. Hosted CI ran on the pushed head `3c44cfb68`
-(dispatched on the branch ref, because `pull_request` workflows did not fire
-for these pushes), and merge remains pending.
+tests and the message contract reconciled) passed the full local gate sequence
+(`/tmp/r10gate-*`) and was committed as `44183e2ea`. Hosted CI is re-running
+for that head (dispatched on the branch ref, because `pull_request` workflows
+did not fire for these pushes), the whole-plan completeness assessment is being
+re-requested, and merge remains pending.
 
 Branch: `7-2-5-exit-code-taxonomy-metadata`
 
@@ -858,8 +859,21 @@ through an older reader.
   serialized findings for both categories, for equal-path siblings and for
   path-order ordinals; the property oracle, BDD generated-context step,
   snapshots, ExecPlan contract, ADR-0041, users' guide, API guide, developers'
-  guide and agent-native design were updated. Gates pending on this working
-  tree.
+  guide and agent-native design were updated. Full local gate sequence
+  `/tmp/r10gate-*` on HEAD `3c44cfb68` plus this 13-path working tree
+  (fingerprints byte-identical before and after, porcelain 13 before and after):
+  `make check-fmt` 0 (5 s); `make lint` 0 (3024 s: rustdoc, Clippy
+  `-D warnings`, Whitaker, docstring coverage 1563/1563 = 100.0%);
+  `make markdownlint` 0 (19 s, spellcheck clean); `make nixie` 0 (1 s);
+  `cargo-orthohelp --lib` 0 (840 passed, 0 failed);
+  `rstest_bdd -- exit_code json_diagnostic` 0 (33 passed, 72 filtered);
+  `agent_context_output_end_to_end` 0 (29 passed);
+  `documentation_examples_tests` 0 (18 passed);
+  `documentation_examples_rust_tests` 0 (66 passed, 13 ignored); workspace
+  doctests 0 (195 passed, 0 failed); `cs delta` 0 (zero findings) and
+  `cs rules-config validate` 0 (valid, 6 rule sets);
+  `git diff --check ce715553e37a1614d010b6f01026733769754e82` 0 (empty).
+  Committed as `44183e2ea`.
 - [ ] Milestone CLI review, merged PR, roadmap closure. Pending.
 
 ## Surprises & discoveries
@@ -1107,8 +1121,9 @@ leaving only the `wrong_code_message` echo of the reported code, removed in
 `b686f44a3` after the `/tmp/r9gate-*` sequence. The follow-up assessment on
 `3c44cfb68` then found the static coverage rule still echoed `command.path`;
 decision D16 replaces that echo with a one-based command position in
-command-path order. Hosted CI, the renewed whole-plan assessment, review
-convergence and merge still follow.
+command-path order, committed as `44183e2ea` after the `/tmp/r10gate-*`
+sequence. Hosted CI, the renewed whole-plan assessment, review convergence and
+merge still follow.
 
 ## Revision note
 
@@ -1142,4 +1157,5 @@ gate evidence and commit `b686f44a3`.
 the static coverage rule's command-path echo with a one-based command position
 in command-path order, adds `exit_codes/message_tests` path-sentinel coverage,
 and reconciles the static versus observed message contract in the plan,
-ADR-0041 and the guides.
+ADR-0041 and the guides. The `/tmp/r10gate-*` sequence passed and the repair is
+committed as `44183e2ea`.
