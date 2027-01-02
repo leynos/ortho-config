@@ -25,9 +25,11 @@ follow-up on `482742a27` accepted the path repair but found that static
 target, and a class shared by code `0` and a positive code. The D17 repair
 removes both echoes (undeclared targets are reported generically; a mixed-role
 class is named only when the command declares it and the name matches the
-grammar) and adds serialized-report sentinel tests for both paths. It is
-awaiting its local gate sequence and commit; hosted CI, the renewed whole-plan
-assessment and merge follow.
+grammar) and adds serialized-report sentinel tests for both paths. The D17
+repair passed the full local gate sequence (`/tmp/r11gate-*`) and was committed
+as `844cdf587`. Hosted CI is being dispatched for that head (on the branch ref,
+because `pull_request` workflows did not fire for these pushes), the whole-plan
+completeness assessment is being re-requested, and merge remains pending.
 
 Branch: `7-2-5-exit-code-taxonomy-metadata`
 
@@ -881,6 +883,35 @@ through an older reader.
   `cs rules-config validate` 0 (valid, 6 rule sets);
   `git diff --check ce715553e37a1614d010b6f01026733769754e82` 0 (empty).
   Committed as `44183e2ea`.
+- [x] 2027-01-02. Whole-plan completeness assessment follow-up, issued on head
+  `482742a27` (comment 8299988468). Verdict: the static path-disclosure repair
+  is accepted, but the assessment does not clear:
+  `collect_dangling_target_defects` copies a grammar-valid undeclared target
+  into `exit_code_invalid`, and `collect_mixed_role_defects` can copy an
+  undeclared target shared by code `0` and a positive code; ADR-0041 permits
+  naming only a grammar-valid *declared* class. Repair (decision D17): both
+  collectors describe an undeclared target generically ("code N targets an
+  undeclared class", "a class is mapped by both success code 0 and a failure
+  code"); a mixed-role class is named only when the command declares it and the
+  name matches the grammar; `exit_codes/message_tests` gained serialized-report
+  sentinel cases for a grammar-valid dangling target and for an undeclared
+  mixed-role target, and the existing dangling-target assertions no longer
+  expect the target name. The ExecPlan contract, ADR-0041, agent-native design,
+  API guide, developers' guide and users' guide record that undeclared targets
+  are never echoed. Full local gate sequence `/tmp/r11gate-*` on HEAD
+  `482742a27` plus this 10-path working tree (fingerprints byte-identical
+  before and after, porcelain 10 before and after): `make check-fmt` 0 (6 s);
+  `make lint` 0 (445 s: rustdoc, Clippy `-D warnings`, Whitaker, docstring
+  coverage 1563/1563 = 100.0%); `make markdownlint` 0 (29 s, spellcheck clean);
+  `make nixie` 0 (3 s); `cargo-orthohelp --lib` 0 (842 passed, 0 failed);
+  `rstest_bdd -- exit_code json_diagnostic` 0 (33 passed, 72 filtered);
+  `agent_context_output_end_to_end` 0 (29 passed);
+  `ortho_config --test documentation_examples_tests` 0 (18 passed);
+  `ortho_config --test documentation_examples_rust_tests` 0 (66 passed, 13
+  ignored); workspace doctests 0 (195 passed, 0 failed, 67 ignored); `cs delta`
+  0 (zero findings) and `cs rules-config validate` 0 (valid, 6 rule sets);
+  `git diff --check ce715553e37a1614d010b6f01026733769754e82` 0 (empty).
+  Committed as `844cdf587`.
 - [ ] Milestone CLI review, merged PR, roadmap closure. Pending.
 
 ## Surprises & discoveries
