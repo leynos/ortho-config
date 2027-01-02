@@ -1,0 +1,24 @@
+version = "0.12.0"
+[[case]]
+export = "RequiredConfigSchema"
+name = "caller RequiredConfigSchema"
+input = "\npub struct Network {\n    pub host: String,\n}"
+contains = ["impl"]
+[[case]]
+export = "OrthoConfig"
+notes = ["prefix prefix", "cli_default_as_absent cli_default_as_absent"]
+name = "caller OrthoConfig"
+input = "\n#[command(name = \"serve\")]\n#[ortho_config(prefix = \"APP_\")]\npub struct ServeArgs {\n    #[arg(long, default_value_t = default_port())]\n    #[ortho_config(cli_default_as_absent)]\n    pub port: u16,\n}"
+contains = ["impl"]
+[[case]]
+export = "OrthoConfigSubcommandDocs"
+notes = ['command_name "serve"']
+name = "caller OrthoConfigSubcommandDocs"
+input = "\npub enum Action {\n    #[command(name = \"serve\")]\n    #[ortho_subcommand(with_matches)]\n    Serve(ServeArgs),\n}"
+contains = ["impl"]
+[[case]]
+export = "SelectedSubcommandMerge"
+notes = ["with_matches with_matches", 'command_name "serve"']
+name = "caller SelectedSubcommandMerge"
+input = "\npub enum Action {\n    #[command(name = \"serve\")]\n    #[ortho_subcommand(with_matches)]\n    Serve(ServeArgs),\n}"
+contains = ["impl"]
