@@ -125,7 +125,24 @@ _SWITCH_TERM = re.compile(_SWITCH + r"\s*\|\|\s*")
 
 
 def without_kill_switch(text: str) -> str:
-    """Return a workflow's text as it reads with the kill switch unset."""
+    r"""Return a workflow's text as it reads with the kill switch unset.
+
+    Parameters
+    ----------
+    text : str
+        The workflow document's YAML.
+
+    Returns
+    -------
+    str
+        The text with each switched lane replaced by its Ubicloud label and
+        each ``vars.UBICLOUD_RUNNERS == 'off' ||`` term removed.
+
+    Examples
+    --------
+    >>> without_kill_switch("if: vars.UBICLOUD_RUNNERS == 'off' || always()")
+    'if: always()'
+    """
     return _SWITCH_TERM.sub("", _SWITCHED_LANE.sub(r"\1", text))
 
 

@@ -576,9 +576,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Start CI telemetry
+        if: ${{ runner.environment == 'self-hosted' }}
         uses: leynos/shared-actions/.github/actions/ci-telemetry-start@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
 
       - name: Export the Ubicloud cache credentials
+        if: ${{ runner.environment == 'self-hosted' }}
         uses: leynos/shared-actions/.github/actions/export-ubicloud-cache-credentials@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
 
       - name: Setup Rust
@@ -609,7 +611,7 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Report CI telemetry
-        if: always()
+        if: ${{ always() && runner.environment == 'self-hosted' }}
         uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
         with:
           sccache-status: ${{ steps.setup-rust.outputs.sccache-status }}
