@@ -216,6 +216,7 @@ fn deadline_diagnostic_reports_the_child() -> Result<()> {
         "deadline probe exceeded",
         "probe-stdout-before-deadline",
         "probe-stderr-before-deadline",
+        "Cause: no compile-admission queue lines were seen",
     ] {
         ensure!(
             message.contains(expected),

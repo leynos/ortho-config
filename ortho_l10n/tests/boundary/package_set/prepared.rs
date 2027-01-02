@@ -59,7 +59,8 @@ fn recipe() -> String {
         })
         .collect::<Vec<_>>();
     format!(
-        "format {RECORD_FORMAT}; features --all-features; verify on; {}",
+        "format {RECORD_FORMAT}; cargo package {}; {}",
+        super::PACKAGE_FLAGS.join(" "),
         invocations.join("; "),
     )
 }

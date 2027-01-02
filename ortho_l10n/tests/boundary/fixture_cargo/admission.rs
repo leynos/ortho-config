@@ -129,7 +129,8 @@ impl QueueScanner {
 mod tests {
     //! Counting queue lines, wherever the reads split.
 
-    use super::{AdmissionQueue, QueueScanner};
+    use super::{AdmissionQueue, QueueScanner, SCAN_LINE_BYTES};
+    use proptest::prelude::*;
 
     /// Two queue lines among other output, as a waiting child prints them.
     const QUEUE_OUTPUT: &str = "   Compiling serde v1.0.0\n\
@@ -221,7 +222,24 @@ mod tests {
     #[test]
     fn an_overlong_line_is_not_held_without_bound() {
         let mut scanner = QueueScanner::default();
-        scanner.feed(&vec![b'x'; 1_000_000]);
+        scanner.feed(&vec![b'x'; super::SCAN_LINE_BYTES]);
+        assert_eq!(
+            scanner.partial_line.len(),
+            super::SCAN_LINE_BYTES,
+            "scanner must retain only the bounded prefix"
+        );
+        scanner.feed(b"more non-queue bytes");
+        scanner.feed(b" waiting for a compile slot (99 ahead)");
+        assert_eq!(
+            scanner.partial_line.len(),
+            super::SCAN_LINE_BYTES,
+            "later bytes must not grow the bounded prefix"
+        );
+        assert_eq!(
+            scanner.queue(),
+            AdmissionQueue::default(),
+            "a queue marker beyond the scan bound must not be counted",
+        );
         scanner.feed(b"\nwaiting for a compile slot (1 ahead)\n");
         assert_eq!(
             scanner.queue(),
@@ -246,5 +264,107 @@ mod tests {
             },
             "merging should sum the waits and keep the deepest queue",
         );
+    }
+
+    /// One logical output line for the scanner property.
+    #[derive(Clone, Debug)]
+    enum Line {
+        /// A queue line whose marker fits inside the scan bound.
+        Queue { depth: u64, prefix: usize },
+        /// A line longer than the scan bound with a marker beyond it.
+        Overlong { depth: u64 },
+        /// An ordinary compiler line with no queue marker.
+        Noise,
+    }
+
+    /// Generate one output line.
+    fn line() -> impl Strategy<Value = Line> {
+        prop_oneof![
+            (0u64..10_000, 0usize..100).prop_map(|(depth, prefix)| Line::Queue { depth, prefix }),
+            (0u64..10_000).prop_map(|depth| Line::Overlong { depth }),
+            Just(Line::Noise),
+        ]
+    }
+
+    /// Render one line and return what it should contribute, if anything.
+    fn render(line: &Line, output: &mut Vec<u8>) -> Option<u64> {
+        let contribution = match line {
+            Line::Queue { depth, prefix } => {
+                output.extend(std::iter::repeat_n(b'x', *prefix));
+                let text = format!("waiting for a compile slot ({depth} ahead)");
+                output.extend_from_slice(text.as_bytes());
+                Some(*depth)
+            }
+            Line::Overlong { depth } => {
+                output.extend(std::iter::repeat_n(b'x', SCAN_LINE_BYTES + 16));
+                let text = format!("waiting for a compile slot ({depth} ahead)");
+                output.extend_from_slice(text.as_bytes());
+                None
+            }
+            Line::Noise => {
+                output.extend_from_slice(b"   Compiling serde v1.0.0");
+                None
+            }
+        };
+        output.push(b'\n');
+        contribution
+    }
+
+    proptest! {
+        /// Arbitrary chunking of a stream produces the same queue evidence as
+        /// one read, bounded lines are retained, and markers beyond the bound
+        /// never contribute.
+        #[test]
+        fn scanner_matches_the_oracle_under_arbitrary_chunking(
+            lines in prop::collection::vec(line(), 0..=40),
+            chunk_sizes in prop::collection::vec(1usize..=8192, 0..=30),
+            ends_with_newline in any::<bool>(),
+        ) {
+            let mut stream = Vec::new();
+            let mut expected = AdmissionQueue::default();
+            for line in &lines {
+                if let Some(depth) = render(line, &mut stream) {
+                    expected.waits += 1;
+                    expected.longest = expected.longest.max(depth);
+                }
+            }
+            if !ends_with_newline && stream.last() == Some(&b'\n') {
+                stream.pop();
+            }
+
+            let mut scanner = QueueScanner::default();
+            let mut offset = 0;
+            for size in &chunk_sizes {
+                let end = (offset + size).min(stream.len());
+                let chunk = stream.get(offset..end).unwrap_or_default();
+                scanner.feed(chunk);
+                prop_assert!(
+                    scanner.partial_line.len() <= SCAN_LINE_BYTES,
+                    "the scanner retained more than its line bound: {}",
+                    scanner.partial_line.len(),
+                );
+                offset = end;
+            }
+            scanner.feed(stream.get(offset..).unwrap_or_default());
+            prop_assert!(
+                scanner.partial_line.len() <= SCAN_LINE_BYTES,
+                "the scanner retained more than its line bound: {}",
+                scanner.partial_line.len(),
+            );
+            prop_assert_eq!(
+                scanner.queue(),
+                expected,
+                "chunked scanning disagreed with the oracle: {}",
+                scanner.queue().verdict(),
+            );
+
+            let mut one_chunk = QueueScanner::default();
+            one_chunk.feed(&stream);
+            prop_assert_eq!(
+                scanner.queue(),
+                one_chunk.queue(),
+                "chunk boundaries changed the queue evidence",
+            );
+        }
     }
 }

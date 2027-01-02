@@ -92,6 +92,17 @@ impl Budget {
         self.deadline.saturating_duration_since(Instant::now())
     }
 
+    /// The limit exhausted in diagnostics: a timed contract's allowance or the
+    /// preparation step's hang guard, with the amount that was granted.
+    fn exhausted_limit(&self) -> String {
+        let seconds = self.allowance.as_secs();
+        if self.preparation {
+            format!("the preparation hang guard of {seconds} seconds")
+        } else {
+            format!("the boundary contract's {seconds} second allowance")
+        }
+    }
+
     /// Report an invocation whose wait for a sibling outlived the allowance.
     ///
     /// This is a distinct failure from a call that starts with nothing left:
@@ -99,9 +110,9 @@ impl Budget {
     /// suggesting it simply arrived too late.
     pub(crate) fn expired_while_waiting(&self, description: &str) -> anyhow::Error {
         anyhow::anyhow!(
-            "the boundary contract's {} second allowance was exhausted while {description} \
+            "{} was exhausted while {description} \
              waited for a sibling nested Cargo invocation to finish",
-            self.allowance.as_secs(),
+            self.exhausted_limit(),
         )
     }
 
@@ -114,9 +125,9 @@ impl Budget {
         let left = self.deadline.saturating_duration_since(Instant::now());
         ensure!(
             left > Duration::ZERO,
-            "the boundary contract's {} second allowance was exhausted before \
+            "{} was exhausted before \
              {description} could start; an earlier nested Cargo invocation used it",
-            self.allowance.as_secs(),
+            self.exhausted_limit(),
         );
         // The preparation step is not a timed test body, so the call's own cap
         // (sized to fit nextest's per-test allowance) does not apply to it.
@@ -146,9 +157,9 @@ pub(crate) struct Bound {
 mod tests {
     //! Which limit sets a call's bound, and what an exhausted allowance says.
 
-    use super::{Budget, SCENARIO_ALLOWANCE};
+    use super::{Budget, PREPARATION_HANG_GUARD, SCENARIO_ALLOWANCE};
     use anyhow::{Result, ensure};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     /// A cap that fits inside the allowance is used unchanged.
     #[test]
@@ -193,6 +204,10 @@ mod tests {
     fn the_preparation_budget_lifts_the_per_call_cap() -> Result<()> {
         let bound = Budget::preparation().bound(Duration::from_secs(5), "a build")?;
         ensure!(
+            !bound.limited_by_allowance,
+            "preparation must not report a shortened per-call cap"
+        );
+        ensure!(
             bound.deadline > Duration::from_secs(60 * 60),
             "preparation should be bounded by the hang guard, not the call's cap, got {:?}",
             bound.deadline,
@@ -206,9 +221,57 @@ mod tests {
         let error = Budget::expiring_in(Duration::ZERO)
             .bound(Duration::from_secs(5), "cargo metadata")
             .expect_err("a spent allowance cannot bound an invocation");
+        let message = error.to_string();
         assert!(
-            error.to_string().contains("cargo metadata"),
-            "the error should name the invocation that could not start: {error}"
+            message.contains("cargo metadata")
+                && message.contains("boundary contract's 0 second allowance")
+                && message.contains("before cargo metadata could start"),
+            "the error should name the timed allowance and invocation: {message}"
+        );
+    }
+
+    /// A preparation budget whose hang guard has already expired.
+    fn spent_preparation() -> Budget {
+        let mut budget = Budget::preparation();
+        budget.deadline = Instant::now();
+        budget
+    }
+
+    /// Require `error` to name the preparation guard, its duration, the
+    /// invocation, and the phase that exhausted the guard.
+    fn assert_preparation_guard_names(error: &anyhow::Error, invocation: &str, phase: &str) {
+        let message = error.to_string();
+        let seconds = PREPARATION_HANG_GUARD.as_secs();
+        assert!(
+            message.contains("preparation hang guard")
+                && message.contains(&format!("{seconds} seconds"))
+                && message.contains(invocation)
+                && message.contains(phase),
+            "the error should name the preparation guard and {phase}: {message}"
+        );
+    }
+
+    /// The preparation guard names itself when a call starts with none left.
+    #[test]
+    fn an_exhausted_preparation_guard_names_the_guard_and_invocation() {
+        let error = spent_preparation()
+            .bound(Duration::from_secs(5), "cargo package for ortho_l10n")
+            .expect_err("a spent preparation guard cannot bound an invocation");
+        assert_preparation_guard_names(
+            &error,
+            "cargo package for ortho_l10n",
+            "before cargo package for ortho_l10n could start",
+        );
+    }
+
+    /// Waiting past the preparation guard names it and the waiting invocation.
+    #[test]
+    fn an_exhausted_preparation_guard_names_a_sibling_wait() {
+        let error = spent_preparation().expired_while_waiting("cargo package for ortho_l10n");
+        assert_preparation_guard_names(
+            &error,
+            "cargo package for ortho_l10n",
+            "waited for a sibling nested Cargo invocation",
         );
     }
 }
