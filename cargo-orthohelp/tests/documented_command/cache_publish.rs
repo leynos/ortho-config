@@ -75,7 +75,7 @@ fn cache_target() -> Result<PathBuf> {
     let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .context("workspace repository")?;
-    let state = build_state::BuildState::discover(repository, DISCOVERY_TIMEOUT)?;
+    let state = build_state::BuildState::discover(repository, Instant::now() + DISCOVERY_TIMEOUT)?;
     Ok(state.target)
 }
 

@@ -55,11 +55,12 @@ pub(super) fn warm_probe_target(
     let mut command = probe_build_command(scratch_path, target);
     apply_probe_environment(&mut command, scratch_path, target);
     command.env(PROBE_PHASE_VARIABLE, PROBE_WARM_PHASE);
-    let remaining = scenario::remaining(deadline)?.min(WARMUP_BOUND);
+    scenario::ensure_before(deadline)?;
+    let capped = deadline.min(Instant::now() + WARMUP_BOUND);
     let output = process_runner::run_with_policy_with_stdin(
         &mut command,
         process_runner::Operation("warm the probe Cargo target"),
-        process_runner::Policy::build().bounded_by(remaining),
+        process_runner::Policy::build().bounded_until(capped),
         lease.inherited_handle()?,
     )?;
     ensure!(
@@ -255,11 +256,12 @@ fn deadline_probe_helper() -> Result<()> {
     let mut command = probe_build_command(&scratch_path, &target);
     apply_probe_environment(&mut command, &scratch_path, &target);
     command.env(PROBE_PHASE_VARIABLE, PROBE_RUN_PHASE);
-    let build_cap = DEADLINE_CAP.min(scenario::remaining(deadline)?);
+    scenario::ensure_before(deadline)?;
+    let capped = deadline.min(Instant::now() + DEADLINE_CAP);
     let run = process_runner::run_with_policy_with_stdin(
         &mut command,
         process_runner::Operation("run a probe build past its short deadline"),
-        process_runner::Policy::build().bounded_by(build_cap),
+        process_runner::Policy::build().bounded_until(capped),
         target_lease.inherited_handle()?,
     );
     let error = run

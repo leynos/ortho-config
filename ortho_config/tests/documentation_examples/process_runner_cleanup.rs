@@ -36,19 +36,49 @@ impl CleanupObservation {
     }
 }
 
+/// Cap a cleanup allowance at the operation deadline that still owns it.
+pub(crate) fn bounded_cleanup_deadline(
+    now: Instant,
+    allowance: Duration,
+    operation_deadline: Instant,
+) -> Instant {
+    now.checked_add(allowance)
+        .map_or(operation_deadline, |end| end.min(operation_deadline))
+}
+
+/// Start cancelling readers late enough to leave them time to reach EOF.
+///
+/// A short cleanup window spends at most half its remaining time before
+/// readers are asked to stop, instead of consuming it all as a fixed offset.
+pub(crate) fn reader_stop_deadline(cleanup_deadline: Instant, now: Instant) -> Instant {
+    let remaining = cleanup_deadline.saturating_duration_since(now);
+    cleanup_deadline
+        .checked_sub(Duration::from_millis(50).min(remaining / 2))
+        .unwrap_or(now)
+}
+
 pub(super) fn finish_failure<Kill>(primary: Error, mut process: CleanupProcess<'_, Kill>) -> Error
 where
     Kill: FnMut(&mut dyn ChildWrapper) -> io::Result<()>,
 {
-    let cleanup_deadline = Instant::now()
-        .checked_add(process.context.policy.cleanup_timeout())
-        .unwrap_or_else(Instant::now);
+    let cleanup_deadline = bounded_cleanup_deadline(
+        Instant::now(),
+        process.context.policy.cleanup_timeout(),
+        process.context.deadline,
+    );
+    // Readers stop by the cleanup deadline even when the operation deadline
+    // has already passed; narrowing to an exhausted window unparks them, so a
+    // scheduled reader ends at the cutoff instead of remaining parked past the
+    // operation's end. The bounded join below detaches and reports one the
+    // scheduler has not run by the cutoff.
+    for reader in process.readers.iter() {
+        reader.set_stop_deadline(Some(cleanup_deadline));
+    }
     let mut observation = CleanupObservation::default();
     record_termination_failure(&mut process, &mut observation);
-    let reader_stop_deadline = cleanup_deadline
-        .checked_sub(Duration::from_millis(50))
-        .unwrap_or_else(Instant::now);
-    wait_for_cleanup_completion(&mut process, &mut observation, reader_stop_deadline);
+    // On short budgets leave time for ordinary EOF before cancelling readers.
+    let stop_deadline = reader_stop_deadline(cleanup_deadline, Instant::now());
+    wait_for_cleanup_completion(&mut process, &mut observation, stop_deadline);
     request_open_readers_to_stop(&mut process);
     wait_for_cleanup_completion(&mut process, &mut observation, cleanup_deadline);
     record_unfinished_process_tree(&mut observation);
@@ -82,7 +112,7 @@ fn wait_for_cleanup_completion<Kill>(
     Kill: FnMut(&mut dyn ChildWrapper) -> io::Result<()>,
 {
     while Instant::now() < deadline {
-        observe_cleanup_state(process, observation);
+        observe_cleanup_state(process, observation, deadline);
         if cleanup_is_complete(process, observation) {
             break;
         }
@@ -142,9 +172,13 @@ fn failure_with_evidence(
 fn observe_cleanup_state<Kill>(
     process: &mut CleanupProcess<'_, Kill>,
     observation: &mut CleanupObservation,
+    deadline: Instant,
 ) where
     Kill: FnMut(&mut dyn ChildWrapper) -> io::Result<()>,
 {
+    // Cleanup owns the remaining time now; a writer scan inherits this
+    // deadline instead of a fresh allowance.
+    super::tree::set_writer_scan_deadline(process.child.as_mut(), deadline);
     match process.child.try_wait() {
         Ok(Some(_)) => observation.tree_completed = true,
         Ok(None) => {}

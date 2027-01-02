@@ -147,6 +147,9 @@ pub(super) fn wait_for_status(
     wait_until(
         limit,
         || "the supervised root was not reapable before the bound".to_owned(),
-        |_deadline| Ok(child.try_wait()?.is_some()),
+        |deadline| {
+            super::super::super::set_writer_scan_deadline(child, deadline);
+            Ok(child.try_wait()?.is_some())
+        },
     )
 }

@@ -7,7 +7,7 @@
 use process_wrap::std::{ChildWrapper, CommandWrap};
 use std::fmt;
 use std::io;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The state a teardown could confirm on this platform.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -56,3 +56,9 @@ pub fn configure(_command: &mut CommandWrap) -> Supervisor {
 pub fn configure_session(_command: &mut CommandWrap) -> Supervisor {
     Supervisor
 }
+
+/// Limit the next tree-completion scan by `deadline`.
+///
+/// This platform owns no tree and runs no writer scan, so the bound is
+/// accepted unchanged.
+pub fn set_writer_scan_deadline(_child: &mut dyn ChildWrapper, _deadline: Instant) {}

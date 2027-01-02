@@ -1,8 +1,9 @@
 //! Deadline resolution for the subprocess runner.
 //!
-//! The runner file owns spawning, capture and cleanup; deciding *when* a child
-//! must finish is a small, pure calculation with its own tests, so it lives
-//! here. Keeping it apart also keeps `runner.rs` inside the file-length cap.
+//! The runner file owns spawning and capture setup and delegates bounded
+//! cleanup to `runner_cleanup`; deciding *when* a child must finish is a small,
+//! pure calculation with its own tests, so it lives here. Keeping it apart also
+//! keeps `runner.rs` inside the file-length cap.
 
 use std::time::{Duration, Instant};
 

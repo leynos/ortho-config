@@ -1440,11 +1440,30 @@ Cargo's ownership.
 Each documentation scenario has a single monotonic 956-second deadline within
 its 960-second nextest per-test allowance. Build, execution, discovery, and
 cleanup have respective 956-, 60-, 30-, and 2-second policies; each operation
-is capped by the remaining scenario time. Output activity does not extend a
-deadline. The documentation-example runner retains at most 1 MiB per stream and
-continues draining, and also keeps a separate 64 KiB diagnostic tail, because a
-stalled child's last compile-admission or heartbeat line explains the wait that
-the leading bytes do not. Owned process-tree cleanup is bounded.
+receives the scenario's absolute deadline and fits its budget to the time
+remaining when the runner starts, so a delay before a spawn is charged to the
+deadline instead of extending it, and a spawn past the deadline is refused.
+Output activity does not extend a deadline. The documentation-example runner
+retains at most 1 MiB per stream and continues draining, and also keeps a
+separate 64 KiB diagnostic tail, because a stalled child's last
+compile-admission or heartbeat line explains the wait that the leading bytes do
+not. Owned process-tree cleanup is bounded. The runner reserves the smaller of
+the cleanup allowance and half the remaining operation budget before polling.
+An early failure can spend up to the cleanup allowance, capped by the original
+deadline. Tree waits and reader joins share this cap. A blocking operating
+system call can overrun the deadline, leaving no further waiting time. Within
+that cap, a Linux writer scan takes the smaller of its own bound and the work
+or cleanup deadline in force, and an expired scan leaves the tree unconfirmed
+rather than starting a fresh allowance. Output readers park between nonblocking
+polls and wake on a stop request or a stop-deadline change. The runner sets
+each reader's stop deadline to the operation deadline and narrows it to the
+cleanup deadline during cleanup; narrowing to an earlier future instant unparks
+the reader so it waits out the new cutoff rather than a previous wait. Reader
+completion is bounded, not a wall-clock guarantee: a reader thread the
+operating system does not schedule across the cutoff, or one blocked in a
+system call, cannot check its deadline, so cleanup's bounded join detaches it
+at the cleanup deadline and reports the reader as unfinished and cleanup as
+unconfirmed.
 
 The shared capture and process-tree implementation lives in
 `test_helpers/src/process/`, and the documentation runner applies its own 1 MiB

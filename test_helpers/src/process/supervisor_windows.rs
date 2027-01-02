@@ -191,6 +191,7 @@ impl Supervisor {
             self.termination_requested.store(true, Ordering::Release);
         }
         loop {
+            super::set_writer_scan_deadline(child, deadline);
             let root_exited = child.try_wait()?.is_some();
             let active = active_processes(&job)?;
             if let Some(report) = TreeTermination::confirmed(root_exited, active) {

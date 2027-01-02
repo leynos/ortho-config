@@ -11,6 +11,9 @@ use std::time::Duration;
 /// Written to stdout after both streams are complete and flushed.
 pub(super) const OUTPUT_READY_MARKER: &[u8] = b"OUTPUT_PROBE_READY";
 
+/// Written after a failing root has left a descendant holding its pipes.
+pub(super) const EARLY_FAILURE_READY_MARKER: &[u8] = b"EARLY_FAILURE_READY";
+
 /// Print a head marker, more data than either capture window holds, a tail
 /// marker, report readiness, and then stall.
 ///
@@ -129,6 +132,28 @@ fn closed_pipe_writer_probe() {
 #[ignore = "executed as a test-owned process outside the supervised group"]
 fn external_sentinel_probe() {
     std::thread::sleep(Duration::from_secs(3));
+}
+
+/// Write a readiness marker after spawning a pipe-holding descendant, then fail.
+///
+/// The root exits unsuccessfully while its descendant keeps both inherited
+/// output pipes open, modelling an operation whose child fails before the
+/// operation deadline while cleanup still owns an open stream.
+#[test]
+#[ignore = "executed as a failing root that leaves a pipe-holding descendant"]
+fn early_failure_pipe_probe() {
+    let descendant = probe_command("probes::hold_pipe_open_probe")
+        .expect("the pipe-holding descendant command should be available")
+        .spawn()
+        .expect("the pipe-holding descendant should start");
+    std::mem::forget(descendant);
+    let mut output = std::io::stdout().lock();
+    output
+        .write_all(EARLY_FAILURE_READY_MARKER)
+        .and_then(|()| output.flush())
+        .expect("report that the failing root is ready");
+    drop(output);
+    std::process::exit(1);
 }
 
 #[test]

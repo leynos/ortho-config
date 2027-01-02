@@ -1,11 +1,17 @@
 //! Deterministic regressions for documentation subprocess supervision.
 
+#[path = "process_runner_budget_proptest.rs"]
+mod budget_proptest;
 #[path = "process_runner_capture_tests.rs"]
 mod capture_tests;
 #[path = "process_runner_deadline_tests.rs"]
 mod deadline_tests;
+#[path = "process_runner_early_failure_tests.rs"]
+mod early_failure_tests;
 #[path = "process_liveness.rs"]
 mod liveness;
+#[path = "process_runner_origin_tests.rs"]
+mod origin_tests;
 #[path = "process_runner_test_probes.rs"]
 mod probes;
 #[path = "process_runner_tail_tests.rs"]
@@ -18,8 +24,8 @@ mod unix_tree_tests;
 
 use super::spawn_guard::SpawnGuard;
 use super::{
-    Operation, Policy, RunHooks, cleanup_incomplete, deadline_exceeded, run_with_hooks,
-    run_with_observer, run_with_policy,
+    Operation, Policy, RunHooks, cleanup_incomplete, deadline_exceeded, no_before_spawn,
+    run_with_hooks, run_with_observer, run_with_policy,
 };
 use anyhow::{Context, Result, anyhow, ensure};
 use process_wrap::std::{ChildWrapper, CommandWrap, CommandWrapper};
@@ -57,20 +63,25 @@ fn bounded_build_policy_keeps_its_other_limits() {
         Duration::from_millis(7)
     );
 
-    let bounded = build.bounded_by(Duration::from_secs(17));
-    assert_eq!(bounded.timeout(), Duration::from_secs(17));
-    assert_eq!(bounded.cleanup_timeout(), build.cleanup_timeout());
-    assert_eq!(bounded.output_limit(), build.output_limit());
-    assert_eq!(bounded.kind_name(), build.kind_name());
-    // The bound must exceed the policy's own deadline in order to prove that
-    // `bounded_by` never lengthens one. Deriving it from the policy keeps the
-    // assertion about the invariant rather than about a constant that the
+    let now = Instant::now();
+    let fitted = build
+        .bounded_until(now + Duration::from_secs(17))
+        .fitted_to(now)
+        .expect("a future enclosing deadline fits");
+    assert_eq!(fitted.timeout(), Duration::from_secs(17));
+    assert_eq!(fitted.cleanup_timeout(), build.cleanup_timeout());
+    assert_eq!(fitted.output_limit(), build.output_limit());
+    assert_eq!(fitted.kind_name(), build.kind_name());
+    // The enclosing deadline must exceed the policy's own budget in order to
+    // prove that fitting never lengthens it. Deriving it from the policy keeps
+    // the assertion about the invariant rather than about a constant that the
     // build budget can outgrow.
-    let looser_than_policy = build.timeout() + Duration::from_secs(1);
-    assert_eq!(
-        build.bounded_by(looser_than_policy).timeout(),
-        build.timeout()
-    );
+    let looser_than_policy = now + build.timeout() + Duration::from_secs(1);
+    let uncapped = build
+        .bounded_until(looser_than_policy)
+        .fitted_to(now)
+        .expect("a deadline beyond the policy budget still fits");
+    assert_eq!(uncapped.timeout(), build.timeout());
 }
 
 #[test]
@@ -96,6 +107,7 @@ fn wait_failure_remains_primary_when_tree_cleanup_also_fails() -> Result<()> {
                 child.start_kill()?;
                 Err(io::Error::other("injected cleanup error"))
             },
+            before_spawn: no_before_spawn,
         },
     )
     .expect_err("the injected wait error should be returned");
@@ -205,15 +217,33 @@ fn closed_pipe_writer_is_gone_before_success_and_external_process_survives() -> 
     Ok(())
 }
 
+#[rstest::rstest]
+#[case(30_000, 28_000)]
+#[case(3_000, 1_500)]
+#[case(0, 0)]
+fn cleanup_reservation_fits_the_remaining_budget(#[case] remaining: u64, #[case] work: u64) {
+    let now = Instant::now();
+    let policy = Policy::build()
+        .bounded_until(now + Duration::from_millis(remaining))
+        .fitted_to(now)
+        .expect("the fixture's enclosing deadline is in the future");
+    assert_eq!(
+        policy.work_timeout(),
+        Duration::from_millis(work),
+        "work must leave room for cleanup within {remaining} ms"
+    );
+}
+
 #[test]
 fn incomplete_runner_cleanup_reports_cancelled_readers() -> Result<()> {
     let mut command = probe_command("probes::sleep_probe")?;
+    let started = Instant::now();
     let error = run_with_hooks(
         &mut command,
         Operation("report bounded reader cancellation"),
         execution_policy(
-            Duration::from_millis(100),
-            Duration::from_millis(200),
+            Duration::from_millis(600),
+            Duration::from_secs(3),
             1024 * 1024,
         ),
         RunHooks {
@@ -221,11 +251,16 @@ fn incomplete_runner_cleanup_reports_cancelled_readers() -> Result<()> {
             observer: |_: &[u8]| {},
             poll: |child: &mut dyn ChildWrapper| child.try_wait(),
             kill: |_child: &mut dyn ChildWrapper| Ok(()),
+            before_spawn: no_before_spawn,
         },
     )
     .expect_err("the live probe should exceed the operation deadline");
     let diagnostic = format!("{error:#}");
 
+    ensure!(
+        started.elapsed() < Duration::from_millis(1500),
+        "cleanup restarted its three-second allowance after timeout: {diagnostic}"
+    );
     ensure!(deadline_exceeded(&error), "timeout lost its typed cause");
     ensure!(
         cleanup_incomplete(&error),
@@ -328,7 +363,7 @@ const fn execution_policy(
 
 const fn short_policy() -> Policy {
     execution_policy(
-        Duration::from_millis(150),
+        Duration::from_millis(850),
         Duration::from_millis(700),
         1024 * 1024,
     )

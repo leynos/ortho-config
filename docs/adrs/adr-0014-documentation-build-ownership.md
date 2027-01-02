@@ -589,6 +589,28 @@ application subprocess API.
 
 ## Amendments
 
+### 2027-01-01 — Absolute enclosing deadlines and reader cutoff contract
+
+The scenario deadline is passed to the documentation runner as an absolute
+instant rather than converted to a remaining duration at each call site. The
+runner fits its operation budget to the time remaining at its own start,
+refuses to spawn a child once the enclosing deadline has passed, and caps any
+deadline-origin extension at the enclosing deadline. This strengthens the
+original requirement that operation budgets "can only reduce the remaining
+time": a delay between a caller's snapshot and the spawn cannot extend the
+effective deadline.
+
+The original text's promise to "bound cleanup and reader completion" is
+satisfied by bounding the join, not by guaranteeing that every reader thread
+finishes by the wall-clock cutoff. Changing a reader's stop deadline unparks
+the drain thread, so narrowing to an earlier future instant takes effect at the
+new cutoff; a scheduled reader checks its deadline at each nonblocking poll and
+ends as cancelled. Because the operating system can deschedule a thread across
+the cutoff, or hold it in a blocking system call, cleanup's join remains
+bounded by the cleanup deadline: an unfinished reader is detached at that
+cutoff and reported as unfinished, leaving cleanup unconfirmed and writer state
+explicit. The original decision text above is preserved.
+
 ### 2026-12-01 — Supervisor-tree teardown
 
 [ADR-0037](adr-0037-tie-nested-build-lifetimes-to-the-supervising-helper.md)

@@ -16,6 +16,7 @@ use nix::unistd::Pid;
 use process_wrap::std::ChildWrapper;
 use std::os::unix::process::ExitStatusExt;
 use std::process::ExitStatus;
+use std::time::{Duration, Instant};
 
 /// An owner with no live child behind it.
 ///
@@ -29,6 +30,7 @@ fn orphaned(status: Option<ExitStatus>, termination_requested: bool) -> ProcessG
         termination_requested,
         status,
         tree_completed: false,
+        scan_deadline: None,
     }
 }
 
@@ -97,6 +99,86 @@ fn a_completed_tree_repeats_its_recorded_status() {
         .expect("the tree has completed");
 
     assert_eq!(status.code(), Some(0));
+}
+
+#[test]
+fn a_scan_deadline_binds_the_tree_owner() {
+    let mut owner = orphaned(Some(reaped_status()), true);
+    let deadline = Instant::now() + Duration::from_secs(1);
+
+    super::set_writer_scan_deadline(&mut owner as &mut dyn ChildWrapper, deadline);
+
+    assert_eq!(
+        owner.scan_deadline,
+        Some(deadline),
+        "the tree owner records the deadline handed to its next poll"
+    );
+}
+
+#[cfg(target_os = "linux")]
+mod expired_writer_scan {
+    //! An expired writer-scan bound leaves the tree unconfirmed.
+    //!
+    //! These cases pin both directions of the bound: a reaped owner whose scan
+    //! has no time left reports an unconfirmed tree, while a tree already
+    //! confirmed before the deadline keeps its cached status without scanning
+    //! again.
+
+    use super::super::ProcessGroupChild;
+    use nix::unistd::Pid;
+    use process_wrap::std::ChildWrapper;
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::ExitStatus;
+    use std::time::Instant;
+
+    /// A completed tree whose group identifier cannot match a live process.
+    fn completed_tree() -> ProcessGroupChild {
+        ProcessGroupChild {
+            child: None,
+            group: Pid::from_raw(2_000_000_000),
+            root_exit_observed: true,
+            termination_requested: true,
+            status: Some(ExitStatus::from_raw(0)),
+            tree_completed: true,
+            scan_deadline: None,
+        }
+    }
+
+    #[test]
+    fn an_expired_writer_scan_leaves_tree_completion_unconfirmed() {
+        let mut owner = completed_tree();
+        owner.tree_completed = false;
+        owner.scan_deadline = Some(Instant::now());
+
+        let status = owner
+            .try_wait()
+            .expect("an expired writer scan is reported as unconfirmed, not an error");
+
+        assert!(
+            status.is_none(),
+            "a writer scan without time left must not confirm tree completion"
+        );
+        assert!(
+            !owner.tree_completed,
+            "the tree stays unconfirmed so the caller reports its deadline"
+        );
+    }
+
+    #[test]
+    fn a_completed_tree_does_not_reenter_the_writer_scan() {
+        let mut owner = completed_tree();
+        owner.scan_deadline = Some(Instant::now());
+
+        for attempt in 0..2 {
+            let status = owner
+                .try_wait()
+                .expect("a completed tree reports its cached status without scanning");
+            assert!(
+                status.is_some(),
+                "attempt {attempt} must report the completed tree status"
+            );
+        }
+    }
 }
 
 #[test]

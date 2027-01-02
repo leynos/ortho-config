@@ -3062,16 +3062,40 @@ target does not imply it.
 Documentation example scenarios start a fixed 956-second monotonic envelope
 inside their 960-second nextest override, reserving two two-second cleanup
 allowances. Individual build, execution, and discovery operations have 956, 60,
-and 30-second caps, each further limited by the scenario time remaining. The
-`cargo-orthohelp` BDD target uses the same 956-second operation envelope. A
-local direct-Cargo run reached its 595.791-second build deadline with only
-repeated Cargo package-cache lock messages and no compiler-progress evidence.
-The 956-second envelope is 1.60 times that observed lower bound. Its deadline
-counts cache and compiler-admission waits without estimating or subtracting
-them, and preserves two seconds for child cleanup and two for test reporting.
-Output does not reset either deadline. The workflow contract checks this
-ordering against nextest's configured 2,300-second whole-run limit, the
-3,300-second Cargo watchdog, and the enclosing job ceiling. See
+and 30-second caps, and each receives the scenario's absolute deadline so the
+runner fits its budget to the time remaining when it starts; preparation or
+delay before a spawn is charged to that deadline, and a spawn after the
+deadline is refused. The `cargo-orthohelp` BDD target uses the same 956-second
+operation envelope. A local direct-Cargo run reached its 595.791-second build
+deadline with only repeated Cargo package-cache lock messages and no
+compiler-progress evidence. The 956-second envelope is 1.60 times that observed
+lower bound. Its deadline counts cache and compiler-admission waits without
+estimating or subtracting them, and preserves two seconds for child cleanup and
+two for test reporting. The runner also budgets cleanup inside each operation.
+For example, a 30-second discovery allows 28 seconds of work, and when the
+cleanup allowance exceeds half the operation budget the reservation shrinks to
+half. Reader cancellation leaves a short cleanup window at most half of its
+remaining time before asking readers to stop, so an early failure still lets
+them reach end of file. The tree owner inherits each caller's deadline through
+`tree::set_writer_scan_deadline` before polling: the runners pass their work
+and cleanup deadlines and teardown passes its budget. On Linux a writer scan
+uses the smaller of its bounded scan budget and that deadline, and an expired
+scan leaves tree completion unconfirmed instead of starting a new allowance.
+Output readers park between nonblocking polls and are woken by a stop request
+or a stop-deadline change; the documentation runner sets each reader's stop
+deadline to the operation deadline and narrows it to the cleanup deadline
+during cleanup. A narrowed future deadline unparks the parked reader, which
+re-parks until the earlier cutoff, so a scheduled reader ends at the cutoff
+even when a poll overruns the whole budget. Reader completion is not a strict
+wall-clock guarantee: a reader thread the scheduler does not run across the
+cutoff, or one blocked in a system call, cannot check its deadline, so
+cleanup's bounded join detaches it at the cleanup deadline and reports it as
+unfinished with cleanup unconfirmed. If a poll overruns, cleanup still requests
+termination and cancellation but cannot restart the clock. Diagnostics
+distinguish the work deadline, overall budget and cleanup limit. Output does
+not reset either deadline. The workflow contract checks this ordering against
+nextest's configured 2,300-second whole-run limit, the 3,300-second Cargo
+watchdog, and the enclosing job ceiling. See
 [Test timeouts](#test-timeouts-the-tiers-this-repository-sets) and
 `documentation_budget_test.py`.
 
@@ -6532,8 +6556,9 @@ tier two did not exist at all.
 
 Executable documentation examples use the fixed 956-second scenario envelope
 described above. Build, execution, and discovery are capped at 956, 60, and 30
-seconds respectively; each operation also inherits the scenario's remaining
-time. `cargo-orthohelp` BDD scenarios use the same 956-second envelope. These
+seconds respectively; each operation also receives the scenario's absolute
+deadline and fits its budget to the time remaining when the runner starts.
+`cargo-orthohelp` BDD scenarios use the same 956-second envelope. These
 scenarios run under a 960-second nextest allowance, count Cargo lock and
 compiler admission time, and have no environment override; controlled
 regression tests inject short-lived policies directly so they cannot change

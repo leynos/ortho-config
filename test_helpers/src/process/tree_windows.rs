@@ -7,6 +7,7 @@ use std::os::windows::io::{AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHand
 use std::os::windows::process::CommandExt;
 use std::process::{Command, ExitStatus};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
@@ -146,6 +147,13 @@ pub fn configure(command: &mut CommandWrap) -> Supervisor {
 pub fn configure_session(command: &mut CommandWrap) -> Supervisor {
     configure(command)
 }
+
+/// Limit the next tree-completion scan by `deadline`.
+///
+/// The Job Object asks the kernel for its active-process count, which reads a
+/// counter rather than scanning a process table, so no scan can spend a
+/// budget of its own and the bound is accepted unchanged.
+pub fn set_writer_scan_deadline(_child: &mut dyn ChildWrapper, _deadline: Instant) {}
 
 fn lock_job(job: &Mutex<Option<OwnedHandle>>) -> MutexGuard<'_, Option<OwnedHandle>> {
     job.lock()

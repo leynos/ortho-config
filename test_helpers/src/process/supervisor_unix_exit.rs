@@ -47,6 +47,9 @@ pub(super) fn reap_root(
     deadline: Instant,
 ) -> io::Result<()> {
     loop {
+        // Teardown owns the tree now, so a writer scan must not hold a bound
+        // left by an earlier operation poll.
+        super::super::set_writer_scan_deadline(child, deadline);
         if child.try_wait()?.is_some() {
             return Ok(());
         }

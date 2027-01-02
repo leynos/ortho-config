@@ -272,9 +272,9 @@ impl FixtureCargo {
         policy: process_runner::Policy,
         operation: &str,
     ) -> Result<process_runner::Policy> {
-        let remaining = scenario::remaining(self.deadline)
+        scenario::ensure_before(self.deadline)
             .with_context(|| format!("{operation}: scenario deadline elapsed"))?;
-        Ok(policy.bounded_by(remaining))
+        Ok(policy.bounded_until(self.deadline))
     }
 }
 
@@ -346,12 +346,11 @@ fn locate_fixture_with(
     repository: PathBuf,
     command: &mut Command,
 ) -> Result<FixtureLocation> {
-    let remaining =
-        scenario::remaining(deadline).context("discover Cargo target for identifier artefact")?;
+    scenario::ensure_before(deadline).context("discover Cargo target for identifier artefact")?;
     let output = process_runner::run_with_policy(
         command,
         process_runner::Operation("discover Cargo target for identifier artefact"),
-        process_runner::Policy::discovery().bounded_by(remaining),
+        process_runner::Policy::discovery().bounded_until(deadline),
     )?;
     ensure!(
         output.status.success(),

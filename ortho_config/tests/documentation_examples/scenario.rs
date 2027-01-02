@@ -1,7 +1,7 @@
 //! A fixed documentation-scenario envelope inside nextest's per-test ceiling.
 
 use crate::process_runner::Policy;
-use anyhow::{Context, Result};
+use anyhow::{Result, ensure};
 use std::time::{Duration, Instant};
 
 // The workflow contract pins this to the actual nextest configuration. Reserve
@@ -16,8 +16,13 @@ pub(super) fn deadline() -> Instant {
 }
 
 /// Report exhaustion before starting another operation in the same scenario.
-pub(super) fn remaining(deadline: Instant) -> Result<Duration> {
-    deadline
-        .checked_duration_since(Instant::now())
-        .context("documentation scenario exhausted its overall deadline")
+///
+/// A guarded operation still passes the absolute `deadline` to the runner,
+/// which fits its own budget at its start and refuses a spawn past it.
+pub(super) fn ensure_before(deadline: Instant) -> Result<()> {
+    ensure!(
+        Instant::now() < deadline,
+        "documentation scenario exhausted its overall deadline"
+    );
+    Ok(())
 }

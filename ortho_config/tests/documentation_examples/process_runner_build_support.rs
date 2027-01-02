@@ -17,7 +17,7 @@ use anyhow::Result;
 use std::process::{Command, Output, Stdio};
 
 pub(super) use implementation::{
-    Operation, Policy, RunHooks, kill_child, poll_child, run_with_hooks,
+    Operation, Policy, RunHooks, kill_child, no_before_spawn, poll_child, run_with_hooks,
 };
 pub(crate) use implementation::{
     cleanup_incomplete, deadline_exceeded, finish_wrapped_spawn, incomplete_cleanup,
@@ -44,6 +44,7 @@ pub(crate) fn run_with_policy_with_stdin(
             observer: |_: &[u8]| {},
             poll: poll_child,
             kill: kill_child,
+            before_spawn: no_before_spawn,
         },
     )
 }

@@ -91,8 +91,7 @@ fn build_snapshot_probe() -> Result<()> {
         BuildRequest {
             package: owner.path(),
             destination: &owner.path().join("executables"),
-            started: Instant::now(),
-            timeout: Duration::from_secs(5),
+            deadline: Instant::now() + Duration::from_secs(5),
         },
         |shared, _| Ok(compiler_command(owner.path(), &shared.join(SCRIPT_NAME))),
     )?;

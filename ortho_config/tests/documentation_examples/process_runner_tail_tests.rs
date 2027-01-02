@@ -7,7 +7,9 @@
 //! last reported only its opening bytes, which is how earlier deadline failures
 //! lost the compile-admission queue lines that explained them.
 
-use super::super::{Operation, RunHooks, Timing, kill_child, poll_child, run_with_timing};
+use super::super::{
+    Operation, RunHooks, Timing, kill_child, no_before_spawn, poll_child, run_with_timing,
+};
 use super::probes::OUTPUT_READY_MARKER;
 use super::{cleanup_incomplete, deadline_exceeded, execution_policy, probe_command};
 use anyhow::{Context, Result, ensure};
@@ -21,11 +23,12 @@ const READINESS_LIMIT: Duration = Duration::from_secs(30);
 fn timeout_diagnostic_keeps_bounded_output_and_truncation_evidence() -> Result<()> {
     let mut command = probe_command("probes::output_then_sleep_probe")?;
     // The deadline starts once the probe has written everything checked below,
-    // so process start-up on a busy host cannot cut the output short.
+    // so process start-up on a busy host cannot cut the output short. The
+    // 850 ms budget spends 425 ms on cleanup, leaving a 425 ms work window.
     let (ready_sender, ready_receiver) = mpsc::sync_channel(1);
     let mut became_ready = false;
     let timing = Timing {
-        policy: execution_policy(Duration::from_millis(150), Duration::from_millis(700), 64),
+        policy: execution_policy(Duration::from_millis(850), Duration::from_millis(700), 64),
         deadline_origin: |_| {
             became_ready = ready_receiver.recv_timeout(READINESS_LIMIT).is_ok();
             Instant::now()
@@ -40,6 +43,7 @@ fn timeout_diagnostic_keeps_bounded_output_and_truncation_evidence() -> Result<(
             observer: on_marker(OUTPUT_READY_MARKER, ready_sender),
             poll: poll_child,
             kill: kill_child,
+            before_spawn: no_before_spawn,
         },
     )
     .expect_err("the sleeping output probe should time out");

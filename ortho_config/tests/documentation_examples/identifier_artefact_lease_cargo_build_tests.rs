@@ -155,7 +155,7 @@ fn nested_cargo_helper() -> Result<()> {
     let run = process_runner::run_with_policy_with_stdin(
         &mut command,
         process_runner::Operation("run a real Cargo build beneath the helper"),
-        process_runner::Policy::build().bounded_by(HELPER_WORK_BOUND),
+        process_runner::Policy::build().bounded_until(deadline),
         cargo.inherited_lease()?,
     );
     // A parent that tore this tree down reports its own confirmed teardown.
