@@ -1,0 +1,10 @@
+[package]
+name = "ortho_config_test_helpers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Fixture member of the package-workspace regression workspace."
+# Restricted to one registry like the real helpers crate, so the target's
+# explicit `--registry crates-io` is exercised here too.
+publish = ["crates-io"]

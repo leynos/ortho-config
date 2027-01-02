@@ -83,6 +83,12 @@ configured limit, so a workspace build with `--all-features` would compile it
 and fail. It declares its own `[workspace]` table and is driven by
 `make check-windows-complexity-gate`.
 
+`tests/fixtures/package_workspace/` is the standalone workspace the
+`package-workspace` regression tests copy and package. Its five members match
+the publish order at a version no registry holds, so verification passes only
+by resolving packaged siblings from the staged archives. The tests remove each
+export in turn to prove the check fails with E0432.
+
 ## Integration test inventory
 
 `ortho_config` carries plain `rstest` integration suites as distinct Cargo

@@ -1,0 +1,11 @@
+[package]
+name = "ortho_config"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Fixture facade over the packaged macro and l10n crates."
+
+[dependencies]
+ortho_l10n = { path = "../ortho_l10n", version = "9.9.9" }
+ortho_config_macros = { path = "../ortho_config_macros", version = "9.9.9" }
