@@ -258,7 +258,6 @@ fn check_record(
     if *code != target.observed {
         return Some(Finding::mismatch(wrong_code_message(
             target.observed,
-            *code,
             position,
         )));
     }
@@ -328,9 +327,13 @@ fn unmapped_status_message(observed: u8, position: usize) -> String {
 }
 
 /// Explains a record whose code differs from the observed process status.
-fn wrong_code_message(observed: u8, reported: u8, position: usize) -> String {
+///
+/// The reported code is never echoed: the message names only the observed
+/// status, the record index and the expected relation, so every observed
+/// finding follows the same message contract.
+fn wrong_code_message(observed: u8, position: usize) -> String {
     format!(
-        "the command exited with status {observed} but failure record {position} reports code {reported}; report the observed process status as `code`"
+        "the command exited with status {observed} but failure record {position} reports a different code; report the observed process status as `code`"
     )
 }
 

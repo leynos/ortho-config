@@ -996,8 +996,10 @@ implementation. Working decisions taken under that approval:
   observed status and the expected class relation, and the snapshots reflect
   the shorter wording. A new `json_diagnostics_message_tests` module asserts
   sentinels in the path, declared class and record class never reach the
-  serialized report. The `uncoveres` identifier in `exit_codes_proptests.rs`
-  was renamed to `uncovers`.
+  serialized report. A follow-up review noted that `wrong_code_message` still
+  echoed the record's reported code; that value is now removed too, and a test
+  asserts the reported code never appears in the message. The `uncoveres`
+  identifier in `exit_codes_proptests.rs` was renamed to `uncovers`.
 
 ## Artefacts and notes
 

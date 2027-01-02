@@ -138,3 +138,37 @@ fn uncheckable_observation_omits_the_command_path() {
         "a missing taxonomy should be uncheckable: {text}"
     );
 }
+
+/// A wrong-code mismatch never echoes the code the record reported.
+///
+/// The message names only the observed status, the record index and the
+/// expected relation, matching the contract for every other category.
+#[test]
+fn wrong_code_finding_never_echoes_the_reported_code() {
+    let command = command_with_output(&["probe"], Some(complete_output()));
+    let records = [parse_record(br#"{"class":"tool_failure","code":6}"#)];
+    let report = check_json_diagnostics(&command, Some(5), &records, PolicyMode::Deny);
+    let finding = report
+        .results
+        .first()
+        .expect("a wrong code should produce one finding");
+    assert_eq!(
+        finding.code, "json_diagnostic_mismatch",
+        "a wrong code should be a mismatch: {finding:#?}"
+    );
+    assert!(
+        finding.message.contains("status 5"),
+        "the message should name the observed status: {}",
+        finding.message
+    );
+    assert!(
+        finding.message.contains("failure record 1"),
+        "the message should name the one-based index: {}",
+        finding.message
+    );
+    assert!(
+        !finding.message.contains('6'),
+        "the message must not echo the reported code 6: {}",
+        finding.message
+    );
+}
