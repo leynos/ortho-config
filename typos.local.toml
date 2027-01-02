@@ -16,6 +16,9 @@ accepted = [
 
 [patterns]
 ignore = [
+  # The vendored uv_gate.py names uv's colour variables; the file is
+  # byte-for-byte canonical, so exempt those two names.
+  '\b(NO|FORCE)_COLOR\b',
   # The requested branch slug determines this execution-plan filename.
   "issue-566-extract-reusable-localisation-runtime-into-ortho-l10n\\.md",
   # These code spans name external APIs, identifiers, or deliberate spelling

@@ -436,15 +436,19 @@ def test_real_interrogate_fails_on_an_undocumented_file(tmp_path: Path) -> None:
     the fixture's awkward names, without depending on ``interrogate``'s output
     format.
     """
-    deps = f"PYTHON_DEPS_FILE={REPOSITORY_ROOT / 'scripts/requirements-test.txt'}"
+    deps = (
+        f"PYTHON_DEPS_FILE={REPOSITORY_ROOT / 'scripts/requirements-test.txt'}",
+        # The recipe runs from the fixture, which has no copy of the helper.
+        f"UV_GATE=python3 {REPOSITORY_ROOT / 'scripts/uv_gate.py'}",
+    )
     _build_fixture_repository(tmp_path)
-    failed = _run_make(tmp_path, deps)
+    failed = _run_make(tmp_path, *deps)
     assert failed.returncode != 0, (
         "an undocumented Python file must fail the gate; "
         f"stdout={failed.stdout!r} stderr={failed.stderr!r}"
     )
     _write(tmp_path, UNDOCUMENTED_FILE, DOCUMENTED)
-    repaired = _run_make(tmp_path, deps)
+    repaired = _run_make(tmp_path, *deps)
     assert repaired.returncode == 0, (
         "documenting the only undocumented file must make the fixture pass; "
         f"stdout={repaired.stdout!r} stderr={repaired.stderr!r}"

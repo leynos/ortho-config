@@ -57,7 +57,7 @@ jobs:
       # RUSTC_WRAPPER would hand that driver to sccache, which cannot cache it.
       # Disable sccache rather than wrap a compiler it does not know.
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
+        uses: leynos/shared-actions/.github/actions/setup-rust@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
         with:
           install-mold: 'true'
           use-sccache: 'false'
@@ -110,7 +110,7 @@ jobs:
       group: report-failure-prover-tools
       cancel-in-progress: false
     steps:
-      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
+      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
         with:
           lane: prover-tools
           needs: ${{ toJSON(needs) }}

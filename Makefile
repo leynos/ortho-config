@@ -1,4 +1,4 @@
-.PHONY: help all clean test test-warmup test-warmup-full boundary boundary-prepare build release lint lint-clippy lint-whitaker \
+.PHONY: help all clean test test-warmup test-warmup-full boundary boundary-prepare build release lint lint-clippy lint-whitaker yamllint actionlint \
 	lint-whitaker-windows check-whitaker-windows-target \
 	install-whitaker-windows-target check-windows-complexity-gate \
 	docstring-coverage fmt check-fmt markdownlint spellcheck spelling nixie \
@@ -134,24 +134,30 @@ MDTABLEFIX_GUARD = installed=$$($(MDTABLEFIX) --version 2>/dev/null | awk '{prin
 		exit 1; \
 	fi
 NIXIE ?= nixie
-UV_ENV = UV_CACHE_DIR=.uv-cache UV_TOOL_DIR=.uv-tools
 # The CV-005 CodeScene contracts live in shared-actions and run from a full
 # commit, so a fix is a pin bump. `.github/cv005.toml` holds this repository's
 # only parameters.
 CV005_CONTRACTS_REF ?= 56b5ee0bdce16f04c9dab3a401be5a5fdedacd11
-CV005_CONTRACTS = $(UV_ENV) $(UV) tool run --python 3.13 \
-	--from 'git+https://github.com/leynos/shared-actions@$(CV005_CONTRACTS_REF)\#subdirectory=packages/cv005-contracts' \
-	cv005-contracts
+CV005_CONTRACTS = $(UV_GATE) tool --python 3.13 --from 'git+https://github.com/leynos/shared-actions@$(CV005_CONTRACTS_REF)\#subdirectory=packages/cv005-contracts' -- cv005-contracts
 # Single source of truth for the spelling gate. The builder pins the typos
 # binary and owns the shared dictionary, so CI consumes it through the
 # spellcheck target and the Makefile and CI cannot drift apart.
 TYPOS_CONFIG_BUILDER_VERSION ?= v0.1.4
-TYPOS_CONFIG_BUILDER = $(UV_ENV) $(UV) tool run --python 3.14 --from \
+TYPOS_CONFIG_BUILDER = $(UV) tool run --python 3.14 --from \
 	"git+https://github.com/leynos/typos-config-builder.git@$(TYPOS_CONFIG_BUILDER_VERSION)" \
 	typos-config-builder
 PUBLISH_CHECK_FLAGS ?=
 PYTHON_VENV ?= scripts/.venv
+# Every uv call goes through the vendored helper, which cleans the environment,
+# uses the global uv cache, runs offline first and goes online at most once. See
+# https://github.com/leynos/shared-actions/tree/main/uv_gate for the contract.
+# Called directly: typos-config-builder at a release tag, which the spelling
+# baseline requires.
+UV_GATE ?= python3 scripts/uv_gate.py
 UV ?= uv
+# The helper finds uv on PATH, so a caller's UV=/path/to/uv is honoured by putting
+# that uv's directory first on PATH for every recipe.
+export PATH := $(if $(findstring /,$(UV)),$(patsubst %/,%,$(dir $(UV))):)$(PATH)
 # The interpreter for the repository's own maintenance scripts, as distinct
 # from `PYTHON_VERSION`, which names the interpreter `uv` downloads for the
 # test suites. `python3` is what CI already runs them with.
@@ -159,7 +165,7 @@ PYTHON ?= python3
 PYTHON_VERSION ?= 3.13
 PYTHON_DEPS_FILE ?= scripts/requirements-test.txt
 GIT ?= git
-PYTEST_FLAGS ?= --doctest-modules scripts/bump_version.py scripts/discard_build_trees.py \
+PYTEST_FLAGS ?= --doctest-modules scripts/uv_gate.py scripts/bump_version.py scripts/discard_build_trees.py \
 	scripts/next_publish_version.py \
 	scripts/release_archive.py scripts/release_archive_naming.py \
 	scripts/verify_child_cargo_reader_equivalence.py \
@@ -177,15 +183,13 @@ PYTEST_FLAGS ?= --doctest-modules scripts/bump_version.py scripts/discard_build_
 LADING_REF ?= 656506d5a8ee5bd2822c28004436c2a50e77b01c
 # lading 0.4 requires CPython 3.14 or later, so the interpreter is named
 # rather than left to whatever `uv` finds first on the runner.
-LADING ?= uvx --python cpython@3.14 --from git+https://github.com/leynos/lading@$(LADING_REF) lading
+LADING ?= $(UV_GATE) tool --python cpython@3.14 --from git+https://github.com/leynos/lading@$(LADING_REF) -- lading
 POWERSHELL ?= pwsh
 
 # The shared package has a separate Python 3.14 requirement. Keep its isolated
 # interpreter and repository-local uv state out of the existing script tools.
 PROVER_TOOLS_SOURCE ?= 74b3faf341f0f95199730e199d9f914e4fc1a125
-PROVER_TOOLS = $(UV_ENV) $(UV) tool run --python 3.14 --from \
-	'git+https://github.com/leynos/rust-prover-tools@$(PROVER_TOOLS_SOURCE)' \
-	prover-tools
+PROVER_TOOLS = $(UV_GATE) tool --python 3.14 --from 'git+https://github.com/leynos/rust-prover-tools@$(PROVER_TOOLS_SOURCE)' -- prover-tools
 
 # shell_quote produces a POSIX shell expression for one literal value. The
 # package parses KANI's command string with shlex, so quote the path once for
@@ -224,8 +228,8 @@ NULL_DEVICE ?= NUL
 else
 NULL_DEVICE ?= /dev/null
 endif
-UV_RUN := $(UV) run --no-project --python $(PYTHON_VERSION) --with-requirements $(PYTHON_DEPS_FILE)
-PYTEST ?= $(UV_RUN) --module pytest
+UV_RUN := $(UV_GATE) tool --python $(PYTHON_VERSION) --from 'pytest==9.2.0' --with-requirements $(PYTHON_DEPS_FILE) --
+PYTEST ?= $(UV_RUN) python -m pytest
 # The maintenance-script tests and doctests, as `make test` and CI both run
 # them. CI adds `--run-lading-integration` through SCRIPT_TEST_FLAGS.
 SCRIPT_TEST_FLAGS ?=
@@ -378,8 +382,7 @@ python-test-deps: ## Ensure Python test dependencies are provisioned
 # coverage-ceiling contract (#482) and is bounded for the same reason.
 test-workflow-contracts: ## Validate the workflow caller contracts, including the shared CV-005 shape
 	$(CV005_CONTRACTS) check --repository .
-	$(UV) run --with 'pytest>=8,<10' --with 'pyyaml>=6,<7' \
-		--with 'hypothesis>=6,<7' --with 'pytest-xdist==3.8.0' pytest \
+	$(UV_GATE) tool --from 'pytest==9.0.2' --with 'pyyaml>=6,<7' --with 'hypothesis>=6,<7' --with 'pytest-xdist==3.8.0' -- pytest \
 		tests/workflow_contracts \
 		--doctest-modules -q -n auto --dist loadfile
 
@@ -462,7 +465,7 @@ target/debug/lib$(CRATE).rlib: | check-build-tools
 
 FORCE:
 
-lint: lint-clippy lint-whitaker docstring-coverage ## Run linters with warnings denied
+lint: lint-clippy lint-whitaker docstring-coverage yamllint actionlint ## Run linters with warnings denied
 
 lint-clippy: check-build-tools ## Run rustdoc and Clippy with warnings denied
 	$(GATE_RUSTFLAGS) RUSTDOCFLAGS="$(RUSTDOC_FLAGS)" $(CARGO) doc --workspace --no-deps
@@ -506,12 +509,10 @@ lint-whitaker-windows: check-whitaker-windows-target ## Score the Windows-only c
 # would survey whatever `whitaker-installer` resolves to, which a launcher
 # override need not share.
 install-whitaker-windows-target: ## Install the Windows rust-std for Whitaker's toolchain
-	$(UV) run --script scripts/whitaker_windows_target.py install \
-		--target $(WINDOWS_TARGET) --launcher $(call shell_quote,$(WHITAKER))
+	$(UV_GATE) script -- scripts/whitaker_windows_target.py install --target $(WINDOWS_TARGET) --launcher $(call shell_quote,$(WHITAKER))
 
 check-whitaker-windows-target: ## Verify Whitaker's toolchain can build the Windows target
-	$(UV) run --script scripts/whitaker_windows_target.py check \
-		--target $(WINDOWS_TARGET) --launcher $(call shell_quote,$(WHITAKER))
+	$(UV_GATE) script -- scripts/whitaker_windows_target.py check --target $(WINDOWS_TARGET) --launcher $(call shell_quote,$(WHITAKER))
 
 # The gate is only worth its runtime if it can still fail. This runs the same
 # command against a two-function fixture: the in-limit example must pass, and
@@ -522,8 +523,7 @@ check-whitaker-windows-target: ## Verify Whitaker's toolchain can build the Wind
 # installation would have the self-test validate whichever `whitaker` PATH
 # resolves, which may be a different one.
 check-windows-complexity-gate: check-whitaker-windows-target ## Prove the Windows complexity gate passes and fails as specified
-	$(UV) run --script scripts/verify_windows_complexity_gate.py \
-		--whitaker $(call shell_quote,$(WHITAKER)) --target $(WINDOWS_TARGET)
+	$(UV_GATE) script -- scripts/verify_windows_complexity_gate.py --whitaker $(call shell_quote,$(WHITAKER)) --target $(WINDOWS_TARGET)
 
 # The inventory is discovered inside the recipe and handed over NUL-separated.
 # `$(shell ...)` splits on whitespace and has no way to quote a path, so a file
@@ -664,3 +664,15 @@ publish-dry-run: ## Bump to an unpublished version, then run the publish pre-fli
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?##' $(MAKEFILE_LIST) | \
 	awk 'BEGIN {FS=":"; printf "Available targets:\n"} {printf "  %-20s %s\n", $$1, $$2}'
+
+YAMLLINT ?= yamllint
+ACTIONLINT ?= actionlint
+
+# yamllint reads `.yamllint.yml`, which extends `.yamllint-estate.yml`, and
+# resolves that path against the working directory, so it runs from the root.
+yamllint: ## Lint every tracked YAML file strictly
+	git ls-files --cached -- '*.yml' '*.yaml' >/dev/null
+	git ls-files -z '*.yml' '*.yaml' | xargs -0 -r $(YAMLLINT) --strict --
+
+actionlint: ## Lint the GitHub Actions workflows, including their shell scripts
+	$(ACTIONLINT)

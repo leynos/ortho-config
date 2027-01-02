@@ -35,7 +35,8 @@ jobs:
     # `>-` rather than `>`: a folded scalar keeps a trailing line break
     # inside the expression otherwise.
     runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
+      ${{ (vars.UBICLOUD_RUNNERS == 'off'
+      || github.event.pull_request.head.repo.fork
       || github.event.pull_request.user.login == 'dependabot[bot]')
       && matrix.fork-runner || matrix.runner }}
     # One coverage step runs in this job, under its own 3,300 s cargo
@@ -90,7 +91,7 @@ jobs:
       matrix:
         include:
           - platform: linux
-            runner: ubicloud-standard-4
+            runner: ${{ vars.UBICLOUD_RUNNERS == 'off' && 'ubuntu-latest' || 'ubicloud-standard-4' }}
             fork-runner: ubuntu-latest
             # generate-coverage keys its baseline by `runner.os` and the
             # publisher runs on Linux, so only this leg has a baseline to
@@ -106,7 +107,7 @@ jobs:
 
       - name: Start CI telemetry
         if: ${{ runner.environment == 'self-hosted' }}
-        uses: leynos/shared-actions/.github/actions/ci-telemetry-start@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-start@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
 
       - name: Export the Ubicloud cache credentials
         # The runner hands `ACTIONS_CACHE_URL` and `ACTIONS_RUNTIME_TOKEN`
@@ -117,7 +118,7 @@ jobs:
         # On a hosted runner (Windows, or a fork's Linux fallback) there is
         # no proxy and the action fails closed, so it runs on Ubicloud only.
         if: ${{ runner.environment == 'self-hosted' }}
-        uses: leynos/shared-actions/.github/actions/export-ubicloud-cache-credentials@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
+        uses: leynos/shared-actions/.github/actions/export-ubicloud-cache-credentials@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
 
       - name: Setup Rust
         id: setup-rust
@@ -129,7 +130,7 @@ jobs:
         # exclude it. The action sets no linker flag; `.cargo/config.toml`
         # selects mold. `mold-version` is held equal to tools/mold/VERSION by
         # tests/workflow_contracts/build_tools_provisioning_test.py.
-        uses: leynos/shared-actions/.github/actions/setup-rust@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
+        uses: leynos/shared-actions/.github/actions/setup-rust@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
         with:
           install-mold: 'true'
           mold-version: '2.41.0'
@@ -195,7 +196,7 @@ jobs:
         # first release with `--check` and `--git`. The Markdown check is
         # platform-independent, so it runs on the Linux lane only.
         if: ${{ matrix.platform == 'linux' }}
-        uses: leynos/shared-actions/.github/actions/install-mdtablefix@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
+        uses: leynos/shared-actions/.github/actions/install-mdtablefix@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
         with:
           version: "0.6.1"
 
@@ -227,7 +228,7 @@ jobs:
         run: make test-scripts SCRIPT_TEST_FLAGS=--run-lading-integration
 
       - name: Install Nixie and Merman
-        uses: leynos/shared-actions/.github/actions/install-nixie@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
+        uses: leynos/shared-actions/.github/actions/install-nixie@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
         with:
           nixie-version: '1.1.0'
           merman-version: '0.7.0'
@@ -245,12 +246,15 @@ jobs:
 
       - name: Install Whitaker
         if: ${{ matrix.platform == 'linux' }}
-        uses: leynos/shared-actions/.github/actions/install-whitaker@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
+        uses: leynos/shared-actions/.github/actions/install-whitaker@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
 
       - name: Disk sample (before lint)
         if: ${{ always() && matrix.platform == 'linux' }}
         run: df -BM /
 
+      - name: Install the YAML lint tools
+        if: ${{ matrix.platform == 'linux' }}
+        uses: leynos/shared-actions/.github/actions/install-yaml-lint@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
       - name: Lint
         if: ${{ matrix.platform == 'linux' }}
         run: make lint
@@ -334,7 +338,7 @@ jobs:
         # chooser. The values match so cargo-llvm-cov does not append
         # `llvm-cov-target` again. Linux keeps nested trybuild projects outside
         # this checkout; Windows also keeps the compiler command line short.
-        uses: leynos/shared-actions/.github/actions/generate-coverage@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
+        uses: leynos/shared-actions/.github/actions/generate-coverage@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
         env:
           # The nextest setup script (`make test-warmup-full`) warms the nested
           # builds with the features this leg tests, because trybuild derives
@@ -459,7 +463,7 @@ jobs:
 
       - name: Report CI telemetry
         if: ${{ always() && runner.environment == 'self-hosted' }}
-        uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
         with:
           sccache-status: ${{ steps.setup-rust.outputs.sccache-status }}
 
@@ -502,12 +506,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
+        uses: leynos/shared-actions/.github/actions/setup-rust@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
 
       # The same pinned action the required Linux leg installs, so the suite
       # this job lints with is the suite that leg lints with.
       - name: Install Whitaker
-        uses: leynos/shared-actions/.github/actions/install-whitaker@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
+        uses: leynos/shared-actions/.github/actions/install-whitaker@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
 
       # Split from the lint step so a missing component is reported as
       # missing, rather than as a lint failure from inside Cargo.
@@ -558,7 +562,7 @@ jobs:
   publish-dry-run:
     name: publish-dry-run
     if: ${{ github.event_name == 'workflow_dispatch' }}
-    runs-on: ubicloud-standard-4
+    runs-on: ${{ vars.UBICLOUD_RUNNERS == 'off' && 'ubuntu-latest' || 'ubicloud-standard-4' }}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -572,14 +576,16 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Start CI telemetry
-        uses: leynos/shared-actions/.github/actions/ci-telemetry-start@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
+        if: ${{ runner.environment == 'self-hosted' }}
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-start@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
 
       - name: Export the Ubicloud cache credentials
-        uses: leynos/shared-actions/.github/actions/export-ubicloud-cache-credentials@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
+        if: ${{ runner.environment == 'self-hosted' }}
+        uses: leynos/shared-actions/.github/actions/export-ubicloud-cache-credentials@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
 
       - name: Setup Rust
         id: setup-rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
+        uses: leynos/shared-actions/.github/actions/setup-rust@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
         with:
           install-mold: 'true'
           mold-version: '2.41.0'
@@ -605,8 +611,8 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Report CI telemetry
-        if: always()
-        uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
+        if: ${{ always() && runner.environment == 'self-hosted' }}
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
         with:
           sccache-status: ${{ steps.setup-rust.outputs.sccache-status }}
 
@@ -764,7 +770,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
+        uses: leynos/shared-actions/.github/actions/setup-rust@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
 
       - name: Setup uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2

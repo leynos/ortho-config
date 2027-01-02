@@ -16,6 +16,7 @@ from a broken one.
 
 from __future__ import annotations
 
+import re
 import typing as typ
 
 import yaml
@@ -113,6 +114,38 @@ class _UniqueKeyLoader(yaml.BaseLoader):
         return super().construct_mapping(node, deep=deep)
 
 
+# The estate's kill switch: setting UBICLOUD_RUNNERS to "off" moves every lane to
+# GitHub-hosted runners. The contracts judge the placement with the switch unset,
+# so both spellings of it are read out before the YAML is parsed.
+_SWITCH = r"vars\.UBICLOUD_RUNNERS == 'off'"
+_SWITCHED_LANE = re.compile(
+    r"\$\{\{\s*" + _SWITCH + r"\s*&&\s*'ubuntu-latest'\s*\|\|\s*'([^']+)'\s*\}\}"
+)
+_SWITCH_TERM = re.compile(_SWITCH + r"\s*\|\|\s*")
+
+
+def without_kill_switch(text: str) -> str:
+    r"""Return a workflow's text as it reads with the kill switch unset.
+
+    Parameters
+    ----------
+    text : str
+        The workflow document's YAML.
+
+    Returns
+    -------
+    str
+        The text with each switched lane replaced by its Ubicloud label and
+        each ``vars.UBICLOUD_RUNNERS == 'off' ||`` term removed.
+
+    Examples
+    --------
+    >>> without_kill_switch("if: vars.UBICLOUD_RUNNERS == 'off' || always()")
+    'if: always()'
+    """
+    return _SWITCH_TERM.sub("", _SWITCHED_LANE.sub(r"\1", text))
+
+
 def load_workflow(text: str) -> WorkflowDocument:
     r"""Parse a workflow while retaining every scalar as a string.
 
@@ -138,11 +171,12 @@ def load_workflow(text: str) -> WorkflowDocument:
     >>> load_workflow("on:\n  push:\n")
     {'on': {'push': ''}}
     """
-    parsed = yaml.load(text, Loader=_UniqueKeyLoader)  # noqa: S506 - BaseLoader is safe
+    parsed = yaml.load(without_kill_switch(text), Loader=_UniqueKeyLoader)  # noqa: S506 - BaseLoader is safe
     if not isinstance(parsed, dict):
         message = "a workflow must parse to a top-level mapping"
         raise TypeError(message)
     return typ.cast("WorkflowDocument", parsed)
+
 
 def triggers(document: WorkflowDocument) -> frozenset[str]:
     """Return the trigger names a workflow declares.
@@ -181,11 +215,13 @@ def triggers(document: WorkflowDocument) -> frozenset[str]:
         return frozenset({declared})
     return frozenset()
 
+
 def _names(value: object) -> list[str]:
     """Return a filter's entries, which GitHub spells as a list or a scalar."""
     if isinstance(value, list):
         return [str(entry) for entry in value]
     return [value] if isinstance(value, str) else []
+
 
 def serves_pull_requests(document: WorkflowDocument) -> bool:
     """Return whether a workflow runs for a pull request.
@@ -208,6 +244,7 @@ def serves_pull_requests(document: WorkflowDocument) -> bool:
     False
     """
     return bool(triggers(document) & PULL_REQUEST_TRIGGERS)
+
 
 def pushes_to_main(document: WorkflowDocument) -> bool:
     """Return whether a workflow runs on a push to the main branch.
@@ -252,6 +289,7 @@ def pushes_to_main(document: WorkflowDocument) -> bool:
     # among them, narrows which pushes run the workflow without
     # excluding main, so the answer there is still yes.
     return not {"tags", "tags-ignore"} & set(filters)
+
 
 def workflow_jobs(document: WorkflowDocument) -> dict[str, dict[str, object]]:
     """Return a workflow's jobs that are mappings, by job name.
@@ -333,6 +371,7 @@ def _read_one(path: pathlib.Path) -> WorkflowDocument:
         raise WorkflowReadingError(
             message, reader="read_workflows", path=str(path)
         ) from error
+
 
 def read_workflows(directory: pathlib.Path) -> dict[str, WorkflowDocument]:
     """Return every workflow document under one directory.

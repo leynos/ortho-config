@@ -15,12 +15,12 @@ read further:
 
 ## Impact at a glance
 
-| Priority     | Area                             | What to do                                                               |
-| ------------ | -------------------------------- | ------------------------------------------------------------------------ |
-| **Required** | Dependency versions              | Update every OrthoConfig crate requirement to v0.13.0 together.          |
-| **Required** | `PolicyResult` construction      | Read section 1 if you build policy findings yourself.                    |
-| **Required** | Retired Cargo wrapper attributes | Read section 2 if a derive carries `cargo_subcommand` or `cargo_bin`.    |
-| **Required** | `cargo_metadata` types           | Read section 3 if you name the wrapped error or call `run_policy_check`. |
+| Priority     | Area                             | What to do                                                                  |
+| ------------ | -------------------------------- | --------------------------------------------------------------------------- |
+| **Required** | Dependency versions              | Update every OrthoConfig crate requirement to v0.13.0 together.             |
+| **Required** | `PolicyResult` construction      | Read section 1 when building policy findings directly.                      |
+| **Required** | Retired Cargo wrapper attributes | Read section 2 if a derive carries `cargo_subcommand` or `cargo_bin`.       |
+| **Required** | `cargo_metadata` types           | Read section 3 when naming the wrapped error or calling `run_policy_check`. |
 
 _Table 1: Application-facing work when moving from v0.12.0 to v0.13.0._
 

@@ -97,7 +97,7 @@ jobs:
         # on Linux, and the nested trybuild builds the coverage suite runs link
         # with it. `mold-version` is held equal to tools/mold/VERSION by
         # tests/workflow_contracts/build_tools_provisioning_test.py.
-        uses: leynos/shared-actions/.github/actions/setup-rust@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
+        uses: leynos/shared-actions/.github/actions/setup-rust@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
         with:
           install-mold: 'true'
           mold-version: '2.41.0'
@@ -122,7 +122,7 @@ jobs:
         # Broadest feature set, so this leg carries the coverage ratchet
         # (one baseline per job); it writes the authoritative baseline that
         # pull-request runs compare against.
-        uses: leynos/shared-actions/.github/actions/generate-coverage@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
+        uses: leynos/shared-actions/.github/actions/generate-coverage@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
         env:
           # The nextest setup script (`make test-warmup-full`) warms the nested
           # builds with the features this leg tests, because trybuild derives
@@ -148,7 +148,7 @@ jobs:
           baseline-artefact-name: coverage-baseline-handover
 
       - name: Test and Measure Coverage (without serde_saphyr)
-        uses: leynos/shared-actions/.github/actions/generate-coverage@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
+        uses: leynos/shared-actions/.github/actions/generate-coverage@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
         env:
           WARMUP_FEATURES: --features 'serde_json toml json5'
         with:
@@ -224,7 +224,7 @@ jobs:
         if: >-
           steps.codescene-token.outputs.available == 'true'
           && github.ref == 'refs/heads/main'
-        uses: leynos/shared-actions/.github/actions/upload-codescene-coverage@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
+        uses: leynos/shared-actions/.github/actions/upload-codescene-coverage@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
         with:
           format: lcov
           # Named rather than left to the action's default, because this
@@ -278,7 +278,8 @@ jobs:
     # The estate's runner expression. This workflow runs on a push only, so it
     # selects Ubicloud.
     runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
+      ${{ (vars.UBICLOUD_RUNNERS == 'off'
+      || github.event.pull_request.head.repo.fork
       || github.event.pull_request.user.login == 'dependabot[bot]')
       && 'ubuntu-latest' || 'ubicloud-standard-2' }}
     timeout-minutes: 10
@@ -286,6 +287,6 @@ jobs:
       contents: read
     steps:
       - name: Publish the ratchet baseline
-        uses: leynos/shared-actions/.github/actions/publish-coverage-baseline@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
+        uses: leynos/shared-actions/.github/actions/publish-coverage-baseline@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
         with:
           artefact-name: coverage-baseline-handover

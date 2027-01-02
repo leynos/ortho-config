@@ -26,6 +26,7 @@ from pathlib import Path
 
 import yaml
 from workflow_legs import legs, runs_on_linux, step_runs_on
+from workflow_reading import without_kill_switch
 
 WORKFLOW_PATH: typ.Final[Path] = (
     Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
@@ -39,7 +40,9 @@ LINUX_ONLY: typ.Final[str] = "${{ matrix.platform == 'linux' }}"
 
 def _jobs() -> dict[str, dict[str, typ.Any]]:
     """Return the workflow's jobs by name."""
-    workflow = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
+    workflow = yaml.safe_load(
+        without_kill_switch(WORKFLOW_PATH.read_text(encoding="utf-8"))
+    )
     return {
         str(name): job
         for name, job in workflow["jobs"].items()
@@ -66,7 +69,9 @@ def test_whitaker_is_installed_through_the_pinned_shared_action() -> None:
     install still fails.
     """
     steps = _install_steps()
-    assert len(steps) >= 2, f"expected at least two {STEP_NAME!r} steps, found {len(steps)}"
+    assert len(steps) >= 2, (
+        f"expected at least two {STEP_NAME!r} steps, found {len(steps)}"
+    )
     for job_name, step in steps:
         assert ACTION_PIN.fullmatch(str(step.get("uses", ""))), (
             f"{STEP_NAME!r} in {job_name} must use the shared action at a full commit SHA"
@@ -100,11 +105,7 @@ def test_the_build_test_install_stays_guarded_to_its_linux_leg() -> None:
     Dropping the `if` would install Whitaker on the Windows leg, where the
     suite is not staged and the step would fail.
     """
-    guarded = [
-        step
-        for job_name, step in _install_steps()
-        if job_name == "build-test"
-    ]
+    guarded = [step for job_name, step in _install_steps() if job_name == "build-test"]
     (step,) = guarded
     assert step.get("if") == LINUX_ONLY, (
         f"{STEP_NAME!r} must stay guarded to the Linux leg"
