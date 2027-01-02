@@ -4,8 +4,9 @@
 //! panicking hook unwinds through `CommandWrap::spawn_with` rather than
 //! returning an error. The spawner must still attempt to terminate the bound
 //! root and confirm its exit before the original panic resumes, so a caller
-//! that catches the panic and retains the command and supervisor cannot leave
-//! the root running.
+//! that catches the panic and retains the command and supervisor does not
+//! leave the root running when that cleanup succeeds. A cleanup failure is
+//! reported through `tracing`, and the panic still resumes.
 
 use super::super::observe_root_exit;
 use super::BOUND;
@@ -48,14 +49,15 @@ fn panic_from_hook() -> ! {
     panic!("injected post-spawn panic")
 }
 
-/// A `post_spawn` panic terminates the bound root before the panic resumes.
+/// A `post_spawn` panic attempts to terminate the bound root before the panic
+/// resumes.
 ///
 /// The hook panics after the spawner bound and resumed the root, and after
 /// recording the child identifier it saw. The panic must resume with its
-/// original message, and the retained root handle must already have signalled
-/// when the catch returns, proving cleanup confirmed exit before resuming the
-/// panic while the caller still retains the command wrapper and the supervisor
-/// that own the Job Object.
+/// original message, and on the successful cleanup path the retained root
+/// handle must already have signalled when the catch returns, proving cleanup
+/// confirmed exit before resuming the panic while the caller still retains the
+/// command wrapper and the supervisor that own the Job Object.
 #[test]
 fn a_panicking_post_spawn_hook_terminates_the_bound_root() {
     let directory = HeartbeatDirectory::new().expect("the heartbeat directory should be created");

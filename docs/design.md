@@ -1485,25 +1485,25 @@ command handed a supervisor that already owns a tree is refused without
 starting a process or replacing the recorded root; a hook failure after that
 point therefore cannot strand a root outside the job. A hook that unwinds after
 binding also has cleanup attempted: the spawner catches the unwind around
-`CommandWrap::spawn_with`, terminates the job and confirms the root exited
-before resuming the original panic, so a caller that catches the panic and
-retains the command wrapper or supervisor cannot leave the bound root running.
-If that cleanup fails, the failure is reported through `tracing` and the
-original panic still resumes, so termination remains unconfirmed. The spawner
-also verifies the shared job slot exists before spawning, reapplies
-`CREATE_SUSPENDED` after every `pre_spawn` hook (superseding any caller
-`CreationFlags` wrapper), and refuses a root thread whose previous suspend
-count is zero as already running. Once `TerminateJobObject` has succeeded a
-retry records that final termination was requested and resumes confirmation
-rather than suspending an already-exited root; thread collection and suspension
-also check the deadline before each per-thread operation. The
-identifier-artefact harness wraps this in `Helper::expire_and_teardown`: an
-expired wait runs the confirmed teardown, and `Helper::finish` returns a
-`FinishFailure` carrying the retained handles as an explicit value rather than
-hiding them in `Drop`. A failed drop-time teardown is recorded on the helper's
-own `TeardownLeaks` record rather than a process-wide counter, and
-`Helper::wait_for_exit` and `reap_child_status` are observation-only queries.
-See
+`CommandWrap::spawn_with`, attempts to terminate the job and confirm the root
+exited before resuming the original panic, so a caller that catches the panic
+and retains the command wrapper or supervisor does not leave the bound root
+running when that cleanup succeeds. If the cleanup fails, the failure is
+reported through `tracing` and the original panic still resumes, so termination
+remains unconfirmed. The spawner also verifies the shared job slot exists
+before spawning, reapplies `CREATE_SUSPENDED` after every `pre_spawn` hook
+(superseding any caller `CreationFlags` wrapper), and refuses a root thread
+whose previous suspend count is zero as already running. Once
+`TerminateJobObject` has succeeded a retry records that final termination was
+requested and resumes confirmation rather than suspending an already-exited
+root; thread collection and suspension also check the deadline before each
+per-thread operation. The identifier-artefact harness wraps this in
+`Helper::expire_and_teardown`: an expired wait runs the confirmed teardown, and
+`Helper::finish` returns a `FinishFailure` carrying the retained handles as an
+explicit value rather than hiding them in `Drop`. A failed drop-time teardown
+is recorded on the helper's own `TeardownLeaks` record rather than a
+process-wide counter, and `Helper::wait_for_exit` and `reap_child_status` are
+observation-only queries. See
 [ADR-0037](adrs/adr-0037-tie-nested-build-lifetimes-to-the-supervising-helper.md).
 
 The Unix supervisor reuses the `process-wrap` session hook before spawning. The

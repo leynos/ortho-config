@@ -122,10 +122,10 @@ pub fn configure_session(command: &mut CommandWrap) -> Supervisor {
 /// it binds the raw child to the job before any `post_spawn` or `wrap_child`
 /// hook runs. If a hook fails after binding, the bound root is terminated and
 /// its exit confirmed before the error returns. If a hook unwinds after
-/// binding, cleanup is attempted: the bound root is terminated and its exit
-/// confirmed before the original panic resumes. If that cleanup fails, the
-/// failure is reported through `tracing` and the original panic still resumes,
-/// so the root's termination remains unconfirmed.
+/// binding, cleanup is attempted: the spawner attempts to terminate the bound
+/// root and confirm its exit before resuming the original panic. If that
+/// cleanup fails, the failure is reported through `tracing` and the original
+/// panic still resumes, so the root's termination remains unconfirmed.
 ///
 /// # Errors
 ///
