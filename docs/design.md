@@ -412,6 +412,12 @@ without duplication, using case-insensitive comparison on Windows to avoid
 repeated I/O. Consumers can call `utf8_candidates()` to receive
 `camino::Utf8PathBuf` values when they prefer strong UTF-8 typing.
 
+The builder-only `prefer_user_config()` option changes first-wins assembly
+before deduplication. The platform candidate generator visits the Windows and
+home groups between XDG home and system directories, preserving the first
+source label for shared paths. Stacked walks keep the original assembly order
+so the requested scope order still controls composition.
+
 When a struct applies the new `#[ortho_config(discovery(...))]` attribute the
 derive macro feeds the builder and adopts its output. Callers can therefore
 rename the generated CLI flag, expose a short alias, or change the default

@@ -49,6 +49,8 @@ pub struct ConfigDiscovery {
     project_file_name: String,
     /// Project roots searched last, in configured order.
     project_roots: Vec<PathBuf>,
+    /// Prefer all user locations over system bases in flat discovery.
+    user_first: bool,
     /// Source for selector and platform-directory values.
     env_source: SharedEnvSource,
 }
@@ -70,6 +72,7 @@ impl std::fmt::Debug for ConfigDiscovery {
                 "required_explicit_paths",
                 &self.required_explicit_paths.len(),
             )
+            .field("user_first", &self.user_first)
             .field("project_roots", &self.project_roots.len())
             .finish_non_exhaustive()
     }

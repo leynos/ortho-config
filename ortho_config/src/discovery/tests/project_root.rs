@@ -165,6 +165,7 @@ fn discovery_debug_snapshot() {
         "ConfigDiscovery { env_var: None, app_name: \"demo\", \
          config_file_name: \"config.toml\", dotfile_name: \".demo.toml\", \
          project_file_name: \".demo.toml\", explicit_paths: 0, \
-         required_explicit_paths: 0, project_roots: 1, .. }"
+         required_explicit_paths: 0, user_first: false, project_roots: 1, .. }",
+        "debug output must show the default preference without disclosing paths or environment values"
     );
 }

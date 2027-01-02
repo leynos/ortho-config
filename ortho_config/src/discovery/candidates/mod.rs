@@ -77,12 +77,16 @@ impl ConfigDiscovery {
         }
     }
 
-    /// Adds usable XDG bases after selector and explicit candidates.
+    /// Adds user and system bases after selector and explicit candidates.
     ///
-    /// `XDG_CONFIG_HOME` contributes first. `XDG_CONFIG_DIRS` then contributes
+    /// `XDG_CONFIG_HOME` contributes first. `XDG_CONFIG_DIRS` contributes
     /// its non-empty entries in listed order or the platform default, while
     /// the returned labels preserve the decisions for later telemetry.
-    fn push_xdg(&self, acc: &mut CandidateAccumulator) -> XdgDecisions {
+    fn push_platform_bases(
+        &self,
+        acc: &mut CandidateAccumulator,
+        user_first: bool,
+    ) -> (XdgDecisions, &'static str) {
         // An empty value must not contribute a base. `PathBuf::from("")` joined
         // with the app name yields a *relative* candidate such as
         // `demo/config.toml`, which would be resolved against the process's
@@ -101,13 +105,27 @@ impl ConfigDiscovery {
 
         let dirs = self.env_source.get("XDG_CONFIG_DIRS");
         let dirs_state = telemetry::presence(dirs.as_ref());
-        let resolution = self.push_xdg_dirs(dirs.as_ref(), acc);
+        // Establish preference before deduplication so the first origin wins.
+        let push_user = |target: &mut CandidateAccumulator| {
+            self.push_windows(target);
+            self.push_home(target)
+        };
+        let (home, resolution) = if user_first {
+            let home = push_user(acc);
+            (home, self.push_xdg_dirs(dirs.as_ref(), acc))
+        } else {
+            let resolution = self.push_xdg_dirs(dirs.as_ref(), acc);
+            (push_user(acc), resolution)
+        };
 
-        XdgDecisions {
-            config_home: config_home_state,
-            dirs: dirs_state,
-            resolution,
-        }
+        (
+            XdgDecisions {
+                config_home: config_home_state,
+                dirs: dirs_state,
+                resolution,
+            },
+            home,
+        )
     }
 
     /// Push the `XDG_CONFIG_DIRS` bases, reporting which source supplied them.
@@ -280,7 +298,7 @@ impl ConfigDiscovery {
     /// ```
     #[must_use]
     pub fn candidates(&self) -> Vec<PathBuf> {
-        self.candidate_set()
+        self.candidate_set(super::AutomaticMode::FirstWins)
             .candidates
             .into_iter()
             .map(|candidate| candidate.path)
@@ -297,7 +315,7 @@ impl ConfigDiscovery {
     /// Assembly failures — an empty required path, or a relative selector the
     /// environment source cannot anchor — are returned in the set's
     /// `assembly_errors` and must surface as required failures.
-    pub(super) fn candidate_set(&self) -> CandidateSet {
+    pub(super) fn candidate_set(&self, mode: super::AutomaticMode) -> CandidateSet {
         let mut acc = CandidateAccumulator::default();
 
         for path in &self.required_explicit_paths {
@@ -317,9 +335,8 @@ impl ConfigDiscovery {
         }
 
         let (selector, selector_error) = self.push_selector(&mut acc);
-        let xdg = self.push_xdg(&mut acc);
-        self.push_windows(&mut acc);
-        let home = self.push_home(&mut acc);
+        let user_first = self.user_first && matches!(mode, super::AutomaticMode::FirstWins);
+        let (xdg, home) = self.push_platform_bases(&mut acc, user_first);
         self.push_projects(&mut acc);
 
         let mut assembly_errors = acc.assembly_errors;
