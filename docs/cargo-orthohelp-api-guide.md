@@ -222,7 +222,8 @@ mixed success/failure roles contradict the contract; otherwise it reports one
 order. An absent or empty output block makes no claim and yields nothing, and a
 class with no code is reported whatever its name. Findings identify a command
 by its one-based position in command-path order and do not echo the command
-path, because a hand-built `AgentContext` can carry a sensitive path.
+path or an undeclared code target, because a hand-built `AgentContext` can
+carry a sensitive path or secret there.
 
 <!-- tested-example: api-guide-exit-codes-policy -->
 ```rust

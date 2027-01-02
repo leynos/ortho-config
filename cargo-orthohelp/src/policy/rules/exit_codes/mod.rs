@@ -206,10 +206,11 @@ fn collect_exit_code_findings(
 ///
 /// Defects are plain-English fragments without untrusted field text: a class
 /// name is echoed only after it matches the protocol grammar
-/// `[a-z][a-z0-9_]*`, and a code target is never echoed. The list is
-/// deterministic: malformed class-list entries in declaration order, then
-/// dangling targets in numeric code order, then mixed-role classes in
-/// declaration order, with repeats removed.
+/// `[a-z][a-z0-9_]*` and the command declares that name, and an undeclared
+/// code target is never echoed. The list is deterministic: malformed
+/// class-list entries in declaration order, then dangling targets in numeric
+/// code order, then mixed-role classes in declaration order, with repeats
+/// removed.
 pub(super) fn taxonomy_defects(
     classes: &[ExitClass],
     codes: &BTreeMap<u8, ExitCode>,
@@ -217,7 +218,7 @@ pub(super) fn taxonomy_defects(
     let mut defects = Vec::new();
     collect_class_list_defects(classes, &mut defects);
     collect_dangling_target_defects(classes, codes, &mut defects);
-    collect_mixed_role_defects(codes, &mut defects);
+    collect_mixed_role_defects(classes, codes, &mut defects);
     defects
 }
 
@@ -260,30 +261,34 @@ fn duplicate_name_defect(class: &ExitClass, valid_name: bool) -> String {
 }
 
 /// Collects codes that name a class the command never declared.
+///
+/// The target name is never echoed: it is not a declared class, so it has not
+/// passed the grammar gate the message contract applies to named classes, and
+/// a hand-built [`AgentCommand`] can put sensitive text there.
 fn collect_dangling_target_defects(
     classes: &[ExitClass],
     codes: &BTreeMap<u8, ExitCode>,
     defects: &mut Vec<String>,
 ) {
-    let declared = classes
-        .iter()
-        .map(|class| class.name.as_str())
-        .collect::<BTreeSet<_>>();
+    let declared = declared_names(classes);
     for (code, entry) in codes {
         if declared.contains(entry.class.as_str()) {
             continue;
         }
-        let target = if is_valid_class_name(&entry.class) {
-            format!("code {code} targets undeclared class `{}`", entry.class)
-        } else {
-            format!("code {code} targets an undeclared class")
-        };
-        push_unique(defects, target);
+        push_unique(defects, format!("code {code} targets an undeclared class"));
     }
 }
 
 /// Collects classes mapped by both success code `0` and a positive code.
-fn collect_mixed_role_defects(codes: &BTreeMap<u8, ExitCode>, defects: &mut Vec<String>) {
+///
+/// The class name is echoed only when the command declares it and it matches
+/// the protocol grammar; an undeclared target is described generically for the
+/// same reason as in [`collect_dangling_target_defects`].
+fn collect_mixed_role_defects(
+    classes: &[ExitClass],
+    codes: &BTreeMap<u8, ExitCode>,
+    defects: &mut Vec<String>,
+) {
     let success = codes.get(&0).map(|entry| entry.class.as_str());
     let positive = codes
         .range(1..)
@@ -295,12 +300,18 @@ fn collect_mixed_role_defects(codes: &BTreeMap<u8, ExitCode>, defects: &mut Vec<
     if !positive.contains(success_name) {
         return;
     }
-    let message = if is_valid_class_name(success_name) {
+    let declared = declared_names(classes);
+    let message = if declared.contains(success_name) && is_valid_class_name(success_name) {
         format!("class `{success_name}` is mapped by both success code 0 and a failure code")
     } else {
         "a class is mapped by both success code 0 and a failure code".to_owned()
     };
     push_unique(defects, message);
+}
+
+/// Returns the declared class names as a set.
+fn declared_names(classes: &[ExitClass]) -> BTreeSet<&str> {
+    classes.iter().map(|class| class.name.as_str()).collect()
 }
 
 /// Returns the declared class names with no numeric mapping, in order.

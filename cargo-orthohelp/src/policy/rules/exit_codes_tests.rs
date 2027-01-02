@@ -236,12 +236,13 @@ fn absent_or_empty_taxonomy_produces_no_finding(#[case] output: Option<OutputCon
 
 /// A contradictory taxonomy reports the offending class as invalid.
 ///
-/// A code targeting an undeclared class is dangling, and a class mapped by
-/// both zero and a positive code has a mixed success and failure role.
+/// A code targeting an undeclared class is dangling and described without
+/// naming the target, while a class mapped by both zero and a positive code is
+/// named only when it is declared.
 #[rstest]
 #[case::dangling_target(
     taxonomy(&[("success", "ok")], &[(0, "success"), (5, "ghost")]),
-    "`ghost`"
+    "targets an undeclared class"
 )]
 #[case::mixed_role(
     taxonomy(

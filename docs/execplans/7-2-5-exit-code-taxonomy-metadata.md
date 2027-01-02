@@ -19,10 +19,15 @@ rule's messages echoed `command.path`, which a hand-built `AgentCommand` can
 populate with a sensitive path. The D16 repair (static findings now identify a
 command by its one-based position in command-path order, with path-sentinel
 tests and the message contract reconciled) passed the full local gate sequence
-(`/tmp/r10gate-*`) and was committed as `44183e2ea`. Hosted CI is re-running
-for that head (dispatched on the branch ref, because `pull_request` workflows
-did not fire for these pushes), the whole-plan completeness assessment is being
-re-requested, and merge remains pending.
+(`/tmp/r10gate-*`) and was committed as `44183e2ea`. The whole-plan assessment
+follow-up on `482742a27` accepted the path repair but found that static
+`exit_code_invalid` findings still echoed an undeclared code target: a dangling
+target, and a class shared by code `0` and a positive code. The D17 repair
+removes both echoes (undeclared targets are reported generically; a mixed-role
+class is named only when the command declares it and the name matches the
+grammar) and adds serialized-report sentinel tests for both paths. It is
+awaiting its local gate sequence and commit; hosted CI, the renewed whole-plan
+assessment and merge follow.
 
 Branch: `7-2-5-exit-code-taxonomy-metadata`
 
@@ -283,7 +288,9 @@ sensitive paths. Static coverage findings may name the declared class they
 report, but only after its name matches the protocol grammar `[a-z][a-z0-9_]*`,
 and they identify the command by its one-based position in command-path order
 rather than echoing the command path, which a hand-built `AgentCommand` can
-populate with a sensitive value (decision D16).
+populate with a sensitive value (decision D16). They never name an undeclared
+code target: such a target has not passed the declared-name gate and a
+hand-built context can put sensitive text there (decision D17).
 
 ## Plan of work and milestone acceptance
 
@@ -1088,6 +1095,21 @@ implementation. Working decisions taken under that approval:
   text at all) from the static rule's grammar-gated class name, and ADR-0041,
   the users' guide, API guide and developers' guide were updated. Snapshots
   were refreshed.
+- D17. Assessment repair (2027-01-02). The whole-plan assessment follow-up on
+  `482742a27` accepted the D16 path repair but raised one remaining in-scope
+  message-contract defect: `collect_dangling_target_defects` copied a
+  grammar-valid but undeclared code target into `exit_code_invalid`, and
+  `collect_mixed_role_defects` copied an undeclared target shared by code `0`
+  and a positive code. ADR-0041 and the message contract permit static findings
+  to name only a grammar-valid *declared* class. Both collectors now report an
+  undeclared target generically ("code N targets an undeclared class", "a class
+  is mapped by both success code 0 and a failure code"); a mixed-role class is
+  still named when the command declares it and the name matches the grammar.
+  `exit_codes/message_tests` gained serialized-report sentinel cases for a
+  grammar-valid dangling target and for an undeclared mixed-role target, and
+  the existing dangling-target assertions no longer expect the target name. The
+  ExecPlan contract paragraph, ADR-0041 and the guides now say that undeclared
+  targets are never echoed.
 
 ## Artefacts and notes
 
@@ -1122,8 +1144,12 @@ leaving only the `wrong_code_message` echo of the reported code, removed in
 `3c44cfb68` then found the static coverage rule still echoed `command.path`;
 decision D16 replaces that echo with a one-based command position in
 command-path order, committed as `44183e2ea` after the `/tmp/r10gate-*`
-sequence. Hosted CI, the renewed whole-plan assessment, review convergence and
-merge still follow.
+sequence. The follow-up assessment on `482742a27` then found that static
+`exit_code_invalid` findings still echoed an undeclared code target (a dangling
+target, and an undeclared class shared by code `0` and a positive code);
+decision D17 reports those generically and keeps naming only declared,
+grammar-valid classes. Hosted CI, the renewed whole-plan assessment, review
+convergence and merge still follow.
 
 ## Revision note
 
@@ -1159,3 +1185,9 @@ in command-path order, adds `exit_codes/message_tests` path-sentinel coverage,
 and reconciles the static versus observed message contract in the plan,
 ADR-0041 and the guides. The `/tmp/r10gate-*` sequence passed and the repair is
 committed as `44183e2ea`.
+
+2027-01-02. Follow-up assessment repair on `482742a27`: decision D17 removes
+the undeclared code-target echo from the static coverage rule's dangling-target
+and mixed-role defects, adds serialized-report sentinel tests for both paths,
+and records in the plan, ADR-0041 and the guides that only declared,
+grammar-valid class names are echoed.

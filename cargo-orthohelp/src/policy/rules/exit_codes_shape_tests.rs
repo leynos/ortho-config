@@ -25,7 +25,7 @@ fn invalid_shape(case: &str) -> (OutputContract, &'static str) {
         ),
         "dangling" => (
             taxonomy(&[("ok", "a")], &[(0, "ok"), (2, "nope")]),
-            "targets undeclared class `nope`",
+            "code 2 targets an undeclared class",
         ),
         _ => (
             taxonomy(&[("ok", "a")], &[(0, "ok"), (2, "ok")]),
@@ -89,7 +89,7 @@ fn invalid_finding_collects_multiple_defects_deterministically() {
         .first()
         .map_or("", |finding| finding.message.as_str());
     let duplicate = message.find("declared more than once");
-    let dangling = message.find("targets undeclared class `ghost`");
+    let dangling = message.find("code 2 targets an undeclared class");
     let mixed = message.find("both success code 0 and a failure code");
     assert!(
         matches!((duplicate, dangling, mixed), (Some(a), Some(b), Some(c)) if a < b && b < c),

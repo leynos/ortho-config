@@ -76,7 +76,8 @@ arrived first.
   command occurrence by its one-based position in command-path order. Observed
   findings carry no paths, raw diagnostics, or field text at all; static
   coverage findings may name a declared class after it matches the protocol
-  grammar `[a-z][a-z0-9_]*`.
+  grammar `[a-z][a-z0-9_]*`. An undeclared code target is never named: it has
+  not passed that gate and is reported generically.
 
 ## Options considered
 
@@ -205,7 +206,8 @@ Two separate opt-in library rules sit in
   exempting a name such as `success` would guess intent, and an error-only
   exemption would need a role the declaration does not carry. Messages identify
   the command by its one-based position in command-path order and never echo
-  the path, so a hand-built context cannot leak a sensitive path.
+  the path, and they name a class only when it is declared and grammar-valid,
+  so a hand-built context cannot leak a sensitive path or an undeclared target.
 - `agent-native.output.json-diagnostics`, exposed as
   `check_json_diagnostics(command, status, records, mode)`. A caller supplies
   the command, the real process status, and the complete set of failure records

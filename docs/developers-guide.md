@@ -1289,8 +1289,9 @@ class mapped to both `0` and a positive code; otherwise it emits one
 identify a command by its one-based position in that sorted command-path order
 ("the command at position N in command-path order") and never echo the command
 path, because a hand-built context can put a sensitive path there; they echo a
-class name only after it matches the protocol grammar, so a hand-built context
-cannot inject other text into a report.
+class name only when the command declares it and it matches the protocol
+grammar, so a hand-built context cannot inject other text or an undeclared
+target into a report.
 
 The observed rule is pure domain policy over typed records: it compares
 `DiagnosticRecord` values (`Parsed(FailureRecord { class, code })` or

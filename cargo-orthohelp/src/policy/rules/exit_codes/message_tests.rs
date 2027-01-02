@@ -1,11 +1,13 @@
-//! Sentinel tests proving static findings never echo the command path.
+//! Sentinel tests proving static findings never echo the command path or an
+//! undeclared code target.
 //!
 //! ADR-0041 permits static coverage findings to name the declared class they
 //! report, but the `ExecPlan` forbids sensitive paths in any message. A
 //! hand-built [`AgentCommand`](ortho_config::AgentCommand) can carry arbitrary
-//! text in `path`, so these tests place sentinels there and assert that the
-//! serialized report never contains them, while each occurrence is still
-//! identified by its one-based position in command-path order.
+//! text in `path` and in an undeclared code target, so these tests place
+//! sentinels there and assert that the serialized report never contains them,
+//! while each occurrence is still identified by its one-based position in
+//! command-path order.
 //!
 //! This module lives beside the static rule, not the observed rule, because
 //! the two deliberately apply different message contracts.
@@ -14,7 +16,7 @@ use ortho_config::agent_context::OutputContract;
 use ortho_config::{AgentCommand, AgentContext};
 use rstest::rstest;
 
-use super::super::exit_codes_tests::{command_with_output, taxonomy};
+use super::super::exit_codes_tests::{assert_findings, command_with_output, report_for, taxonomy};
 use super::check_exit_codes;
 use crate::policy::{PolicyMode, PolicyReport};
 
@@ -175,4 +177,35 @@ fn ordinal_follows_command_path_order(#[case] first: &str, #[case] second: &str)
 fn single_class_taxonomy(name: &str) -> OutputContract {
     let class_name = format!("{name}_class");
     taxonomy(&[(class_name.as_str(), "meaning")], &[])
+}
+
+/// A dangling target that matches the class-name grammar and an undeclared
+/// class shared by code `0` and a positive code are still never named.
+#[rstest]
+#[case::dangling_grammar_valid(
+    taxonomy(&[("success", "ok")], &[(0, "success"), (5, "sk_live_secret_4b8e2d")]),
+    "code 5 targets an undeclared class",
+    "sk_live_secret_4b8e2d"
+)]
+#[case::mixed_role_undeclared(
+    taxonomy(&[("success", "ok")], &[(0, "sk_live_secret_4b8e2d"), (5, "sk_live_secret_4b8e2d")]),
+    "a class is mapped by both success code 0 and a failure code",
+    "sk_live_secret_4b8e2d"
+)]
+fn undeclared_target_is_never_echoed(
+    #[case] output: OutputContract,
+    #[case] expected: &str,
+    #[case] sentinel: &str,
+) {
+    let report = report_for(Some(output), PolicyMode::Deny);
+    let text = serde_json::to_string(&report).expect("the report should serialize");
+    assert!(
+        !text.contains(sentinel),
+        "the undeclared target {sentinel:?} must not reach the serialized report: {text}"
+    );
+    assert_findings(
+        &report,
+        PolicyMode::Deny,
+        &[("exit_code_invalid", expected)],
+    );
 }

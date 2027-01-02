@@ -3843,8 +3843,9 @@ follow command-path order with a stable tie order, and equal-path command
 occurrences are never merged, so a class covered on one sibling does not cover
 its namesake. Each finding names its command by one-based position in that
 order ("the command at position N in command-path order") rather than echoing
-the path, so a hand-built context cannot leak a sensitive path through a
-message.
+the path, and they name a class only when it is declared and matches the class
+grammar, so a hand-built context cannot leak a sensitive path or an undeclared
+code target through a message.
 
 Adopt the rule in warning mode first. Mapping every currently reported class
 and switching to deny is a separate change, so a repository can land the

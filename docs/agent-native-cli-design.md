@@ -699,7 +699,8 @@ Two separate opt-in library rules consume it, and neither is part of
   a dangling target, or a class shared by success and failure. Every declared
   class needs a code, a documented success included, because exempting a name
   guesses intent. Findings identify the command by its one-based position in
-  command-path order and never echo the command path.
+  command-path order and never echo the command path or an undeclared code
+  target.
 - `agent-native.output.json-diagnostics` (`check_json_diagnostics`) compares an
   actual process status and typed failure records supplied by the caller with
   the declaration. The JSON wire contract is a separate adapter,
