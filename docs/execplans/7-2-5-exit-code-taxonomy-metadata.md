@@ -7,8 +7,14 @@ records plus the JSON adapter), `141cb3e76` refreshed this plan, and the
 ExecPlan completeness assessment on `141cb3e76` returned two defects (invalid
 UTF-8 in ignored record fields; finding messages echoing the command path and
 declared class) plus one identifier typo. The repair for those passed the full
-local gate sequence (`/tmp/r8gate-*`) and is committed next; hosted CI is
-re-running for that head, and merge remains pending.
+local gate sequence (`/tmp/r8gate-*`) and was committed as `d0392c159`. A
+follow-up assessment on `d0392c159` resolved both defects and closed the
+Testing item but found one remaining message-contract discrepancy
+(`wrong_code_message` still echoed the record's reported code); that repair
+passed the full local gate sequence (`/tmp/r9gate-*`) and was committed as
+`b686f44a3`. Hosted CI is re-running for `b686f44a3`, the whole-plan
+completeness assessment is being re-requested on that head, and merge remains
+pending.
 
 Branch: `7-2-5-exit-code-taxonomy-metadata`
 
@@ -802,7 +808,30 @@ through an older reader.
   `documentation_examples_rust_tests` 0 (66 passed, 13 ignored); workspace
   doctests 0 (195 passed, 0 failed); `cs delta` 0 (zero findings) and
   `cs rules-config validate` 0 (valid, 6 rule sets);
+  `git diff --check ce715553e37a1614d010b6f01026733769754e82` 0 (empty). That
+  repair is committed as `d0392c159`.
+- [x] 2027-01-02. Follow-up on the whole-plan completeness assessment, issued
+  on head `d0392c159` (comment 8294673970). Verdict: the two defects are
+  resolved and the Testing follow-up is closed, but the assessment does not
+  clear yet: `wrong_code_message` still echoed the record's reported code,
+  conflicting with D15's "index, observed status and expected relation only"
+  message contract. Repair: `wrong_code_message` now takes only the observed
+  status and record index, and the new
+  `wrong_code_finding_never_echoes_the_reported_code` unit test asserts the
+  reported code never appears in the message. Full local gate sequence
+  `/tmp/r9gate-*` on HEAD `d0392c159` plus this 3-path working tree
+  (fingerprints byte-identical before and after): `make check-fmt` 0 (3 s);
+  `make lint` 0 (313 s: rustdoc, Clippy `-D warnings`, Whitaker, docstring
+  coverage 100.0%); `make markdownlint` 0 (14 s, spellcheck clean);
+  `make nixie` 0 (2 s); `cargo-orthohelp --lib` 0 (835 passed, 0 failed);
+  `rstest_bdd -- exit_code json_diagnostic` 0 (33 passed, 72 filtered);
+  `agent_context_output_end_to_end` 0 (29 passed);
+  `documentation_examples_tests` 0 (18 passed);
+  `documentation_examples_rust_tests` 0 (66 passed, 13 ignored); workspace
+  doctests 0 (195 passed, 0 failed); `cs delta` 0 (zero findings) and
+  `cs rules-config validate` 0 (valid, 6 rule sets);
   `git diff --check ce715553e37a1614d010b6f01026733769754e82` 0 (empty).
+  Committed as `b686f44a3`.
 - [ ] Milestone CLI review, merged PR, roadmap closure. Pending.
 
 ## Surprises & discoveries
@@ -1027,8 +1056,11 @@ remain. Hosted CI on head `f20b0f03e` was green; the D14 adapter repair was
 committed as `52e7c4292` after the full local gate sequence (`/tmp/r7cgate-*`)
 and `141cb3e76` refreshed this plan. The ExecPlan completeness assessment on
 `141cb3e76` raised two defects and one identifier typo; their repair passed the
-full local gate sequence (`/tmp/r8gate-*`) and is committed as the next head,
-with hosted CI, review convergence and merge still to follow.
+full local gate sequence (`/tmp/r8gate-*`) and was committed as `d0392c159`. A
+follow-up on `d0392c159` resolved both defects and closed the Testing item,
+leaving only the `wrong_code_message` echo of the reported code, removed in
+`b686f44a3` after the `/tmp/r9gate-*` sequence; hosted CI on `b686f44a3`, the
+renewed whole-plan assessment, review convergence and merge still follow.
 
 ## Revision note
 
@@ -1052,3 +1084,8 @@ cases and the test-name typo fix).
 two correctness and safety findings (invalid UTF-8 in ignored and nested record
 fields; observed-diagnostic findings echoing the command path and declared
 class) and the remaining identifier typo, and the changes that answer them.
+
+2027-01-02. Follow-up on the assessment reply for `d0392c159`: records that the
+reported code is no longer echoed by `wrong_code_message`, the new
+`wrong_code_finding_never_echoes_the_reported_code` test, the `/tmp/r9gate-*`
+gate evidence and commit `b686f44a3`.
